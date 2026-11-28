@@ -275,6 +275,7 @@ deliveryType: {
   // Set by an authenticated completion and read only by the versioned feed.
   fleetProofReceipt: { select: false, type: new mongoose.Schema({
     actorId: String, photoCaptureSha256: String, receivedAt: Date, handsetSha256: String,
+    handsetFix: { type: new mongoose.Schema({version:Number,observedAt:Date,accuracyMetres:Number,sha256:String}, { _id: false }), default:undefined },
   }, { _id: false }) },
     
   // Failed driver completion: retain only the bag references needed to trace

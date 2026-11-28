@@ -42,6 +42,7 @@ import {
 } from '../store/slices/driverMobileSlice';
 import { updateDriverLocation } from '../store/slices/driverSlice';
 import { uploadPhoto } from '../utils/fileUpload';
+import { requestCameraHandsetFix } from '../utils/cameraHandsetFix';
 import { storePhotoOffline, queueDeliveryUpdate, getPendingCount } from '../utils/offlineStorage';
 import { syncOfflineData, setupAutoSync, setupAutoRetry, onSyncStatusChange, retryDeliverySync } from '../utils/offlineSync';
 import { useSyncStatus, getSyncStatusIndicator } from '../hooks/useSyncStatus';
@@ -247,6 +248,7 @@ const DriverMobile = () => {
   const pendingLocationRef = useRef(null);
   const lastLocationSentRef = useRef(0);
   const fileInputRef = useRef(null);
+  const photoSelection = useRef(0);
   const { user } = useSelector(state => state.auth);
   const { deliveries, handoffs = [], currentDelivery, isLoading, error } = useSelector(state => state.driverMobile);
   const dispatch = useDispatch();
@@ -254,7 +256,7 @@ const DriverMobile = () => {
   // Only gesture and scanner handlers use these helpers; GPS, hydration, sync
   // responses and device capability updates retain the ordinary setters.
   const activityDraft = useRef({});
-  activityDraft.current = { bagState, cameraState, filterState, historyState, activeTab, deliveryId: currentDelivery?._id };
+  activityDraft.current = { bagState, cameraState, filterState, historyState, activeTab, deliveryId: currentDelivery?._id, actorId: user?._id || user?.id };
   const safeBagTags = values => values.map(value => /^BAG[-_](?:[A-Z])?\d{4,}$/i.test(String(value)) ? String(value).replace('_', '-').toUpperCase() : 'Unrecognized bag tag');
   const changeBagDraft = update => {
     const before = activityDraft.current.bagState;
@@ -793,11 +795,15 @@ const DriverMobile = () => {
       canvas.width = width;
       canvas.height = height;
 
+      photoSelection.current += 1;
+      const capturedAt = new Date().toISOString();
       context.drawImage(video, 0, 0, width, height);
 
       const imageData = canvas.toDataURL('image/jpeg', PHOTO_QUALITY);
       changeCameraDraft(prev => ({ ...prev, capturedPhoto: imageData,
-        photoCapturedAt: new Date().toISOString(), photoSource: 'camera' }));
+        photoCapturedAt: capturedAt, photoSource: 'camera',
+        cameraBinding: {orderId: currentDelivery?._id, actorId: user?._id || user?.id, capturedAt},
+        handsetReading: requestCameraHandsetFix(navigator.geolocation,capturedAt) }));
       setFeedback(prev => ({ ...prev, scanSuccess: 'Photo captured successfully!' }));
       
       // Stop camera after capture
@@ -811,12 +817,18 @@ const DriverMobile = () => {
       return;
     }
 
-    const initiatingToken = window.localStorage.getItem('token');
+    const sequence = ++photoSelection.current;
+    const initiatingActor = activityDraft.current.actorId;
     const initiatingDelivery = activityDraft.current.deliveryId;
     const imageUrl = URL.createObjectURL(file);
     const image = new Image();
 
     image.onload = () => {
+      if (photoSelection.current !== sequence || activityDraft.current.actorId !== initiatingActor
+          || activityDraft.current.deliveryId !== initiatingDelivery) {
+        URL.revokeObjectURL(imageUrl);
+        return;
+      }
       const canvas = canvasRef.current || document.createElement('canvas');
       const { width, height } = getScaledDimensions(image.width, image.height);
       canvas.width = width;
@@ -827,7 +839,7 @@ const DriverMobile = () => {
 
       const compressedDataUrl = canvas.toDataURL('image/jpeg', PHOTO_QUALITY);
       changeCameraDraft(prev => ({ ...prev, capturedPhoto: compressedDataUrl,
-        photoCapturedAt: null, photoSource: 'upload' }), window.localStorage.getItem('token') === initiatingToken && activityDraft.current.deliveryId === initiatingDelivery);
+        photoCapturedAt: null, photoSource: 'upload', cameraBinding: null, handsetReading: null }));
       setFeedback({ scanError: '', scanSuccess: 'Photo uploaded successfully.', isUploading: false });
       stopCamera();
       setTimeout(() => setFeedback(prev => ({ ...prev, scanSuccess: '' })), 5000);
@@ -1743,11 +1755,23 @@ const DriverMobile = () => {
         setFeedback(prev => ({ ...prev, isUploading: true }));
         
         const bagIdsToUse = bagState.qrSkipped ? [] : bagState.scannedBags;
+        const cameraBinding = cameraState.photoSource === 'camera' ? cameraState.cameraBinding : null;
+        const handset = cameraBinding ? await cameraState.handsetReading : null;
+        const selection = photoSelection.current;
+        const currentProof = () => activityDraft.current.deliveryId === currentDelivery._id
+          && activityDraft.current.actorId === (user?._id || user?.id)
+          && activityDraft.current.cameraState.capturedPhoto === cameraState.capturedPhoto
+          && photoSelection.current === selection
+          && (!cameraBinding || (activityDraft.current.cameraState.cameraBinding === cameraBinding
+            && cameraBinding.orderId === currentDelivery._id && cameraBinding.actorId === activityDraft.current.actorId));
+        if (!currentProof()) throw new Error('Take a new delivery photo for the selected order.');
 
         const proofData = {
           timestamp: new Date().toISOString(),
           photoCapturedAt: cameraState.photoCapturedAt || undefined,
           photoSource: cameraState.photoSource || 'unknown',
+          ...(cameraBinding && {cameraBinding}),
+          ...(handset || {}),
           type: bagState.qrSkipped ? 'photo_only' : 'qr_and_photo',
           verified: !bagState.qrSkipped,
           bagIds: bagIdsToUse,
@@ -1774,19 +1798,11 @@ const DriverMobile = () => {
           setFeedback(prev => ({ ...prev, scanSuccess: 'Saving offline...' }));
           
           try {
-            // Store photo in IndexedDB for each bag
-            if (bagIdsToUse && bagIdsToUse.length > 0) {
-              for (const bagId of bagIdsToUse) {
-                await storePhotoOffline(currentDelivery._id, cameraState.capturedPhoto, bagId);
-              }
-            } else {
-              // Store without specific bag ID
-              await storePhotoOffline(currentDelivery._id, cameraState.capturedPhoto, null);
-            }
-            
-            // Queue delivery update (this includes returnedBags in proofData)
+            // The queued submission owns one original, including for multi-bag deliveries.
+            const photoId = await storePhotoOffline(currentDelivery._id, cameraState.capturedPhoto, bagIdsToUse[0] ?? null);
             await queueDeliveryUpdate({
               deliveryId: currentDelivery._id,
+              photoId,
               status: 'delivered',
               proof: proofData,
               bagIds: bagIdsToUse,
@@ -1831,6 +1847,7 @@ const DriverMobile = () => {
         let photoUrl;
         try {
           photoUrl = await uploadPhoto(cameraState.capturedPhoto);
+          if (!currentProof()) throw new Error('Take a new delivery photo for the selected order.');
           setFeedback(prev => ({...prev, scanSuccess: 'Photo uploaded successfully!'}));
           
           proofData.images = [photoUrl];

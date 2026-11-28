@@ -27,11 +27,13 @@ test('all delivery request shapes protect the original tracker evidence and rece
 
 test('only the versioned delivery projection exposes the original authenticated completion actor', async () => {
   const actorId = 'a'.repeat(24), newDriverId = 'b'.repeat(24);
-  const photographed = { photoUrl: '/fixture.jpg', photoCapturedAt: '2026-11-01T08:00:00Z', photoSource: 'camera',
+  const photographed = { timestamp:'2026-11-01T08:00:05Z', photoUrl: '/fixture.jpg', photoCapturedAt: '2026-11-01T08:00:00Z', photoSource: 'camera',
     location: { lat: 25.1, lng: 55.1 } };
   const delivery = new Delivery({ customerId: 'fixture', customerName: 'Fixture', scheduledTime: '2026-11-01T07:00:00Z',
     driver: actorId, status: 'delivered', proof: photographed });
-  recordProofReceipt(delivery, photographed, new Date('2026-11-01T08:01:00Z'), {
+  const handsetFix = {version:1,observedAt:'2026-11-01T08:00:03.000Z',accuracyMetres:6};
+  const cameraBinding = {orderId:String(delivery._id),actorId,capturedAt:photographed.photoCapturedAt};
+  recordProofReceipt(delivery, {...photographed,handsetFix,cameraBinding}, new Date('2026-11-01T08:01:00Z'), {
     actor: { _id: actorId, role: 'driver' }, handsetLocation: photographed.location,
   });
   await delivery.validate();
@@ -42,7 +44,7 @@ test('only the versioned delivery projection exposes the original authenticated 
   const saved = delivery.toObject({ transform: false });
   const snapshot = serializeReportingDelivery({ ...saved, driver: { _id: newDriverId }, reportingVersion: 3 });
   assert.equal(snapshot.driver.id, newDriverId);
-  assert.deepEqual(snapshot.fleetProof, { cameraReceiptBound: true, completionDriverId: actorId, handsetLocationBound: true });
+  assert.deepEqual(snapshot.fleetProof, { cameraReceiptBound: true, completionDriverId: actorId, handsetLocationBound: true, handsetFix });
 });
 
 test('proof invalidation cannot erase the preserved original GPS result', () => {

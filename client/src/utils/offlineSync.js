@@ -195,6 +195,7 @@ export const syncOfflineData = async () => {
       photoMap.get(photo.deliveryId).push(photo);
     });
 
+    const reservedPhotoIds = new Set(pendingQueue.map(item => item.photoId).filter(id => id != null));
     let processedItems = 0;
 
     // Process each delivery update with its photos
@@ -204,9 +205,12 @@ export const syncOfflineData = async () => {
         let uploadedPhotoUrl = null;
         let uploadedPhotoId = null;
 
-        // Upload the first photo for this delivery
-        if (deliveryPhotos.length > 0) {
-          const photo = deliveryPhotos[0];
+        // Older queue entries have no original ID. Exclude photos reserved by new entries.
+        const photo = queueItem.photoId != null
+          ? deliveryPhotos.find(item => item.id === queueItem.photoId)
+          : deliveryPhotos.find(item => !reservedPhotoIds.has(item.id));
+        if (queueItem.photoId != null && !photo) throw new Error('The original queued delivery photo is unavailable.');
+        if (photo) {
           try {
             uploadedPhotoUrl = await uploadSinglePhoto(photo);
             uploadedPhotoId = photo.id;
@@ -221,8 +225,8 @@ export const syncOfflineData = async () => {
 
         // Process the delivery update
         await processDeliveryUpdate(queueItem, uploadedPhotoUrl);
-        if (uploadedPhotoId != null) await markPhotoSynced(uploadedPhotoId);
         await markQueueItemSynced(queueItem.id);
+        if (uploadedPhotoId != null) await markPhotoSynced(uploadedPhotoId);
         successCount++;
 
         processedItems++;

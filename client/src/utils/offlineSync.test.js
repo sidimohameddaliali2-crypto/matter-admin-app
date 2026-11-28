@@ -81,3 +81,28 @@ test('manual retry uses the queue record id rather than the delivery Mongo id',a
  expect(storage.updateQueueItemSyncStatus).toHaveBeenCalledWith(8,'pending');
  expect(storage.updateQueueItemSyncStatus).not.toHaveBeenCalledWith('mongo-id','pending');
 });
+
+test('new camera submissions for one order upload their own originals and retain their original fix',async()=>{
+ const order='same-order';
+ const proof=at=>({photoSource:'camera',photoCapturedAt:at,cameraBinding:{orderId:order,actorId:'driver',capturedAt:at},
+  handsetFix:{version:1,observedAt:at,accuracyMetres:7},location:{lat:24.5,lng:54.5}});
+ const first=proof('2026-01-10T04:00:00.000Z'),second=proof('2026-01-10T04:04:00.000Z');
+ storage.getPendingSyncQueue.mockResolvedValue([{id:1,deliveryId:order,photoId:32,status:'delivered',proof:first},
+  {id:2,deliveryId:order,photoId:31,status:'delivered',proof:second}]);
+ storage.getPendingPhotos.mockResolvedValue([{id:31,deliveryId:order,photoDataUrl:'later'},
+  {id:32,deliveryId:order,photoDataUrl:'earlier'}]);
+ uploadPhoto.mockImplementation(async photo=>'/'+photo);
+ api.patch.mockResolvedValue({data:{success:true,delivery:{_id:order,status:'delivered'}}});
+ await syncOfflineData();
+ const proofs=api.patch.mock.calls.map(([,payload])=>payload.proof);
+ expect(proofs).toEqual([expect.objectContaining({...first,photoUrl:'/earlier'}),
+  expect.objectContaining({...second,photoUrl:'/later'})]);
+});
+
+test('a queued shutter with a missing original cannot borrow another draft photo',async()=>{
+ storage.getPendingSyncQueue.mockResolvedValue([{id:4,deliveryId:'order',photoId:99,status:'delivered',proof:{}}]);
+ storage.getPendingPhotos.mockResolvedValue([{id:98,deliveryId:'order',photoDataUrl:'other'}]);
+ await syncOfflineData();
+ expect(api.patch).not.toHaveBeenCalled();
+ expect(storage.markQueueItemSynced).not.toHaveBeenCalled();
+});

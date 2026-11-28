@@ -56,7 +56,7 @@ export function serializeReportingDelivery(delivery) {
   const data = serializeDelivery(delivery, undefined, { includeProofEvidence: true });
   const { customerName, customerId, company, type, status, address, addressId, addressDetails,
     matterSubscriptionId, locationType, deliveredTime, timing, driver, proof, gpsLocation, updatedAt } = data;
-  const fleetProof = fleetProofForReporting(delivery.fleetProofReceipt, proof);
+  const fleetProof = fleetProofForReporting(delivery.fleetProofReceipt, proof, summary.id);
   return {
     ...summary, customerName, customerId, company, type, status, address, addressId,
     matterSubscriptionId, locationType, deliveredTime, timing, updatedAt,

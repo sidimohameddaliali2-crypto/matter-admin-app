@@ -29,7 +29,7 @@ import { protectMatterRevenueInput } from '../middleware/matterRevenueInput.js';
 import { protectCollectionRefundInput } from '../middleware/collectionRefundInput.js';
 import { fillProofAddressInBackground, resolveProofAddressWithin } from '../services/proofLocationAddress.js';
 import { recordProofReceipt } from '../services/truckoomVisitRules.js';
-import { primaryProofPhoto } from '../services/fleetProofReceipt.js';
+import { cameraRequestMatches, multipartProofTimestamp, primaryProofPhoto } from '../services/fleetProofReceipt.js';
 import {
   optimizeRoutes,
   applyRoutePlan,
@@ -2503,11 +2503,15 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       ? (typeof req.body.proof === 'string' ? JSON.parse(req.body.proof) : req.body.proof)
       : {};
 
+    if (!cameraRequestMatches(bodyProof, deliveryId, requesterId, [req.body.photoUrl, ...proofImages])) {
+      return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
+    }
+
     // CDN photo URL can also arrive as a top-level req.body.photoUrl
     const bodyPhotoUrl = req.body.photoUrl || bodyProof.photoUrl || null;
 
     // Build proof: body proof takes precedence; fall back to uploaded files
-    const proofLocation = normalizedLocation || undefined;
+    const proofLocation = normalizedLocation || (bodyProof.cameraBinding ? normalizeLocationPayload(bodyProof.location) : undefined);
     const previousPhoto = primaryProofPhoto(delivery.proof);
     const previousReceipt = delivery.fleetProofReceipt?.toObject();
     const mergedImages = bodyProof.images?.length
@@ -2518,14 +2522,16 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
           ? [bodyPhotoUrl]
           : [];
 
+    const serverReceivedAt = new Date();
     delivery.proof = {
       ...bodyProof,
       images: mergedImages,
       photoUrl: bodyPhotoUrl || mergedImages[0] || undefined,
-      timestamp: new Date(),
+      timestamp: multipartProofTimestamp(bodyProof, serverReceivedAt),
       location: proofLocation
     };
-    recordProofReceipt(delivery, { ...bodyProof, photoUrl: delivery.proof.photoUrl }, new Date(), {
+    const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: delivery.proof.photoUrl };
+    recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
       actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
     });
 
@@ -2684,6 +2690,10 @@ router.patch('/:id/bag-assignment', async (req, res) => {
       return res.status(403).json({ message: 'Access denied' });
     }
 
+    if (!cameraRequestMatches(proof, req.params.id, requesterId)) {
+      return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
+    }
+
     // Update delivery status and bag assignment
     delivery.status = 'delivered';
     delivery.deliveredTime = new Date();
@@ -2752,6 +2762,10 @@ router.patch('/:id/status', async (req, res) => {
     }
     if (!requesterId || deliveryDriverId !== requesterId) {
       return res.status(403).json({ message: 'Access denied' });
+    }
+
+    if (!cameraRequestMatches(proof, req.params.id, requesterId)) {
+      return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
     // Update delivery status
