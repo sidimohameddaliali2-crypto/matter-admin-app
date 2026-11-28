@@ -6,6 +6,7 @@ import { applyZoneRules, isAbuDhabiEmirate, ABU_DHABI_ZONE } from '../config/zon
 
 function hideFleetProofReceipt(_delivery, output) {
   delete output.fleetProofReceipt;
+  delete output.matterBookingObservations;
   if (output.trackerVisitGpsBaseline) delete output.trackerVisitGpsBaseline.beforeFleet;
   return output;
 }
@@ -44,6 +45,7 @@ const deliverySchema = new mongoose.Schema({
   // Independent of editable delivery names, times and subscription references.
   // Never reprice completed work from a newer subscription.
   matterRevenue: { type: mongoose.Schema.Types.Mixed, default: undefined, select: false },
+  matterBookingObservations: { type: [mongoose.Schema.Types.Mixed], default: undefined, immutable: true, select: false },
   matterSource: { fetchedAt: Date, updatedAt: String, effectiveState: String, pinSource: String },
   // Matter's own id for the saved address this delivery goes to
   // (customer_addresses[].id, as a string) — a stable identity for "this
@@ -250,6 +252,7 @@ deliveryType: {
     bagId: String,
     bagIds: [String],
     bagScanCodes: [String],
+    bagAcquisitions: { type: [new mongoose.Schema({ orderId:String, bagId:String, method:{type:String,enum:['qr','manual']}, scannedAt:Date }, {_id:false})], default:undefined },
     scannedBags: [String],
     returnedBags: [String],
     bagEventId: String,
@@ -272,6 +275,7 @@ deliveryType: {
   // Set by an authenticated completion and read only by the versioned feed.
   fleetProofReceipt: { select: false, type: new mongoose.Schema({
     actorId: String, photoCaptureSha256: String, receivedAt: Date, handsetSha256: String,
+    handsetFix: { type: new mongoose.Schema({version:Number,observedAt:Date,accuracyMetres:Number,sha256:String}, { _id: false }), default:undefined },
   }, { _id: false }) },
     
   // Failed driver completion: retain only the bag references needed to trace
