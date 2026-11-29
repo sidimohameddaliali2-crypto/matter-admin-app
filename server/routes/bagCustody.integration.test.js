@@ -17,6 +17,12 @@ test('registered labels, physical handover, delivery exceptions and review survi
     assert.equal(uri,'mongodb://127.0.0.1:27017/bag_custody_ci');
     const secret = 'synthetic-bag-test-signing-key';
     process.env.JWT_SECRET = secret;
+    const previousGeocoderSetting = process.env.REVERSE_GEOCODE_DISABLED;
+    process.env.REVERSE_GEOCODE_DISABLED = '1';
+    t.after(()=>{
+      if (previousGeocoderSetting === undefined) delete process.env.REVERSE_GEOCODE_DISABLED;
+      else process.env.REVERSE_GEOCODE_DISABLED = previousGeocoderSetting;
+    });
     await mongoose.connect(uri,{serverSelectionTimeoutMS:5000});
     t.after(()=>mongoose.disconnect());
     const app = express();
@@ -59,11 +65,17 @@ test('registered labels, physical handover, delivery exceptions and review survi
     const firstProof=proof(first,[label,unknown,'BAG-0']);
     const cameraTime=firstProof.bagAcquisitions[0].scannedAt;
     Object.assign(firstProof,{photoSource:'camera',photoCapturedAt:cameraTime,timestamp:cameraTime,
+      location:{lat:1,lng:2},handsetFix:{version:1,observedAt:cameraTime,accuracyMetres:8},
       cameraBinding:{orderId:String(first._id),actorId:String(driver),capturedAt:cameraTime}});
     const complete=()=>request(driver,'POST','/deliveries/'+first._id+'/complete',{proof:firstProof});
     const result=await complete();
     assert.deepEqual(result.bagExceptions.map(c=>c.bagId).sort(),[unknown,'BAG-0'].sort());
-    let saved=await Delivery.findById(first._id).lean();
+    let saved=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    const originalPhotoReceipt = saved.fleetProofReceipt, originalReceivedAt = saved.proof.receivedAt;
+    assert.ok(originalPhotoReceipt?.photoCaptureSha256);
+    assert.ok(originalPhotoReceipt.handsetFix?.observedAt instanceof Date);
+    assert.equal(originalPhotoReceipt.handsetFix.observedAt.toISOString(),cameraTime);
+    assert.equal(originalPhotoReceipt.handsetFix.accuracyMetres,8);
     const completedTime = saved.deliveredTime, completedTimeline = saved.timeline;
     assert.equal(saved.status,'delivered');
     assert.deepEqual(saved.proof.bagIds,[label]);
@@ -102,7 +114,9 @@ test('registered labels, physical handover, delivery exceptions and review survi
     await request(driver,'PATCH','/deliveries/'+first._id+'/status',{status:'delivered',proof:{location}});
     await complete();
     const afterFullReplay=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
-    assert.ok(afterFullReplay.fleetProofReceipt?.photoCaptureSha256);
+    assert.deepEqual(afterFullReplay.fleetProofReceipt,originalPhotoReceipt);
+    assert.deepEqual(afterFullReplay.proof.receivedAt,originalReceivedAt);
+    assert.deepEqual(afterFullReplay.proof.location,location);
     await request(driver,'POST','/deliveries/'+first._id+'/complete',{});
     await request(driver,'POST','/deliveries/'+first._id+'/complete',{proof:{bagIds:[label],images:[],timestamp:new Date().toISOString()}});
     await request(driver,'PATCH','/deliveries/'+first._id+'/status',{status:'delivered'});

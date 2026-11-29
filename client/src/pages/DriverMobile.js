@@ -822,11 +822,13 @@ const DriverMobile = () => {
     const sequence = ++photoSelection.current;
     const initiatingActor = activityDraft.current.actorId;
     const initiatingDelivery = activityDraft.current.deliveryId;
+    const initiatingSession = localStorage.getItem('token');
     const imageUrl = URL.createObjectURL(file);
     const image = new Image();
 
     image.onload = () => {
-      if (photoSelection.current !== sequence || activityDraft.current.actorId !== initiatingActor
+      if (photoSelection.current !== sequence || localStorage.getItem('token') !== initiatingSession
+          || activityDraft.current.actorId !== initiatingActor
           || activityDraft.current.deliveryId !== initiatingDelivery) {
         URL.revokeObjectURL(imageUrl);
         return;

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
 import { cleanBagProof, isBagCollection, previousCompletedBagProof, prepareStaffBagEdit, recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
@@ -902,6 +903,28 @@ function photoProofForSave(proof, repeatedCompletion) {
   const copy = {...proof};
   for (const field of ['timestamp','images','photoUrl']) delete copy[field];
   return copy;
+}
+
+// Compare a full retry under the original receipt clock using the same
+// actor, camera, GPS and invalidation rules as the first completion. A changed
+// receipt or changed photograph follows the ordinary correction path.
+function recordCompletionPhoto(delivery, incoming, receivedAt, context, previousProof) {
+  if (previousProof?.receivedAt && context.previousPhoto && primaryProofPhoto(incoming) === context.previousPhoto) {
+    // Cast the trial receipt with the same schema as the saved record (for
+    // example, the handset reports an ISO timestamp and Mongo stores a Date).
+    const candidate = new Delivery({_id:delivery._id,driver:delivery.driver,proof:delivery.proof.toObject()});
+    recordProofReceipt(candidate,incoming,previousProof.receivedAt,context);
+    const candidateProof = candidate.proof.toObject();
+    const samePhoto = ['photoUrl','images','photoSource','photoCapturedAt','timestamp','location'].every(field =>
+      isDeepStrictEqual(candidateProof[field],previousProof[field]));
+    if (samePhoto && isDeepStrictEqual(candidate.fleetProofReceipt?.toObject() ?? null,context.previousReceipt ?? null)) {
+      delivery.proof.receivedAt = previousProof.receivedAt;
+      delivery.proof.photoCapturedAt = candidate.proof.photoCapturedAt;
+      delivery.proof.photoSource = candidate.proof.photoSource;
+      return;
+    }
+  }
+  recordProofReceipt(delivery,incoming,receivedAt,context);
 }
 
 function collectionNeedsReview(delivery, exceptions, res, payload, allowPhotoOnly = false) {
@@ -2577,20 +2600,22 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const incomingPhoto = bodyPhotoUrl || mergedImages[0];
     const keepPhoto = alreadyDelivered && !incomingPhoto;
     const existing = keepPhoto ? previousBagProof : {};
+    const savedLocation = alreadyDelivered && (!incomingPhoto || incomingPhoto === previousPhoto) ? previousBagProof?.location : undefined;
+    const sameCoordinates = savedLocation && proofLocation && savedLocation.lat === proofLocation.lat && savedLocation.lng === proofLocation.lng;
     delivery.proof = {
       ...existing, ...bodyProof,
       images: keepPhoto ? existing?.images : mergedImages,
       photoUrl: keepPhoto ? existing?.photoUrl : incomingPhoto,
       timestamp: alreadyDelivered && previousBagProof?.timestamp && !bodyProof.cameraBinding && (!incomingPhoto || previousPhoto === incomingPhoto)
         ? previousBagProof.timestamp : multipartProofTimestamp(bodyProof, serverReceivedAt),
-      location: proofLocation || (alreadyDelivered && (!incomingPhoto || incomingPhoto === previousPhoto) ? previousBagProof?.location : undefined)
+      location: sameCoordinates ? savedLocation : proofLocation || savedLocation
     };
     // A status-only retry carries no replacement photo or camera receipt.
     if (!keepPhoto || bodyProof.photoCapturedAt !== undefined || bodyProof.photoSource !== undefined) {
       const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: incomingPhoto };
-      recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
+      recordCompletionPhoto(delivery, submittedProof, serverReceivedAt, {
         actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
-      });
+      },alreadyDelivered ? previousBagProof : null);
     }
 
     const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,status:'delivered',
@@ -2789,8 +2814,8 @@ router.patch('/:id/bag-assignment', async (req, res) => {
       const previousPhoto = primaryProofPhoto(delivery.proof);
       const previousReceipt = delivery.fleetProofReceipt?.toObject();
       delivery.proof = { ...(delivery.proof?.toObject?.() || delivery.proof), ...submittedProof };
-      recordProofReceipt(delivery, submittedProof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
-        handsetLocation: normalizeLocationPayload(proof.location) });
+      recordCompletionPhoto(delivery, submittedProof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
+        handsetLocation: normalizeLocationPayload(proof.location) },alreadyDelivered ? previousBagProof : null);
     }
 
     const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,proof,status:delivery.status},req.user,previousBagProof);
@@ -2905,8 +2930,8 @@ router.patch('/:id/status', async (req, res) => {
         delivery.proof.timestamp = new Date();
       }
       const completionActor = ['delivered', 'completed'].includes(status) ? req.user : null;
-      recordProofReceipt(delivery, submittedProof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
-        handsetLocation: normalizeLocationPayload(proof.location) });
+      recordCompletionPhoto(delivery, submittedProof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
+        handsetLocation: normalizeLocationPayload(proof.location) },repeatedCompletion ? previousBagProof : null);
 
       // Owner (2026-10-10): "make two pins, the actual location and the
       // driver location, do not overwrite" — this used to copy the driver's

@@ -215,7 +215,8 @@ test('a camera handover supersedes a manual delivery receipt but leaves the orig
   const bagId='BAG-0990',order=stop();
   const previousPhotoTime = new Date(Date.now() - 3600000).toISOString();
   add(bagId,{verifiedAt:new Date(Date.now() - 1000)});
-  const submit=(method,scannedAt)=>({status:'delivered',proof:{timestamp:previousPhotoTime,bagIds:[bagId],bagAcquisitions:[{bagId,orderId:String(order._id),method,scannedAt}]}});
+  const submit=(method,scannedAt)=>({status:'delivered',proof:{timestamp:previousPhotoTime,verified:method==='qr',
+    type:method==='qr'?'qr_and_photo':'bag_reported',deliveryMethod:method==='qr'?'qr_verified':'bag_reported',bagIds:[bagId],bagAcquisitions:[{bagId,orderId:String(order._id),method,scannedAt}]}});
   const [manualCase]=await recordDeliveryBagMovements(order,submit('manual'),driver);
   const manualProof=order.proof;
   assert.equal(manualProof.bagAcquisitions[0].method,'manual');
@@ -228,6 +229,11 @@ test('a camera handover supersedes a manual delivery receipt but leaves the orig
   // A later resubmission must use the immutable event's original camera time.
   assert.deepEqual(await recordDeliveryBagMovements(order,submit('qr','2020-01-01T00:00:00Z'),driver,order.proof),[]);
   assert.equal(new Date(order.proof.bagAcquisitions[0].scannedAt).toISOString(),scannedAt);
+  assert.deepEqual(await recordDeliveryBagMovements(order,submit('manual'),driver,order.proof),[manualCase]);
+  assert.equal(order.proof.verified,true);
+  assert.equal(order.proof.deliveryMethod,'qr_verified');
+  assert.equal(order.proof.type,'qr_and_photo');
+  assert.deepEqual(order.proof.bagAcquisitions,[receipt]);
   assert.equal(cases.get(manualCase.subjectKey).attempt.acquisition,'manual');
   assert.equal(inventory.get(bagId).history.length,1);
 });

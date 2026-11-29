@@ -7,9 +7,13 @@ on:
       - 'server/**/legacyBag*.js'
       - 'server/routes/deliveries.js'
       - 'server/routes/dispatcherHandovers*.js'
+      - 'server/services/fleetProofReceipt*.js'
       - 'client/src/components/bags/**'
       - 'client/src/pages/BagOperations*.js'
       - 'client/src/pages/DriverMobile.js'
+      - 'client/src/pages/DriverBagActivity.test.js'
+      - 'client/src/store/slices/driverMobileSlice.js'
+      - 'client/src/utils/bagLabelLookup.js'
       - 'client/src/utils/offlineSync*.js'
       - '.github/workflows/bag-integrity.yml'
 permissions:
@@ -38,7 +42,11 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - run: node --test services/bag*.test.js services/dispatcherHandoverService.test.js services/arrivalSourceEvidence.test.js routes/dispatcherHandovers.test.js routes/bag*.test.js
+      - name: Prepare route index on the CI runner
+        run: |
+          npm run traceability:map
+          git diff --binary -- ../docs/traceability | gzip -c | base64 -w0 | sed 's/^/ROUTE_INDEX_PATCH=/'
+      - run: node --test services/bag*.test.js services/dispatcherHandoverService.test.js services/arrivalSourceEvidence.test.js services/fleetProofReceipt.test.js routes/dispatcherHandovers.test.js routes/bag*.test.js
         env:
           BAG_TEST_MONGO_URI: mongodb://127.0.0.1:27017/bag_custody_ci
   bag-client:

@@ -114,8 +114,16 @@ export async function recordDeliveryBagMovements(delivery, payload, user, previo
   // The original manual attempt remains independently available in its review.
   for (const receipt of acceptedReceipts) receipts.set(receipt.bagId,receipt);
   if (receipts.size || safeProof.bagAcquisitions) safeProof.bagAcquisitions = [...receipts.values()];
-  if (previousProof && !outgoing.length && !incoming.length) {
-    for (const field of ['verified','type','deliveryMethod','qrSkipped']) if (saved[field] !== undefined) safeProof[field] = saved[field];
+  const previouslyAccepted = new Set(collection ? labelList(saved.scannedBags,saved.returnedBags) : priorOutgoing);
+  const savedScans = new Set(saved.bagScanCodes || []);
+  const olderRejectedAttempt = exceptions.length > 0 && !accepted.deliver.length && !accepted.collect.length
+    && saved.verified === true && expected.length > 0 && expected.every(code =>
+      previouslyAccepted.has(code) && savedScans.has(code) && receipts.get(code)?.method === 'qr');
+  if (previousProof && ((!outgoing.length && !incoming.length) || olderRejectedAttempt)) {
+    for (const field of ['verified','type','deliveryMethod','qrSkipped']) {
+      if (saved[field] !== undefined || olderRejectedAttempt) safeProof[field] = saved[field];
+    }
+    if (olderRejectedAttempt) safeProof.notes = saved.notes;
   }
   delivery.proof = {...(delivery.proof?.toObject?.() || delivery.proof || {}),...safeProof,
     bagId:delivered[0],bagIds:delivered,bagScanCodes:labelList(saved.bagScanCodes,cameraCodes),
