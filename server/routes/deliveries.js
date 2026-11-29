@@ -1,8 +1,9 @@
 import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
-import { recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
+import { bagEventId, cleanBagProof, isBagCollection, previousCompletedBagProof, prepareStaffBagEdit, recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
+import { isStandardBagId, normalizeBagId } from '../services/bagInventoryAudit.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
-import { moveBag } from '../services/bagMovementStore.js';
+import { moveBag, recordBagException } from '../services/bagMovementStore.js';
 import deliveryOrderRouter from './deliveryOrder.js';
 import express from 'express';
 import { protectMatterImportIdentityInput } from '../middleware/matterImportIdentityInput.js';
@@ -894,8 +895,21 @@ router.get('/', async (req, res) => {
   }
 });
 
-function normalizeBagId(bagId) {
-  return typeof bagId === 'string' ? bagId.trim().toUpperCase() : '';
+function collectionNeedsReview(delivery, exceptions, res, payload, allowPhotoOnly = false) {
+  if (!isBagCollection(delivery, delivery.proof)) return false;
+  const proof = payload.proof || {};
+  const noBags = payload.noBagsAvailable === true || payload.noBagsAvailable === 'true'
+    || (proof.notes === 'No bags available - photo proof provided' && Boolean(proof.photoUrl));
+  if (!exceptions.length) {
+    if (noBags && !delivery.proof?.scannedBags?.length) {
+      delivery.collectionDetails ||= {};
+      delivery.collectionDetails.noBagsAvailable = true;
+      return false;
+    }
+    if (!noBags && (delivery.proof?.scannedBags?.length || allowPhotoOnly)) return false;
+  }
+  res.status(409).json({success:false,bagExceptions:exceptions,message:'Confirm the collected labels or report that no bags were available. The collection was not completed.'});
+  return true;
 }
 
 function resolveUserDisplayName(user) {
@@ -2202,7 +2216,11 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
       });
     }
 
-    const delivery = await updateReportingDelivery(Delivery, req.params.id, updateData);
+    const {update,exceptions:bagExceptions} = await prepareStaffBagEdit(updateData,originalDelivery,req.user);
+    if (isBagCollection(originalDelivery,updateData.proof) && bagExceptions.length) {
+      return res.status(409).json({success:false,bagExceptions,message:'Review the reported labels before completing this collection.'});
+    }
+    const delivery = await updateReportingDelivery(Delivery, req.params.id, update);
     if (!delivery) return res.status(404).json({ success: false, message: 'Delivery not found' });
     await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
 
@@ -2289,13 +2307,14 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
     res.json({
       success: true,
       message: 'Delivery updated successfully',
+      bagExceptions,
       data: { delivery }
     });
   } catch (error) {
     console.error('Update delivery error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Server error'
+      message: error.statusCode ? error.message : 'Server error'
     });
   }
 });
@@ -2304,7 +2323,7 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
 // @route   POST /api/deliveries/:id/start
 // @access  Private/Driver
 router.post('/:id/start', [
-  body('bagQRCode').notEmpty()
+  body('bagQRCode').optional().isString().isLength({max:160})
 ], async (req, res) => {
   try {
     const errors = validationResult(req);
@@ -2346,29 +2365,42 @@ router.post('/:id/start', [
       });
     }
 
-    // Find and assign bag
-    const bag = await findRegisteredBag(Bag.collection, normalizedBagId)
-      || await Bag.findOne({ qrCode: trimmedCode });
-    if (!bag) {
-      return res.status(404).json({
-        success: false,
-        message: 'Bag not found'
-      });
+    if (['delivered','completed','collected','failed'].includes(delivery.status)) {
+      return res.status(409).json({success:false,message:'A closed delivery cannot be started again.'});
     }
-
-    if (bag.lifecycleState !== 'packed') {
-      return res.status(400).json({
-        success: false,
-        message: 'Warehouse must verify, clean and prepare this bag for your acceptance.'
-      });
+    const bagExceptions = [];
+    let acceptedBag;
+    if (normalizedBagId) {
+      const command = {action:'accept',deliveryId,expectedVersion:req.body.expectedVersion,
+        eventId:bagEventId(`pickup:${deliveryId}:`,normalizeBagId(normalizedBagId)),note:'Driver accepted the prepared handover during pickup.'};
+      try {
+        // Preserve the old custom QR lookup for tags that have a separate QR payload.
+        let bag = await findRegisteredBag(Bag.collection, normalizedBagId);
+        // A printed BAG label must identify its own record, never another bag's custom QR.
+        if (!bag && !/^BAG[-_]/i.test(trimmedCode)) {
+          const matches = await Bag.find({qrCode:trimmedCode}).limit(2).lean();
+          if (matches.length > 1) throw Object.assign(new Error('This QR payload matches multiple bags.'),{reviewableBagFault:true});
+          if (matches.length && isStandardBagId(matches[0].bagId)) bag = matches[0];
+        }
+        if (delivery.status === 'picked_up') {
+          if (!bag || normalizeBagId(bag.bagId) !== normalizeBagId(delivery.bagAssignment?.bagId)) {
+            bagExceptions.push(await recordBagException(normalizedBagId,command,req.user,'This pickup was already recorded. Review the reported bag before changing custody.'));
+          }
+        } else if (bag?.lifecycleState === 'packed' && String(bag.pendingHandover?.driver) !== requesterId) {
+          bagExceptions.push(await recordBagException(bag.bagId,command,req.user,'This bag is prepared for a different driver.'));
+        } else {
+          const result = await moveBag(bag?.bagId || normalizedBagId, command, req.user);
+          acceptedBag = result.bag.bagId;
+          delivery.bagAssignment = {bagId:acceptedBag,assignedAt:new Date(),assignedBy:req.user._id,status:'assigned'};
+        }
+      } catch (error) {
+        if (error.bagException) bagExceptions.push(error.bagException);
+        else if (error.reviewableBagFault) bagExceptions.push(await recordBagException(normalizedBagId,command,req.user,error.message));
+        else throw error;
+      }
     }
-
-    // Assign bag to delivery
-    await moveBag(bag.bagId,{action:'accept',eventId:`accept:${bag._id}:${bag.custodyVersion||0}`,note:'Driver accepted physical handover'},req.user);
-    delivery.bagAssignment = {bagId:bag.bagId,assignedAt:new Date(),assignedBy:req.user._id,status:'assigned'};
-
-    // Update delivery status
-    await delivery.updateStatus('picked_up', 'Package picked up and bag assigned', location);
+    if (delivery.status === 'picked_up') return res.json({success:true,message:'Pickup already recorded.',bagExceptions,data:{delivery}});
+    await delivery.updateStatus('picked_up', acceptedBag ? 'Package picked up and bag accepted' : 'Package picked up', location);
 
     // Update driver status
     await User.findByIdAndUpdate(req.user._id, {
@@ -2390,6 +2422,7 @@ router.post('/:id/start', [
     res.json({
       success: true,
       message: 'Delivery started successfully',
+      bagExceptions,
       data: { delivery }
     });
   } catch (error) {
@@ -2433,11 +2466,19 @@ router.post('/:id/collect', upload.single('proofImage'), handleUploadError, auth
       }
     }
 
+    const rawProof = typeof req.body.proof === 'string' ? JSON.parse(req.body.proof) : req.body.proof;
+    const proof = cleanBagProof(rawProof || {}, delivery._id);
+    if (req.user.role === 'driver' && getDeliveryDriverId(delivery) !== getUserId(req.user)) {
+      return res.status(403).json({success:false,message:'This collection is not assigned to you.'});
+    }
+    const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,proof,status:'collected'},req.user);
+    if (collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof},Boolean(photoUrl))) return;
+
     delivery.status = 'collected';
     if (!delivery.collectionDetails) delivery.collectionDetails = {};
     delivery.collectionDetails.collectedAt = new Date();
     if (photoUrl) delivery.collectionDetails.collectedPhotoUrl = photoUrl;
-    delivery.collectionDetails.noBagsAvailable = req.body.noBagsAvailable === 'true' || req.body.noBagsAvailable === true;
+    delivery.collectionDetails.noBagsAvailable = delivery.collectionDetails.noBagsAvailable === true || req.body.noBagsAvailable === 'true' || req.body.noBagsAvailable === true;
 
     delivery.timeline.push({
       status: 'collected',
@@ -2494,14 +2535,13 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       });
     }
 
+    const previousBagProof = previousCompletedBagProof(delivery);
     authorizedDeliveryId=delivery._id;
     // Handle proof images (multipart file uploads — legacy web flow)
     const proofImages = req.files ? req.files.map(file => file.filename) : [];
 
     // Merge proof from request body (React Native sends CDN URLs here)
-    const bodyProof = req.body.proof
-      ? (typeof req.body.proof === 'string' ? JSON.parse(req.body.proof) : req.body.proof)
-      : {};
+    const bodyProof = cleanBagProof(typeof req.body.proof === 'string' ? JSON.parse(req.body.proof) : req.body.proof || {}, deliveryId);
 
     if (!cameraRequestMatches(bodyProof, deliveryId, requesterId, [req.body.photoUrl, ...proofImages])) {
       return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
@@ -2535,7 +2575,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
     });
 
-    await recordDeliveryBagMovements(delivery,{status:'delivered',proof:delivery.proof,bagId:req.body.bagId||bodyProof.bagId||delivery.bagAssignment?.bagId||delivery.bag?.bagId},req.user);
+    const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,status:'delivered',proof:delivery.proof},req.user,previousBagProof);
+    if (collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof:bodyProof})) return;
 
     // Complete delivery
     delivery.completionFailure=undefined;
@@ -2571,6 +2612,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     res.json({
       success: true,
       message: 'Delivery completed successfully',
+      bagExceptions,
       data: { delivery }
     });
   } catch (error) {
@@ -2589,7 +2631,15 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
   }
 });
 
-router.post('/return-bag',async(req,res)=>{try{const result=await legacyBagReturn(req.body.bagId||req.body.bagQRCode,req.body,req.user);res.json({success:true,data:result.bag,message:'Collection recorded; warehouse receipt is separate.'});}catch(e){res.status(e.statusCode||400).json({success:false,message:e.message});}});
+router.post('/return-bag',async(req,res)=>{
+  try {
+    const result = await legacyBagReturn(req.body.bagId || req.body.bagQRCode,req.body,req.user);
+    res.json({success:true,data:result.bag,message:'Collection recorded; warehouse receipt is separate.'});
+  } catch (error) {
+    if (error.bagException) return res.status(409).json({success:false,bagExceptions:[error.bagException],message:error.message});
+    res.status(error.statusCode || 500).json({success:false,message:error.statusCode ? error.message : 'Unable to record bag return.'});
+  }
+});
 
 
 // @desc    Get driver's today deliveries
@@ -2673,7 +2723,7 @@ router.patch('/:id/acknowledge-change', async (req, res) => {
 
 router.patch('/:id/bag-assignment', async (req, res) => {
   try {
-    const { bagId, proof } = req.body;
+    const proof = cleanBagProof(req.body.proof, req.params.id);
     
     const delivery = await Delivery.findById(req.params.id).select('+fleetProofReceipt');
     
@@ -2694,6 +2744,7 @@ router.patch('/:id/bag-assignment', async (req, res) => {
       return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
+    const previousBagProof = previousCompletedBagProof(delivery);
     // Update delivery status and bag assignment
     delivery.status = 'delivered';
     delivery.deliveredTime = new Date();
@@ -2713,8 +2764,6 @@ router.patch('/:id/bag-assignment', async (req, res) => {
 
     // Add bag assignment and proof
     delivery.completionFailure=undefined;
-    await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user);
-
     if (proof) {
       const previousPhoto = primaryProofPhoto(delivery.proof);
       const previousReceipt = delivery.fleetProofReceipt?.toObject();
@@ -2723,16 +2772,17 @@ router.patch('/:id/bag-assignment', async (req, res) => {
         handsetLocation: normalizeLocationPayload(proof.location) });
     }
 
-    // Add to timeline
+    const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,proof,status:delivery.status},req.user,previousBagProof);
+    if (collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof})) return;
     delivery.timeline.push({
       status: 'delivered',
       timestamp: new Date(),
-      notes: bagId ? `Delivery completed with bag ${bagId}` : 'Delivery completed'
+      notes: 'Delivery completed'
     });
 
     await saveReportingDelivery(delivery);
     
-    res.json(delivery);
+    res.json({...delivery.toObject(),bagExceptions});
   } catch (error) {
     console.error('Error updating delivery with bag assignment:', error);
     try{await recordCompletionFailure(req.params.id,req.user?._id,req.body,error);}
@@ -2747,7 +2797,8 @@ router.patch('/:id/bag-assignment', async (req, res) => {
 // Update delivery status (for driver)
 router.patch('/:id/status', async (req, res) => {
   try {
-    const { status, proof, bagId } = req.body;
+    const { status } = req.body;
+    const proof = cleanBagProof(req.body.proof, req.params.id);
     
     const delivery = await Delivery.findById(req.params.id).select('+fleetProofReceipt');
     
@@ -2768,6 +2819,7 @@ router.patch('/:id/status', async (req, res) => {
       return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
+    const previousBagProof = previousCompletedBagProof(delivery);
     // Update delivery status
     delivery.status = status;
 
@@ -2848,13 +2900,14 @@ router.patch('/:id/status', async (req, res) => {
 
     // Add bag assignment if provided
     delivery.completionFailure=undefined;
-    await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user);
+    const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,proof,status:delivery.status},req.user,previousBagProof);
+    if (['delivered','completed','collected'].includes(status) && collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof})) return;
 
     // Add to timeline
     delivery.timeline.push({
       status: status,
       timestamp: new Date(),
-      notes: bagId ? `Delivery completed with bag ${bagId}` : `Status updated to ${status}`
+      notes: `Status updated to ${status}`
     });
 
     await saveReportingDelivery(delivery);
@@ -2875,6 +2928,7 @@ router.patch('/:id/status', async (req, res) => {
     res.json({
       success: true,
       message: 'Delivery status updated successfully',
+      bagExceptions,
       delivery: delivery.toObject()
     });
   } catch (error) {
@@ -3074,9 +3128,9 @@ router.patch('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']
     });
   } catch (error) {
     console.error('Update delivery error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Server error',
+      message: error.statusCode ? error.message : 'Server error',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }

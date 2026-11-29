@@ -119,7 +119,8 @@ export const updateDeliveryStatus = createAsyncThunk(
       console.log('Update delivery response:', response.data);
       
       // Return the updated delivery data
-      return requireDeliveryConfirmation(response.data, deliveryId, status);
+      const delivery=requireDeliveryConfirmation(response.data, deliveryId, status);
+      return response.data.bagExceptions?.length ? {...delivery,bagExceptions:response.data.bagExceptions} : delivery;
     } catch (error) {
       console.error('Error updating delivery status:', error);
       return rejectWithValue(error.response?.data || { message: error.message || 'Failed to update delivery status' });

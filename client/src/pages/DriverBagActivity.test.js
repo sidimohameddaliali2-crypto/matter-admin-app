@@ -86,7 +86,7 @@ test('driver camera capture and retake record only image counts and retain an un
   expect(changes()).toContainEqual(expect.objectContaining({ field: 'Delivery image count', before: 0, after: 1 }));
   await click('Retake');
   expect(changes()).toContainEqual(expect.objectContaining({ field: 'Delivery image count', before: 1, after: 0 }));
-  await click('Capture'); await click('Continue to Next Step'); await click('Scan Other Bags to Return');
+  await click('Capture'); await click('Continue to Next Step'); await click('Scan Bags to Return');
   expect(changes()).toContainEqual(expect.objectContaining({ field: 'Return bags decision', before: 'Not answered', after: 'Returning bags' }));
   expect(JSON.stringify(changes())).not.toContain('PRIVATE_IMAGE');
   expect(api.post).not.toHaveBeenCalled();

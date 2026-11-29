@@ -106,3 +106,20 @@ test('a queued shutter with a missing original cannot borrow another draft photo
  expect(api.patch).not.toHaveBeenCalled();
  expect(storage.markQueueItemSynced).not.toHaveBeenCalled();
 });
+
+test('offline pickup preserves acquisition and a recorded review ends the retry',async()=>{
+  const acquisition={bagId:'BAG-0001',method:'manual'};
+  storage.getPendingSyncQueue.mockResolvedValue([{id:12,kind:'bag_collection',bagIds:['BAG-0001'],eventId:'stable',bagAcquisitions:[acquisition]}]);
+  api.post.mockRejectedValue({response:{status:409,data:{bagExceptions:[{bagId:'BAG-0001',subjectKey:'case'}]}}});
+  const result=await syncOfflineData();
+  expect(result.reviewCount).toBe(1);
+  expect(api.post).toHaveBeenCalledWith('/bag-operations/movements',expect.objectContaining({acquisition}));
+  expect(storage.markQueueItemSynced).toHaveBeenCalledWith(12);
+});
+
+test('a reviewed collection-only job stops retrying after the server records the report',async()=>{
+  storage.getPendingSyncQueue.mockResolvedValue([{id:15,deliveryId:'d15',status:'completed',proof:{type:'bag_collection',scannedBags:['BAG-0001']}}]);
+  api.patch.mockRejectedValue({response:{status:409,data:{bagExceptions:[{subjectKey:'case'}]}}});
+  expect((await syncOfflineData()).reviewCount).toBe(1);
+  expect(storage.markQueueItemSynced).toHaveBeenCalledWith(15);
+});

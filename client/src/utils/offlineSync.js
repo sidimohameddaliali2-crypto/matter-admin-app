@@ -77,12 +77,21 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
     console.log('📤 Processing delivery update:', queueItem.deliveryId);
 
     if(queueItem.kind==='bag_collection'){
+      const exceptions=[];
       await updateQueueItemSyncStatus(queueItem.id,'syncing');
       for(const bagId of queueItem.bagIds||[]){
-        await api.post('/bag-operations/movements',{bagId,action:'collect',eventId:queueItem.eventId+':'+bagId,occurredAt:queueItem.timestamp,note:'Physical customer pickup; pending warehouse receipt.'});
+        const acquisition = queueItem.bagAcquisitions?.find(record=>record.bagId===bagId);
+        try {
+          await api.post('/bag-operations/movements',{bagId,action:'collect',eventId:queueItem.eventId+':'+bagId,
+            occurredAt:queueItem.timestamp,acquisition,note:'Customer pickup reported; warehouse receipt pending.'});
+        } catch(error) {
+          const cases=error.response?.data?.bagExceptions;
+          if(error.response?.status!==409 || !Array.isArray(cases) || !cases.length) throw error;
+          exceptions.push(...cases);
+        }
       }
       await updateQueueItemSyncStatus(queueItem.id,'synced');
-      return;
+      return exceptions;
     }
     // Mark as syncing
     await updateQueueItemSyncStatus(queueItem.id, 'syncing');
@@ -127,13 +136,19 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
 
     // Mark as synced
     await updateQueueItemSyncStatus(queueItem.id, 'synced');
-    console.log('✅ Delivery update processed successfully');
+    return deliveryResponse.data.bagExceptions || [];
   } catch (error) {
     console.error('❌ Failed to process delivery update:', {
       deliveryId: queueItem.deliveryId,
       error: error.response?.data || error.message,
       fullError: error
     });
+    const cases = error.response?.data?.bagExceptions;
+    if(queueItem.proof?.type==='bag_collection' && error.response?.status===409 && Array.isArray(cases) && cases.length){
+      // The report reached staff review. The collection job is still open on the server.
+      await updateQueueItemSyncStatus(queueItem.id,'synced');
+      return cases;
+    }
     // Mark as failed with error message
     await updateQueueItemSyncStatus(queueItem.id, 'failed', error.message);
     throw error;
@@ -158,6 +173,7 @@ export const syncOfflineData = async () => {
   isSyncing = true;
   let successCount = 0;
   let failedCount = 0;
+  let reviewCount = 0;
 
   try {
     notifyListeners({ syncing: true, progress: 0 });
@@ -224,7 +240,8 @@ export const syncOfflineData = async () => {
         }
 
         // Process the delivery update
-        await processDeliveryUpdate(queueItem, uploadedPhotoUrl);
+        const exceptions = await processDeliveryUpdate(queueItem, uploadedPhotoUrl);
+        reviewCount += exceptions.length;
         await markQueueItemSynced(queueItem.id);
         if (uploadedPhotoId != null) await markPhotoSynced(uploadedPhotoId);
         successCount++;
@@ -271,15 +288,16 @@ export const syncOfflineData = async () => {
       progress: 100, 
       successCount, 
       failedCount,
+      reviewCount,
       completed: true 
     });
 
-    return { success: successCount, failed: failedCount };
+    return { success: successCount, failed: failedCount, reviewCount };
 
   } catch (error) {
     console.error('❌ Sync failed:', error);
     notifyListeners({ syncing: false, error: error.message });
-    return { success: successCount, failed: failedCount };
+    return { success: successCount, failed: failedCount, reviewCount };
   } finally {
     isSyncing = false;
   }
