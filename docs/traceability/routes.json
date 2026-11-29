@@ -151,7 +151,7 @@
     "server/routes/events.js": "2cf1b2fadd6b12b8d9927c3edfcff7c19ae0481d012b817fa35a4242079108cf",
     "server/routes/externalDeliveryApi.js": "46f9a078ea23e8a42e9259a75d4b4016e983eb8730ae45212f63d54a930fcab0",
     "server/routes/externalDriverLocationApi.js": "4e0e3a740bbfbd56aee46fea293a20601a8bc0ce05d4d1f1c8595ce4d02d5f28",
-    "server/routes/externalReportingApi.js": "745095d49bce5626886cbf71ee510c7e26a0f7bca6ad99ed0f18ac00193516b2",
+    "server/routes/externalReportingApi.js": "885821e0df6dab3ab22cdfe8ddd663ff2eb786ac79e32a6536cbcdbfb2cfefad",
     "server/routes/handoffs.js": "93d78d2adf199e0681f35f0620b1674d2c09a458612282043a0e112eaf085927",
     "server/routes/incidents.js": "23a9d4cd19c8ca5290471a02ba4e5d80d49ca6c504554a25819aab76ca458ddf",
     "server/routes/index.js": "b958488aa38e5b94ca235ad490446fba34b63cdb9d15cfc31c020950e08331d5",
@@ -12151,7 +12151,7 @@
     {
       "id": "d4ab8afcf8dd8875",
       "method": "GET",
-      "source": "server/routes/externalReportingApi.js:158",
+      "source": "server/routes/externalReportingApi.js:159",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12174,7 +12174,7 @@
     {
       "id": "14512468a814e23a",
       "method": "GET",
-      "source": "server/routes/externalReportingApi.js:172",
+      "source": "server/routes/externalReportingApi.js:173",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12200,7 +12200,7 @@
     {
       "id": "d530d2215b5fecb5",
       "method": "GET",
-      "source": "server/routes/externalReportingApi.js:188",
+      "source": "server/routes/externalReportingApi.js:189",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12218,7 +12218,7 @@
     {
       "id": "e7e38512dab62a1e",
       "method": "GET",
-      "source": "server/routes/externalReportingApi.js:201",
+      "source": "server/routes/externalReportingApi.js:202",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12242,7 +12242,7 @@
     {
       "id": "a21c7979fcb6b128",
       "method": "GET",
-      "source": "server/routes/externalReportingApi.js:215",
+      "source": "server/routes/externalReportingApi.js:216",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12268,7 +12268,7 @@
     {
       "id": "da616ff6e9c84fb4",
       "method": "GET",
-      "source": "server/routes/externalReportingApi.js:252",
+      "source": "server/routes/externalReportingApi.js:253",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12293,6 +12293,27 @@
         "serializeHistoryPoint"
       ],
       "path": "/api/external/reporting/gps-batches/:id",
+      "middlewareDeclarations": []
+    },
+    {
+      "id": "423b2e50120b66c2",
+      "method": "GET",
+      "source": "server/routes/externalReportingApi.js:285",
+      "description": null,
+      "handlerGuards": [],
+      "declaredStatuses": [
+        503
+      ],
+      "responseKeys": [
+        "data",
+        "message",
+        "success"
+      ],
+      "requestKeys": [],
+      "referencedCalls": [
+        "readRetainedVehiclePlayback"
+      ],
+      "path": "/api/external/reporting/vehicle-playback",
       "middlewareDeclarations": []
     },
     {

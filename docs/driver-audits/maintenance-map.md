@@ -8,6 +8,14 @@ Use [historical source receipt retention](historical-source-lineage.md) when an 
 
 **Supabase handoff acceptance remains pending.** Verify the actual processes, serving pointer and live journey before claiming activation. MongoDB import, native authority and native archive instructions below describe parked compatibility code; they are not steps in the selected handoff. Keep production receipts and private evidence outside this public repository.
 
+## Retained Truckoom vehicle playback
+
+The Reports worker can read saved vehicle history through `GET /api/external/reporting/vehicle-playback`. Its reporting identity uses the same verification and capture admission as the other protected reporting reads. Supply a Dubai `date` and exact `vehicleNo`, or `inventory=1` to discover vehicles retained for that day. Data comes from immutable history receipts and the original per-vehicle cache. The existing sampled `/api/external/drivers/locations/history` endpoint remains independent.
+
+Use `asOf` with the accepted report cutoff, then follow each opaque `nextCursor` until it is null, including empty pages. The default page size is 500 and the maximum is 1,000. Inventory counts are incremental across pages. A fix keeps the provider clock, observation clock and source ID. Each response identifies the original receipt or cache projection digest. An identical payload references its first origin in the same request scope. The legacy cache can lack an observation clock. Only observations earned by the supplied cutoff are returned on historical reads. A changing cache during paging returns 409 and requires a fresh read.
+
+The worker can retain quality observations separately. Vehicle GPS by itself identifies the vehicle. Dated rider assignment, picture binding and delivery grading remain downstream decisions. The Mongo fixture in `server/services/retainedVehiclePlayback.test.js` checks receipt cutoffs, multiple revisions, cache-only inventory and native BSON reads in the existing reporting-source gate.
+
 ## Components and source ownership
 
 The data path is `operational delivery/GPS inputs → source capture and assessment → Supabase evidence → delivery-scoped publication → staff report and saved reviews`. Staff reads retain the last verified report while capture or publication is pending. Source requests read operational APIs. Report grades and reviews describe recorded evidence and preserve the original delivery status.
