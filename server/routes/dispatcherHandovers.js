@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import Bag from '../models/Bag.js';
 import User, { effectivePermissions } from '../models/User.js';
 import { protect, authorize } from '../middleware/auth.js';
-import { moveBag } from '../services/bagMovementStore.js';
+import { bagEventId, moveBag, recordBagException } from '../services/bagMovementStore.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
 import { normalizeBagId } from '../services/bagInventoryAudit.js';
 import { buildDispatcherHandovers, validateDispatcherHandover } from '../services/dispatcherHandoverService.js';
@@ -99,18 +99,20 @@ router.post('/', async (req, res) => {
       if (seen.has(code)) continue;
       seen.add(code);
       try {
-        const bag = await findRegisteredBag(Bag.collection, code);
-        if (!bag) throw Object.assign(new Error('This bag is not registered.'), {
-          statusCode: 404
-        });
-        const eventId = `handover:${requestId.toLowerCase()}:${req.user._id}:${driverId}:${bag._id}`;
-        const result = await moveBag(bag.bagId, {
-          action: 'pack',
-          eventId,
-          driverId,
-          note: note.trim() || 'Physical dispatcher handover prepared',
-          expectedVersion: item.expectedVersion
-        }, req.user);
+        const command = {action:'pack',eventId:bagEventId(`handover:${requestId.toLowerCase()}:${req.user._id}:${driverId}:`,code),
+          driverId,note:note.trim() || 'Physical dispatcher handover prepared',expectedVersion:item.expectedVersion};
+        // Earlier versions use the record ID in known-tag receipt IDs. Preserve
+        // those IDs for retry and let the service handle unknown/ambiguous tags.
+        let bag;
+        try { bag = await findRegisteredBag(Bag.collection,code); }
+        catch (error) {
+          if (!error.reviewableBagFault) throw error;
+          error.bagException = await recordBagException(code,command,req.user,error.message);
+          throw error;
+        }
+        if (bag) command.eventId = `handover:${requestId.toLowerCase()}:${req.user._id}:${driverId}:${bag._id}`;
+        const eventId = command.eventId;
+        const result = await moveBag(code,command,req.user);
         successes.push({
           bagId: result.bag.bagId,
           eventId,
@@ -120,9 +122,11 @@ router.post('/', async (req, res) => {
           bagId: result.bag.bagId
         });
       } catch (e) {
+        if (!e.statusCode) throw e;
         failures.push({
           bagId: code,
-          message: e.message || 'Bag could not be prepared.'
+          message: e.message || 'Bag could not be prepared.',
+          ...(e.bagException && {bagException:e.bagException})
         });
       }
     }

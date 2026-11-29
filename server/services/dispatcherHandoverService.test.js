@@ -134,20 +134,13 @@ test('history counts only exact nominated-driver acceptance, preserving individu
 test('later physical scans never fabricate driver acceptance', () => {
   const p = pack(),
     packed = apply(bag, p);
-  const physical = planBagMovement(packed, {
-    action: 'deliver',
-    physicalScan: true,
-    eventId: 'deliver',
-    deliveryId: 'delivery',
-    customerId: 'customer'
-  }, driver);
-  const r = buildDispatcherHandovers([{
-    bagId: bag.bagId,
-    event: p.event
-  }, {
-    bagId: bag.bagId,
-    event: physical.event
-  }])[0];
+  assert.throws(() => planBagMovement(packed, {
+    action: 'deliver', acquisition:'qr', scannedAt:new Date(), eventId:'deliver',
+    deliveryId:'delivery', customerId:'customer'
+  }, driver), /packed/);
+  // Existing historical overrides remain visible as exceptions on their original manifest.
+  const historicalOverride = {eventType:'deliver', before:{pendingHandover:packed.pendingHandover},timestamp:new Date()};
+  const r = buildDispatcherHandovers([{bagId:bag.bagId,event:p.event},{bagId:bag.bagId,event:historicalOverride}])[0];
   assert.equal(r.acceptedCount, 0);
   assert.equal(r.bags[0].status, 'exception');
 });

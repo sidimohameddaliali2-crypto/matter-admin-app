@@ -5,6 +5,7 @@ import BagOperations from './BagOperations';
 import { recordActivityChange } from '../utils/activityCapture';
 import api from '../utils/api';
 
+jest.mock('../contexts/SocketContext', () => ({useSocket: () => ({socket: null})}));
 jest.mock('../utils/activityCapture', () => ({ recordActivityChange: jest.fn() }));
 jest.mock('../utils/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
 let mockState;
@@ -86,7 +87,7 @@ test('driver camera capture and retake record only image counts and retain an un
   expect(changes()).toContainEqual(expect.objectContaining({ field: 'Delivery image count', before: 0, after: 1 }));
   await click('Retake');
   expect(changes()).toContainEqual(expect.objectContaining({ field: 'Delivery image count', before: 1, after: 0 }));
-  await click('Capture'); await click('Continue to Next Step'); await click('Scan Other Bags to Return');
+  await click('Capture'); await click('Continue to Next Step'); await click('Scan Bags to Return');
   expect(changes()).toContainEqual(expect.objectContaining({ field: 'Return bags decision', before: 'Not answered', after: 'Returning bags' }));
   expect(JSON.stringify(changes())).not.toContain('PRIVATE_IMAGE');
   expect(api.post).not.toHaveBeenCalled();
@@ -96,7 +97,8 @@ test('unrecognized scanner content is withheld from unsaved driver observations'
   mockState.driverMobile.currentDelivery = null;
   await render(<DriverMobile/>); await click('Return Bags');
   act(() => mockScan([{ rawValue: 'secret=sk-private-credential-fixture' }]));
-  expect(changes()).toContainEqual(expect.objectContaining({ field: 'Returning bag tags', before: [], after: ['Unrecognized bag tag'] }));
+  expect(changes().filter(change=>change.field==='Returning bag tags')).toEqual([]);
+  expect(host.textContent).toContain('Scan the full printed bag label');
   expect(JSON.stringify(changes())).not.toContain('sk-private');
 });
 

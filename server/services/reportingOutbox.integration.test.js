@@ -80,7 +80,7 @@ test('completion proof, daily imports and GPS batch commits share a durable repl
   assert.equal(page.hasMore, false);
 });
 
-test('a rapid second bag use republishes both source versions; amendment save includes its reporting version', {skip: !uri, timeout:45_000}, async t => {
+test('verified reuse after collection and handover republishes both source versions; amendment save includes its reporting version', {skip: !uri, timeout:45_000}, async t => {
   assert.equal(uri,'mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true');
   const { default:DeliveryChange } = await import('../models/DeliveryChange.js');
   const { recordDeliveryBagMovements } = await import('./deliveryBagMovements.js');
@@ -95,9 +95,13 @@ test('a rapid second bag use republishes both source versions; amendment save in
   t.after(()=>{ if (previous === undefined) delete process.env.MATTER_REPORTING_CAPTURE_ENABLED; else process.env.MATTER_REPORTING_CAPTURE_ENABLED = previous; });
   const actor = {_id:new mongoose.Types.ObjectId(),role:'driver'};
   const {default:User} = await import('../models/User.js');
-  await User.collection.insertOne({_id:actor._id,role:'driver',profile:{firstName:'Fixture'}});
+  await User.collection.insertOne({_id:actor._id,role:'driver',isActive:true,profile:{firstName:'Fixture'}});
   const now = new Date();
+  const {default:Bag} = await import('../models/Bag.js');
+  const prepareFixture = bagId => Bag.collection.insertOne({bagId,quantity:1,status:'assigned',location:'driver',
+    lifecycleState:'outbound',assignedTo:{driver:actor._id},history:[]});
   const bagId = 'BAG-' + Date.now();
+  await prepareFixture(bagId);
   const source = async customerId => Delivery.create({type:'Delivery',customerId,customerName:'Fixture',driver:actor._id,
     scheduledTime:now,status:'delivered',proof:{bagIds:[bagId]}});
   const first = await source('fixture-first'), second = await source('fixture-second');
@@ -105,13 +109,21 @@ test('a rapid second bag use republishes both source versions; amendment save in
     bagAcquisitions:[{orderId:String(order._id),bagId,method:'qr',scannedAt:now}]}},actor);
   const before = await readReportingWatermark();
   await movement(first);
+  const warehouse = {_id:new mongoose.Types.ObjectId(),role:'store_keeper'};
+  const transition = (action,user,params={}) => moveBag(bagId,{action,eventId:action + ':' + bagId,note:'Fixture handover',...params},user);
+  await transition('collect',actor,{deliveryId:String(first._id),acquisition:'qr',scannedAt:new Date()});
+  await transition('receive',warehouse);
+  await transition('release',warehouse,{inspected:true});
+  await transition('pack',warehouse,{driverId:String(actor._id)});
+  await transition('accept',actor);
   await movement(second);
   const captured = await readReportingDeliverySnapshot(first._id);
   assert.ok(captured.reportingVersion > before+1);
   assert.equal(captured.arrivalEvidence.bags.events[0].physicalScan,true);
   assert.equal(captured.arrivalEvidence.bags.peerEvents[0].orderId,String(second._id));
   const independentBag = bagId.replace('BAG-', 'BAG-A');
-  const command = { action: 'deliver', deliveryId: String(second._id), customerId: second.customerId,
+  await prepareFixture(independentBag);
+  const command = { action: 'deliver', acquisition:'qr', scannedAt:new Date(), deliveryId: String(second._id), customerId: second.customerId,
     eventId: 'delivery:' + second._id + ':deliver:' + independentBag, physicalScan: true, occurredAt: now };
   const deliveredBag = await moveBag(independentBag, command, actor);
   assert.equal(deliveredBag.duplicate, false);

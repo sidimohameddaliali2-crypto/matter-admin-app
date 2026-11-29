@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { acquisitionForProof, affectedBagDeliveries, amendmentEvidence, bagEvidence } from './arrivalSourceEvidence.js';
-import { executeBagMovement } from './bagLifecycleService.js';
+import { bagCommandFingerprint, executeBagMovement } from './bagLifecycleService.js';
 
 const order = '1'.repeat(24);
 const peer = '2'.repeat(24);
@@ -45,9 +45,9 @@ test('same tag with rapid occurrence, decode or receipt on another order invalid
 test('an old saved movement cannot acquire QR metadata on a retry',async()=>{
   const command = {action:'deliver',deliveryId:order,eventId:'delivery:'+order+':deliver:'+bagId,customerId:'C1',physicalScan:true};
   const actor={_id:driver,role:'driver'};
-  let saved;
-  const store={find:async()=>saved,create:async(bag,plan)=>(saved={...bag,...plan.set,history:[plan.event]})};
-  await executeBagMovement(store,bagId,command,actor);
+  const saved={bagId,history:[{eventId:command.eventId,fingerprint:bagCommandFingerprint(command,actor),physicalScan:true}]};
+  const store={find:async()=>saved,commit:async()=>assert.fail('historical evidence is immutable')};
+  assert.equal((await executeBagMovement(store,bagId,command,actor)).duplicate,true);
   await executeBagMovement(store,bagId,{...command,acquisition:'qr',scannedAt:instant(-1)},actor);
   assert.equal(saved.history.length,1);
   assert.equal(saved.history[0].acquisition,undefined);

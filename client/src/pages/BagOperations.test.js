@@ -144,11 +144,12 @@ test('handheld scan opens a bag without typing into a form',async()=>{
 
 test('warehouse registration accepts an unused scanned tag only after confirmation',async()=>{
   await warehouse();await click('Stock');await click('Add bag');noTyping();
-  expect(button('Register physical bag').disabled).toBe(true);await click('Start camera');
-  await cameraScan('BAG_00001');expect(button('Register physical bag').disabled).toBe(true);
-  await cameraScan('BAG_00002');expect(api.post).not.toHaveBeenCalled();expect(button('Register physical bag').disabled).toBe(false);
-  await cameraScan('invalid');expect(button('Register physical bag').disabled).toBe(true);
-  await cameraScan('BAG_00003');await click('Register physical bag');
+  expect(button('Register bag label').disabled).toBe(true);await click('Start camera');
+  await cameraScan('BAG_00001');expect(button('Register bag label').disabled).toBe(true);
+  await cameraScan('BAG_00002');expect(api.post).not.toHaveBeenCalled();expect(button('Register bag label').disabled).toBe(false);
+  await cameraScan('BAG_0000');expect(button('Register bag label').disabled).toBe(true);
+  await cameraScan('invalid');expect(button('Register bag label').disabled).toBe(true);
+  await cameraScan('BAG_00003');await click('Register bag label');
   expect(api.post).toHaveBeenCalledWith('/bag-operations/register',{bagId:'BAG-00003'});
 });
 
@@ -215,4 +216,15 @@ test('warehouse can remove an accidental count scan, preserve other tags, and re
   await act(async()=>container.querySelector('input[type="checkbox"]').click());await click('Submit count for review');
   expect(api.post).toHaveBeenCalledWith('/bag-operations/stock-counts',expect.objectContaining({scannedCodes:['BAG-00001','BAG-00002']}));
   expect(container.querySelector('.wk-scantags button')).toBeNull();
+});
+
+test('an unknown label can be reviewed without an inventory record',async()=>{
+  const row={subjectKey:'movement:'+'a'.repeat(64),bagId:'BAG-0777',status:'awaiting_evidence',version:2,createdAt:'2026-11-25',
+    attempt:{action:'deliver',reason:'Unknown label',deliveryId:'d1'}};
+  data.movementExceptions=[row];await click('Refresh');await click('Audit reviews');
+  expect(container.textContent).toContain('BAG-0777');await click('Awaiting evidence');
+  await fill(container.querySelector('textarea'),'Reconcile the tag against the warehouse count.');
+  await click('Save review');
+  expect(api.put).toHaveBeenCalledWith('/bag-operations/reviews',expect.objectContaining({subjectKey:row.subjectKey,version:2}));
+  expect(api.post).not.toHaveBeenCalled();
 });

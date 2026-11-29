@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import test from 'node:test';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import mongoose from 'mongoose';
+import Bag from '../models/Bag.js';
+import Delivery from '../models/Delivery.js';
+import User from '../models/User.js';
+import BagReviewCase from '../models/BagReviewCase.js';
+import bagOperations from './bagOperations.js';
+import deliveries from './deliveries.js';
+
+const uri = process.env.BAG_TEST_MONGO_URI;
+test('registered labels, physical handover, delivery exceptions and review survive database readback',
+  {skip:!uri,timeout:60000}, async t => {
+    assert.equal(uri,'mongodb://127.0.0.1:27017/bag_custody_ci');
+    const secret = 'synthetic-bag-test-signing-key';
+    process.env.JWT_SECRET = secret;
+    const previousGeocoderSetting = process.env.REVERSE_GEOCODE_DISABLED;
+    process.env.REVERSE_GEOCODE_DISABLED = '1';
+    t.after(()=>{
+      if (previousGeocoderSetting === undefined) delete process.env.REVERSE_GEOCODE_DISABLED;
+      else process.env.REVERSE_GEOCODE_DISABLED = previousGeocoderSetting;
+    });
+    await mongoose.connect(uri,{serverSelectionTimeoutMS:5000});
+    t.after(()=>mongoose.disconnect());
+    const app = express();
+    app.use(express.json());
+    app.use('/bag-operations',bagOperations);
+    app.use('/deliveries',deliveries);
+    const server=app.listen(0,'127.0.0.1');
+    await once(server,'listening');
+    t.after(()=>new Promise(resolve=>server.close(resolve)));
+    const url='http://127.0.0.1:'+server.address().port;
+    const person=async role=>{
+      const _id=new mongoose.Types.ObjectId();
+      await User.collection.insertOne({_id,role,isActive:true,email:_id+'@example.invalid',profile:{firstName:role}});
+      return _id;
+    };
+    const driver=await person('driver'), warehouse=await person('super_admin');
+    const request=async(actor,method,path,body)=>{
+      const res=await fetch(url+path,{method,headers:{'content-type':'application/json',authorization:'Bearer '+jwt.sign({id:actor},secret)},body:JSON.stringify(body)});
+      const data=await res.json();
+      assert.equal(res.status,method==='POST'&&path==='/bag-operations/register'?201:200,JSON.stringify(data));
+      return data;
+    };
+    const label='BAG-0480';
+    await request(warehouse,'POST','/bag-operations/register',{bagId:label});
+    const registered=await Bag.findOne({bagId:label}).lean();
+    assert.equal(registered.verifiedAt,undefined);
+    assert.equal(registered.lifecycleState,undefined);
+    const move=(actor,action,extra={})=>request(actor,'POST','/bag-operations/movements',
+      {action,bagId:label,eventId:'fixture-'+action,note:'Fixture physical handover',...extra});
+    await move(warehouse,'observe_warehouse',{inspected:true});
+    await move(warehouse,'release',{inspected:true});
+    await move(warehouse,'pack',{driverId:String(driver)});
+    assert.equal((await Bag.findById(registered._id)).location,'warehouse');
+    await move(driver,'accept');
+    const order=(customerId)=>Delivery.create({customerId,customerName:'Fixture',driver,scheduledTime:new Date(),status:'assigned'});
+    const first=await order('first'), second=await order('second');
+    const unknown='BAG-4888';
+    const proof=(delivery,labels)=>({bagIds:labels,photoUrl:'/fixture.jpg',images:['/fixture.jpg'],type:'qr_and_photo',verified:true,deliveryMethod:'qr_verified',
+      bagAcquisitions:labels.map(bagId=>({bagId,orderId:String(delivery._id),method:'qr',scannedAt:new Date().toISOString()}))});
+    const firstProof=proof(first,[label,unknown,'BAG-0']);
+    const cameraTime=firstProof.bagAcquisitions[0].scannedAt;
+    Object.assign(firstProof,{photoSource:'camera',photoCapturedAt:cameraTime,timestamp:cameraTime,
+      location:{lat:1,lng:2},handsetFix:{version:1,observedAt:cameraTime,accuracyMetres:8},
+      cameraBinding:{orderId:String(first._id),actorId:String(driver),capturedAt:cameraTime}});
+    const complete=()=>request(driver,'POST','/deliveries/'+first._id+'/complete',{proof:firstProof});
+    const result=await complete();
+    assert.deepEqual(result.bagExceptions.map(c=>c.bagId).sort(),[unknown,'BAG-0'].sort());
+    let saved=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    const originalPhotoReceipt = saved.fleetProofReceipt, originalReceivedAt = saved.proof.receivedAt;
+    assert.ok(originalPhotoReceipt?.photoCaptureSha256);
+    assert.ok(originalPhotoReceipt.handsetFix?.observedAt instanceof Date);
+    assert.equal(originalPhotoReceipt.handsetFix.observedAt.toISOString(),cameraTime);
+    assert.equal(originalPhotoReceipt.handsetFix.accuracyMetres,8);
+    const completedTime = saved.deliveredTime, completedTimeline = saved.timeline;
+    assert.equal(saved.status,'delivered');
+    assert.deepEqual(saved.proof.bagIds,[label]);
+    assert.equal(saved.proof.photoUrl,'/fixture.jpg');
+    assert.equal(await Bag.countDocuments({bagId:{$in:[unknown,'BAG-0']}}),0);
+    assert.equal((await Bag.findById(registered._id)).assignedTo.customer.customerId,'first');
+    await complete();
+    assert.equal(await BagReviewCase.countDocuments({'attempt.deliveryId':first._id}),2);
+    const conflict=await request(driver,'PATCH','/deliveries/'+second._id+'/status',{status:'delivered',proof:proof(second,[label])});
+    assert.equal(conflict.bagExceptions.length,1);
+    saved=await Delivery.findById(second._id).lean();
+    assert.equal(saved.status,'delivered');
+    assert.deepEqual(saved.proof.bagIds,[]);
+    assert.equal(saved.proof.verified,false);
+    const physical=await Bag.findById(registered._id).lean();
+    assert.equal(physical.assignedTo.customer.customerId,'first');
+    assert.equal(physical.history.filter(event=>event.eventType==='deliver').length,1);
+    const review=result.bagExceptions.find(entry=>entry.bagId===unknown);
+    const queue=await request(warehouse,'GET','/bag-operations');
+    assert.ok(queue.data.movementExceptions.some(row=>row.subjectKey===review.subjectKey));
+    await request(warehouse,'PUT','/bag-operations/reviews',{subjectKey:review.subjectKey,status:'in_review',version:1,note:'Verify the printed tag.'});
+    const retained=await BagReviewCase.findOne({subjectKey:review.subjectKey}).lean();
+    assert.equal(retained.attempt.acquisition,'qr');
+    assert.equal(retained.history.length,2);
+    assert.equal(await Bag.countDocuments({bagId:unknown}),0);
+
+    await move(driver,'collect',{deliveryId:String(first._id),acquisition:{method:'qr',scannedAt:new Date().toISOString()}});
+    await move(warehouse,'receive');
+    const receipt=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    assert.equal(receipt.bagAssignment.status,'returned');
+    assert.ok(receipt.bagAssignment.returnedAt);
+    const bagAfterReturn=await Bag.findById(registered._id).lean();
+    assert.equal(bagAfterReturn.lifecycleState,'received');
+    // Status-only and original full-request retries commonly follow a lost response.
+    const location={lat:1,lng:2,address:'Synthetic warehouse'};
+    await request(driver,'PATCH','/deliveries/'+first._id+'/status',{status:'delivered',proof:{location}});
+    await complete();
+    const afterFullReplay=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    assert.deepEqual(afterFullReplay.fleetProofReceipt,originalPhotoReceipt);
+    assert.deepEqual(afterFullReplay.proof.receivedAt,originalReceivedAt);
+    assert.deepEqual(afterFullReplay.proof.location,location);
+    await request(driver,'POST','/deliveries/'+first._id+'/complete',{});
+    await request(driver,'POST','/deliveries/'+first._id+'/complete',{proof:{bagIds:[label],images:[],timestamp:new Date().toISOString()}});
+    await request(driver,'PATCH','/deliveries/'+first._id+'/status',{status:'delivered'});
+    await request(driver,'PATCH','/deliveries/'+first._id+'/bag-assignment',{bagId:label});
+    const replayed=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    assert.deepEqual(replayed.bagAssignment,receipt.bagAssignment);
+    assert.deepEqual(replayed.bagReturnReceipts,receipt.bagReturnReceipts);
+    assert.deepEqual(replayed.deliveredTime,completedTime);
+    assert.deepEqual(replayed.timeline,completedTimeline);
+    assert.equal(replayed.proof.photoUrl,'/fixture.jpg');
+    assert.deepEqual(replayed.proof.images,['/fixture.jpg']);
+    assert.deepEqual(replayed.proof.location,location);
+    assert.deepEqual(replayed.proof.timestamp,afterFullReplay.proof.timestamp);
+    assert.deepEqual(replayed.proof.receivedAt,afterFullReplay.proof.receivedAt);
+    assert.deepEqual(replayed.fleetProofReceipt,afterFullReplay.fleetProofReceipt);
+    assert.deepEqual((await Bag.findById(registered._id).lean()).history,bagAfterReturn.history);
+    // A genuine proof correction is still saved without recording a second delivery.
+    await request(driver,'POST','/deliveries/'+first._id+'/complete',{photoUrl:'/new-fixture.jpg'});
+    const corrected=await Delivery.findById(first._id).lean();
+    assert.equal(corrected.proof.photoUrl,'/new-fixture.jpg');
+    assert.deepEqual(corrected.deliveredTime,completedTime);
+    assert.deepEqual(corrected.timeline,completedTimeline);
+  });

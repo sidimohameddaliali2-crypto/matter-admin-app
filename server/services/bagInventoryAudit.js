@@ -3,7 +3,27 @@ const ref=v=>text(v?._id??v);
 // Printed QR labels use BAG_ while inventory IDs use BAG-. Keep every digit,
 // including leading zeros; the separator is the only interchangeable part.
 export const normalizeBagId=v=>text(v).toUpperCase().replace(/^BAG_/, 'BAG-');
-export const isStandardBagId=v=>/^BAG-(?:[A-Z])?\d{4,}$/.test(normalizeBagId(v));
+export const isStandardBagId = value => {
+  const code = normalizeBagId(value);
+  return code.length <= 160 && /^BAG-[A-Z]?\d{4,}$/.test(code) && /[1-9]/.test(code);
+};
+
+// Older single-label registrations wrote "received" and verifiedAt on entry alone.
+export function effectiveBagState(bag) {
+  const registrationOnly = bag.history?.length && bag.history.every(event =>
+    ['register','register_batch','register_label'].includes(event.eventType));
+  return registrationOnly ? 'legacy_unverified' : bag.lifecycleState || 'legacy_unverified';
+}
+const warehouseObservations = new Set(['observe_warehouse','receive','release','repair']);
+export function inventoryObservationAt(bag) {
+  let latest = null;
+  for (const event of bag.history || []) {
+    if (!warehouseObservations.has(event.eventType) || !event.timestamp) continue;
+    const observed = new Date(event.timestamp);
+    if (Number.isFinite(+observed) && (!latest || observed > latest)) latest = observed;
+  }
+  return latest;
+}
 export const bagIdAliases=v=>{
   const code=normalizeBagId(v);
   return code.startsWith('BAG-')?[code,code.replace(/^BAG-/, 'BAG_')]:[code];
@@ -33,5 +53,5 @@ export function auditBagInventory({bags,customers=[],users=[],deliveries=[],scan
   const tally=field=>bags.reduce((a,b)=>(a[b[field]||'unrecorded']=(a[b[field]||'unrecorded']||0)+1,a),{});
   const bagCodes=new Set(bags.map(b=>normalizeBagId(b.bagId)));
   const unknownCodes=[...new Set([...deliveries.flatMap(d=>[d.bagAssignment?.bagId,d.proof?.bagId,...(Array.isArray(d.proof?.bagIds)?d.proof.bagIds:[])]),...scans.map(s=>s.bagId)].filter(Boolean).map(normalizeBagId))].filter(c=>!bagCodes.has(c));
-  return {generatedAt:now.toISOString(),readOnly:true,summary:{bagRecords:bags.length,distinctIds:bagCodes.size,byStatus:tally('status'),byLocation:tally('location'),verifiedRecords:bags.filter(b=>b.lifecycleState&&b.verifiedAt).length,unknownHistoricalCodes:unknownCodes.length},findings,unknownCodes,limitations:['Recorded data is not a physical stock count.','Findings overlap and must not be added together.','Historical unknown codes do not establish missing physical stock.']};
+  return {generatedAt:now.toISOString(),readOnly:true,summary:{bagRecords:bags.length,distinctIds:bagCodes.size,byStatus:tally('status'),byLocation:tally('location'),verifiedRecords:bags.filter(b=>inventoryObservationAt(b)).length,unknownHistoricalCodes:unknownCodes.length},findings,unknownCodes,limitations:['Recorded data is not a physical stock count.','Findings overlap and must not be added together.','Historical unknown codes do not establish missing physical stock.']};
 }

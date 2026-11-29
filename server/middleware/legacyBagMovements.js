@@ -1,7 +1,8 @@
 import mongoose from 'mongoose';
 import Bag from '../models/Bag.js';
 import {effectivePermissions} from '../models/User.js';
-import {moveBag} from '../services/bagMovementStore.js';
+import {bagEventId,moveBag,recordBagException} from '../services/bagMovementStore.js';
+import {acquisitionForProof} from '../services/arrivalSourceEvidence.js';
 import {legacyBagReturn} from '../services/deliveryBagMovements.js';
 import {findRegisteredBag} from '../services/bagRecordLookup.js';
 import {normalizeBagId} from '../services/bagInventoryAudit.js';
@@ -19,23 +20,69 @@ export default async function legacyBagMovements(req,res,next){
   if(req.method==='DELETE'||/\/(override-quantity|unflag)$/.test(path)||(req.method==='POST'&&['/','/bulk'].includes(path)))return res.status(409).json({success:false,message:'Use Bag Operations for registration, physical reconciliation, repair or retirement. Inventory history cannot be deleted or quantity-overridden.'});
   if(!isReturn&&!isAssign&&!isReassign&&!isDamage&&!isBulk)return next();
   if(req.user.role!=='driver'&&!effectivePermissions(req.user).bags)return res.status(403).json({success:false,message:'Bag permission required.'});
-  try{
-    const lookup=async identifier=>mongoose.isValidObjectId(identifier)?Bag.findById(identifier).lean():findRegisteredBag(Bag.collection,identifier);
-    if(isBulk){
-      if(!Array.isArray(req.body.bagIds)||!req.body.bagIds.length||req.body.bagIds.length>500)return res.status(400).json({success:false,message:'Provide 1–500 bag IDs.'});
+  if ((isAssign || isBulk || isDamage) && !['super_admin','admin','manager','store_keeper'].includes(req.user.role))
+    return res.status(403).json({success:false,message:'Warehouse access required.'});
+  if (isReassign && req.user.role !== 'driver') return res.status(403).json({success:false,message:'Driver access required.'});
+
+  async function lookup(identifier,command) {
+    try {
+      return mongoose.isValidObjectId(identifier) ? await Bag.findById(identifier).lean() : await findRegisteredBag(Bag.collection,identifier);
+    } catch (error) {
+      if (!error.reviewableBagFault) throw error;
+      error.bagException = await recordBagException(identifier,command,req.user,error.message);
+      throw error;
+    }
+  }
+
+  async function prepare(identifier) {
+    const command = {action:'pack',driverId:req.body.driverId,note:req.body.notes || 'Outbound handover prepared',
+      eventId:req.body.eventId || bagEventId(`pack:0:${req.body.driverId}:`,normalizeBagId(identifier))};
+    const bag = await lookup(identifier,command);
+    if (bag && !req.body.eventId) command.eventId = `pack:${bag._id}:${bag.custodyVersion||0}:${req.body.driverId}`;
+    return moveBag(bag?.bagId || identifier,command,req.user);
+  }
+
+  try {
+    if (isBulk) {
+      if (!Array.isArray(req.body.bagIds) || !req.body.bagIds.length || req.body.bagIds.length>500)
+        return res.status(400).json({success:false,message:'Provide 1–500 bag IDs.'});
       const successes=[],failures=[];
-      for(const identifier of req.body.bagIds){try{const bag=await lookup(identifier);if(!bag)throw new Error('Unregistered bag');await moveBag(bag.bagId,{action:'pack',driverId:req.body.driverId,note:req.body.notes||'Outbound manifest prepared',eventId:`pack:${bag._id}:${bag.custodyVersion||0}:${req.body.driverId}`},req.user);successes.push({bagId:bag.bagId,_id:bag._id});}catch(e){failures.push({bagId:identifier,reason:e.message});}}
+      for (const identifier of req.body.bagIds) {
+        try {
+          const {bag} = await prepare(identifier);
+          successes.push({bagId:bag.bagId,_id:bag._id});
+        } catch (error) {
+          if (!error.statusCode) throw error;
+          failures.push({bagId:identifier,reason:error.message,...(error.bagException && {bagException:error.bagException})});
+        }
+      }
       return res.json({success:!failures.length,data:{successes,failures,assignedCount:successes.length,failedCount:failures.length},message:'Prepared handovers require driver acceptance.'});
     }
-    let identifier=isReturn&&req.method==='POST'?(req.body.bagId||req.body.bagQRCode):isReassign?req.body.bagId:decodeURIComponent(path.split('/')[1]);
-    const bag=await lookup(identifier);
-    if(!bag&&!isReassign)return res.status(404).json({success:false,message:`Bag ${normalizeBagId(identifier)} is not registered. Check the full printed label, including leading zeros.`});
+    const identifier = isReturn && req.method === 'POST' ? req.body.bagId || req.body.bagQRCode :
+      isReassign ? req.body.bagId : decodeURIComponent(path.split('/')[1]);
     let result;
-    if(isReturn)result=await legacyBagReturn(bag.bagId,req.body,req.user);
-    else if(isReassign){const bagId=normalizeBagId(bag?.bagId||identifier);result=await moveBag(bagId,{action:'deliver',physicalScan:true,scanCode:identifier,deliveryId:req.body.deliveryId,customerId:req.body.customerId,eventId:`delivery:${req.body.deliveryId}:deliver:${bagId}`,note:'Physical customer handover'},req.user);}
-    else if(isAssign)result=await moveBag(bag.bagId,{action:'pack',driverId:req.body.driverId,note:req.body.notes||'Outbound handover prepared',eventId:req.body.eventId||`pack:${bag._id}:${bag.custodyVersion||0}:${req.body.driverId}`},req.user);
-    else result=await moveBag(bag.bagId,{action:'quarantine',proofPhotoUrl:req.body.proofPhotoUrl,note:req.body.description||'Damage recorded at warehouse',eventId:req.body.eventId||`damage:${bag._id}:${bag.custodyVersion||0}`},req.user);
+    if (isAssign) result = await prepare(identifier);
+    else if (isReturn) {
+      const bag = mongoose.isValidObjectId(identifier) ? await Bag.findById(identifier).lean() : null;
+      result = await legacyBagReturn(bag?.bagId || identifier,req.body,req.user);
+    } else if (isReassign) {
+      const bagId = normalizeBagId(identifier);
+      const command = {action:'deliver',deliveryId:req.body.deliveryId,customerId:req.body.customerId,
+        eventId:bagEventId(`delivery:${req.body.deliveryId}:deliver:`,bagId),note:'Reported customer handover'};
+      // An ID supplied to the compatibility API is not camera evidence.
+      const evidence = acquisitionForProof(req.body.proof || {},bagId,req.body.deliveryId);
+      result = await moveBag(bagId,{...command,...evidence,physicalScan:evidence?.acquisition === 'qr',scanCode:bagId},req.user);
+    } else {
+      const command = {action:'quarantine',proofPhotoUrl:req.body.proofPhotoUrl,note:req.body.description || 'Damage recorded at warehouse',
+        eventId:req.body.eventId || bagEventId('damage:0:',normalizeBagId(identifier))};
+      const bag = await lookup(identifier,command);
+      if (bag && !req.body.eventId) command.eventId = `damage:${bag._id}:${bag.custodyVersion||0}`;
+      result = await moveBag(bag?.bagId || identifier,command,req.user);
+    }
     req.app.get('io')?.emit('bag:updated',{bagId:result.bag.bagId});
-    return res.json({success:true,data:result.bag,message:isReassign?'Scanned bag is in use with the delivery customer.':req.user.role==='driver'?'Bag recorded in driver custody. Warehouse receipt is still required.':'Physical movement recorded.'});
-  }catch(e){return res.status(e.statusCode||400).json({success:false,message:e.message||'Bag movement failed.'});}
+    return res.json({success:true,data:result.bag,message:isReassign?'Customer handover recorded.':req.user.role==='driver'?'Bag recorded in driver custody. Warehouse receipt is still required.':'Physical movement recorded.'});
+  } catch (error) {
+    if (error.bagException) return res.status(409).json({success:false,message:error.message,bagExceptions:[error.bagException]});
+    return res.status(error.statusCode || 500).json({success:false,message:error.statusCode?error.message:'Bag movement failed.'});
+  }
 }
