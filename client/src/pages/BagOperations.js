@@ -9,7 +9,7 @@ import SimpleQrScanner from '../components/SimpleQrScanner';
 import {downloadBulkQrPdf} from '../components/bags/bagQrLabels';
 import BagRefundTracker from '../components/bags/BagRefundTracker';
 import BagFollowups from '../components/bags/BagFollowups';
-import {normalizeBagLabel as normalize,matchingBagLabels} from '../utils/bagLabelLookup';
+import {normalizeBagLabel as normalize,matchingBagLabels,isStandardBagLabel} from '../utils/bagLabelLookup';
 import '../styles/bagOperations.css';
 import WarehouseBagWorkspace,{warehouseViews} from '../components/bags/WarehouseBagWorkspace';
 import WarehouseScanInput from '../components/bags/WarehouseScanInput';
@@ -70,7 +70,7 @@ export default function BagOperations({warehouse=false,onLogout}){
     if(modal?.type==='count'&&code.length>160){setFormError('Bag tags must be 160 characters or fewer. This scan was not added; your other scans are saved.');return;}
     if(code.length>200)return;
     if(modal?.type==='count'){const items=draft.current.countText.split(/[\s,]+/).filter(Boolean);if(!items.includes(code))editCount([...items,code].join('\n'));setFormError('');}
-    else if(warehouseMode&&modal?.type==='register'){if(!/^BAG-[A-Z]?(?!0+$)\d{4,}$/.test(code)){editScannedId('');setFormError('Scan an unused physical bag tag such as BAG-0001.');return;}if(matchingBagLabels(bags,code).length){setFormError('This tag is already registered. Scan a different unused bag.');editScannedId('');return;}editScannedId(code);setFormError('');}
+    else if(warehouseMode&&modal?.type==='register'){if(!isStandardBagLabel(code)){editScannedId('');setFormError('Scan an unused physical bag tag such as BAG-0001.');return;}if(matchingBagLabels(bags,code).length){setFormError('This tag is already registered. Scan a different unused bag.');editScannedId('');return;}editScannedId(code);setFormError('');}
     else if(warehouseMode&&modal?.type==='lookup'){const matches=matchingBagLabels(bags,code);if(matches.length===1)openBag(matches[0]);else setFormError(matches.length>1?'Multiple stock records match this label. Review duplicates before using it.':'Unregistered ID: '+code+'. Register physical stock separately from Stock.');}
     else {recordActivityChange({field:'Scanned lookup tag',before:draft.current.scanText?safeTag(draft.current.scanText):'',after:safeTag(code),form:'Bag lookup'});setScanText(code);}
   },[modal?.type,warehouseMode,bags,openBag,editCount,editScannedId]);

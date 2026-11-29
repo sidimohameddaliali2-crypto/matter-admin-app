@@ -26,6 +26,11 @@ function bindDelivery(command,user,delivery) {
   return {...command,deliveryId:delivery._id,customerId:delivery.customerId,customerName:delivery.customerName};
 }
 
+export function bagEventId(prefix, label) {
+  const fullId = prefix + label;
+  return fullId.length <= 200 ? fullId : prefix + createHash('sha256').update(label).digest('hex');
+}
+
 const exceptionKey = (bagId,command,user) => {
   const label = normalizeBagId(bagId);
   const parts = [label, String(user._id), command.action, command.eventId,
@@ -33,7 +38,7 @@ const exceptionKey = (bagId,command,user) => {
   // Completion clients reuse one movement ID per order, action and bag. Each distinct
   // camera capture can be reviewed on its own; the bag ledger still moves only once.
   if (command.deliveryId && ['collect','deliver'].includes(command.action)
-      && command.eventId === `delivery:${command.deliveryId}:${command.action}:${label}`) {
+      && command.eventId === bagEventId(`delivery:${command.deliveryId}:${command.action}:`,label)) {
     const scannedAt = command.acquisition === 'qr' && evidenceTime(command.scannedAt);
     if (scannedAt && +scannedAt <= Date.now()) parts.push('qr',scannedAt.toISOString());
     else if (command.acquisition === 'manual') parts.push('manual');

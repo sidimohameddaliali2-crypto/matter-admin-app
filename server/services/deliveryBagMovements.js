@@ -1,7 +1,6 @@
-import { createHash } from 'node:crypto';
 import { acquisitionForProof } from './arrivalSourceEvidence.js';
 import Bag from '../models/Bag.js';
-import { moveBag, recordBagException } from './bagMovementStore.js';
+import { bagEventId, moveBag, recordBagException } from './bagMovementStore.js';
 import { normalizeBagId } from './bagInventoryAudit.js';
 import { findRegisteredBag } from './bagRecordLookup.js';
 
@@ -39,10 +38,6 @@ export function previousCompletedBagProof(delivery) {
   return delivery.proof?.toObject?.() || (delivery.proof && {...delivery.proof}) || null;
 }
 
-export function bagEventId(prefix, label) {
-  const fullId = prefix + label;
-  return fullId.length <= 200 ? fullId : prefix + createHash('sha256').update(label).digest('hex');
-}
 
 export async function recordDeliveryBagMovements(delivery, payload, user, previousProof = null) {
   const exceptions = [];
@@ -54,12 +49,13 @@ export async function recordDeliveryBagMovements(delivery, payload, user, previo
   const overlap = new Set(outgoing.filter(code => incoming.includes(code)));
   const accepted = {deliver:[], collect:[]};
   const cameraCodes = [];
+  const acceptedReceipts = [];
   let firstAssignment;
   for (const [action, codes] of [['deliver',outgoing], ['collect',incoming]]) {
     for (const bagId of codes) {
       const acquisition = acquisitionForLabel(proof, bagId, delivery._id, action === 'collect');
       const command = {action,eventId:bagEventId(`delivery:${delivery._id}:${action}:`,bagId), ...acquisition,
-        physicalScan:acquisition?.acquisition === 'qr',scanCode:bagId,occurredAt:proof.timestamp || payload.capturedAt,
+        physicalScan:acquisition?.acquisition === 'qr',scanCode:bagId,occurredAt:acquisition?.scannedAt || proof.timestamp || payload.capturedAt,
         note:`${action} at delivery ${delivery._id}`,deliveryId:String(delivery._id),customerId:delivery.customerId};
       if (overlap.has(bagId)) {
         if (action === 'deliver') exceptions.push(await recordBagException(bagId,command,user,'A bag was reported as both delivered and collected at the same stop.'));
@@ -76,19 +72,30 @@ export async function recordDeliveryBagMovements(delivery, payload, user, previo
         // A replay returns the original movement, which may predate scan provenance.
         const event = result.bag.history?.find(entry => entry.eventId === command.eventId);
         if (action === 'deliver' && !firstAssignment) firstAssignment = {bagId:acceptedId,assignedAt:event?.timestamp || result.bag.assignedTo?.assignmentTime,assignedBy:user._id,status:'delivered'};
-        if (event?.physicalScan === true && event.acquisition === 'qr' && event.scannedAt) cameraCodes.push(acceptedId);
+        if (event?.physicalScan === true && event.acquisition === 'qr' && event.scannedAt) {
+          cameraCodes.push(acceptedId);
+          acceptedReceipts.push({orderId:String(delivery._id),bagId:acceptedId,method:'qr',scannedAt:event.scannedAt});
+        }
       } catch (error) {
         if (!error.bagException) throw error;
         exceptions.push(error.bagException);
       }
     }
   }
-  if (firstAssignment && !(previousProof && delivery.bagAssignment?.status === 'delivered')) {
-    delivery.bagAssignment = firstAssignment;
+  if (firstAssignment && !['delivered','returned'].includes(delivery.bagAssignment?.status)) {
+    // A receipt can arrive after the bag movement but before a failed food
+    // save is retried. Keep that later warehouse acknowledgement authoritative.
+    const receipt = delivery.bagReturnReceipts?.find(entry => normalizeBagId(entry.bagId) === firstAssignment.bagId);
+    delivery.bagAssignment = receipt ? {...firstAssignment,status:'returned',returnedAt:receipt.receivedAt} : firstAssignment;
   }
   const expected = collection ? incoming : outgoing;
   const bagVerified = expected.length > 0 && expected.every(code => cameraCodes.includes(code));
-  const safeProof = {...proof};
+  // This service owns bag evidence only. Preserve photo and tracking fields
+  // already validated and persisted by the completion route.
+  const safeProof = {};
+  for (const field of ['verified','type','deliveryMethod','qrSkipped','notes','bagAcquisitions']) {
+    if (proof[field] !== undefined) safeProof[field] = proof[field];
+  }
   if (outgoing.length || incoming.length || proof.verified === true || proof.notes === 'Delivery verified with QR code' || ['qr_verified','bag_collection_qr'].includes(proof.deliveryMethod) || proof.type === 'qr_and_photo') {
     safeProof.verified = bagVerified;
     if (!bagVerified && safeProof.notes === 'Delivery verified with QR code') safeProof.notes = 'Delivery reported without a verified bag handover.';
@@ -101,13 +108,14 @@ export async function recordDeliveryBagMovements(delivery, payload, user, previo
   const collected = labelList(saved.returnedBags,accepted.collect);
   // Completion retries may contain just a status or an additional label. Keep
   // previously saved evidence without using it to authorize a new movement.
-  if (previousProof) {
-    const receipts = new Map((saved.bagAcquisitions || []).map(entry=>[normalizeBagId(entry.bagId),entry]));
-    for (const entry of safeProof.bagAcquisitions || []) if (!receipts.has(normalizeBagId(entry.bagId))) receipts.set(normalizeBagId(entry.bagId),entry);
-    safeProof.bagAcquisitions = [...receipts.values()];
-    if (!outgoing.length && !incoming.length) {
-      for (const field of ['verified','type','deliveryMethod','qrSkipped']) if (saved[field] !== undefined) safeProof[field] = saved[field];
-    }
+  const receipts = new Map((saved.bagAcquisitions || []).map(entry=>[normalizeBagId(entry.bagId),entry]));
+  for (const entry of safeProof.bagAcquisitions || []) if (!receipts.has(normalizeBagId(entry.bagId))) receipts.set(normalizeBagId(entry.bagId),entry);
+  // A fresh camera handover supersedes earlier reported input on the delivery.
+  // The original manual attempt remains independently available in its review.
+  for (const receipt of acceptedReceipts) receipts.set(receipt.bagId,receipt);
+  if (receipts.size || safeProof.bagAcquisitions) safeProof.bagAcquisitions = [...receipts.values()];
+  if (previousProof && !outgoing.length && !incoming.length) {
+    for (const field of ['verified','type','deliveryMethod','qrSkipped']) if (saved[field] !== undefined) safeProof[field] = saved[field];
   }
   delivery.proof = {...(delivery.proof?.toObject?.() || delivery.proof || {}),...safeProof,
     bagId:delivered[0],bagIds:delivered,bagScanCodes:labelList(saved.bagScanCodes,cameraCodes),

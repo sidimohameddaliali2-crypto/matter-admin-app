@@ -210,3 +210,24 @@ test('standalone explicit attempt ID remains stable even if a replay changes cap
   await assert.rejects(()=>moveBag(bagId,{...cmd,acquisition:'qr',scannedAt:new Date()},driver),/camera/i);
   assert.equal(writes.length,0);assert.equal(cases.size,1);
 });
+
+test('a camera handover supersedes a manual delivery receipt but leaves the original review intact',async()=>{
+  const bagId='BAG-0990',order=stop();
+  const previousPhotoTime = new Date(Date.now() - 3600000).toISOString();
+  add(bagId,{verifiedAt:new Date(Date.now() - 1000)});
+  const submit=(method,scannedAt)=>({status:'delivered',proof:{timestamp:previousPhotoTime,bagIds:[bagId],bagAcquisitions:[{bagId,orderId:String(order._id),method,scannedAt}]}});
+  const [manualCase]=await recordDeliveryBagMovements(order,submit('manual'),driver);
+  const manualProof=order.proof;
+  assert.equal(manualProof.bagAcquisitions[0].method,'manual');
+  const scannedAt=new Date().toISOString();
+  const captured=submit('qr',scannedAt);
+  assert.deepEqual(await recordDeliveryBagMovements(order,captured,driver,manualProof),[]);
+  const receipt=order.proof.bagAcquisitions[0];
+  assert.equal(receipt.method,'qr');
+  assert.equal(new Date(receipt.scannedAt).toISOString(),scannedAt);
+  // A later resubmission must use the immutable event's original camera time.
+  assert.deepEqual(await recordDeliveryBagMovements(order,submit('qr','2020-01-01T00:00:00Z'),driver,order.proof),[]);
+  assert.equal(new Date(order.proof.bagAcquisitions[0].scannedAt).toISOString(),scannedAt);
+  assert.equal(cases.get(manualCase.subjectKey).attempt.acquisition,'manual');
+  assert.equal(inventory.get(bagId).history.length,1);
+});

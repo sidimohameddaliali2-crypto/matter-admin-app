@@ -57,10 +57,14 @@ test('registered labels, physical handover, delivery exceptions and review survi
     const proof=(delivery,labels)=>({bagIds:labels,photoUrl:'/fixture.jpg',images:['/fixture.jpg'],type:'qr_and_photo',verified:true,deliveryMethod:'qr_verified',
       bagAcquisitions:labels.map(bagId=>({bagId,orderId:String(delivery._id),method:'qr',scannedAt:new Date().toISOString()}))});
     const firstProof=proof(first,[label,unknown,'BAG-0']);
+    const cameraTime=firstProof.bagAcquisitions[0].scannedAt;
+    Object.assign(firstProof,{photoSource:'camera',photoCapturedAt:cameraTime,timestamp:cameraTime,
+      cameraBinding:{orderId:String(first._id),actorId:String(driver),capturedAt:cameraTime}});
     const complete=()=>request(driver,'POST','/deliveries/'+first._id+'/complete',{proof:firstProof});
     const result=await complete();
     assert.deepEqual(result.bagExceptions.map(c=>c.bagId).sort(),[unknown,'BAG-0'].sort());
     let saved=await Delivery.findById(first._id).lean();
+    const completedTime = saved.deliveredTime, completedTimeline = saved.timeline;
     assert.equal(saved.status,'delivered');
     assert.deepEqual(saved.proof.bagIds,[label]);
     assert.equal(saved.proof.photoUrl,'/fixture.jpg');
@@ -85,4 +89,40 @@ test('registered labels, physical handover, delivery exceptions and review survi
     assert.equal(retained.attempt.acquisition,'qr');
     assert.equal(retained.history.length,2);
     assert.equal(await Bag.countDocuments({bagId:unknown}),0);
+
+    await move(driver,'collect',{deliveryId:String(first._id),acquisition:{method:'qr',scannedAt:new Date().toISOString()}});
+    await move(warehouse,'receive');
+    const receipt=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    assert.equal(receipt.bagAssignment.status,'returned');
+    assert.ok(receipt.bagAssignment.returnedAt);
+    const bagAfterReturn=await Bag.findById(registered._id).lean();
+    assert.equal(bagAfterReturn.lifecycleState,'received');
+    // Status-only and original full-request retries commonly follow a lost response.
+    const location={lat:1,lng:2,address:'Synthetic warehouse'};
+    await request(driver,'PATCH','/deliveries/'+first._id+'/status',{status:'delivered',proof:{location}});
+    await complete();
+    const afterFullReplay=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    assert.ok(afterFullReplay.fleetProofReceipt?.photoCaptureSha256);
+    await request(driver,'POST','/deliveries/'+first._id+'/complete',{});
+    await request(driver,'POST','/deliveries/'+first._id+'/complete',{proof:{bagIds:[label],images:[],timestamp:new Date().toISOString()}});
+    await request(driver,'PATCH','/deliveries/'+first._id+'/status',{status:'delivered'});
+    await request(driver,'PATCH','/deliveries/'+first._id+'/bag-assignment',{bagId:label});
+    const replayed=await Delivery.findById(first._id).select('+fleetProofReceipt').lean();
+    assert.deepEqual(replayed.bagAssignment,receipt.bagAssignment);
+    assert.deepEqual(replayed.bagReturnReceipts,receipt.bagReturnReceipts);
+    assert.deepEqual(replayed.deliveredTime,completedTime);
+    assert.deepEqual(replayed.timeline,completedTimeline);
+    assert.equal(replayed.proof.photoUrl,'/fixture.jpg');
+    assert.deepEqual(replayed.proof.images,['/fixture.jpg']);
+    assert.deepEqual(replayed.proof.location,location);
+    assert.deepEqual(replayed.proof.timestamp,afterFullReplay.proof.timestamp);
+    assert.deepEqual(replayed.proof.receivedAt,afterFullReplay.proof.receivedAt);
+    assert.deepEqual(replayed.fleetProofReceipt,afterFullReplay.fleetProofReceipt);
+    assert.deepEqual((await Bag.findById(registered._id).lean()).history,bagAfterReturn.history);
+    // A genuine proof correction is still saved without recording a second delivery.
+    await request(driver,'POST','/deliveries/'+first._id+'/complete',{photoUrl:'/new-fixture.jpg'});
+    const corrected=await Delivery.findById(first._id).lean();
+    assert.equal(corrected.proof.photoUrl,'/new-fixture.jpg');
+    assert.deepEqual(corrected.deliveredTime,completedTime);
+    assert.deepEqual(corrected.timeline,completedTimeline);
   });

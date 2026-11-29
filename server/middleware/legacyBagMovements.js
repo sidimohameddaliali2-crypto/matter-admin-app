@@ -1,9 +1,9 @@
 import mongoose from 'mongoose';
 import Bag from '../models/Bag.js';
 import {effectivePermissions} from '../models/User.js';
-import {moveBag,recordBagException} from '../services/bagMovementStore.js';
+import {bagEventId,moveBag,recordBagException} from '../services/bagMovementStore.js';
 import {acquisitionForProof} from '../services/arrivalSourceEvidence.js';
-import {bagEventId,legacyBagReturn} from '../services/deliveryBagMovements.js';
+import {legacyBagReturn} from '../services/deliveryBagMovements.js';
 import {findRegisteredBag} from '../services/bagRecordLookup.js';
 import {normalizeBagId} from '../services/bagInventoryAudit.js';
 

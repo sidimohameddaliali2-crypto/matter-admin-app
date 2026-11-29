@@ -1,9 +1,9 @@
 import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
-import { bagEventId, cleanBagProof, isBagCollection, previousCompletedBagProof, prepareStaffBagEdit, recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
+import { cleanBagProof, isBagCollection, previousCompletedBagProof, prepareStaffBagEdit, recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
 import { isStandardBagId, normalizeBagId } from '../services/bagInventoryAudit.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
-import { moveBag, recordBagException } from '../services/bagMovementStore.js';
+import { bagEventId, moveBag, recordBagException } from '../services/bagMovementStore.js';
 import deliveryOrderRouter from './deliveryOrder.js';
 import express from 'express';
 import { protectMatterImportIdentityInput } from '../middleware/matterImportIdentityInput.js';
@@ -894,6 +894,15 @@ router.get('/', async (req, res) => {
     });
   }
 });
+
+function photoProofForSave(proof, repeatedCompletion) {
+  if (!proof || !repeatedCompletion || primaryProofPhoto(proof) || proof.photoCapturedAt || proof.photoSource || proof.location || proof.cameraBinding) return proof;
+  // Bag sync clocks are not replacement photo evidence. An empty image list
+  // from an older client must not clear a completed delivery's photo receipt.
+  const copy = {...proof};
+  for (const field of ['timestamp','images','photoUrl']) delete copy[field];
+  return copy;
+}
 
 function collectionNeedsReview(delivery, exceptions, res, payload, allowPhotoOnly = false) {
   if (!isBagCollection(delivery, delivery.proof)) return false;
@@ -2471,6 +2480,7 @@ router.post('/:id/collect', upload.single('proofImage'), handleUploadError, auth
     if (req.user.role === 'driver' && getDeliveryDriverId(delivery) !== getUserId(req.user)) {
       return res.status(403).json({success:false,message:'This collection is not assigned to you.'});
     }
+    if (rawProof) delivery.proof = {...(delivery.proof?.toObject?.() || {}),...proof};
     const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,proof,status:'collected'},req.user);
     if (collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof},Boolean(photoUrl))) return;
 
@@ -2536,6 +2546,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     }
 
     const previousBagProof = previousCompletedBagProof(delivery);
+    const alreadyDelivered = delivery.status === 'delivered';
     authorizedDeliveryId=delivery._id;
     // Handle proof images (multipart file uploads — legacy web flow)
     const proofImages = req.files ? req.files.map(file => file.filename) : [];
@@ -2563,28 +2574,35 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
           : [];
 
     const serverReceivedAt = new Date();
+    const incomingPhoto = bodyPhotoUrl || mergedImages[0];
+    const keepPhoto = alreadyDelivered && !incomingPhoto;
+    const existing = keepPhoto ? previousBagProof : {};
     delivery.proof = {
-      ...bodyProof,
-      images: mergedImages,
-      photoUrl: bodyPhotoUrl || mergedImages[0] || undefined,
-      timestamp: multipartProofTimestamp(bodyProof, serverReceivedAt),
-      location: proofLocation
+      ...existing, ...bodyProof,
+      images: keepPhoto ? existing?.images : mergedImages,
+      photoUrl: keepPhoto ? existing?.photoUrl : incomingPhoto,
+      timestamp: alreadyDelivered && previousBagProof?.timestamp && !bodyProof.cameraBinding && (!incomingPhoto || previousPhoto === incomingPhoto)
+        ? previousBagProof.timestamp : multipartProofTimestamp(bodyProof, serverReceivedAt),
+      location: proofLocation || (alreadyDelivered && (!incomingPhoto || incomingPhoto === previousPhoto) ? previousBagProof?.location : undefined)
     };
-    const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: delivery.proof.photoUrl };
-    recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
-      actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
-    });
+    // A status-only retry carries no replacement photo or camera receipt.
+    if (!keepPhoto || bodyProof.photoCapturedAt !== undefined || bodyProof.photoSource !== undefined) {
+      const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: incomingPhoto };
+      recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
+        actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
+      });
+    }
 
-    const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,status:'delivered',proof:delivery.proof},req.user,previousBagProof);
+    const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,status:'delivered',
+      proof:bodyProof},req.user,previousBagProof);
     if (collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof:bodyProof})) return;
 
-    // Complete delivery
     delivery.completionFailure=undefined;
-    await delivery.updateStatus(
-      'delivered',
-      notes || 'Delivery completed',
-      normalizedLocation || location
-    );
+    if (alreadyDelivered) {
+      await saveReportingDelivery(delivery);
+      return res.json({success:true,message:'Delivery already completed',bagExceptions,data:{delivery}});
+    }
+    await delivery.updateStatus('delivered',notes || 'Delivery completed',normalizedLocation || location);
 
     // Update driver status; KPI counts are recomputed from scratch below
     // (month-to-date, not incremented) since they reset every calendar month.
@@ -2745,36 +2763,39 @@ router.patch('/:id/bag-assignment', async (req, res) => {
     }
 
     const previousBagProof = previousCompletedBagProof(delivery);
-    // Update delivery status and bag assignment
-    delivery.status = 'delivered';
-    delivery.deliveredTime = new Date();
-    
-    // Calculate timing deltas with 3-hour early threshold
-    const scheduledTime = new Date(delivery.scheduledTime);
-    const deliveredTime = new Date();
-    const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
-    const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
-    const isEarly = deliveredTime < earlyThresholdTime;
+    const alreadyDelivered = delivery.status === 'delivered';
+    if (!alreadyDelivered) {
+      delivery.status = 'delivered';
+      delivery.deliveredTime = new Date();
 
-    delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-    delivery.earlyMinutes = isEarly
-      ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
-      : 0;
-    delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
+      // Calculate timing deltas with 3-hour early threshold
+      const scheduledTime = new Date(delivery.scheduledTime);
+      const deliveredTime = new Date();
+      const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
+      const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
+      const isEarly = deliveredTime < earlyThresholdTime;
+
+      delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
+      delivery.earlyMinutes = isEarly
+        ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
+        : 0;
+      delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
+    }
 
     // Add bag assignment and proof
     delivery.completionFailure=undefined;
-    if (proof) {
+    const submittedProof = photoProofForSave(proof,alreadyDelivered);
+    if (submittedProof) {
       const previousPhoto = primaryProofPhoto(delivery.proof);
       const previousReceipt = delivery.fleetProofReceipt?.toObject();
-      delivery.proof = { ...delivery.proof, ...proof };
-      recordProofReceipt(delivery, proof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
+      delivery.proof = { ...(delivery.proof?.toObject?.() || delivery.proof), ...submittedProof };
+      recordProofReceipt(delivery, submittedProof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
         handsetLocation: normalizeLocationPayload(proof.location) });
     }
 
     const bagExceptions = await recordDeliveryBagMovements(delivery,{...req.body,proof,status:delivery.status},req.user,previousBagProof);
     if (collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof})) return;
-    delivery.timeline.push({
+    if (!alreadyDelivered) delivery.timeline.push({
       status: 'delivered',
       timestamp: new Date(),
       notes: 'Delivery completed'
@@ -2820,14 +2841,13 @@ router.patch('/:id/status', async (req, res) => {
     }
 
     const previousBagProof = previousCompletedBagProof(delivery);
-    // Update delivery status
+    const repeatedCompletion = delivery.status === status && ['delivered','completed','collected'].includes(status);
     delivery.status = status;
-
-    if (status === 'delivered') {
+    if (!repeatedCompletion && status === 'delivered') {
       const deliveredTime = new Date();
       delivery.deliveredTime = deliveredTime;
       delivery.completedAt = deliveredTime;
-      
+
       // Calculate timing deltas with 3-hour early threshold
       const scheduledTime = new Date(delivery.scheduledTime);
       const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
@@ -2839,7 +2859,7 @@ router.patch('/:id/status', async (req, res) => {
         ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
         : 0;
       delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
-    } else if (status === 'completed') {
+    } else if (!repeatedCompletion && status === 'completed') {
       const completedTime = new Date();
       delivery.completedAt = completedTime;
       // Tasks marked as completed should not carry over delivery timing penalties
@@ -2847,7 +2867,7 @@ router.patch('/:id/status', async (req, res) => {
       delivery.deliveryType = 'on-time';
       delivery.lateMinutes = 0;
       delivery.earlyMinutes = 0;
-    } else {
+    } else if (!repeatedCompletion) {
       // Reset timing metadata if status moves away from terminal states
       delivery.deliveryType = 'on-time';
       delivery.lateMinutes = 0;
@@ -2857,7 +2877,8 @@ router.patch('/:id/status', async (req, res) => {
     }
 
     // Handle proof data safely
-    if (proof) {
+    const submittedProof = photoProofForSave(proof,repeatedCompletion);
+    if (submittedProof) {
       const previousPhoto = primaryProofPhoto(delivery.proof);
       const previousReceipt = delivery.fleetProofReceipt?.toObject();
       // Initialize proof object if it doesn't exist
@@ -2866,9 +2887,9 @@ router.patch('/:id/status', async (req, res) => {
       }
       
       // Safely merge proof data
-      Object.keys(proof).forEach(key => {
-        if (proof[key] !== undefined && proof[key] !== null) {
-          delivery.proof[key] = proof[key];
+      Object.keys(submittedProof).forEach(key => {
+        if (submittedProof[key] !== undefined && submittedProof[key] !== null) {
+          delivery.proof[key] = submittedProof[key];
         }
       });
 
@@ -2884,7 +2905,7 @@ router.patch('/:id/status', async (req, res) => {
         delivery.proof.timestamp = new Date();
       }
       const completionActor = ['delivered', 'completed'].includes(status) ? req.user : null;
-      recordProofReceipt(delivery, proof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
+      recordProofReceipt(delivery, submittedProof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
         handsetLocation: normalizeLocationPayload(proof.location) });
 
       // Owner (2026-10-10): "make two pins, the actual location and the
@@ -2904,7 +2925,7 @@ router.patch('/:id/status', async (req, res) => {
     if (['delivered','completed','collected'].includes(status) && collectionNeedsReview(delivery,bagExceptions,res,{...req.body,proof})) return;
 
     // Add to timeline
-    delivery.timeline.push({
+    if (!repeatedCompletion) delivery.timeline.push({
       status: status,
       timestamp: new Date(),
       notes: `Status updated to ${status}`

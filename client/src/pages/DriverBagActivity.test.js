@@ -5,6 +5,7 @@ import BagOperations from './BagOperations';
 import { recordActivityChange } from '../utils/activityCapture';
 import api from '../utils/api';
 
+jest.mock('../contexts/SocketContext', () => ({useSocket: () => ({socket: null})}));
 jest.mock('../utils/activityCapture', () => ({ recordActivityChange: jest.fn() }));
 jest.mock('../utils/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), put: jest.fn() } }));
 let mockState;
@@ -96,7 +97,8 @@ test('unrecognized scanner content is withheld from unsaved driver observations'
   mockState.driverMobile.currentDelivery = null;
   await render(<DriverMobile/>); await click('Return Bags');
   act(() => mockScan([{ rawValue: 'secret=sk-private-credential-fixture' }]));
-  expect(changes()).toContainEqual(expect.objectContaining({ field: 'Returning bag tags', before: [], after: ['Unrecognized bag tag'] }));
+  expect(changes().filter(change=>change.field==='Returning bag tags')).toEqual([]);
+  expect(host.textContent).toContain('Scan the full printed bag label');
   expect(JSON.stringify(changes())).not.toContain('sk-private');
 });
 

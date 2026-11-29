@@ -41,6 +41,7 @@ import {
   returnBag
 } from '../store/slices/driverMobileSlice';
 import { updateDriverLocation } from '../store/slices/driverSlice';
+import { normalizeBagLabel, isStandardBagLabel } from '../utils/bagLabelLookup';
 import { uploadPhoto } from '../utils/fileUpload';
 import { requestCameraHandsetFix } from '../utils/cameraHandsetFix';
 import { storePhotoOffline, queueDeliveryUpdate, getPendingCount } from '../utils/offlineStorage';
@@ -1455,14 +1456,14 @@ const DriverMobile = () => {
         return typeof rawValue === 'string' && rawValue.trim().length > 0;
       });
 
-      const value = matchingCode?.rawValue?.trim().toUpperCase().replace(/^BAG_/, 'BAG-') || '';
+      const value = normalizeBagLabel(matchingCode?.rawValue);
 
       if (!value) {
         console.warn('QR scan returned unexpected payload', { detectedCodes });
         return;
       }
 
-      if (!/^BAG-[A-Z]?(?!0+$)\d{4,}$/.test(value)) {
+      if (!isStandardBagLabel(value)) {
         setFeedback(prev => ({...prev, scanError:'Scan the full printed bag label or skip the outgoing bag.'}));
         return;
       }
@@ -1500,20 +1501,6 @@ const DriverMobile = () => {
           return;
         }
         lastScanTimestampRef.current = now;
-
-        // Basic validation similar to normal flow
-        if (value.length < 3) {
-          console.warn('[QR Scan][Return] Code too short, likely noise:', value);
-          return;
-        }
-        if (/^\d+$/.test(value) && value.length < 8) {
-          console.warn('[QR Scan][Return] Short numeric-only value ignored:', value);
-          return;
-        }
-        if (!/[A-Za-z]/.test(value)) {
-          console.warn('[QR Scan][Return] Value appears to be noise (no letters):', value);
-          return;
-        }
 
         // Prevent duplicates
         if (lastScannedValueRef.current === value) {
@@ -1564,24 +1551,6 @@ const DriverMobile = () => {
         return;
       }
       lastScanTimestampRef.current = now;
-
-      // Validate QR code format - must be at least 3 characters
-      if (value.length < 3) {
-        console.warn('QR code too short, likely noise:', value);
-        return;
-      }
-
-      // Reject values that are purely numeric and very short (likely stray captures)
-      if (/^\d+$/.test(value) && value.length < 8) {
-        return;
-      }
-
-      // Validate that QR contains at least one alphanumeric character and is not just random noise
-      // Bag IDs typically start with letters (like BAG, DELIVERY, etc.)
-      if (!/[A-Za-z]/.test(value)) {
-        console.warn('QR code appears to be random noise (no letters):', value);
-        return;
-      }
 
       if (lastScannedValueRef.current === value) {
         console.log('[QR Scan] Duplicate value, already processed:', value);
@@ -1684,9 +1653,9 @@ const DriverMobile = () => {
   const handleManualBagEntry = () => {
     const bagId = prompt('Enter Bag ID manually:');
     if (bagId && bagId.trim()) {
-      const enteredBagId = bagId.trim().toUpperCase().replace(/^BAG_/, 'BAG-');
+      const enteredBagId = normalizeBagLabel(bagId);
       
-      if (!/^BAG-[A-Z]?(?!0+$)\d{4,}$/.test(enteredBagId)) {
+      if (!isStandardBagLabel(enteredBagId)) {
         setFeedback(prev => ({ ...prev, scanError: 'Enter the full printed bag ID, including leading zeros.' }));
         return;
       }
