@@ -42,10 +42,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Prepare route index on the CI runner
-        run: |
-          npm run traceability:map
-          git diff --binary -- ../docs/traceability | gzip -c | base64 -w0 | sed 's/^/ROUTE_INDEX_PATCH=/'
       - run: node --test services/bag*.test.js services/dispatcherHandoverService.test.js services/arrivalSourceEvidence.test.js services/fleetProofReceipt.test.js routes/dispatcherHandovers.test.js routes/bag*.test.js
         env:
           BAG_TEST_MONGO_URI: mongodb://127.0.0.1:27017/bag_custody_ci
