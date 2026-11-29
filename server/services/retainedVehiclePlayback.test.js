@@ -80,6 +80,15 @@ test('legacy cache never substitutes request time for response time and detects 
   const historical = await readRetainedVehiclePlayback({ ...query, asOf: cutoff }, { store, now });
   assert.equal(historical.points.length, 1);
   assert.equal(historical.points[0].latitude, 26);
+  const contextQuery = { ...query, asOf: cutoff, includeUnclocked: '1', limit: '1' };
+  cache.points.push({ ...point, latitude: 27, recordedAt: new Date('2026-11-26T15:00:00Z') });
+  const context = await allPages(contextQuery, { store, now });
+  assert.equal(context.flatMap(page => page.points).length, 2);
+  assert.equal(context[0].points[0].availability, 'unknown');
+  assert.equal(context[0].points[0].recordedAt, null);
+  assert.ok(context[0].points[0].qualityFlags.includes('missing_observation_receipt'));
+  assert.equal(context[0].sources[0].fetchedAt, cutoff);
+  await assert.rejects(readRetainedVehiclePlayback({ ...query, asOf: cutoff, cursor: context[0].nextCursor }, { store, now }), { status: 400 });
   const first = await readRetainedVehiclePlayback({ ...query, limit: '1' }, { store, now });
   await assert.rejects(readRetainedVehiclePlayback({ ...query, asOf: first.asOf, cursor: first.nextCursor }, { store, now }), { status: 400 });
   cache.points[1].longitude = 56;

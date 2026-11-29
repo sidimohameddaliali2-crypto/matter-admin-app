@@ -21,10 +21,11 @@ const validVehicle = value => typeof value === 'string' && !!value.trim() && val
 function input(query, now) {
   const { date, vehicleNo, cursor } = query;
   const inventory = query.inventory === '1';
+  const includeUnclocked = query.includeUnclocked === '1';
   const asOf = typeof query.asOf === 'string' ? query.asOf.replace(/(T\d\d:\d\d:\d\d)Z$/, '$1.000Z') : query.asOf;
   if (!isDateKey(date) || (inventory ? vehicleNo !== undefined : !validVehicle(vehicleNo))
-    || (query.inventory !== undefined && !inventory)
-    || Object.keys(query).some(key => !['date', 'vehicleNo', 'asOf', 'cursor', 'limit', 'inventory'].includes(key))) throw inputError();
+    || (query.inventory !== undefined && !inventory) || (query.includeUnclocked !== undefined && !includeUnclocked)
+    || Object.keys(query).some(key => !['date', 'vehicleNo', 'asOf', 'cursor', 'limit', 'inventory', 'includeUnclocked'].includes(key))) throw inputError();
   const limit = query.limit ?? '500';
   if (typeof limit !== 'string' || !/^[1-9]\d{0,3}$/.test(limit) || +limit > 1000
     || (asOf !== undefined && (!preciseIso(asOf) || Date.parse(asOf) > +now))) throw inputError();
@@ -33,6 +34,7 @@ function input(query, now) {
     if (typeof cursor !== 'string' || cursor.length > 1500 || !/^[a-zA-Z0-9_-]+$/.test(cursor)) throw inputError();
     try { state = JSON.parse(Buffer.from(cursor, 'base64url').toString()); } catch { throw inputError(); }
     if (!state || state.v !== 1 || state.date !== date || state.vehicleNo !== vehicleNo
+      || (state.includeUnclocked ?? false) !== includeUnclocked
       || !preciseIso(state.asOf) || Date.parse(state.asOf) > +now || typeof state.historical !== 'boolean'
       || (asOf !== undefined && (state.asOf !== asOf || !state.historical)) || !Number.isSafeInteger(state.offset) || state.offset < 0
       || state.offset > 32000000) throw inputError();
@@ -44,13 +46,13 @@ function input(query, now) {
       || (state.phase !== 'cache' && (!validId(state.id) || !preciseIso(state.time)))
       || (state.phase !== 'after' && !validHash(state.digest))) throw inputError();
   }
-  return { date, vehicleNo, inventory, asOf: state?.asOf ?? asOf ?? now.toISOString(), historical: state?.historical ?? asOf !== undefined,
+  return { date, vehicleNo, inventory, includeUnclocked, asOf: state?.asOf ?? asOf ?? now.toISOString(), historical: state?.historical ?? asOf !== undefined,
     limit: +limit, state, ...getBusinessDayBounds(date) };
 }
 
 function cursor(q, stage) {
   return Buffer.from(JSON.stringify({ v: 1, date: q.date, vehicleNo: q.vehicleNo, asOf: q.asOf,
-    historical: q.historical, ...stage })).toString('base64url');
+    historical: q.historical, includeUnclocked: q.includeUnclocked, ...stage })).toString('base64url');
 }
 
 function localClock(text) {
@@ -137,7 +139,7 @@ function outputPoint(q, source, point, index) {
   if (!recordedAt) flags.add('missing_observation_receipt');
   if (gpsTime && recordedAt && gpsTime > recordedAt) flags.add('future_fix_time');
   const id = flags.size ? hash([source.id, index, gpsTime, latitude, longitude]) : hash([q.vehicleNo, gpsTime, latitude, longitude]);
-  return { id, gpsTime, latitude, longitude, recordedAt, qualityFlags: [...flags], sourceId: source.id };
+  return { id, gpsTime, latitude, longitude, recordedAt, availability: recordedAt ? 'received' : 'unknown', qualityFlags: [...flags], sourceId: source.id };
 }
 
 async function cacheSource(q, store) {
@@ -156,7 +158,7 @@ async function cacheSource(q, store) {
   const rows = [...(cache.points || []), ...(cache.qualityObservations || [])].filter(point => {
     const fix = iso(point.gpsTime), observed = iso(point.recordedAt) || receivedAt;
     return (!fix || (Date.parse(fix) >= +q.startOfDay && Date.parse(fix) < +q.endOfDayExclusive))
-      && (observed ? observed <= q.asOf : !q.historical);
+      && (observed ? observed <= q.asOf : !q.historical || q.includeUnclocked);
   });
   const source = { kind: 'history_cache', id: String(cache._id), receiptId: receipt?.receiptId ?? null,
     receiptSha256: receipt?.sha256 ?? null, receivedAt, fetchedAt, availability: receivedAt ? 'received' : 'row_clocks_only',
