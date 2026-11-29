@@ -81,6 +81,7 @@ test('legacy cache never substitutes request time for response time and detects 
   assert.equal(historical.points.length, 1);
   assert.equal(historical.points[0].latitude, 26);
   const first = await readRetainedVehiclePlayback({ ...query, limit: '1' }, { store, now });
+  await assert.rejects(readRetainedVehiclePlayback({ ...query, asOf: first.asOf, cursor: first.nextCursor }, { store, now }), { status: 400 });
   cache.points[1].longitude = 56;
   await assert.rejects(readRetainedVehiclePlayback({ ...query, cursor: first.nextCursor }, { store, now }), { status: 409 });
   await assert.rejects(readRetainedVehiclePlayback({ ...query, date: '2026-11-25', cursor: first.nextCursor }, { store, now }), { status: 400 });

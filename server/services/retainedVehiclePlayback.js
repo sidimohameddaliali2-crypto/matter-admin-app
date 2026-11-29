@@ -34,7 +34,7 @@ function input(query, now) {
     try { state = JSON.parse(Buffer.from(cursor, 'base64url').toString()); } catch { throw inputError(); }
     if (!state || state.v !== 1 || state.date !== date || state.vehicleNo !== vehicleNo
       || !preciseIso(state.asOf) || Date.parse(state.asOf) > +now || typeof state.historical !== 'boolean'
-      || (asOf !== undefined && state.asOf !== asOf) || !Number.isSafeInteger(state.offset) || state.offset < 0
+      || (asOf !== undefined && (state.asOf !== asOf || !state.historical)) || !Number.isSafeInteger(state.offset) || state.offset < 0
       || state.offset > 32000000) throw inputError();
     if (inventory) {
       if (!['inventory-receipts', 'inventory-cache'].includes(state.phase)
