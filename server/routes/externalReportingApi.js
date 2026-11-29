@@ -17,6 +17,7 @@ import { inspectReportingMongoTopology, readReportingChanges, readReportingWater
 import { serializeDelivery } from './externalDeliveryApi.js';
 import { fleetProofForReporting } from '../services/fleetProofReceipt.js';
 import { readFleetAssignmentReceipt } from '../services/fleetDispatchStore.js';
+import { readRetainedVehiclePlayback } from '../services/retainedVehiclePlayback.js';
 
 const router = express.Router();
 const hasReportingVercelIdentity = createReportingVercelIdentity();
@@ -277,6 +278,19 @@ router.get('/gps-batches/:id', async (req, res) => {
   } catch {
     console.error('Reporting GPS batch is unavailable');
     res.status(503).json({ success: false, message: 'Reporting GPS batch is unavailable' });
+  }
+});
+
+// Kept on the existing private reporting router; the original GPS reads stay independent.
+router.get('/vehicle-playback', async (req, res) => {
+  try {
+    const data = await readRetainedVehiclePlayback(req.query);
+    return res.json({ success: true, data });
+  } catch (error) {
+    if (error.status === 400 || error.status === 409) {
+      return res.status(error.status).json({ success: false, message: error.message });
+    }
+    return res.status(503).json({ success: false, message: 'Retained vehicle playback is unavailable' });
   }
 });
 

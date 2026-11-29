@@ -15,6 +15,9 @@ on:
       - 'server/models/FleetAssignmentReceipt.js'
       - 'server/models/VehicleLocationHistory.js'
       - 'server/services/reportingOutbox*.js'
+      - 'server/services/retainedVehiclePlayback*.js'
+      - 'server/services/truckoomTrackLogs.js'
+      - 'server/services/truckoomHistoryService*.js'
       - 'server/services/truckoomApiService.js'
       - 'server/services/truckoomLiveData*.js'
       - 'server/services/truckoomVisitSync*.js'
@@ -107,7 +110,7 @@ jobs:
         env:
           REPORTING_TEST_MONGO_URI: mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true
           TRACKER_AUDIT_TEST_MONGO_URI: mongodb://127.0.0.1:27017/tracker_audit_test_reporting_ci?directConnection=true
-        run: node --test services/reportingOutbox.test.js services/reportingOutbox.integration.test.js services/matterDeliveryInsert.test.js services/truckoomVisitSync.test.js services/truckoomLiveData.test.js services/vehicleLocationCapture.test.js observability/activityTrackerVisit.test.js
+        run: node --test services/reportingOutbox.test.js services/reportingOutbox.integration.test.js services/retainedVehiclePlayback.test.js services/truckoomHistoryService.test.js services/matterDeliveryInsert.test.js services/truckoomVisitSync.test.js services/truckoomLiveData.test.js services/vehicleLocationCapture.test.js observability/activityTrackerVisit.test.js
       - name: Verify the Dispatch save, legacy readers and transactional fleet receipts
         working-directory: server
         env:
