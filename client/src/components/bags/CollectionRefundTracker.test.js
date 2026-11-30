@@ -113,3 +113,12 @@ test('one portal email action handles the entire queue and does not record payme
   expect(button('Portal email accepted by Brevo').disabled).toBe(true);
   expect([...container.querySelectorAll('button')].some(el => el.textContent === 'Email Accounts portal')).toBe(false);
 });
+
+
+test('pending refund exposes cancellation to an authorized admin without marking payment', async () => {
+  const onCancelRefund = jest.fn();
+  await act(async () => root.render(<CollectionRefundTracker onCancelRefund={onCancelRefund} />));
+  await click('Cancel refund');
+  expect(onCancelRefund).toHaveBeenCalledWith(row);
+  expect(api.post).not.toHaveBeenCalled();
+});

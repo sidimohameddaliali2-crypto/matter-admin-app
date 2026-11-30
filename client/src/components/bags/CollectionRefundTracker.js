@@ -5,7 +5,7 @@ import { waitingDays, dubaiDateKey, exportCollectionRows } from '../../utils/col
 const labels = { pending: 'Pending', not_refunded: 'Pending', refunded: 'Done' };
 const emailLabels = { not_queued: 'Waiting for today’s daily summary', queued: 'Email queued', sending: 'Sending to Brevo', sent: 'Accepted by Brevo', uncertain: 'Send result uncertain — retrying safely', needs_review: 'Send needs staff review', failed: 'Email failed — check configuration', cancelled: 'Email cancelled' };
 const date = value => value ? new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai' }) : 'Not recorded';
-export default function CollectionRefundTracker({ search = '', dateFrom = '', dateTo = '', owners = [], resetKey = 0, refreshKey = 0, onUpdated } = {}) {
+export default function CollectionRefundTracker({ search = '', dateFrom = '', dateTo = '', owners = [], resetKey = 0, refreshKey = 0, onUpdated, onCancelRefund } = {}) {
   const [rows, setRows] = useState([]), [filter, setFilter] = useState('pending'), [page, setPage] = useState(1), [pages, setPages] = useState(0), [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true), [canUpdate, setCanUpdate] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [method, setMethod] = useState('');
@@ -31,7 +31,6 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
   }, [filter, page, search, dateFrom, dateTo, ownerFilter]);
   useEffect(() => { setPage(1); setSelected(null); }, [search, dateFrom, dateTo, ownerFilter]);
   useEffect(() => { load(); return () => { request.current++; }; }, [load, refreshKey]);
-  useEffect(() => { if (selected) return undefined; const timer = setInterval(load, 30000); return () => clearInterval(timer); }, [load, selected]);
   function choose(row, action = 'refund') {
     setEmailConfirmed(false);
     setMode(action); setOwnerId(row.collectionRefund?.owner || ''); setDueDate(row.collectionRefund?.dueDate || '');
@@ -111,7 +110,7 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
     <div className="collection-refund-filters" aria-label="Refund status filters">{[['pending', 'Pending'], ['refunded', 'Done']].map(([key, label]) => <button key={key} type="button" className="collection-secondary" aria-pressed={filter === key} disabled={busy} onClick={() => { setFilter(key); setPage(1); setSelected(null); }}>{label}</button>)}</div>
     <label htmlFor="collection-refund-owner-filter">Refund owner</label><select id="collection-refund-owner-filter" value={ownerFilter} disabled={busy} onChange={event => setOwnerFilter(event.target.value)}><option value="">All owners</option><option value="unassigned">Unassigned</option>{owners.map(owner => <option key={owner._id} value={owner._id}>{owner.name}</option>)}</select>
     <button type="button" className="collection-secondary collection-export" onClick={exportRows} disabled={busy || loading || exporting}>{exporting ? 'Exporting…' : 'Export matching refunds'}</button>
-    <details><summary>How refund tracking works</summary><p className="collection-hint">Pending: collection completed and refund requested. Accounts receives a private email link automatically, usually within a minute. Done: staff or Accounts recorded a refund with a transaction reference. This page does not verify bank payments. Customer search and scheduled collection date filters above apply here too. Pending requests are listed oldest collection first; missing collection times need review.</p></details>
+    <details><summary>How refund tracking works</summary><p className="collection-hint">Pending: collection completed and refund requested. Accounts receives a private email link automatically, usually within a minute. Done: staff or Accounts recorded a refund with a transaction reference. This page does not verify bank payments. Customer search and scheduled collection date filters above apply here too. Pending requests are listed latest collection first; missing collection times need review.</p></details>
     {error && <p role="alert" className="collection-error">{error}</p>}{notice && <p role="status" className="collection-notice">{notice}</p>}
     {selected && <form className="collection-refund-editor" onSubmit={save} aria-label="Update refund status">
       <h3>{mode === 'email' ? 'Resend Accounts link' : mode === 'assignment' ? 'Assign refund follow-up' : 'Mark as done'} · {selected.customerName}</h3>
@@ -138,7 +137,7 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
       </>}
       {!!row.collectionRefund?.history?.length && <details><summary>Update history</summary>{row.collectionRefund.history.map(event => <p key={event.eventId}>{labels[event.status]} · {event.actorName}{event.actorType === 'accounts_email_link' ? ' · Accounts email link' : ''}{event.method ? ` · ${event.method === 'card' ? 'Credit/debit card' : 'Bank account'}` : ''} · {date(event.timestamp)}<br />{event.note}{event.reference && ` · ${event.reference}`}</p>)}</details>}
       {!!row.collectionRefund?.assignmentHistory?.length && <details><summary>Follow-up history</summary>{row.collectionRefund.assignmentHistory.map(event => <p key={event.eventId}>{event.ownerName} · Follow-up: {event.dueDate || 'Not set'} · Assigned by {event.actorName} · {date(event.timestamp)}</p>)}</details>}
-      {canUpdate && row.refundStatus !== 'refunded' && <div className="collection-refund-filters"><button className="collection-secondary" type="button" disabled={busy || !owners.length} onClick={() => choose(row, 'assignment')}>Assign follow-up</button><button className="collection-secondary" type="button" disabled={busy} onClick={() => choose(row)}>Mark as done</button></div>}
+      {canUpdate && row.refundStatus !== 'refunded' && <div className="collection-refund-filters"><button className="collection-secondary" type="button" disabled={busy || !owners.length} onClick={() => choose(row, 'assignment')}>Assign follow-up</button><button className="collection-secondary" type="button" disabled={busy} onClick={() => choose(row)}>Mark as done</button>{onCancelRefund && <button className="collection-secondary" type="button" disabled={busy} onClick={() => onCancelRefund(row)}>Cancel refund</button>}</div>}
 
     </li>)}</ul>}
     {!canUpdate && !loading && <p className="collection-hint">An admin or manager can update refund statuses.</p>}

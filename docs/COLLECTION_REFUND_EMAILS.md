@@ -50,3 +50,12 @@ Admins and super admins can edit whether a collection requests a refund after co
 ## Historical collection reports
 
 Admins can record a historical result against an open collection with its source sheet URL, driver, actual Dubai date/time and original photo. The previous schedule/driver/status and the real admin-entry clock are retained separately. Collected outcomes require a supplied time and photo; no-bag attempts can retain date-only precision and an explicit missing-photo reason. Date-only no-bag reports have no invented collectedAt/completedAt clock, are closed as completed with noBagsAvailable=true, and never become refund-eligible. Existing refund intent and QR bag custody remain unchanged. A missing historical no-bag record can be created for a verified internal customer without inventing an address, after checking for an existing open collection. A unique customer/date historical-report identity and expected updatedAt prevent duplicate or stale writes. Uploaded bytes are retained and read back to verify SHA-256 before the result is saved. Existing reporting-outbox writes are used; no driver report grading or native worker release is changed.
+
+
+### Collection page controls (30 November 2026)
+
+Collection and refund lists show the latest collection dates first. The page has no timed polling; staff use Refresh, filters or save an action to load updates. Open collections can be assigned or reassigned through the existing driver assignment action, with closed/archived collections protected.
+
+Admins can cancel an unpaid refund from Refund tracking with a required reason, using the audited refund-request correction endpoint. Done refunds remain protected; cancelling removes the request from the Accounts portal and reminder eligibility without recording a payment.
+
+Admins can preview and archive collections strictly before a Dubai cutoff date. Open requests become cancelled; completed results, photos and refund obligations are preserved. Archived requests are excluded from normal collection counts and lists, remain visible under Archived and can be restored with their previous status. The 28 November cutoff excludes that entire day and every later date. Generic delivery edits cannot overwrite archive metadata.

@@ -2024,6 +2024,12 @@ router.patch('/assign-driver', [
       });
     }
 
+    if (deliveries.some(delivery => delivery.type === 'Collection' && (delivery.collectionArchive?.archivedAt || !['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(delivery.status)))) {
+      return res.status(409).json({ success: false, message: 'A collection is closed or archived. Refresh before assigning a driver.' });
+    }
+    if (req.body.expectedUpdatedAt && (deliveries.length !== 1 || new Date(deliveries[0].updatedAt).toISOString() !== req.body.expectedUpdatedAt)) {
+      return res.status(409).json({ success: false, message: 'This collection changed. Refresh before assigning a driver.' });
+    }
     const updatedDeliveries = [];
     const driverName = resolveUserDisplayName(driver) || driver.email || driver._id.toString();
     req.activityTargetName = resolveUserDisplayName(driver) || 'the selected driver';
@@ -2034,6 +2040,7 @@ router.patch('/assign-driver', [
       if (oldDriverId !== driverId) {
         reassignments.push({ delivery, oldDriverId });
       }
+      if (delivery.type === 'Collection') delivery.$where = { updatedAt: delivery.updatedAt };
       delivery.driver = driverId;
       if (delivery.status === 'pending') {
         delivery.status = 'assigned';

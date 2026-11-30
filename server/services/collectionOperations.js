@@ -26,9 +26,10 @@ export function collectionSearchFilter(query = {}) {
 }
 export function collectionListFilter(query = {}) {
   const view = query.view || 'open';
-  if (!['open', 'history', 'all'].includes(view)) invalid('Choose Open, History or All collections.');
+  if (!['open', 'history', 'all', 'archived'].includes(view)) invalid('Choose Open, History, All or Archived collections.');
   const filter = { type: 'Collection', ...collectionSearchFilter(query) };
-  if (view !== 'all') filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
+  filter['collectionArchive.archivedAt'] = view === 'archived' ? { $ne: null } : null;
+  if (!['all', 'archived'].includes(view)) filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
   if (query.driver === 'unassigned') filter.driver = null;
   else if (query.driver) {
     if (typeof query.driver !== 'string' || !/^[a-f\d]{24}$/i.test(query.driver)) invalid('Choose a valid driver.');

@@ -14,6 +14,10 @@ function hideFleetProofReceipt(_delivery, output) {
 const deliverySchema = new mongoose.Schema({
   reportingVersion: { type: Number, immutable: true, select: false },
   bagReturnReceipts: [{bagId:String,eventId:String,receivedAt:Date}],
+  collectionArchive: {
+    archivedAt: Date, archivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    archivedByName: String, reason: String, previousStatus: String
+  },
   
   customerId: {
     type: String,
@@ -193,7 +197,7 @@ const deliverySchema = new mongoose.Schema({
   },
   status: {
     type: String,
-    enum: ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed', 'collected'],
+    enum: ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed', 'collected', 'cancelled'],
     default: 'pending'
   },
   collectionDetails: {

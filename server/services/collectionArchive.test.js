@@ -1,0 +1,29 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { collectionArchiveFilter, collectionArchiveUpdate } from './collectionArchive.js';
+import { collectionListFilter } from './collectionOperations.js';
+const actor = { _id: 'admin', role: 'admin', email: 'admin@example.com' };
+test('archive cutoff excludes 28 November and later using Dubai day boundaries', () => {
+  const filter = collectionArchiveFilter('2026-11-28', new Date('2026-11-30T01:00:00Z'));
+  assert.equal(filter.scheduledTime.$lt.toISOString(), '2026-11-27T20:00:00.000Z');
+  assert.equal(filter.type, 'Collection');
+  assert.throws(() => collectionArchiveFilter('2026-02-30'), /cutoff/);
+  assert.throws(() => collectionArchiveFilter('2026-12-01', new Date('2026-11-30T01:00:00Z')), /cutoff/);
+});
+test('archiving cancels open work, preserves completed results and all financial/photo fields', () => {
+  for (const status of ['assigned', 'collected']) {
+    const update = collectionArchiveUpdate({ status }, actor, 'Owner cleanup');
+    assert.equal(update.$set.status, status === 'assigned' ? 'cancelled' : undefined);
+    assert.equal(update.$set.collectionArchive.previousStatus, status);
+    assert.equal(update.$set.collectionDetails, undefined);
+    assert.equal(update.$set.collectionRefund, undefined);
+    assert.equal(update.$push.timeline.status, 'collection_archived');
+  }
+  assert.throws(() => collectionArchiveUpdate({ status: 'pending' }, { ...actor, role: 'dispatcher' }, 'cleanup'), /Admin/);
+  assert.throws(() => collectionArchiveUpdate({ status: 'pending' }, actor, ''), /reason/);
+});
+test('archive is recoverable and excluded from default, all and history lists', () => {
+  for (const view of ['open', 'all', 'history']) assert.equal(collectionListFilter({ view })['collectionArchive.archivedAt'], null);
+  assert.deepEqual(collectionListFilter({ view: 'archived' })['collectionArchive.archivedAt'], { $ne: null });
+  assert.equal(collectionListFilter({ view: 'archived' }).status, undefined);
+});
