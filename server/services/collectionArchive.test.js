@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectionArchiveFilter, collectionArchiveUpdate } from './collectionArchive.js';
+import { collectionArchiveFilter, collectionArchiveUpdate, collectionArchiveRevisionFilter } from './collectionArchive.js';
 import { collectionListFilter } from './collectionOperations.js';
 import Delivery from '../models/Delivery.js';
 const actor = { _id: 'admin', role: 'admin', email: 'admin@example.com' };
@@ -30,4 +30,10 @@ test('archive is recoverable and excluded from default, all and history lists', 
   for (const view of ['open', 'all', 'history']) assert.equal(collectionListFilter({ view })['collectionArchive.archivedAt'], null);
   assert.deepEqual(collectionListFilter({ view: 'archived' })['collectionArchive.archivedAt'], { $ne: null });
   assert.equal(collectionListFilter({ view: 'archived' }).status, undefined);
+});
+test('legacy string revisions retain the atomic concurrency check without Date type mismatch', () => {
+  const filter = collectionArchiveRevisionFilter(collectionArchiveFilter('2026-11-28'), { _id: '6a069cac98678c26c4b94840', updatedAt: '2026-05-17T21:07:19.293Z' });
+  assert.equal(filter.updatedAt, undefined);
+  assert.equal(filter.$expr.$and[1].$eq[1].toISOString(), '2026-05-17T21:07:19.293Z');
+  assert.doesNotThrow(() => Delivery.find(filter).cast());
 });

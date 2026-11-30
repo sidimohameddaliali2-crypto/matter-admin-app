@@ -22,7 +22,7 @@ import { saveReportingDelivery, withReportingEvents, recordReportingDeliveryChan
 import { historicalCollectionUpdate } from '../services/collectionHistoricalReport.js';
 import { storeHistoricalCollectionPhoto } from '../services/collectionHistoricalPhoto.js';
 import { collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
-import { collectionArchiveFilter, collectionArchiveUpdate } from '../services/collectionArchive.js';
+import { collectionArchiveFilter, collectionArchiveUpdate, collectionArchiveRevisionFilter } from '../services/collectionArchive.js';
 import { businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
@@ -118,7 +118,7 @@ router.post('/archive', authorize(['admin', 'super_admin']), async (req, res) =>
       // Validate the reason before any writes, including standalone Mongo deployments.
       const updates = rows.map(row => ({ row, update: collectionArchiveUpdate(row, req.user, req.body.reason) }));
       for (const { row, update } of updates) {
-        const result = await Delivery.updateOne({ ...filter, _id: row._id, updatedAt: row.updatedAt }, update, { session, runValidators: true });
+        const result = await Delivery.updateOne(collectionArchiveRevisionFilter(filter, row), update, { session, runValidators: true });
         if (result.modifiedCount !== 1) throw refundError('A record changed. Refresh the archive preview.', 409);
       }
       await recordReportingDeliveryChanges(session, enqueue, ids, Delivery.collection);
