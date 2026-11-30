@@ -138,15 +138,13 @@ beforeEach(async () => {
         }
       }
     };
-    if (url === '/bags') return {
+    if (url === '/dispatcher-handovers/stock') return {
       data: {
         data: [{
           _id: 'bag-1',
           bagId: 'BAG-00001',
-          lifecycleState: 'ready',
           custodyVersion: 7,
-          condition: 'good',
-          location: 'warehouse'
+          eligible: true
         }],
         pagination: {
           totalPages: 1
@@ -572,6 +570,7 @@ test('handover lists every active driver, exact scanned tags and explicit confir
   await click('Review handover');
   expect(api.post).not.toHaveBeenCalled();
   expect(button('Confirm physical handover').disabled).toBe(true);
+  expect(api.get).toHaveBeenCalledWith('/dispatcher-handovers/stock', { params: { page: 1 } });
   await act(async () => container.querySelector('.dp-check input').click());
   api.post.mockResolvedValueOnce({
     data: {

@@ -33,19 +33,12 @@ export default function DispatcherHandover({
         pages = 1,
         rows = [];
       do {
-        const r = await api.get('/bags', {
-          params: {
-            status: 'available',
-            location: 'warehouse',
-            page,
-            limit: 500
-          }
-        });
+        const r = await api.get('/dispatcher-handovers/stock', { params: { page } });
         rows.push(...r.data.data);
         pages = r.data.pagination?.totalPages || 1;
         page++;
       } while (page <= pages);
-      setBags(rows.filter(b => b.lifecycleState === 'ready' && !b.isFlagged && b.condition !== 'poor' && b.isActive !== false));
+      setBags(rows);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -76,7 +69,11 @@ export default function DispatcherHandover({
     }
     const matches = matchingBagLabels(bags, code);
     if (matches.length !== 1) {
-      setError(matches.length ? 'Duplicate stock records match this tag. Ask the warehouse to reconcile it.' : 'This bag is not clean, ready warehouse stock. Check the physical tag.');
+      setError(matches.length ? 'Duplicate stock records match this tag. Ask the warehouse to reconcile it.' : 'No warehouse bag matches this tag. Check the printed label or refresh stock.');
+      return;
+    }
+    if (!matches[0].eligible) {
+      setError('This bag cannot be handed over from warehouse stock. Check its recorded custody.');
       return;
     }
     setSelected(current => current.some(b => b._id === matches[0]._id) ? current : current.length >= 500 ? current : [...current, matches[0]]);
@@ -114,7 +111,7 @@ export default function DispatcherHandover({
     matches = drivers.filter(d => (staffName(d) + ' ' + (d.email || '')).toLowerCase().includes(search.trim().toLowerCase()));
   return <><div className="dp-heading"><div><p className="dp-eyebrow">DISPATCHER → DRIVER</p><h1>Bag handover.</h1><p>Every bag traced to the person who prepares it.</p></div><button onClick={onHistory}>Handover history</button></div><div className="dp-audit"><ShieldCheck size={24} /><div><strong>Prepared by {staffName(user)}</strong><p>Your identity and the exact bag IDs are recorded. Driver acceptance transfers custody.</p></div></div>{error && <p className="dp-error" role="alert">{error} {!attempted && <button onClick={load}>Refresh stock</button>}</p>}<div className="dp-handover-layout"><section className="dp-panel dp-flow">{step < 4 && <div className="dp-steps">{['Receiving driver', 'Check bags', 'Review'].map((label, i) => <span className={step === i + 1 ? 'active' : ''} key={label}><b>{i + 1}</b>{label}</span>)}</div>}
  {step === 1 && <><h2>Who receives the bags?</h2><label className="dp-search"><Search size={18} /><input aria-label="Search receiving drivers" placeholder="Search for a driver…" value={search} onChange={e => setSearch(e.target.value)} /></label><p className="dp-help">{matches.length} {matches.length === 1 ? 'matching driver' : 'matching drivers'}</p><div className="dp-driver-choices" role="group" aria-label="Drivers available for bag handover">{matches.map(d => <button key={d._id} aria-pressed={driver === String(d._id)} onClick={() => setDriver(String(d._id))}><span className="dp-avatar">{staffName(d).slice(0, 2).toUpperCase()}</span><span><strong>{staffName(d)}</strong><small>{d.profile?.vehicleType || d.email}</small></span>{driver === String(d._id) ? <Check size={20} /> : <ArrowRight size={20} />}</button>)}</div>{!matches.length && <p className="dp-empty">{drivers.length ? 'No receiving drivers match this search.' : 'No active drivers available.'}</p>}<button className="primary dp-full" disabled={!driver} onClick={() => setStep(2)}>Continue to bags <ArrowRight size={17} /></button></>}
- {step === 2 && <><h2>Check the physical bags.</h2><p className="dp-help">Scan clean, ready warehouse tags. Each tag counts once.</p>{loading ? <p role="status">Loading ready stock…</p> : <WarehouseScanInput onScan={scan} disabled={busy} />}<h3>{selected.length} bags in this handover</h3><div className="dp-taglist">{selected.map(b => <span key={b._id}>{b.bagId}<button aria-label={`Remove ${b.bagId}`} onClick={() => {
+ {step === 2 && <><h2>Check the physical bags.</h2><p className="dp-help">Scan the tag on each bag you’re handing over. Each tag counts once.</p>{loading ? <p role="status">Loading warehouse stock…</p> : <WarehouseScanInput onScan={scan} disabled={busy} />}<h3>{selected.length} bags in this handover</h3><div className="dp-taglist">{selected.map(b => <span key={b._id}>{b.bagId}<button aria-label={`Remove ${b.bagId}`} onClick={() => {
                 setSelected(current => current.filter(x => x._id !== b._id));
                 setChecked(false);
               }}><X size={16} /></button></span>)}</div><details><summary>Choose from ready stock ({bags.length})</summary><div className="dp-stock-list">{bags.slice(0, 30).map(b => <button key={b._id} aria-pressed={selected.some(x => x._id === b._id)} onClick={() => scan([{

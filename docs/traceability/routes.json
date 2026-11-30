@@ -126,7 +126,7 @@
     "server/routes/auth.js": "ebbd9dbdf99bf325fa19d72576f48245a085fbc0df82c79f0c134c13e6407e2d",
     "server/routes/bagFollowups.js": "5124affdebb00a5ebb5dd12a88d4733f4d7d2970f3b8e99327803d65f07f335c",
     "server/routes/bagNotes.js": "cca05b0677a5bfde753d8527f01b16918b2a688f516e27be88b521c1492eda5c",
-    "server/routes/bagOperations.js": "031741c9d066328fb7dfda6aa6681b3eeba855fa01b12fcb82e2d1e70d363a87",
+    "server/routes/bagOperations.js": "f8861d9fdd7b91ffc7ce53796456796a52324d84f0d240cc79ba3d1dc6ec4fd4",
     "server/routes/bagRefunds.js": "d9416a3e21508aec5b1ff96dc1b78512bad8b4d7991dc952a0ff49541cc205e4",
     "server/routes/bags.js": "733ec30f9ab543430ef0243f49af2575651e99255063fbab922fbe9d0b94364c",
     "server/routes/collectionRefundLinks.js": "ae91271d97161e213819d10c803fff20a2a4d0fdf6fb73b8f9f8cdcca2046272",
@@ -144,7 +144,7 @@
     "server/routes/deliveryIssues.js": "0de921f1e6e027c8ed5d2cb75910267d025bce3c0605ecdd09c5e67fa8fd166b",
     "server/routes/deliveryOrder.js": "8ac06833fbcaa1cbc086af60731ed7f78f9b9af0fd88811ec9209738cb8bfb2f",
     "server/routes/dispatcherFleet.js": "fc95131f42d626889e8ea6b54e0d0cb9f3fc66e66fee5229eda3b87e9ee9dbf4",
-    "server/routes/dispatcherHandovers.js": "6a713a25e9e44833af23aedd6a910fc0e8fd1c545739aee2ca9df249f92115b9",
+    "server/routes/dispatcherHandovers.js": "fd6fe8cd3988ac557d83afd2cee945e5ea54d50ffd52b7c30b8c90e6d113c716",
     "server/routes/dispatcherLocationReviews.js": "0e47705116b69fe9ddf165aa77e923467d32df6907e0927d0c9369d6c3ad485e",
     "server/routes/drivers.js": "4f1fb4185e6a7fb15cd3caf846b548316fcb8b5bf5bb69c52d14b11b19be8bac",
     "server/routes/employees.js": "90eea44c77457e47125a6c63f09e95efa3e37a5081440c1d4a6f0d8d5cfe9f5c",
@@ -4443,7 +4443,7 @@
     {
       "id": "d93efe653bfbe0ab",
       "method": "GET",
-      "source": "server/routes/bagOperations.js:21",
+      "source": "server/routes/bagOperations.js:23",
       "description": null,
       "handlerGuards": [
         "access"
@@ -4469,7 +4469,7 @@
     {
       "id": "1fc607a20f388522",
       "method": "GET",
-      "source": "server/routes/bagOperations.js:34",
+      "source": "server/routes/bagOperations.js:36",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4492,7 +4492,7 @@
     {
       "id": "0b42992bdffb2959",
       "method": "GET",
-      "source": "server/routes/bagOperations.js:38",
+      "source": "server/routes/bagOperations.js:40",
       "description": null,
       "handlerGuards": [
         "access"
@@ -4509,7 +4509,9 @@
       "requestKeys": [
         "params.id"
       ],
-      "referencedCalls": [],
+      "referencedCalls": [
+        "latestBagUseException"
+      ],
       "path": "/api/bag-operations/bags/:id",
       "middlewareDeclarations": [
         "protect"
@@ -4518,7 +4520,7 @@
     {
       "id": "b75d39d13c998b0a",
       "method": "POST",
-      "source": "server/routes/bagOperations.js:42",
+      "source": "server/routes/bagOperations.js:49",
       "description": null,
       "handlerGuards": [
         "writer"
@@ -4548,7 +4550,7 @@
     {
       "id": "d47b7d9ec79549fb",
       "method": "POST",
-      "source": "server/routes/bagOperations.js:53",
+      "source": "server/routes/bagOperations.js:60",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4573,7 +4575,7 @@
     {
       "id": "5681718ea43d98be",
       "method": "PUT",
-      "source": "server/routes/bagOperations.js:65",
+      "source": "server/routes/bagOperations.js:72",
       "description": null,
       "handlerGuards": [
         "writer"
@@ -4603,7 +4605,7 @@
     {
       "id": "f9ec73aee841bfce",
       "method": "POST",
-      "source": "server/routes/bagOperations.js:77",
+      "source": "server/routes/bagOperations.js:84",
       "description": null,
       "handlerGuards": [
         "writer"
@@ -4712,9 +4714,38 @@
       ]
     },
     {
+      "id": "151e9fd11d51ca0a",
+      "method": "GET",
+      "source": "server/routes/dispatcherHandovers.js:20",
+      "description": null,
+      "handlerGuards": [],
+      "declaredStatuses": [
+        500
+      ],
+      "responseKeys": [
+        "data",
+        "message",
+        "pagination",
+        "success"
+      ],
+      "requestKeys": [
+        "query.page"
+      ],
+      "referencedCalls": [
+        "Bag.countDocuments",
+        "Bag.find",
+        "dispatcherStockBlock"
+      ],
+      "path": "/api/dispatcher-handovers/stock",
+      "middlewareDeclarations": [
+        "protect",
+        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+      ]
+    },
+    {
       "id": "849f7ba72c46ad73",
       "method": "GET",
-      "source": "server/routes/dispatcherHandovers.js:19",
+      "source": "server/routes/dispatcherHandovers.js:38",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4740,7 +4771,7 @@
     {
       "id": "0afd68548869348c",
       "method": "POST",
-      "source": "server/routes/dispatcherHandovers.js:76",
+      "source": "server/routes/dispatcherHandovers.js:95",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [

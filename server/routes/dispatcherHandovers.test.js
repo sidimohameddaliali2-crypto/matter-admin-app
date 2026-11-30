@@ -21,3 +21,42 @@ test('history bounds receipt count without splitting the final included receipt'
  const r=await read();assert.equal(r.code,200);assert.equal(r.body.data.receipts.length,100);assert.equal(r.body.data.truncated,true);assert.equal(r.body.data.receipts.find(x=>x.id===root(99)).preparedCount,500);assert.equal(r.body.data.receipts.some(x=>x.id===root(100)),false);
 });
 test('empty handover history remains empty',async()=>{const r=await read();assert.equal(r.code,200);assert.deepEqual(r.body.data.receipts,[]);assert.equal(r.body.data.truncated,false);});
+
+test('dispatcher stock includes unready tags without exposing their condition',async()=>{
+ const originalFind=Bag.find,originalCount=Bag.countDocuments;
+ const stock=[{_id:'b1',bagId:'BAG-00001',location:'warehouse',lifecycleState:'cleaning',status:'maintenance',condition:'poor',isFlagged:true,custodyVersion:4},
+   {_id:'b2',bagId:'BAG-00002',location:'warehouse',lifecycleState:'packed',status:'assigned'}];
+ Bag.countDocuments=async query=>{assert.deepEqual(query,{location:'warehouse'});return 502;};
+ Bag.find=query=>{assert.deepEqual(query,{location:'warehouse'});return {select(){return this;},sort(){return this;},
+   skip(n){assert.equal(n,500);return this;},limit(n){assert.equal(n,500);return this;},lean:async()=>stock};};
+ try{
+   const res={code:200,status(n){this.code=n;return this;},json(body){this.body=body;return this;}};
+   await router.stack.find(l=>l.route?.path==='/stock').route.stack.at(-1).handle({query:{page:'2'}},res);
+   assert.equal(res.code,200);
+   assert.deepEqual(res.body.data,[{_id:'b1',bagId:'BAG-00001',custodyVersion:4,eligible:true},{_id:'b2',bagId:'BAG-00002',custodyVersion:0,eligible:false}]);
+   assert.deepEqual(res.body.pagination,{page:2,totalPages:2});
+ }finally{Bag.find=originalFind;Bag.countDocuments=originalCount;}
+});
+
+test('dispatcher handover prepares damaged warehouse stock and returns the normal receipt',async()=>{
+ const originalLookup=Bag.collection.findOne,originalWrite=Bag.collection.findOneAndUpdate,originalDriver=User.findById;
+ const bag={_id:'b1',bagId:'BAG-00001',lifecycleState:'quarantined',status:'maintenance',location:'warehouse',condition:'poor',isFlagged:true,custodyVersion:4,history:[]};
+ Bag.collection.findOne=async ({bagId})=>bagId===bag.bagId?bag:null;
+ Bag.collection.findOneAndUpdate=async (filter,update)=>{
+   assert.equal(filter.custodyVersion,4);
+   assert.equal(update.$set.lifecycleState,'packed');
+   assert.equal(update.$set.isFlagged,undefined);
+   assert.equal(update.$push.history.before.condition,'poor');
+   return {value:{...bag,...update.$set}};
+ };
+ User.findById=()=>({select:async()=>({role:'driver',isActive:true})});
+ try{
+   const req={user:{_id:staff,role:'dispatcher'},app:{get:()=>null},body:{driverId:driver,requestId:'11111111-1111-4111-8111-111111111111',
+     bags:[{bagId:bag.bagId,expectedVersion:4}],confirmed:true,note:''}};
+   const res={code:200,status(n){this.code=n;return this;},json(body){this.body=body;return this;}};
+   await router.stack.find(l=>l.route?.path==='/'&&l.route.methods.post).route.stack.at(-1).handle(req,res);
+   assert.equal(res.code,200);
+   assert.deepEqual(res.body.data.failures,[]);
+   assert.deepEqual(Object.keys(res.body.data.successes[0]),['bagId','eventId','duplicate']);
+ }finally{Bag.collection.findOne=originalLookup;Bag.collection.findOneAndUpdate=originalWrite;User.findById=originalDriver;}
+});

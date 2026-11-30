@@ -1,5 +1,6 @@
 import {auditBagInventory,normalizeBagId} from './bagInventoryAudit.js';
 import {customerBagBalances} from './bagFollowupPolicy.js';
+import {latestBagUseException} from './bagDispatchPolicy.js';
 export async function loadBagSnapshot(db) {
   const read=(name,query,projection)=>db.collection(name).find(query,{projection,maxTimeMS:30000}).toArray();
   const bags=await read('bags',{},{});
@@ -12,8 +13,13 @@ export async function loadBagSnapshot(db) {
   return {bags,customers,users,deliveries,scans};
 }
 export const staffName=user=>[user?.profile?.firstName,user?.profile?.lastName].filter(Boolean).join(' ')||user?.name||'Staff';
-export function buildBagWorkspace(snapshot,reviews=[],now=new Date()) {
+export function buildBagWorkspace(snapshot,reviews=[],now=new Date(),{includeUseExceptions=false}={}) {
   const audit=auditBagInventory({...snapshot,now});
+  if(includeUseExceptions){
+    const records=snapshot.bags.filter(bag=>latestBagUseException(bag.history)).map(bag=>({recordId:String(bag._id),bagId:bag.bagId}));
+    if(records.length)audit.findings.unshift({code:'used_before_ready',detail:'A driver accepted or used a bag recorded as unready or flagged.',
+      proposedAction:'Review the recorded bag condition and movement history.',count:records.length,records});
+  }
   const reviewMap=new Map(reviews.map(r=>[r.subjectKey,r]));
   const users=new Map(snapshot.users.map(u=>[String(u._id),u]));
   const reasons=new Map();
