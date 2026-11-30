@@ -1,12 +1,12 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import api from '../../utils/api';
+import api from '../../utils/publicMenuApi';
 import MenuSelectionLink, { buildRealModel, expandSaturdaySkips } from './MenuSelectionLink';
 import { allergenMatchesAny } from '../../constants/exclusionList';
 import { evaluateComponentSelection } from '../../constants/componentSelectionRules';
 import { kitchenMealChanges, kitchenMealWarnings } from '../../utils/kitchenIntegrity';
 
-jest.mock('../../utils/api', () => ({ get: jest.fn(), post: jest.fn() }));
+jest.mock('../../utils/publicMenuApi', () => ({ get: jest.fn(), post: jest.fn() }));
 
 test('reopening the menu keeps saved Wednesday, Friday and Saturday skips visible alongside active deliveries', () => {
   const dates = ['2099-10-21', '2099-10-22', '2099-10-23', '2099-10-24'];
@@ -42,6 +42,19 @@ test('Saturday includes an eligible Sunday across menu or month boundaries; Sund
 
 
 const DELIVERY_DATE = '2099-10-21';
+
+test('a menu-load failure offers a retry and abandons the previous request', async () => {
+  api.get.mockRejectedValueOnce(Object.assign(new Error('Timed out'), { code: 'ECONNABORTED' }));
+  await act(async () => root.render(<MenuSelectionLink token="fixture-token" />));
+  expect(node.textContent).toContain('Please check your connection and try again');
+  const firstRequest = api.get.mock.calls[0][1];
+  expect(firstRequest.timeout).toBe(45000);
+  api.get.mockResolvedValueOnce({data:{data:{title:'Recovered menu',meals:[]}}});
+  await click(button('Try again'));
+  expect(node.textContent).toContain('Recovered Menu');
+  expect(api.get).toHaveBeenCalledTimes(2);
+  expect(firstRequest.signal.aborted).toBe(true);
+});
 const privateComponent = (id, type, exclusions = [], name = id) => ({ id, type, name, exclusions, notes: 'Internal kitchen note' });
 const cycleItem = (components, extra = {}) => ({
   _id: 'private-item', mealName: 'Private fixture meal', mealType: 'main', proteinSource: 'Chicken portion', carbs: 'Rice name', veg: 'Vegetable name', sauce: 'Sauce name',
@@ -72,11 +85,11 @@ const button = (text, scope = node) => [...scope.querySelectorAll('button')].fin
 const click = async element => {expect(element).toBeDefined();await act(async()=>element.click());};
 const card = () => [...node.querySelectorAll('div')].find(element => element.textContent === 'Private Fixture Meal').closest('.card');
 const setText = async (input, value) => act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
-const signIn = async (item, profile = {}) => {
-  const menu={_id:'menu-private',title:'Saved menu',startDate:DELIVERY_DATE,endDate:DELIVERY_DATE,meals:[{date:DELIVERY_DATE,mealType:item.mealType,items:[item]}]};
+const signIn = async (item, profile = {}, menuOverrides = {}) => {
+  const menu={_id:'menu-private',title:'Saved menu',startDate:DELIVERY_DATE,endDate:DELIVERY_DATE,meals:[{date:DELIVERY_DATE,mealType:item.mealType,items:[item]}],...menuOverrides};
   api.get.mockImplementation(async url=>({data:{success:true,data:url.includes('/share/')?menu:{
     firstName:'Test',lastName:'Subscriber',email:'subscriber@example.invalid',matterCustomerId:'customer',subscriptionId:'subscription',mealPerDay:1,
-    allergies:[],allergiesAvailable:true,deliveryDates:[DELIVERY_DATE],mealExclusion:'', ...profile,
+    allergies:[],allergiesAvailable:true,exclusionsAvailable:true,deliveryDates:[DELIVERY_DATE],mealExclusion:'', ...profile,
   }}}));
   api.post.mockResolvedValue({data:{success:true,pauseResults:[]}});
   await act(async()=>root.render(<MenuSelectionLink token="private-real-token"/>));
@@ -96,6 +109,22 @@ test('a portion preference warns and allows keeping the meal without changing sa
   expect(saved.carbVegAction).toBeUndefined();expect(saved.carbVegPreference).toBeUndefined();
 });
 
+test('a saved Saturday skip leaves a new Sunday delivery selectable', async () => {
+  const item = cycleItem([privateComponent('portion', 'Protein')]);
+  const saturday = '2099-10-24', sunday = '2099-10-25';
+  await signIn(item, {
+    weekend: true, deliveryDates: [sunday], skippedDays: [{ date: saturday, pauseStatus: 'success' }],
+  }, {
+    startDate: saturday, endDate: sunday,
+    meals: [saturday, sunday].map(date => ({ date, mealType: 'main', items: [item] })),
+  });
+  await click(button('Save and go to next day'));
+  expect(node.textContent).not.toContain('You skipped this day');
+  await click(button('+', card()));
+  await click(button('Submit my week'));
+  expect(api.post.mock.calls[0][1].dates).toEqual([saturday]);
+});
+
 test.each(['portion','mixed'])('restored %s preference conflicts can submit with computed warning flags', async scenario => {
   const components=scenario==='portion'?[privateComponent('portion','Protein',['Coriander'])]:[privateComponent('portion','Protein'),privateComponent('carb','Carb',['Coriander']),privateComponent('veg','Vegetable')];
   const item=cycleItem(components);if(scenario==='mixed')item.cycleMeal.carbCombined='Yes';
@@ -113,6 +142,30 @@ test('separate carb and vegetable conflicts retain existing messages and submit 
   await click(button('Replace it'));await click(button('Submit my week'));
   expect(api.post).toHaveBeenCalledTimes(1);
   expect(api.post.mock.calls[0][1].selections[0]).toMatchObject({carbVegAction:'replace',carbConflict:['Coriander'],vegConflict:['Mushroom']});
+});
+
+test.each(['main', 'breakfast'])('fixed %s offers a whole-meal choice and never submits carb or veg swaps', async mealType => {
+  const item = cycleItem([privateComponent('portion', 'Protein'), privateComponent('carb', 'Carb', ['Dairy']), privateComponent('veg', 'Vegetable', ['Mushroom'])], { mealType });
+  item.cycleMeal.isFixedMeal = true; item.cycleMeal.mealKind = mealType === 'breakfast' ? 'Breakfast' : 'Main meal';
+  await signIn(item, { mealExclusion: 'Dairy; Mushroom' }); await click(button('+', card()));
+  expect(button('Replace it')).toBeUndefined(); expect(button('Keep as is')).toBeUndefined();
+  expect(button('Replace with another')).toBeDefined(); await click(button('Keep selection'));
+  await click(button('Submit my week'));
+  const saved = api.post.mock.calls[0][1].selections[0];
+  expect(saved.carbVegAction).toBeUndefined(); expect(saved.carbVegPreference).toBeUndefined();
+  expect(saved.carbConflict).toEqual([]); expect(saved.vegConflict).toEqual([]);
+  expect(saved.preferenceConflict).toEqual(['Dairy', 'Mushroom']);
+});
+
+test('fixed salad dressing remains private and cannot generate a vegetable replacement', async () => {
+  const item = cycleItem([privateComponent('portion', 'Protein'), privateComponent('salad', 'Salad'), privateComponent('dressing', 'Sauce 2', ['Mushroom'])]);
+  item.cycleMeal.isFixedMeal = true; item.cycleMeal.isSaladBase = true;
+  await signIn(item, { mealExclusion: 'Mushroom' });
+  expect(card().textContent).not.toContain('Mushroom'); await click(button('+', card()));
+  expect(node.querySelector('.dialog')).toBeNull(); await click(button('Submit my week'));
+  const saved = api.post.mock.calls[0][1].selections[0];
+  expect(saved.carbVegAction).toBeUndefined(); expect(saved.vegConflict).toEqual([]);
+  expect(saved.preferenceConflict).toEqual(['Mushroom']);
 });
 
 test.each(['salad','dressing'])('a private %s conflict adds silently and submits the replace-veg flag', async source => {
@@ -221,4 +274,104 @@ test('a Sunday restored by a Matter admin is not implicitly skipped again by a s
   expect(expandSaturdaySkips([dates[0]], dates, [dates[1]])).toEqual([dates[0]]);
   // A fresh explicit Sunday skip is still permitted.
   expect(expandSaturdaySkips(dates, dates, [dates[1]])).toEqual(dates);
+});
+
+
+test.each([false, undefined])('unknown Matter allergy availability (%s) blocks meal selection until retry succeeds', async allergiesAvailable => {
+  const item = cycleItem([privateComponent('portion', 'Protein')]);
+  await signIn(item, { allergiesAvailable });
+  expect(node.textContent).toContain('Allergy information unavailable');
+  expect(button('Submit my week')).toBeUndefined();
+  expect(button('+')).toBeUndefined();
+  expect(api.post).not.toHaveBeenCalled();
+  api.get.mockResolvedValue({ data: { success: true, data: { firstName: 'Test', email: 'subscriber@example.invalid', allergies: [], allergiesAvailable: true, exclusionsAvailable: true, mealExclusion: '', deliveryDates: [DELIVERY_DATE], mealPerDay: 1 } } });
+  await click(button('Try again'));
+  expect(node.textContent).not.toContain('Allergy information unavailable');
+  expect(button('+', card())).toBeDefined();
+});
+
+test('Matter milk allergy blocks butter hidden in recipe ingredients', async () => {
+  await signIn(cycleItem([privateComponent('portion', 'Protein')], { sauceIngredients: [{ name: 'Butter', visible: false }] }), { allergies: ['Milk'] });
+  expect(card().textContent).toContain('allergen');
+  expect(button('+', card())).toBeUndefined();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+
+test('a week crossing renewal allows two current meals then three upcoming meals', async () => {
+  const nextDate = '2099-10-22';
+  const current = cycleItem([privateComponent('p','Protein')]);
+  const upcoming = { ...current, _id: 'future-item', itemDate: nextDate };
+  const plan = (subscriptionId, mealPerDay) => ({ subscriptionId, mealPerDay, mealPlan: subscriptionId, allergies: [], allergiesAvailable: true, exclusionsAvailable: true, mealExclusion: '' });
+  await signIn(current, { mealPerDay: 2, deliveryDates: [DELIVERY_DATE, nextDate], plansByDate: {
+    [DELIVERY_DATE]: plan('current', 2), [nextDate]: { ...plan('upcoming', 3), isUpcomingPlan: true },
+  } }, { endDate: nextDate, meals: [{ date: DELIVERY_DATE, mealType: 'main', items: [current] }, { date: nextDate, mealType: 'main', items: [upcoming] }] });
+  expect(node.textContent).toContain('2 meals');
+  await click(button('+',card())); await click(button('+',card()));
+  expect(button('+',card()).disabled).toBe(true);
+  await click(button('Save and go to next day'));
+  expect(node.textContent).toContain('3 meals');
+  await click(button('+',card())); await click(button('+',card()));
+  expect(button('+',card()).disabled).toBe(false);
+  await click(button('+',card())); expect(button('+',card()).disabled).toBe(true);
+  await click(button('Submit my week'));
+  expect(api.post.mock.calls[0][1].selections.map(meal=>[meal.date,meal.quantity])).toEqual([[DELIVERY_DATE,2],[nextDate,3]]);
+});
+
+test.each([false, true])('saving an open day leaves the closed day alone (failed pause: %s)', async failedPause => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date('2099-10-19T10:00Z'));
+  try {
+    const nextDate = '2099-10-22';
+    const closed = cycleItem([privateComponent('portion', 'Protein')]);
+    const open = { ...closed, _id: 'open-item', itemDate: nextDate };
+    await signIn(closed, {
+      deliveryDates: [DELIVERY_DATE, nextDate], hasSubmittedForRequestedMenu: true,
+      selectedMeals: failedPause ? [] : [{ date: DELIVERY_DATE, mealType: 'main', menuItemId: closed._id, quantity: 1, isAutoAssigned: true }],
+      skippedDays: failedPause ? [{ date: DELIVERY_DATE, pauseStatus: 'failed' }] : [],
+    }, { endDate: nextDate, meals: [{ date: DELIVERY_DATE, mealType: 'main', items: [closed] }, { date: nextDate, mealType: 'main', items: [open] }] });
+    await click(button('+', card()));
+    await click(button('Submit my week'));
+    expect(api.post).toHaveBeenCalledTimes(1);
+    expect(api.post.mock.calls[0][0]).toContain('/select-meals');
+    expect(api.post.mock.calls[0][1].selections.map(meal => meal.date)).toEqual([nextDate]);
+    expect(api.post.mock.calls[0][1].pauseDecisions).toBeUndefined();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('the dated upcoming allergy profile blocks a meal even when the current plan has no allergies', async () => {
+  await signIn(cycleItem([privateComponent('p','Protein')], { sauceIngredients: [{ name: 'Butter', visible: false }] }), {
+    plansByDate: { [DELIVERY_DATE]: { mealPerDay: 3, mealPlan: 'Upcoming', allergies: ['Milk'], allergiesAvailable: true, exclusionsAvailable: true, mealExclusion: '' } },
+  });
+  expect(card().textContent).toContain('allergen');
+  expect(button('+',card())).toBeUndefined();
+});
+
+
+test.each([true, undefined])('only the allergy profiles of this menu delivery days gate selection (current flag: %s)', async allergiesAvailable => {
+  await signIn(cycleItem([privateComponent('p','Protein')]), { allergiesAvailable,
+    plansByDate: { [DELIVERY_DATE]: { mealPerDay: 2, allergies: [], allergiesAvailable: true, exclusionsAvailable: true, mealExclusion: '' },
+      '2099-12-01': { mealPerDay: 3, allergies: [], allergiesAvailable: false } },
+  });
+  expect(node.textContent).not.toContain('Allergy information unavailable');
+  expect(button('+',card())).toBeDefined();
+});
+
+
+test.each([false, undefined])('missing exclusion availability (%s) blocks selection instead of treating restrictions as empty', async exclusionsAvailable => {
+  await signIn(cycleItem([privateComponent('p','Protein')]), { exclusionsAvailable });
+  expect(node.textContent).toContain('Exclusion information unavailable');
+  expect(button('+')).toBeUndefined();
+  expect(button('Submit my week')).toBeUndefined();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test('unknown upcoming exclusions block that menu even with a known current profile', async () => {
+  await signIn(cycleItem([privateComponent('p','Protein')]), { plansByDate: {
+    [DELIVERY_DATE]: { mealPerDay: 3, allergies: [], allergiesAvailable: true, exclusionsAvailable: false, mealExclusion: null },
+  } });
+  expect(node.textContent).toContain('Exclusion information unavailable');
+  expect(button('+')).toBeUndefined();
 });

@@ -14,6 +14,9 @@ import FleetManagement from './pages/FleetManagement';
 import LiveTracking from './pages/LiveTracking';
 import DriverDetail from './pages/DriverDetail';
 import Deliveries from './pages/Deliveries';
+import Collections from './pages/Collections';
+import AccountsRefundPortal from './pages/AccountsRefundPortal';
+import CollectionRefundComplete from './pages/CollectionRefundComplete';
 import DeliveryDetail from './pages/DeliveryDetail';
 import AddDelivery from './pages/AddDelivery';
 import BagTracking from './pages/BagOperations';
@@ -263,6 +266,8 @@ function App() {
               </ProtectedRoute>
             } />
             <Route path="/login" element={<Login />} />
+            <Route path="/refund/portal" element={<AccountsRefundPortal />} />
+            <Route path="/refund/complete" element={<CollectionRefundComplete />} />
             <Route path="/privacy-policy" element={<PrivacyPolicy />} />
             <Route path="/partner/login" element={<PartnerLogin />} />
             <Route path="/partner/portal" element={<PartnerRoute><PartnerPortal /></PartnerRoute>} />
@@ -392,6 +397,15 @@ function App() {
               </ProtectedRoute>
             } />
 
+            <Route path="/collections" element={
+              <ProtectedRoute allowDispatchers>
+                <RoleBasedRoute allowedRoles={['super_admin', 'admin', 'manager', 'dispatcher']}>
+                  <PermissionBasedRoute permission="deliveries">
+                    <Layout><Collections /></Layout>
+                  </PermissionBasedRoute>
+                </RoleBasedRoute>
+              </ProtectedRoute>
+            } />
             <Route path="/customers" element={
               <ProtectedRoute>
                 <PermissionBasedRoute permission="customers">
@@ -580,6 +594,7 @@ function App() {
             <Route path="/menu-select/:token" element={
               <MenuSelectPage />
             } />
+            <Route path="/m/:token" element={<MenuSelectPage />} />
 
             {/* Standalone design preview (demo data only). The real redesigned
                 flow is served from /menu-select/:token itself, for every menu. */}

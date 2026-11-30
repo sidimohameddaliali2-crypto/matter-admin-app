@@ -1,6 +1,8 @@
+import { drawMenuPdf, menuPdfSections, selectionPdfSections, menuPdfDateRange } from '../utils/menuPdf';
 import MenuSelectionBrowser from '../components/MenuSelectionBrowser';
 import MenuNonSelectors from '../components/MenuNonSelectors';
 import SelectionComponentTags from '../components/SelectionComponentTags';
+import SelectionStatusTags from '../components/SelectionStatusTags';
 import { selectionComponentDetails, selectionHasWarning } from '../utils/selectionComponentDetails';
 import { loadMenuSelectionSummaries, loadMenuSelectionDetails } from '../lib/menuSelectionLoading';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -8,6 +10,7 @@ import api from '../utils/api';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 import { loadKitchenSnapshot } from '../lib/kitchenSnapshot';
 import { assertKitchenExportReady } from '../utils/kitchenIntegrity';
+import { kitchenPaperAllergyLine, kitchenPaperPdfAutoSuffix, kitchenPaperExclusions } from '../utils/kitchenPaperCustomer';
 import { copyManagedMenuItem, managedMenuPayload } from '../utils/managedMenuItems';
 import { importCycleMenu } from '../utils/cycleMenuImport';
 import { mealCreationStore } from '../utils/mealCreationStore';
@@ -761,13 +764,19 @@ const MenuManagement = () => {
         return exists ? prev.map((m) => (m._id === savedMenu._id ? savedMenu : m)) : [savedMenu, ...prev];
       });
 
-      if (publish && savedMenu.shareLink?.token) {
-        const shareUrl = `${window.location.origin}/menu-select/${savedMenu.shareLink.token}`;
-        try { await navigator.clipboard.writeText(shareUrl); } catch (clipErr) { /* clipboard may be unavailable — link is still saved */ }
+      let copyWarning = '';
+      if (publish) {
+        try {
+          const linkResponse = await api.get(`/menus/${savedMenu._id}/share-link`);
+          const shortToken = linkResponse.data.data.shortToken;
+          if (shortToken) setMenus(current => current.map(menu => menu._id === savedMenu._id
+            ? { ...menu, shareLink: { ...menu.shareLink, shortToken } } : menu));
+          await navigator.clipboard.writeText(linkResponse.data.data.shareUrl);
+        } catch (clipErr) { copyWarning = 'Menu saved. Use Copy link to copy its customer link.'; }
       }
 
       closeCreateForm();
-      if (response.data.warnings?.length) setError(response.data.warnings.join(' '));
+      if (response.data.warnings?.length || copyWarning) setError([...(response.data.warnings || []), copyWarning].filter(Boolean).join(' '));
     } catch (err) {
       setError(err.response?.data?.message || (err.code === 'MENU_TITLE_REQUIRED' ? err.message : 'Failed to save menu'));
       if (err.code === 'MENU_TITLE_REQUIRED') document.querySelector('input[placeholder="Menu Title"]')?.focus();
@@ -902,19 +911,27 @@ const MenuManagement = () => {
     try {
       const response = await api.get(`/menus/${menuId}/share-link`);
       if (response.data?.success) {
+        const shortToken = response.data.data.shortToken;
+        if (shortToken) setMenus(current => current.map(menu => menu._id === menuId
+          ? { ...menu, shareLink: { ...menu.shareLink, shortToken } } : menu));
         return response.data.data.shareUrl;
       }
     } catch (err) {
       console.error('Error getting share link:', err);
+      setError(err.response?.data?.message || 'Could not create the customer link. Please try again.');
     }
   };
 
   const copyShareLink = async (menuId) => {
     const shareUrl = await getShareLink(menuId);
     if (shareUrl) {
-      navigator.clipboard.writeText(shareUrl);
-      setCopiedLink(menuId);
-      setTimeout(() => setCopiedLink(null), 2000);
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopiedLink(menuId);
+        setTimeout(() => setCopiedLink(null), 2000);
+      } catch {
+        setError('Could not copy the link. Please allow clipboard access and try again.');
+      }
     }
   };
 
@@ -1001,110 +1018,14 @@ const MenuManagement = () => {
       }
 
       const menuData = response.data.data;
-      const weeklyItems = buildWeeklyItemsFromMenu(menuData);
-      if (!weeklyItems.length) {
-        alert('No menu items found to download.');
+      const sections = menuPdfSections(menuData);
+      if (!sections.length) {
+        alert('No dated menu items found to download.');
         return;
       }
-
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-      const pageWidth = 210;
-      const pageHeight = 297;
-      const margin = 15;
-      const maxWidth = pageWidth - margin * 2;
-      let currentY = margin;
-
+      drawMenuPdf(pdf, { title: menuData.title || 'Weekly menu', subtitle: menuPdfDateRange(menuData), sections, mergeWeekends: true });
       const safeTitle = String(menuData.title || 'Menu').replace(/[^a-z0-9-_]+/gi, '_');
-      const formatMenuDayLabel = (dateKey) => {
-        if (dateKey === 'ALL_DAYS') return 'All Days';
-        const date = new Date(dateKey);
-        if (Number.isNaN(date.getTime())) return dateKey;
-        return date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
-      };
-
-      const addTextLines = (text, x, y, lineHeight = 6) => {
-        const lines = pdf.splitTextToSize(text, maxWidth);
-        pdf.text(lines, x, y);
-        return lines.length * lineHeight;
-      };
-
-      pdf.setFontSize(18);
-      pdf.setFont('helvetica', 'bold');
-      pdf.text(menuData.title || 'Weekly Menu', margin, currentY);
-      currentY += 10;
-
-      if (menuData.description) {
-        pdf.setFontSize(10);
-        pdf.setFont('helvetica', 'normal');
-        currentY += addTextLines(menuData.description, margin, currentY, 5);
-        currentY += 4;
-      }
-
-      pdf.setFontSize(10);
-      pdf.setFont('helvetica', 'normal');
-      const dateRange = `${menuData.startDate ? new Date(menuData.startDate).toLocaleDateString() : 'N/A'} - ${menuData.endDate ? new Date(menuData.endDate).toLocaleDateString() : 'N/A'}`;
-      pdf.text(`Date range: ${dateRange}`, margin, currentY);
-      currentY += 6;
-
-      if (Array.isArray(menuData.mealPlans) && menuData.mealPlans.length) {
-        pdf.text(`Meal plan: ${menuData.mealPlans.join(', ')}`, margin, currentY);
-        currentY += 8;
-      } else {
-        currentY += 4;
-      }
-
-      weeklyItems.forEach((day) => {
-        if (currentY > pageHeight - margin - 30) {
-          pdf.addPage();
-          currentY = margin;
-        }
-
-        pdf.setFontSize(14);
-        pdf.setFont('helvetica', 'bold');
-        pdf.text(formatMenuDayLabel(day.date), margin, currentY);
-        currentY += 8;
-
-        // Snacks stay in the database for the kitchen list only — they are not
-        // part of the menu the customer/printed menu shows.
-        const menuFacingItems = (day.items || []).filter((item) => item.mealType !== 'snack');
-        if (menuFacingItems.length === 0) {
-          pdf.setFontSize(10);
-          pdf.setFont('helvetica', 'normal');
-          pdf.text('No items listed for this day.', margin + 2, currentY);
-          currentY += 8;
-        } else {
-          menuFacingItems.forEach((item) => {
-            if (currentY > pageHeight - margin - 40) {
-              pdf.addPage();
-              currentY = margin;
-            }
-
-            pdf.setFontSize(11);
-            pdf.setFont('helvetica', 'bold');
-            const titleText = `${item.mealType ? `${item.mealType}` : 'Meal'}${item.mealName ? ` - ${item.mealName}` : ''}`;
-            currentY += addTextLines(titleText, margin, currentY, 6);
-
-            const addLineValue = (label, value) => {
-              if (!value) return;
-              currentY += addTextLines(`${label}: ${value}`, margin + 2, currentY, 5);
-            };
-
-            addLineValue('Category', item.category);
-            addLineValue('Ingredients', item.ingredients);
-            addLineValue('Protein', item.proteinSource);
-            addLineValue('Intolerances', item.intolerances);
-            addLineValue('Allergens', item.allergens);
-            addLineValue('Garnish', item.garnish);
-            addLineValue('CARB', item.carbs);
-            addLineValue('VEG', item.veg);
-            addLineValue('Sauce', item.sauce);
-            currentY += 4;
-          });
-        }
-
-        currentY += 4;
-      });
-
       pdf.save(`${safeTitle}-menu.pdf`);
     } catch (err) {
       console.error('Error generating menu PDF:', err);
@@ -1198,102 +1119,21 @@ const MenuManagement = () => {
   };
 
   const handleDownloadAsPDF = async () => {
-    if (!modalContentRef.current || !selectedCustomerDetail) return;
-    
+    if (!selectedCustomerDetail) return;
     try {
       setIsDownloadingPDF(true);
-      
-      const pdf = new jsPDF({
-        orientation: 'portrait',
-        unit: 'mm',
-        format: 'a4'
-      });
-      
-      const pageWidth = 210;
-      const pageHeight = 297;
-      const margin = 10;
-      const contentWidth = pageWidth - (2 * margin);
-      let currentY = margin;
-      let isFirstPage = true;
-      
-      // Find all date sections (each day container)
-      const dateContainers = modalContentRef.current.querySelectorAll('[class*="border-2 border-matter-neutral-300 rounded-xl"]');
-      
-      if (dateContainers.length === 0) {
-        throw new Error('No content found to export');
-      }
-      
-      // Process each date section
-      for (let i = 0; i < dateContainers.length; i++) {
-        const container = dateContainers[i];
-        
-        // Create a temporary container for this section
-        const tempContainer = document.createElement('div');
-        tempContainer.style.position = 'fixed';
-        tempContainer.style.left = '-99999px';
-        tempContainer.style.width = '1000px';
-        tempContainer.style.backgroundColor = '#ffffff';
-        tempContainer.style.padding = '20px';
-        
-        const clone = container.cloneNode(true);
-        
-        // Remove height constraints
-        const allElements = clone.querySelectorAll('*');
-        allElements.forEach(el => {
-          el.style.maxHeight = 'none';
-          el.style.height = 'auto';
-          el.style.overflow = 'visible';
-        });
-        
-        tempContainer.appendChild(clone);
-        document.body.appendChild(tempContainer);
-        
-        await new Promise(resolve => setTimeout(resolve, 200));
-        
-        // Capture this section
-        const canvas = await html2canvas(clone, {
-          scale: 2,
-          backgroundColor: '#ffffff',
-          logging: false,
-          useCORS: true,
-          allowTaint: true
-        });
-        
-        document.body.removeChild(tempContainer);
-        
-        const imgData = canvas.toDataURL('image/jpeg', 0.95);
-        const imgWidth = contentWidth;
-        const imgHeight = (canvas.height * contentWidth) / canvas.width;
-        
-        // Check if we need a new page
-        if (!isFirstPage && (currentY + imgHeight > pageHeight - margin)) {
-          pdf.addPage();
-          currentY = margin;
-        }
-        
-        // Add the image
-        pdf.addImage(imgData, 'JPEG', margin, currentY, imgWidth, imgHeight);
-        
-        currentY += imgHeight + 5; // Add spacing between sections
-        
-        // If this section would make the next one overflow, start a new page
-        if (currentY > pageHeight - 50) { // Leave room for next section
-          pdf.addPage();
-          currentY = margin;
-        }
-        
-        isFirstPage = false;
-      }
-      
-      // Download PDF
+      const response = await api.get(`/menus/${selectionMenuId}`);
+      if (!response.data?.success) throw new Error(response.data?.message || 'Failed to load menu details');
+      const menu = response.data.data;
       const customerName = `${selectedCustomerDetail.firstName || ''} ${selectedCustomerDetail.lastName || ''}`.trim() || 'Customer';
-      const fileName = `${customerName.replace(/[^a-zA-Z0-9]/g, '_')}_Selections_${new Date().toISOString().split('T')[0]}.pdf`;
-      
-      pdf.save(fileName);
-      
+      const sections = selectionPdfSections(selectedCustomerDetail, menu, selectionDates);
+      if (!sections.length) throw new Error('No dated selections found to export.');
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      drawMenuPdf(pdf, { title: 'Customer selections', titleBold: true, customerName, subtitle: menuPdfDateRange(menu), sections });
+      pdf.save(`${customerName.replace(/[^a-zA-Z0-9]/g, '_')}_Selections_${new Date().toISOString().split('T')[0]}.pdf`);
     } catch (error) {
       console.error('Error generating PDF:', error);
-      alert('Failed to generate PDF. Please try again.');
+      alert(error.response?.data?.message || error.message || 'Failed to generate PDF. Please try again.');
     } finally {
       setIsDownloadingPDF(false);
     }
@@ -1316,7 +1156,6 @@ const MenuManagement = () => {
       const totalP = selectedMeals.reduce((sum, meal) => sum + Number(meal.macros?.P || 0), 0);
       const totalF = selectedMeals.reduce((sum, meal) => sum + Number(meal.macros?.F || 0), 0);
       const totalCalories = entry.totalCalories;
-      const exclusion = entry.dietaryRestrictions?.join(', ') || 'None';
       const submittedAt = selectedCustomerDetail.lastMenuSelectionDate
         ? new Date(selectedCustomerDetail.lastMenuSelectionDate).toLocaleString('en-US', {
             weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'
@@ -1364,7 +1203,12 @@ const MenuManagement = () => {
         currentY += addTextLines(`Customer ID: ${selectedCustomerDetail.customerId}`, margin, currentY);
       }
       currentY += addTextLines(`Submitted: ${submittedAt}`, margin, currentY);
-      currentY += addTextLines(`Meal exclusion: ${exclusion}`, margin, currentY);
+      const exclusions = sortedDateKeys.map(date => kitchenPaperExclusions(entry, date));
+      if (new Set(exclusions).size <= 1) currentY += addTextLines(`Meal exclusion: ${exclusions[0] || kitchenPaperExclusions(entry)}`, margin, currentY);
+      else sortedDateKeys.forEach((date, index) => { currentY += addTextLines(`${date} Meal exclusion: ${exclusions[index]}`, margin, currentY); });
+      const allergyLines = sortedDateKeys.map(date => kitchenPaperAllergyLine(entry, date));
+      if (new Set(allergyLines).size <= 1) currentY += addTextLines(allergyLines[0] || kitchenPaperAllergyLine(entry), margin, currentY);
+      else sortedDateKeys.forEach((date, index) => { currentY += addTextLines(`${date} ${allergyLines[index]}`, margin, currentY); });
       currentY += addTextLines(`Total meals selected: ${totalSelectedMeals}`, margin, currentY);
       currentY += addTextLines(`Meals in profile: ${profileMeals}`, margin, currentY);
 
@@ -1405,7 +1249,7 @@ const MenuManagement = () => {
             const name = meal.mealName || meal.menuItemId?.mealName || 'Meal';
             const type = meal.mealType || meal.menuItemId?.mealType || 'Meal';
             const quantity = Number(meal.quantity) || 1;
-            const mealLine = `• ${name} (${type})${quantity > 1 ? ` x${quantity}` : ''}`;
+            const mealLine = `• ${name} (${type})${quantity > 1 ? ` x${quantity}` : ''}${kitchenPaperPdfAutoSuffix(meal)}`;
             const height = addTextLines(mealLine, margin + 2, currentY);
             currentY += height;
             currentY += addTextLines(`  P: ${meal.proteinWeight}g | C: ${meal.carbWeight}g | V: ${meal.vegWeight}g`, margin + 4, currentY);
@@ -2458,7 +2302,7 @@ const MenuManagement = () => {
 
                   {menu.shareLink?.isActive !== false && (
                     <a
-                      href={`/menu-select/${menu.shareLink?.token}`}
+                      href={menu.shareLink?.shortToken ? `/m/${menu.shareLink.shortToken}` : `/menu-select/${menu.shareLink?.token}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-matter-neutral-100 text-matter-neutral-800 hover:bg-matter-neutral-200 transition"
@@ -2762,6 +2606,7 @@ const MenuManagement = () => {
                                                           Qty: {meal.quantity}
                                                         </span>
                                                       )}
+                                                      <SelectionStatusTags meal={meal} />
                                                       <SelectionComponentTags meal={meal} />
                                                       {meal.conflict && !meal.preferenceConflict?.length && (
                                                         <span className="text-xs font-bold bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full">
@@ -3364,6 +3209,7 @@ const MenuManagement = () => {
                                         <span className={`text-sm font-semibold px-3 py-1 rounded-full ${mealStyle.badge}`}>
                                           {meal.mealType || meal.menuItemId?.mealType || 'meal'}
                                         </span>
+                                        <SelectionStatusTags meal={meal} />
                                         <SelectionComponentTags meal={meal} />
                                         {meal.conflict && !meal.preferenceConflict?.length && (
                                           <span className="text-sm font-bold bg-yellow-100 text-yellow-700 px-3 py-1 rounded-full">

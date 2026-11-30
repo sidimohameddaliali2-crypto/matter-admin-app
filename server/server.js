@@ -182,10 +182,16 @@ mongoose.connection.on('error', (err) => {
 import authRoutes from './routes/auth.js';
 import userRoutes from './routes/users.js';
 import deliveryRoutes from './routes/deliveries.js';
+import collectionRoutes from './routes/collections.js';
+import collectionRefundLinkRoutes from './routes/collectionRefundLinks.js';
+import accountsRefundPortalRoutes from './routes/accountsRefundPortal.js';
+import { startRefundEscalationsJob } from './jobs/refundEscalations.js';
+import { startCollectionRefundEmailsJob } from './jobs/collectionRefundEmails.js';
 import bagRoutes from './routes/bags.js';
 import bagOperationsRoutes from './routes/bagOperations.js';
 import dispatcherLocationReviewsRoutes from './routes/dispatcherLocationReviews.js';
 import dispatcherHandoversRoutes from './routes/dispatcherHandovers.js';
+import dispatcherFleetRoutes from './routes/dispatcherFleet.js';
 import bagRefundRoutes from './routes/bagRefunds.js';
 import bagFollowupRoutes from './routes/bagFollowups.js';
 import reportRoutes from './routes/reports.js';
@@ -239,10 +245,15 @@ app.use('/api/deliveries', deliveryRoutes);
 const mcpOAuth = createMcpOAuthIntegration();
 app.use(mcpOAuth.router);
 app.use('/api/mcp', createMcpRouter({ oauthProvider: mcpOAuth.provider }));
+app.use('/api/collections', collectionRoutes);
+app.use('/api/collection-refund-links', collectionRefundLinkRoutes);
+app.use('/api/collection-refund-portal', accountsRefundPortalRoutes);
+app.use(['/refund/complete', '/refund/portal'], (_req, res, next) => { res.set({ 'Cache-Control': 'no-store, private', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow, noarchive' }); next(); });
 app.use('/api/bags', bagRoutes);
 app.use('/api/bag-operations', bagOperationsRoutes);
 app.use('/api/dispatcher-location-reviews', dispatcherLocationReviewsRoutes);
 app.use('/api/dispatcher-handovers', dispatcherHandoversRoutes);
+app.use('/api/dispatcher-fleet', dispatcherFleetRoutes);
 app.use('/api/bag-refunds', bagRefundRoutes);
 app.use('/api/bag-followups', bagFollowupRoutes);
 app.use('/api/reports', reportRoutes);
@@ -378,13 +389,16 @@ app.use('/api/*', (req, res) => {
 });
 
 const PORT = process.env.PORT || 5000;
+// Local UI testing may use shared credentials without running scheduled jobs
+// or joining the production Socket.IO Redis adapter.
+const localPreviewMode = process.env.LOCAL_PREVIEW_MODE === '1';
 
 // Initialize Redis for caching. Awaited (unlike the old fire-and-forget
 // call) so the Socket.io Redis adapter below can attach before the server
 // starts accepting connections — initRedis() has its own 5s connectTimeout
 // and try/catch, so this resolves within a bounded time either way, it
 // just delays startup slightly rather than risking a startup crash.
-await initRedis().catch((error) => {
+if (!localPreviewMode) await initRedis().catch((error) => {
   console.warn('⚠️  Redis initialization failed:', error.message);
   console.log('💡 Continuing without cache. Install Redis for production optimization.');
 });
@@ -436,8 +450,11 @@ server.listen(PORT, () => {
 });
 
 // Start background jobs
+if (!localPreviewMode) {
 startFlaggedNotifier();
 startMoveUncollectedCollectionsJob();
+startCollectionRefundEmailsJob();
+startRefundEscalationsJob();
 startRecalculateDriverKpisJob();
 startImportMatterDeliveriesJob();
 startMatterImportWorker();
@@ -460,6 +477,10 @@ if (process.env.ENABLE_FLAGGED_ALERTS === '1') {
   } catch (err) {
     console.error('Failed to start flagged notifier:', err.message);
   }
+}
+
+} else {
+  console.log('Local preview mode: background jobs, cache warm-up, and Redis disabled.');
 }
 
 // Handle unhandled promise rejections

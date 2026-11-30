@@ -1,4 +1,4 @@
-import { recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
+import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
 import { recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
@@ -26,8 +26,10 @@ import { recalculateDriverKPI } from '../services/driverKpiService.js';
 import { businessRangeBounds, getTimingOverview, getTimingRecords } from '../services/deliveryTimingHistory.js';
 import { businessOffsetMs, getBusinessDayBounds, isDateKey, setBusinessTimeOfDay } from '../utils/businessDate.js';
 import { protectMatterRevenueInput } from '../middleware/matterRevenueInput.js';
+import { protectCollectionRefundInput } from '../middleware/collectionRefundInput.js';
 import { fillProofAddressInBackground, resolveProofAddressWithin } from '../services/proofLocationAddress.js';
 import { recordProofReceipt } from '../services/truckoomVisitRules.js';
+import { cameraRequestMatches, multipartProofTimestamp, primaryProofPhoto } from '../services/fleetProofReceipt.js';
 import {
   optimizeRoutes,
   applyRoutePlan,
@@ -347,7 +349,7 @@ async function checkAndApplyPendingChanges(delivery) {
       console.log('Change status AFTER update (before save):', change.status);
       console.log('AppliedToDelivery:', change.appliedToDelivery.toString());
       
-      await change.save();
+      await saveAppliedChange(change,[delivery._id],Delivery.collection);
       
       console.log('✅ Pending change applied successfully and SAVED:', change._id.toString());
       
@@ -371,14 +373,22 @@ async function checkAndApplyPendingChanges(delivery) {
 router.use(protect);
 router.use(protectMatterRevenueInput);
 router.use(protectMatterImportIdentityInput);
-// Tracker verdicts, their baseline evidence, and receipt timestamps are server-owned.
+router.use(protectCollectionRefundInput);
+// Tracker verdicts, their baseline evidence and proof receipts are server-owned.
 router.use(function protectTrackerEvidence(req, res, next) {
   const clean = value => {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) { value.forEach(clean); return; }
     for (const key of Object.keys(value)) {
       if (key === 'trackerVisit' || key.startsWith('trackerVisit.')
-        || key === 'trackerVisitGpsBaseline' || key.startsWith('trackerVisitGpsBaseline.') || key === 'receivedAt' || key === 'proof.receivedAt') delete value[key];
+        || key === 'trackerVisitGpsBaseline' || key.startsWith('trackerVisitGpsBaseline.')
+        || key === 'fleetProofReceipt' || key.startsWith('fleetProofReceipt.') || key === 'receivedAt' || key === 'proof.receivedAt') delete value[key];
+      else if (key === '$rename' && value[key] && typeof value[key] === 'object') {
+        for (const [path, target] of Object.entries(value[key])) {
+          if (typeof target === 'string' && (target === 'fleetProofReceipt' || target.startsWith('fleetProofReceipt.'))) delete value[key][path];
+        }
+        clean(value[key]);
+      }
       else clean(value[key]);
     }
   };
@@ -2014,6 +2024,12 @@ router.patch('/assign-driver', [
       });
     }
 
+    if (deliveries.some(delivery => delivery.type === 'Collection' && (delivery.collectionArchive?.archivedAt || !['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(delivery.status)))) {
+      return res.status(409).json({ success: false, message: 'A collection is closed or archived. Refresh before assigning a driver.' });
+    }
+    if (req.body.expectedUpdatedAt && (deliveries.length !== 1 || new Date(deliveries[0].updatedAt).toISOString() !== req.body.expectedUpdatedAt)) {
+      return res.status(409).json({ success: false, message: 'This collection changed. Refresh before assigning a driver.' });
+    }
     const updatedDeliveries = [];
     const driverName = resolveUserDisplayName(driver) || driver.email || driver._id.toString();
     req.activityTargetName = resolveUserDisplayName(driver) || 'the selected driver';
@@ -2024,6 +2040,7 @@ router.patch('/assign-driver', [
       if (oldDriverId !== driverId) {
         reassignments.push({ delivery, oldDriverId });
       }
+      if (delivery.type === 'Collection') delivery.$where = { updatedAt: delivery.updatedAt };
       delivery.driver = driverId;
       if (delivery.status === 'pending') {
         delivery.status = 'assigned';
@@ -2222,7 +2239,7 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
 
     // Create delivery change record if there are changes
     if (changesMap.size > 0) {
-      await DeliveryChange.create({
+      await saveAppliedChange(new DeliveryChange({
         customerId: delivery.customerId || 'UNKNOWN',
         customerName: delivery.customerName || 'Unknown Customer',
         customerPhone: '',
@@ -2231,8 +2248,9 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
         uploadedBy: req.user._id,
         changes: changesMap,
         reason: updateData.changeReason || 'Delivery updated',
-        status: 'applied'
-      });
+        status: 'applied',
+        appliedAt: new Date()
+      }), [delivery._id], Delivery.collection);
     }
 
     // Surface a "changed since assignment" banner to the driver app when a
@@ -2459,7 +2477,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const normalizedLocation = normalizeLocationPayload(location);
 
     // Find delivery
-    const delivery = await Delivery.findById(deliveryId);
+    const delivery = await Delivery.findById(deliveryId).select('+fleetProofReceipt');
     if (!delivery) {
       return res.status(404).json({
         success: false,
@@ -2492,11 +2510,17 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       ? (typeof req.body.proof === 'string' ? JSON.parse(req.body.proof) : req.body.proof)
       : {};
 
+    if (!cameraRequestMatches(bodyProof, deliveryId, requesterId, [req.body.photoUrl, ...proofImages])) {
+      return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
+    }
+
     // CDN photo URL can also arrive as a top-level req.body.photoUrl
     const bodyPhotoUrl = req.body.photoUrl || bodyProof.photoUrl || null;
 
     // Build proof: body proof takes precedence; fall back to uploaded files
-    const proofLocation = normalizedLocation || undefined;
+    const proofLocation = normalizedLocation || (bodyProof.cameraBinding ? normalizeLocationPayload(bodyProof.location) : undefined);
+    const previousPhoto = primaryProofPhoto(delivery.proof);
+    const previousReceipt = delivery.fleetProofReceipt?.toObject();
     const mergedImages = bodyProof.images?.length
       ? bodyProof.images
       : proofImages.length
@@ -2505,14 +2529,18 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
           ? [bodyPhotoUrl]
           : [];
 
+    const serverReceivedAt = new Date();
     delivery.proof = {
       ...bodyProof,
       images: mergedImages,
       photoUrl: bodyPhotoUrl || mergedImages[0] || undefined,
-      timestamp: new Date(),
+      timestamp: multipartProofTimestamp(bodyProof, serverReceivedAt),
       location: proofLocation
     };
-    recordProofReceipt(delivery, { ...bodyProof, photoUrl: delivery.proof.photoUrl });
+    const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: delivery.proof.photoUrl };
+    recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
+      actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
+    });
 
     await recordDeliveryBagMovements(delivery,{status:'delivered',proof:delivery.proof,bagId:req.body.bagId||bodyProof.bagId||delivery.bagAssignment?.bagId||delivery.bag?.bagId},req.user);
 
@@ -2654,7 +2682,7 @@ router.patch('/:id/bag-assignment', async (req, res) => {
   try {
     const { bagId, proof } = req.body;
     
-    const delivery = await Delivery.findById(req.params.id);
+    const delivery = await Delivery.findById(req.params.id).select('+fleetProofReceipt');
     
     if (!delivery) {
       return res.status(404).json({ message: 'Delivery not found' });
@@ -2667,6 +2695,10 @@ router.patch('/:id/bag-assignment', async (req, res) => {
     }
     if (!requesterId || deliveryDriverId !== requesterId) {
       return res.status(403).json({ message: 'Access denied' });
+    }
+
+    if (!cameraRequestMatches(proof, req.params.id, requesterId)) {
+      return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
     // Update delivery status and bag assignment
@@ -2691,8 +2723,11 @@ router.patch('/:id/bag-assignment', async (req, res) => {
     await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user);
 
     if (proof) {
+      const previousPhoto = primaryProofPhoto(delivery.proof);
+      const previousReceipt = delivery.fleetProofReceipt?.toObject();
       delivery.proof = { ...delivery.proof, ...proof };
-      recordProofReceipt(delivery, proof);
+      recordProofReceipt(delivery, proof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
+        handsetLocation: normalizeLocationPayload(proof.location) });
     }
 
     // Add to timeline
@@ -2721,7 +2756,7 @@ router.patch('/:id/status', async (req, res) => {
   try {
     const { status, proof, bagId } = req.body;
     
-    const delivery = await Delivery.findById(req.params.id);
+    const delivery = await Delivery.findById(req.params.id).select('+fleetProofReceipt');
     
     if (!delivery) {
       return res.status(404).json({ message: 'Delivery not found' });
@@ -2734,6 +2769,10 @@ router.patch('/:id/status', async (req, res) => {
     }
     if (!requesterId || deliveryDriverId !== requesterId) {
       return res.status(403).json({ message: 'Access denied' });
+    }
+
+    if (!cameraRequestMatches(proof, req.params.id, requesterId)) {
+      return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
     // Update delivery status
@@ -2769,10 +2808,13 @@ router.patch('/:id/status', async (req, res) => {
       delivery.lateMinutes = 0;
       delivery.earlyMinutes = 0;
       delivery.completedAt = undefined;
+      if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
     }
 
     // Handle proof data safely
     if (proof) {
+      const previousPhoto = primaryProofPhoto(delivery.proof);
+      const previousReceipt = delivery.fleetProofReceipt?.toObject();
       // Initialize proof object if it doesn't exist
       if (!delivery.proof) {
         delivery.proof = {};
@@ -2796,7 +2838,9 @@ router.patch('/:id/status', async (req, res) => {
       if (!delivery.proof.timestamp) {
         delivery.proof.timestamp = new Date();
       }
-      recordProofReceipt(delivery, proof);
+      const completionActor = ['delivered', 'completed'].includes(status) ? req.user : null;
+      recordProofReceipt(delivery, proof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
+        handsetLocation: normalizeLocationPayload(proof.location) });
 
       // Owner (2026-10-10): "make two pins, the actual location and the
       // driver location, do not overwrite" — this used to copy the driver's

@@ -1,3 +1,4 @@
+import { hasDatedMenuPlans, requiresDatedMenuCalendar, menuNutritionForDate, menuPlanDates, menuPlanOwnsDate, menuMealPlanFields } from '../services/menuPlanSchedule.js';
 import { syncMenuSelectionBreakfastsToPartnerMenu } from '../services/partnerBreakfastMenuSync.js';
 import express from 'express';
 import kitchenMealEditsRouter from './kitchenMealEdits.js';
@@ -17,27 +18,31 @@ import MenuSelectionArchive from '../models/MenuSelectionArchive.js';
 import { excludeRecreatedArchivedAliases } from '../services/archivedMenuAliases.js';
 import { protect } from '../middleware/auth.js';
 import { isMatterCoreDoubleDay } from '../utils/matterCoreDelivery.js';
-import { appendKitchenMeals } from '../services/kitchenSelectionWrite.js';
+import { appendKitchenMeals, matchSavedKitchenInputs } from '../services/kitchenSelectionWrite.js';
 import { kitchenDateUnavailable } from '../services/kitchenDeliveryEligibility.js';
 import { reconcileCoreBreakfast } from '../services/kitchenBreakfastEntitlement.js';
-import { reconcileCoreMainMeals } from '../services/kitchenCoreEntitlement.js';
-import { toKitchenOption, kitchenConflictList, kitchenConflictFields, mergeKitchenMetadata } from '../services/kitchenExclusions.js';
-import { missingCoreSnackSlots } from '../services/kitchenSnackSlots.js';
+import { reconcileCoreDoubleAddOns, reconcileCoreMainMeals } from '../services/kitchenCoreEntitlement.js';
+import { toKitchenOption, kitchenAllergyAllows, kitchenConflictList, kitchenConflictFields, mergeKitchenMetadata, buildLegacyKitchenMainRotation, identifyKitchenMenuItem } from '../services/kitchenExclusions.js';
+import { coreSnackPoolForSlot, missingCoreSnackSlots } from '../services/kitchenSnackSlots.js';
+import { canUseFallbackSnacks, eligibleFallbackSnacks, fallbackSnackSelection, kitchenSnackConflicts, loadFallbackSnackOptions, loadFallbackSnackRecipes } from '../services/kitchenFallbackSnacks.js';
+import { kitchenDietaryExclusions } from '../services/kitchenDietaryExclusions.js';
 import { kitchenUpload } from '../services/kitchenUpload.js';
 import { saveManagedMenu } from '../services/managedMenuSave.js';
+import { ensureShortMenuToken, menuShareFilter, invalidateMenuShareCache } from '../services/menuShareLinks.js';
 import { assertAssignmentMacros } from '../services/kitchenMacroValidation.js';
 import { readKitchenState, beginKitchenState } from '../services/kitchenProductionSnapshot.js';
 import { kitchenMenuDates } from '../services/kitchenMenuDates.js';
 import { menuSelectionNames } from '../services/menuSelectionNames.js';
-import { assertKitchenSelectionClosed, readKitchenSelectionWindow } from '../services/kitchenSelectionDeadline.js';
+import { assertKitchenSelectionClosed, kitchenSelectionWindow, readKitchenSelectionWindow } from '../services/kitchenSelectionDeadline.js';
 import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern } from '../config/cache.js';
 import { FIXED_SELECTION_DEADLINES } from '../config/selectionDeadlines.js';
 import athleatService from '../services/athleatService.js';
 import matterApiService, { describeMatterApiError } from '../services/matterApiService.js';
 import supyService from '../services/supyService.js';
 import { withKitchenPreparation, preparationHasFailures, kitchenPreparationFailure } from '../services/kitchenPreparation.js';
-import { matterSelectionIdentity, matterSelectionFilter, normalizeMatterEmail } from '../services/matterKitchenIdentity.js';
-import { resolveMenuAllergyProfile } from '../services/menuAllergyProfileService.js';
+import { matterSelectionIdentity, matterSelectionFilter, matchesMatterSelectionRecord, normalizeMatterEmail } from '../services/matterKitchenIdentity.js';
+import { resolveMenuAllergyProfile, withMenuAllergyProfiles } from '../services/menuAllergyProfileService.js';
+import { reviewSavedKitchenAllergies } from '../services/kitchenAllergyReview.js';
 import { validatedMenuSelections } from '../services/menuSelectionValidation.js';
 import { reconcileMenuSkippedDays, restoredMenuSkipDates } from '../services/menuSkipReconciliation.js';
 import { getMenuNonSelectors } from '../services/menuNonSelectors.js';
@@ -447,10 +452,24 @@ router.get('/customers/:email/subscription-profile', async (req, res) => {
       });
     }
 
+    if (nutrition.replaces_subscription_id && isValidObjectId(menuId)) {
+      const menu = await WeeklyMenu.findById(menuId).select('startDate').lean();
+      if (menu?.startDate) nutrition = await matterApiService.withPriorKitchenSubscription(nutrition, toDateKey(menu.startDate));
+    }
     const identity = matterSelectionIdentity(nutrition);
     const allergyProfile = await resolveMenuAllergyProfile(nutrition);
     const record = menuId ? await MenuSelectionRecord.findOne(matterSelectionFilter(menuId, nutrition)).lean() : null;
     await reconcileMenuSkippedDays(record, nutrition);
+    const plansByDate = {};
+    const deliveryDates = requiresDatedMenuCalendar(nutrition) ? menuPlanDates(nutrition) : nutrition.active_delivery_dates;
+    for (const date of deliveryDates || []) {
+      const plan = menuNutritionForDate(nutrition, date);
+      const allergies = await resolveMenuAllergyProfile(plan);
+      if (requiresDatedMenuCalendar(nutrition) && (!Number.isInteger(plan.meal_frequency) || plan.meal_frequency < 1)) throw Object.assign(new Error('Matter meal allowance is unavailable for this plan. Please retry.'), { statusCode: 409 });
+      plansByDate[date] = { subscriptionId: String(plan.subscription_id), isUpcomingPlan: plan.is_upcoming_plan === true,
+        mealPerDay: plan.meal_frequency, mealPlan: plan.plan_name,
+        exclusionsAvailable: Array.isArray(plan.exclusions), mealExclusion: Array.isArray(plan.exclusions) ? plan.exclusions.join(', ') : null, ...allergies };
+    }
     const consolidatedMeals = record?.selectedMeals || [];
     const savedSkippedDays = (record?.skippedDays || []).filter(day => !day.resumedAt);
     const foundMenuSelectionRecord = !!record;
@@ -472,9 +491,12 @@ router.get('/customers/:email/subscription-profile', async (req, res) => {
         mealSnack: (nutrition.snacks_per_day ?? 0) > 0,
         snackCount: nutrition.snacks_per_day ?? null,
         mealPlan: nutrition.plan_name ?? null,
-        deliveryDates: nutrition.active_delivery_dates,
+        deliveryDates,
+        plansByDate,
+        upcomingPlanStartDate: nutrition.upcoming_plan?.starting_date || null,
         cycleEndDate: nutrition.cycle_end_date,
-        mealExclusion: (nutrition.exclusions || []).join(', '),
+        exclusionsAvailable: Array.isArray(nutrition.exclusions),
+        mealExclusion: Array.isArray(nutrition.exclusions) ? nutrition.exclusions.join(', ') : null,
         ...allergyProfile,
         partner: null,
         selectedMeals: consolidatedMeals,
@@ -1020,6 +1042,16 @@ router.get('/kitchen-snack-presets', protect, async (req, res) => {
   }
 });
 
+router.get('/kitchen-fallback-snacks', protect, async (_req, res) => {
+  try {
+    const recipes = await loadFallbackSnackRecipes();
+    return res.json({ success: true, data: recipes.map(({ name, mealName }) => ({ name, mealName })) });
+  } catch (error) {
+    console.error('Error reading fallback snack recipes:', error);
+    return res.status(503).json({ success: false, message: 'Fallback snack recipes could not be verified.' });
+  }
+});
+
 /**
  * PUT /api/menus/kitchen-snack-presets
  * Saves individual global snack entries without replacing unrelated presets.
@@ -1162,32 +1194,37 @@ const toDateKey = (value) => {
 // exists used to upsert a SECOND record, so their meals were cooked and counted
 // twice. Before assigning, point such a target at the email the person's
 // existing record is saved under (found through the Matter subscription id).
-const canonicalizeAssignCustomers = async (menuId, customers, matterInputs = []) => {
+const canonicalizeAssignCustomers = async (menuId, customers, matterInputs = [], { onlySnacks = false, date } = {}) => {
   if (!Array.isArray(customers) || !customers.length) return customers;
   const records = await MenuSelectionRecord.find({ weeklyMenuId: menuId }).select('email matterEmail matterCustomerId matterSubscriptionId').lean();
-  return mapWithConcurrency(customers, 8, async (target) => {
+  const verified = await mapWithConcurrency(customers, 8, async (target) => {
     const record = records.find((record) => normalizeMatterEmail(record.email) === normalizeMatterEmail(target.email));
     const permanentId = target.matterCustomerId || record?.matterCustomerId;
     const source = matterInputs.find((input) => permanentId
       ? String(input.customer_id) === String(permanentId)
       : normalizeMatterEmail(input.customer_email) === normalizeMatterEmail(record?.matterEmail || target.email));
-    const nutrition = source || await matterApiService.getKitchenNutrition({
+    const nutritionSource = source || await matterApiService.getKitchenNutrition({
       customerId: permanentId, email: record?.matterEmail || target.email,
-      subscriptionId: record?.matterSubscriptionId || target.subscriptionId,
+      subscriptionId: record?.matterSubscriptionId || target.subscriptionId, date,
     });
+    const nutrition = date ? menuNutritionForDate(nutritionSource, date) : nutritionSource;
     const identity = matterSelectionIdentity(nutrition);
-    if (!Number.isInteger(Number(nutrition.meal_frequency)) || Number(nutrition.meal_frequency) < 1
-      || typeof nutrition.breakfast_included !== 'boolean' || nutrition.snacks_per_day == null
+    const exclusions = kitchenDietaryExclusions(nutrition);
+    const unresolvedMeals = !onlySnacks && (!Number.isInteger(Number(nutrition.meal_frequency)) || Number(nutrition.meal_frequency) < 1
+      || typeof nutrition.breakfast_included !== 'boolean');
+    if (unresolvedMeals || nutrition.snacks_per_day == null
       || !Number.isInteger(Number(nutrition.snacks_per_day)) || Number(nutrition.snacks_per_day) < 0
-      || !Array.isArray(nutrition.exclusions)) throw new Error('Matter meal entitlements or exclusions are unresolved. Retry after checking Matter.');
+      || !Array.isArray(exclusions)) throw new Error('Matter meal entitlements or exclusions are unresolved. Retry after checking Matter.');
     const existing = records.find((entry) => String(entry.matterCustomerId || '') === identity.matterCustomerId)
       || record;
     return { ...target, email: existing?.email || identity.matterEmail, ...identity,
       name: nutrition.customer_name, subscriptionId: identity.matterSubscriptionId,
       mealFrequency: nutrition.meal_frequency, breakfastIncluded: nutrition.breakfast_included,
-      exclusions: nutrition.exclusions || [], nutrition,
+      exclusions, nutrition,
     };
   });
+  const profiles = withMenuAllergyProfiles(verified.map(customer => customer.nutrition));
+  return verified.map((customer, index) => ({ ...customer, nutrition: profiles[index] }));
 };
 
 // Owner (2026-10-09): the weekly menu file (Menu Management upload — MEAL TYPE,
@@ -1443,6 +1480,106 @@ const optionExcludedByCustomer = (option, customerExclusions) => {
   return kitchenConflictList(option, customerExclusions).length > 0;
 };
 
+const kitchenDishName = name => String(name || '').trim().toLowerCase();
+const kitchenDishNames = option => [option.name, option.rotationName].map(kitchenDishName).filter(Boolean);
+const sameKitchenDish = (option, existing) => {
+  if (option._id && existing._id) {
+    if (String(option._id) === String(existing._id)) return true;
+    const differentProtein = option.assignmentProtein && existing.assignmentProtein && option.assignmentProtein !== existing.assignmentProtein;
+    const differentRecipe = option.assignmentRecipeKey && existing.assignmentRecipeKey && option.assignmentRecipeKey !== existing.assignmentRecipeKey;
+    const differentRestrictions = option.assignmentRestrictionKey && existing.assignmentRestrictionKey
+      && option.assignmentRestrictionKey !== existing.assignmentRestrictionKey;
+    if (differentProtein || differentRecipe || differentRestrictions) return false;
+    const name = kitchenDishName(option.name);
+    const sameSavedAlias = existing.historicalSelection && option.rotationName
+      && kitchenDishName(option.rotationName) === kitchenDishName(existing.rotationName)
+      && (!option.assignmentRecipeKey || !existing.assignmentRecipeKey || option.assignmentRecipeKey === existing.assignmentRecipeKey);
+    return Boolean(name && name === kitchenDishName(existing.name))
+      || Boolean(option.assignmentRecipeKey && option.assignmentRecipeKey === existing.assignmentRecipeKey) || Boolean(sameSavedAlias);
+  }
+  return kitchenDishNames(option).some(name => kitchenDishNames(existing).includes(name));
+};
+const sameKitchenRecipe = (option, existing) => option._id && existing._id
+  ? String(option._id) === String(existing._id) : sameKitchenDish(option, existing);
+
+const kitchenAssignedDishes = (meals, datedItems) => {
+  const itemsById = new Map(datedItems.map(item => [String(item._id), item]));
+  return meals.map(meal => {
+    // Build-your-own meals borrow a dated item ID as a placeholder.
+    const ingredientSelection = meal.proteinChoice && /^meal\s+\d+\s*-\s*protein:/i.test(String(meal.mealName || '').trim());
+    const id = meal.menuItemId?._id || meal.menuItemId;
+    const datedItem = id && !ingredientSelection ? itemsById.get(String(id)) : null;
+    return { _id: datedItem?._id, name: datedItem?.mealName || meal.mealName, rotationName: meal.mealName,
+      assignmentRecipeKey: datedItem?.assignmentRecipeKey, assignmentProtein: datedItem?.assignmentProtein,
+      assignmentRestrictionKey: datedItem?.assignmentRestrictionKey,
+      historicalSelection: true, slotNumber: meal.slotNumber,
+      quantity: Math.max(1, Math.floor(Number(meal.quantity) || 1)) };
+  });
+};
+
+const savedCoreMealSlots = (meals, total) => {
+  // The Kitchen List expands numbered rows consecutively, and starts a
+  // merged unnumbered row at zero. Use those positions when they all fit.
+  if (meals.some(meal => Number.isInteger(meal.slotNumber))) {
+    const expanded = Array(total).fill(null);
+    const fits = meals.every(meal => {
+      const first = meal.slotNumber ?? (meal.quantity > 1 ? 0 : -1);
+      if (!Number.isInteger(first) || first < 0 || first + meal.quantity > total) return false;
+      for (let slot = first; slot < first + meal.quantity; slot += 1) {
+        if (expanded[slot]) return false;
+        expanded[slot] = meal;
+      }
+      return true;
+    });
+    if (fits) return expanded;
+  }
+  const slots = Array(total).fill(null);
+  const rotationSize = total / 2;
+  const unnumberedPair = rotationSize === 2 && meals.length === 1 && meals[0].quantity === 2 && meals[0].slotNumber == null;
+  const hasRepeatPortions = unnumberedPair || meals.reduce((sum, meal) => sum + meal.quantity, 0) > rotationSize;
+  const firstSlots = new Map();
+  const usedPortions = new Map();
+  for (const meal of meals) {
+    const slot = meal.slotNumber;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= total || slots[slot]) continue;
+    slots[slot] = meal;
+    firstSlots.set(meal, slot);
+    usedPortions.set(meal, 1);
+  }
+  // Give each saved dish its first slot before inferring slots for extra
+  // portions on merged rows. This preserves distinct first-rotation dishes.
+  for (const meal of meals) {
+    if (firstSlots.has(meal)) continue;
+    const slot = slots.indexOf(null);
+    if (slot === -1) break;
+    slots[slot] = meal;
+    firstSlots.set(meal, slot);
+    usedPortions.set(meal, 1);
+  }
+  // Explicit slot numbers identify the following copies of a merged row
+  // when another saved dish does not already need that slot.
+  for (const [meal, first] of firstSlots) {
+    if (meal.slotNumber !== first) continue;
+    for (let offset = 1; offset < meal.quantity && first + offset < total; offset += 1) {
+      if (slots[first + offset]) continue;
+      slots[first + offset] = meal;
+      usedPortions.set(meal, usedPortions.get(meal) + 1);
+    }
+  }
+  for (const meal of meals) {
+    const repeatSlot = (firstSlots.get(meal) + rotationSize) % total;
+    const firstUnplaced = usedPortions.get(meal);
+    for (let portion = firstUnplaced; portion < meal.quantity; portion += 1) {
+      const alternateRepeat = hasRepeatPortions && portion === firstUnplaced ? slots.indexOf(null, rotationSize) : -1;
+      const slot = (hasRepeatPortions || repeatSlot < rotationSize) && !slots[repeatSlot] ? repeatSlot
+        : alternateRepeat >= 0 ? alternateRepeat : slots.indexOf(null);
+      if (slot === -1) break;
+      slots[slot] = meal;
+    }
+  }
+  return slots;
+};
+
 /**
  * POST /api/menus/:id/assign-snacks
  * Ensures each customer's snack slots are filled for that day (from their
@@ -1462,12 +1599,14 @@ const optionExcludedByCustomer = (option, customerExclusions) => {
  * to the old menu-wide behavior (every customer's selection record, every
  * date they have non-snack meals for).
  */
-async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs = [] } = {}) {
-    if (Array.isArray(customers)) customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs);
+async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs = [], collectAllergyReviews = false } = {}) {
+    if (Array.isArray(customers)) customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs, { date });
     const scopedDateKey = date ? toDateKey(date) : null;
     const scopedEmails = Array.isArray(customers)
       ? new Set(customers.map((c) => String(c.email || '').trim().toLowerCase()).filter(Boolean))
       : null;
+    const scopedNutrition = new Map((Array.isArray(customers) ? customers : [])
+      .map(customer => [normalizeMatterEmail(customer.email), customer.nutrition]));
 
     const menu = await WeeklyMenu.findById(menuId).select('snackOptionsByDate meals selectionDeadlines').lean();
     if (!menu) {
@@ -1487,25 +1626,23 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
     // Nutrition lookups (2 Matter API calls each) dominate runtime — run every
     // customer concurrently instead of one at a time.
     const ingredientReads = new Map();
-    const results = await mapWithConcurrency(records, 8, async (record) => {
-      const stats = { assigned: 0, skippedNoSnacksNeeded: 0, skippedNoOptions: 0, datesWithNoOptions: [] };
-
-      let nutrition = matterInputs.find((input) => record.matterCustomerId
+    const allergyOptionsByDate = new Map();
+    const coreSnackBatches = new Map();
+    let fallbackOptions;
+    const verifiedInputs = await mapWithConcurrency(records, 8, async (record) => {
+      const prepared = scopedNutrition.get(normalizeMatterEmail(record.email));
+      const nutrition = prepared || matterInputs.find((input) => record.matterCustomerId
         ? String(input.customer_id) === String(record.matterCustomerId)
-        : normalizeMatterEmail(input.customer_email) === normalizeMatterEmail(record.matterEmail || record.email));
-      if (!nutrition) nutrition = await matterApiService.getKitchenNutrition({ customerId: record.matterCustomerId, email: record.matterEmail || record.email, subscriptionId: record.matterSubscriptionId });
 
-      if (!nutrition || nutrition.snacks_per_day == null || !Number.isFinite(Number(nutrition.snacks_per_day))) {
-        throw new Error('Snack entitlement is unresolved. Retry kitchen preparation.');
-      }
-      const snacksPerDay = Number(nutrition.snacks_per_day);
-      await reconcileMenuSkippedDays(record, nutrition);
-      if (snacksPerDay <= 0) {
-        stats.skippedNoSnacksNeeded = 1;
-        return stats;
-      }
-
-      const exclusions = (nutrition.exclusions || []).map((value) => String(value).trim().toLowerCase()).filter(Boolean);
+        : normalizeMatterEmail(input.customer_email) === normalizeMatterEmail(record.matterEmail || record.email))
+        || await matterApiService.getKitchenNutrition({ customerId: record.matterCustomerId, email: record.matterEmail || record.email, subscriptionId: record.matterSubscriptionId, date: scopedDateKey });
+      return scopedDateKey ? menuNutritionForDate(nutrition, scopedDateKey) : nutrition;
+    });
+    const nutritionByRecord = withMenuAllergyProfiles(verifiedInputs);
+    const results = await mapWithConcurrency(records, 8, async (record, index) => {
+      const stats = { assigned: 0, skippedNoSnacksNeeded: 0, skippedNoOptions: 0, datesWithNoOptions: [] };
+      const subscriptionNutrition = nutritionByRecord[index];
+      await reconcileMenuSkippedDays(record, subscriptionNutrition);
 
       // Scoped runs only ever touch the one requested date — even if the
       // customer has meals on other dates already, this call has no business
@@ -1520,12 +1657,39 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
           ));
 
       for (const dateKey of dateKeys) {
+        const [nutrition] = withMenuAllergyProfiles([menuNutritionForDate(subscriptionNutrition, dateKey)]);
+        if (!nutrition || nutrition.snacks_per_day == null || !Number.isFinite(Number(nutrition.snacks_per_day))) throw new Error('Snack entitlement is unresolved. Retry kitchen preparation.');
+        const snacksPerDay = Number(nutrition.snacks_per_day);
+        const core = String(nutrition.plan_name || '').trim().toLowerCase() === 'matter core';
+        if (snacksPerDay <= 0) stats.skippedNoSnacksNeeded = 1;
+        const sourceExclusions = kitchenDietaryExclusions(nutrition);
+        const exclusions = (sourceExclusions || []).map(value => String(value).trim().toLowerCase()).filter(Boolean);
+
         if (await kitchenDateUnavailable(record, dateKey, nutrition)) continue;
+        const hasCoreSnack = (record.selectedMeals || []).some(meal => meal.mealType === 'snack'
+          && meal.coreDeliveryFoodDay && toDateKey(meal.date) === dateKey);
+        if (core && (hasCoreSnack || (snacksPerDay > 0 && isMatterCoreDoubleDay(dateKey, nutrition.active_delivery_dates, nutrition.double_delivery_dates)))) {
+          if (!coreSnackBatches.has(dateKey)) coreSnackBatches.set(dateKey, { customers: [], inputs: [] });
+          const batch = coreSnackBatches.get(dateKey);
+          batch.customers.push({ email: record.email, matterCustomerId: nutrition.customer_id });
+          batch.inputs.push(nutrition);
+          continue;
+        }
+        let dayRecord = record;
+        if (hasCoreSnack) {
+          // A former Core subscriber should use the current plan's rotation.
+          // Re-read so a menu-wide run sees writes made on earlier dates.
+          dayRecord = await MenuSelectionRecord.findOne({ _id: record._id }).lean();
+          if (!dayRecord || await kitchenDateUnavailable(dayRecord, dateKey, nutrition)) continue;
+        }
+        if (hasCoreSnack) dayRecord = await reconcileCoreDoubleAddOns(dayRecord, dateKey, nutrition, new Date(), { onlySnacks: true });
+        if (!collectAllergyReviews) await reviewSavedKitchenAllergies(menuId, dateKey, dayRecord, nutrition, allergyOptionsByDate, 'snack');
+        if (snacksPerDay <= 0) continue;
         const newSnacks = [];
-        const existingSnackCount = (record.selectedMeals || []).filter(
+        const existingSnackCount = (dayRecord.selectedMeals || []).filter(
           (m) => m.mealType === 'snack' && toDateKey(m.date) === dateKey
         ).length;
-        const existingSnackPortions = (record.selectedMeals || []).filter((meal) => meal.mealType === 'snack' && toDateKey(meal.date) === dateKey).reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
+        const existingSnackPortions = (dayRecord.selectedMeals || []).filter((meal) => meal.mealType === 'snack' && toDateKey(meal.date) === dateKey).reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
         const slotsNeeded = snacksPerDay - existingSnackPortions;
         if (slotsNeeded <= 0) continue;
 
@@ -1539,10 +1703,22 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
           _id: { $in: (menu.meals || []).flatMap(day => day.items || []) }, itemDate: new Date(dateKey), mealType: 'snack',
         }).lean().exec());
         const ingredients = await ingredientReads.get(dateKey);
-        const eligibleFirst = mergeKitchenMetadata(dayPools.first, ingredients).filter((opt) => !optionExcludedByCustomer(opt, exclusions));
-        const eligibleSecond = mergeKitchenMetadata(dayPools.second, ingredients).filter((opt) => !optionExcludedByCustomer(opt, exclusions));
+        const eligible = option => kitchenAllergyAllows(option, nutrition.allergyProfile.allergies)
+          && !kitchenSnackConflicts(option, exclusions).length;
+        const snackRotation = [...dayPools.first, ...dayPools.second];
+        const scheduled = {
+          first: mergeKitchenMetadata(dayPools.first, ingredients, snackRotation),
+          second: mergeKitchenMetadata(dayPools.second, ingredients, snackRotation),
+        };
+        const eligibleFirst = scheduled.first.filter(eligible);
+        const eligibleSecond = scheduled.second.filter(eligible);
+        const allergies = nutrition.allergyProfile.allergies;
+        const fallback = !eligibleFirst.length && !eligibleSecond.length && nutrition.allergyProfile.allergiesAvailable
+          && Array.isArray(sourceExclusions)
+          && canUseFallbackSnacks(scheduled, exclusions, allergies)
+          ? eligibleFallbackSnacks(await (fallbackOptions ||= loadFallbackSnackOptions()), scheduled, exclusions, allergies) : [];
 
-        if (eligibleFirst.length === 0 && eligibleSecond.length === 0) {
+        if (!eligibleFirst.length && !eligibleSecond.length && !fallback.length) {
           stats.skippedNoOptions += 1;
           stats.datesWithNoOptions.push(dateKey);
           continue;
@@ -1553,22 +1729,19 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
           const preferFirst = overallSlotIndex % 2 === 0;
           let pool = preferFirst ? eligibleFirst : eligibleSecond;
           if (pool.length === 0) pool = preferFirst ? eligibleSecond : eligibleFirst;
-          if (pool.length === 0) {
-            stats.skippedNoOptions += 1;
-            continue;
-          }
-
-          const choice = pool[Math.floor(Math.random() * pool.length)];
+          const choice = fallback.length ? fallback[overallSlotIndex % fallback.length] : pool[Math.floor(Math.random() * pool.length)];
           newSnacks.push({
             date: new Date(dateKey),
             mealType: 'snack',
             mealName: choice.name,
+            ...(choice.kitchenMenuItemId && { menuItemId: choice.kitchenMenuItemId }),
             quantity: 1,
             snackMacros: {
               C: (Number(choice.C) || 0) / snacksPerDay,
               P: (Number(choice.P) || 0) / snacksPerDay,
               F: (Number(choice.F) || 0) / snacksPerDay
             },
+            ...(fallback.length && fallbackSnackSelection(choice)),
             isAutoAssigned: true
           });
         }
@@ -1581,6 +1754,7 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
         // or two staff tabs) — both used to read "0 snacks" and both push,
         // doubling the customer's snacks. The loser of the race now matches
         // nothing and simply skips.
+        newSnacks.forEach(meal => Object.assign(meal, menuMealPlanFields(menuNutritionForDate(nutrition, toDayKey(meal.date)))));
         await assertAssignmentMacros(newSnacks);
         const dayStart = new Date(dateKey);
         const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
@@ -1588,7 +1762,7 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
           {
             _id: record._id,
             $nor: [{ kitchenAutoHolds: { $elemMatch: { date: dateKey } } }],
-            skippedDays: record.skippedDays || [],
+            skippedDays: dayRecord.skippedDays || [],
             $expr: {
               $eq: [
                 {
@@ -1618,20 +1792,30 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
       return stats;
     });
 
-    const assigned = results.reduce((sum, r) => sum + r.assigned, 0);
+    let assigned = results.reduce((sum, r) => sum + r.assigned, 0);
     const skippedNoSnacksNeeded = results.reduce((sum, r) => sum + r.skippedNoSnacksNeeded, 0);
-    const skippedNoOptions = results.reduce((sum, r) => sum + r.skippedNoOptions, 0);
-    const datesWithNoOptions = Array.from(new Set(results.flatMap((r) => r.datesWithNoOptions))).sort();
+    let skippedNoOptions = results.reduce((sum, r) => sum + r.skippedNoOptions, 0);
+    const datesWithNoOptions = new Set(results.flatMap((r) => r.datesWithNoOptions));
+    for (const [dateKey, batch] of coreSnackBatches) {
+      const result = await runAssignMatterCoreMeals(menuId, dateKey, batch.customers, { onlySnacks: true, matterInputs: batch.inputs, collectAllergyReviews });
+      if (result.error) return result;
+      assigned += result.data.assignedSnacks;
+      skippedNoOptions += result.data.skippedSnackNoOption;
+      if (result.data.skippedSnackNoOption > 0) datesWithNoOptions.add(dateKey);
+    }
 
     return {
-      data: { assigned, skippedNoSnacksNeeded, skippedNoOptions, datesWithNoOptions, customersProcessed: records.length }
+      data: { assigned, skippedNoSnacksNeeded, skippedNoOptions, datesWithNoOptions: [...datesWithNoOptions].sort(), customersProcessed: records.length }
     };
 }
 
 router.post('/:id/assign-snacks', protect, async (req, res) => {
   try {
     const { date, customers } = req.body || {};
-    const result = await runAssignSnacks(req.params.id, { date, customers });
+    // Request data scopes the run; nutrition and allergies come from the server.
+    const targets = Array.isArray(customers) ? customers.map(({ email, matterCustomerId, subscriptionId }) =>
+      ({ email, matterCustomerId, subscriptionId })) : customers;
+    const result = await runAssignSnacks(req.params.id, { date, customers: targets });
     if (result.error) {
       return res.status(result.status).json({ success: false, message: result.error });
     }
@@ -1690,8 +1874,11 @@ const mapWithConcurrency = async (items, limit, mapper) => {
  * without touching their main meals. Owner (2026-10-19): a Matter Core
  * customer with breakfast included always gets 1 breakfast on top of their
  * meals.
+ *
+ * `onlySnacks`: the standalone snack action skips main and breakfast writes
+ * and can fall back to the other eligible pool.
  */
-async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly = false, includeBreakfast = false, matterInputs = [] } = {}) {
+async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly = false, includeBreakfast = false, onlySnacks = false, matterInputs = [], collectAllergyReviews = false } = {}) {
 
   const menu = await WeeklyMenu.findById(menuId)
     .select('breakfastOptionsByDate snackOptionsByDate meals selectionDeadlines')
@@ -1700,25 +1887,25 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     return { error: 'Menu not found', status: 404 };
   }
   assertKitchenSelectionClosed(menu, dateKey);
-  customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs);
+  customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs, { onlySnacks, date: dateKey });
 
   // Candidates come from that day's MenuItem records tagged usedForCorePlan
   // (set in the meal editor) rather than the older matterCoreMealOptionsByDate
   // list — same switchover as runAssignMainMeals, and the same reasoning:
   // the meal editor is now the one place a dish gets entered, so this no
   // longer needs a duplicate, hand-typed list to stay in sync with.
-  const corePlanMenuItems = await MenuItem.find({
+  const corePlanMenuItems = onlySnacks ? [] : (await MenuItem.find({
     _id: { $in: (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item)) },
     itemDate: new Date(dateKey),
     mealType: 'main',
     usedForCorePlan: true
-  }).lean();
+  }).lean()).map(identifyKitchenMenuItem);
   // Owner (2026-11-04): Core mains must be explicitly tagged on this date.
   // An old rotation list is not evidence that a dish is still tagged. With
   // no tags, keep the slots unassigned until staff configure the Core menu.
   const mealList = corePlanMenuItems.map(toKitchenOption);
   let breakfastOptions = (menu.breakfastOptionsByDate || {})[dateKey] || [];
-  {
+  if (!onlySnacks) {
     // Hydrate saved rotations too: cycle component exclusions live on the
     // dated item. Without a rotation, use the menu's file order.
     const dayBreakfastItems = await MenuItem.find({ _id: { $in: (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item)) }, itemDate: new Date(dateKey), mealType: 'breakfast' }).sort({ _id: 1 }).lean();
@@ -1733,7 +1920,11 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
       _id: { $in: (menu.meals || []).flatMap(day => day.items || []) },
       itemDate: new Date(dateKey), mealType: 'snack',
     }).lean();
-    snackPools = { first: mergeKitchenMetadata(snackPools.first, snackItems), second: mergeKitchenMetadata(snackPools.second, snackItems) };
+    const snackRotation = [...snackPools.first, ...snackPools.second];
+    snackPools = {
+      first: mergeKitchenMetadata(snackPools.first, snackItems, snackRotation),
+      second: mergeKitchenMetadata(snackPools.second, snackItems, snackRotation),
+    };
   }
 
   const breakfastIncludeByEmail = new Map(customers.map((c) => [normalizeMatterEmail(c.email), c.breakfastIncluded]));
@@ -1773,6 +1964,8 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
   let assignedSnacks = 0;
   let skippedSnackNoOption = 0;
   let doubleDeliveryCustomers = 0;
+  const allergyOptionsByDate = new Map();
+  let fallbackOptions;
 
   for (const customer of sortedCustomers) {
     const email = String(customer.email || '').trim();
@@ -1781,14 +1974,19 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     let existingRecord = await MenuSelectionRecord.findOne({ weeklyMenuId: menuId, email }).lean();
     await reconcileMenuSkippedDays(existingRecord, customer.nutrition);
     if (await kitchenDateUnavailable(existingRecord, dateKey, customer.nutrition)) continue;
-    existingRecord = await reconcileCoreBreakfast(existingRecord, dateKey, customer.nutrition);
-    existingRecord = await reconcileCoreMainMeals(existingRecord, dateKey, customer.nutrition);
-    const existingMainMealsCount = (existingRecord?.selectedMeals || []).filter(
+    if (!onlySnacks) {
+      existingRecord = await reconcileCoreBreakfast(existingRecord, dateKey, customer.nutrition);
+      existingRecord = await reconcileCoreMainMeals(existingRecord, dateKey, customer.nutrition);
+    }
+    existingRecord = await reconcileCoreDoubleAddOns(existingRecord, dateKey, customer.nutrition, new Date(), { onlySnacks });
+    if (!collectAllergyReviews) await reviewSavedKitchenAllergies(menuId, dateKey, existingRecord, customer.nutrition, allergyOptionsByDate, onlySnacks ? 'snack' : undefined);
+    const existingMainMeals = (existingRecord?.selectedMeals || []).filter(
       (m) => toDateKey(m.date) === dateKey && m.mealType === 'main'
-    ).reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
-    const hasBreakfastAlready = (existingRecord?.selectedMeals || []).some(
-      (m) => toDateKey(m.date) === dateKey && m.mealType === 'breakfast'
     );
+    const existingMainMealsCount = existingMainMeals.reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
+    const existingBreakfastCount = (existingRecord?.selectedMeals || [])
+      .filter(meal => toDateKey(meal.date) === dateKey && meal.mealType === 'breakfast')
+      .reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
     const existingSnacks = (existingRecord?.selectedMeals || []).filter(
       (m) => m.mealType === 'snack' && toDateKey(m.date) === dateKey
     );
@@ -1809,33 +2007,166 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     // doubled (A, B, A, B). Friday stays single.
     const isDoubleDay = isMatterCoreDoubleDay(dateKey, deliveryDatesBySubscriptionId.get(customer.subscriptionId), customer.nutrition.double_delivery_dates);
     if (isDoubleDay) doubleDeliveryCustomers += 1;
+    const corePlan = String(customer.nutrition.plan_name || '').trim().toLowerCase() === 'matter core';
+    const addOnMultiplier = corePlan && isDoubleDay ? 2 : 1;
     const totalNeeded = mealFrequency * (isDoubleDay ? 2 : 1);
     const slotsNeeded = totalNeeded - existingMainMealsCount;
 
     const newMeals = [];
 
     const exclusions = customer.exclusions || [];
-    const eligibleCoreMeals = mealList.filter(option => !optionExcludedByCustomer(option, exclusions));
-    const coreChoices = eligibleCoreMeals.length ? eligibleCoreMeals : mealList;
+    const allergyAllows = option => kitchenAllergyAllows(option, customer.nutrition.allergyProfile.allergies);
+    const safeCoreMeals = mealList.filter(allergyAllows);
+    const eligible = option => allergyAllows(option) && !optionExcludedByCustomer(option, exclusions);
+    const eligibleCoreMeals = safeCoreMeals.filter(option => !optionExcludedByCustomer(option, exclusions));
+    const coreChoices = eligibleCoreMeals.length ? eligibleCoreMeals : safeCoreMeals;
 
     // snackOnly skips main meals — except on a double day, where the extra
     // meals are still topped up for a customer who already has the usual set.
-    if ((!snackOnly || isDoubleDay) && slotsNeeded > 0) {
-      for (let i = 0; i < slotsNeeded; i += 1) {
-        const position = existingMainMealsCount + i;
-        const chosen = (isDoubleDay && mealFrequency > 1 ? coreChoices[position % mealFrequency] : coreChoices[position])
-          || coreChoices[position % coreChoices.length];
+    if (!onlySnacks && (!snackOnly || isDoubleDay) && slotsNeeded > 0) {
+      const assignedDishes = kitchenAssignedDishes(existingMainMeals, corePlanMenuItems);
+      const unused = option => !assignedDishes.some(saved => sameKitchenDish(option, saved));
+      const repeatsRotation = isDoubleDay && mealFrequency > 1;
+      const rotatedCoreChoice = index => coreChoices[index % coreChoices.length];
+      const savedSlots = repeatsRotation ? savedCoreMealSlots(assignedDishes, totalNeeded) : [];
+      const positions = repeatsRotation ? savedSlots.flatMap((saved, index) => saved ? [] : [index])
+        : Array.from({ length: slotsNeeded }, (_, index) => existingMainMealsCount + index);
+      const savedRotationDish = saved => saved && (saved._id
+        ? coreChoices.find(option => String(option._id) === String(saved._id))
+        : coreChoices.find(option => sameKitchenDish(option, saved)));
+      const resolvedRotation = savedSlots.slice(0, mealFrequency).map(savedRotationDish);
+      const savedRepeats = savedSlots.slice(mealFrequency).map(savedRotationDish);
+      const repeatDishes = savedSlots.slice(mealFrequency).filter(Boolean);
+      const followsSmallPoolRotation = repeatsRotation && coreChoices.length > 0 && coreChoices.length < mealFrequency
+        && savedSlots.some(Boolean) && savedSlots.every((saved, index) => !saved
+          || sameKitchenRecipe(rotatedCoreChoice(index % mealFrequency), saved));
+      const portionsOf = (dishes, option) => dishes.filter(dish => dish && sameKitchenRecipe(option, dish)).length;
+      const savedQuantities = new Map();
+      if (repeatsRotation) for (const saved of assignedDishes) {
+        const option = savedRotationDish(saved);
+        if (option) savedQuantities.set(option, (savedQuantities.get(option) || 0) + saved.quantity);
+      }
+      const unpairedDish = option => (savedQuantities.get(option) || 0) % 2 === 1;
+      const unusedRecipes = coreChoices.filter(unused);
+      const mergedWithoutSlots = assignedDishes.some(dish => dish.quantity > 1 && dish.slotNumber == null);
+      const mergedFirstRotation = existingMainMealsCount === mealFrequency && mergedWithoutSlots && unusedRecipes.length
+        && assignedDishes.every(dish => dish.slotNumber == null);
+      const inferPairs = repeatsRotation && (existingMainMealsCount > mealFrequency || mergedFirstRotation);
+      const outstanding = inferPairs ? coreChoices.filter(unpairedDish) : [];
+      const openAfterPairs = positions.length - outstanding.length;
+      if (inferPairs && mergedWithoutSlots
+        && openAfterPairs >= 2 && openAfterPairs % 2 === 0 && unusedRecipes.length) {
+        for (let index = 0; index < openAfterPairs / 2; index += 1) {
+          const choice = unusedRecipes[index % unusedRecipes.length];
+          outstanding.push(choice, choice);
+        }
+      }
+      const smallPoolDeficits = [];
+      if (repeatsRotation && coreChoices.length > 0 && coreChoices.length < mealFrequency
+        && assignedDishes.length && assignedDishes.every(dish => dish.slotNumber == null)) {
+        const targets = new Map();
+        for (let index = 0; index < mealFrequency; index += 1) {
+          const dish = rotatedCoreChoice(index);
+          targets.set(dish, (targets.get(dish) || 0) + 2);
+        }
+        for (const [dish, target] of targets) {
+          const saved = savedQuantities.get(dish) || 0;
+          for (let count = saved; count < target; count += 1) smallPoolDeficits.push(dish);
+        }
+      }
+      const savedRotationDeficits = [];
+      if (repeatsRotation && resolvedRotation.every(Boolean) && savedSlots.slice(0, mealFrequency).every((saved, index) =>
+        Number.isInteger(saved?.slotNumber) && index >= saved.slotNumber && index < saved.slotNumber + saved.quantity)) {
+        for (const dish of new Set(resolvedRotation)) {
+          const target = portionsOf(resolvedRotation, dish);
+          for (let count = portionsOf(repeatDishes, dish); count < target; count += 1) savedRotationDeficits.push(dish);
+        }
+      }
+      // Complete a recoverable doubled set from its saved quantities, even
+      // when a historical row can be placed in either rotation.
+      const useSavedRotation = savedRotationDeficits.length === positions.length;
+      const useSmallPoolTargets = !useSavedRotation && smallPoolDeficits.length === positions.length;
+      const unpaired = useSavedRotation ? savedRotationDeficits : useSmallPoolTargets ? smallPoolDeficits
+        : outstanding.length === positions.length ? outstanding : [];
+      const completeQuantityPlan = unpaired.length > 1;
+      const usedSlots = new Set();
+      for (const saved of assignedDishes) {
+        if (saved.slotNumber == null && saved.quantity === 1) continue;
+        const first = Number(saved.slotNumber) || 0;
+        for (let offset = 0; offset < saved.quantity; offset += 1) usedSlots.add(first + offset);
+      }
+      for (const [additionIndex, position] of positions.entries()) {
+        const rotationIndex = repeatsRotation ? position % mealFrequency : position;
+        const firstRotation = !repeatsRotation || position < mealFrequency;
+        let repeatChoice;
+        let hasKnownCounterpart = false;
+        if (!firstRotation) {
+          const planned = resolvedRotation[rotationIndex];
+          const firstSaved = savedSlots[rotationIndex];
+          const unusedRepeat = option => !repeatDishes.some(dish => sameKitchenDish(option, dish));
+          const needsRepeat = option => portionsOf(resolvedRotation, option) > portionsOf(repeatDishes, option);
+          // A merged row's inferred slots do not establish a repeat order.
+          // Keep the original positional choice when it confirms that repeat.
+          const preferredIndex = firstSaved?.quantity > 1 ? (existingMainMealsCount + additionIndex) % mealFrequency : rotationIndex;
+          const preferred = rotatedCoreChoice(preferredIndex);
+          hasKnownCounterpart = planned && needsRepeat(planned) && Number.isInteger(firstSaved?.slotNumber)
+            && preferred && sameKitchenRecipe(preferred, planned);
+          const isReserved = option => resolvedRotation.some((dish, index) => dish && !savedSlots[mealFrequency + index]
+            && index !== rotationIndex && sameKitchenDish(option, dish));
+          const availableRepeat = option => unusedRepeat(option) && !isReserved(option);
+          repeatChoice = (planned && needsRepeat(planned) && planned)
+            || resolvedRotation.find(dish => dish && needsRepeat(dish) && !isReserved(dish))
+            || coreChoices.find(option => unpairedDish(option) && !isReserved(option))
+            || coreChoices.find(availableRepeat)
+            || resolvedRotation.find(dish => dish && needsRepeat(dish))
+            || coreChoices.find(unusedRepeat) || planned;
+        }
+        let chosen = repeatChoice || rotatedCoreChoice(rotationIndex);
         if (!chosen) {
           skippedNoOption += 1;
           continue;
         }
+        const counterpart = firstRotation && repeatsRotation ? savedRepeats[rotationIndex] : null;
+        if (counterpart && (!unpaired.length || unpaired.includes(counterpart))
+          && portionsOf(savedSlots.slice(0, mealFrequency), counterpart) < portionsOf(savedRepeats, counterpart)) {
+          chosen = counterpart;
+          hasKnownCounterpart = true;
+        }
+        if (hasKnownCounterpart && !completeQuantityPlan && unpaired.length && !unpaired.includes(chosen)) unpaired.length = 0;
+        if (unpaired.length) {
+          const legacyPosition = (existingMainMealsCount + additionIndex) % mealFrequency;
+          const preferred = unpaired.indexOf(useSmallPoolTargets ? rotatedCoreChoice(legacyPosition) : chosen);
+          [chosen] = unpaired.splice(preferred < 0 ? 0 : preferred, 1);
+        } else if (firstRotation && repeatsRotation && eligibleCoreMeals.length && !hasKnownCounterpart && !followsSmallPoolRotation) {
+          const unusedFirst = option => !savedSlots.slice(0, mealFrequency).some(dish => dish && sameKitchenDish(option, dish));
+          const unreserved = option => unusedFirst(option) && !savedRepeats.some((dish, index) => dish
+            && !savedSlots[index] && index !== rotationIndex && sameKitchenDish(option, dish));
+          chosen = (unreserved(chosen) && chosen)
+            || coreChoices.find(unreserved) || coreChoices.find(unusedFirst) || chosen;
+        } else if (firstRotation && !repeatsRotation && eligibleCoreMeals.length && !unused(chosen)) {
+          chosen = eligibleCoreMeals.find(unused) || chosen;
+        }
+        if (firstRotation && repeatsRotation) {
+          savedSlots[position] = chosen;
+          resolvedRotation[rotationIndex] = chosen;
+        }
+        if (!firstRotation) {
+          repeatDishes.push(chosen);
+          savedSlots[position] = chosen;
+        }
+        if (repeatsRotation) savedQuantities.set(chosen, (savedQuantities.get(chosen) || 0) + 1);
+        assignedDishes.push(chosen);
+        // Quantity copies already occupy numbered rows in the Kitchen List.
+        let slotNumber = position;
+        while (usedSlots.has(slotNumber)) slotNumber = (slotNumber + 1) % totalNeeded;
+        usedSlots.add(slotNumber);
         newMeals.push({
           date: new Date(dateKey),
           mealType: 'main',
           menuItemId: chosen._id,
           mealName: chosen.name,
           quantity: 1,
-          slotNumber: position,
+          slotNumber,
           ...kitchenConflictFields(chosen, exclusions),
           isAutoAssigned: true
         });
@@ -1843,19 +2174,24 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
       }
     }
 
-    if ((!snackOnly || includeBreakfast) && breakfastInclude && !hasBreakfastAlready) {
-      const choice = breakfastOptions.find(option => !optionExcludedByCustomer(option, exclusions));
+    const breakfastsNeeded = addOnMultiplier - existingBreakfastCount;
+    if (!onlySnacks && (!snackOnly || includeBreakfast) && breakfastInclude && breakfastsNeeded > 0) {
+      const choice = breakfastOptions.find(eligible);
       if (choice) {
-        newMeals.push({
-          date: new Date(dateKey),
-          mealType: 'breakfast',
-          mealName: choice.name,
-          quantity: 1,
-          isAutoAssigned: true
-        });
-        assignedBreakfast += 1;
+        for (let index = existingBreakfastCount; index < addOnMultiplier; index++) {
+          newMeals.push({
+            date: new Date(dateKey),
+            mealType: 'breakfast',
+            mealName: choice.name,
+            ...(choice.kitchenMenuItemId && { menuItemId: choice.kitchenMenuItemId }),
+            quantity: 1,
+            ...(addOnMultiplier === 2 && { slotNumber: index, coreDeliveryFoodDay: index + 1 }),
+            isAutoAssigned: true
+          });
+        }
+        assignedBreakfast += breakfastsNeeded;
       } else {
-        skippedBreakfastNoOption += 1;
+        skippedBreakfastNoOption += breakfastsNeeded;
       }
     }
 
@@ -1866,14 +2202,34 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     // customer-eligible candidates used for assignment, with an original
     // pool fallback for saved snacks that have since become ineligible.
     const eligibleSnackPools = {
-      first: snackPools.first.filter(option => !optionExcludedByCustomer(option, exclusions)),
-      second: snackPools.second.filter(option => !optionExcludedByCustomer(option, exclusions)),
+      first: snackPools.first.filter(option => allergyAllows(option) && !kitchenSnackConflicts(option, exclusions).length),
+      second: snackPools.second.filter(option => allergyAllows(option) && !kitchenSnackConflicts(option, exclusions).length),
     };
-    const missingSnackSlots = missingCoreSnackSlots(existingSnacks, snacksPerDay, eligibleSnackPools, snackPools);
+    const poolForSlot = slot => {
+      const preferred = coreSnackPoolForSlot(slot, snacksPerDay);
+      const pool = eligibleSnackPools[preferred];
+      return (onlySnacks || addOnMultiplier === 2) && !pool.length
+        ? eligibleSnackPools[preferred === 'first' ? 'second' : 'first'] : pool;
+    };
+    const requiredSnacks = snacksPerDay * addOnMultiplier;
+    let missingSnackSlots = missingCoreSnackSlots(existingSnacks, requiredSnacks, eligibleSnackPools, snackPools, snacksPerDay);
+    const allergyProfile = customer.nutrition.allergyProfile;
+    const fallback = missingSnackSlots.length > 0 && !eligibleSnackPools.first.length && !eligibleSnackPools.second.length
+      && allergyProfile.allergiesAvailable
+      && canUseFallbackSnacks(snackPools, exclusions, allergyProfile.allergies)
+      ? eligibleFallbackSnacks(await (fallbackOptions ||= loadFallbackSnackOptions()), snackPools, exclusions, allergyProfile.allergies) : [];
+    if (addOnMultiplier === 2 || existingSnacks.some(meal => meal.coreDeliveryFoodDay)) {
+      const savedPortions = existingSnacks.reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
+      const stillNeeded = Math.max(0, requiredSnacks - savedPortions);
+      // Prefer usable gaps when legacy portions overlap numbered slots.
+      const usable = missingSnackSlots.filter(slot => poolForSlot(slot).length);
+      missingSnackSlots = [...usable, ...missingSnackSlots.filter(slot => !usable.includes(slot))].slice(0, stillNeeded);
+    }
     if (missingSnackSlots.length > 0) {
       for (const overallSlotIndex of missingSnackSlots) {
-        const pool = overallSlotIndex % 2 === 0 ? eligibleSnackPools.first : eligibleSnackPools.second;
-        const choice = pool[0];
+        const pool = poolForSlot(overallSlotIndex);
+        const choice = fallback.length ? fallback[(overallSlotIndex % snacksPerDay) % fallback.length]
+          : onlySnacks ? pool[Math.floor(Math.random() * pool.length)] : pool[0];
         if (!choice) {
           skippedSnackNoOption += 1;
           continue;
@@ -1882,13 +2238,19 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
           date: new Date(dateKey),
           mealType: 'snack',
           mealName: choice.name,
+          ...(choice.kitchenMenuItemId && { menuItemId: choice.kitchenMenuItemId }),
           quantity: 1,
           slotNumber: overallSlotIndex,
+          ...(addOnMultiplier === 2 && {
+            coreDeliveryFoodDay: Math.floor(overallSlotIndex / snacksPerDay) + 1,
+            coreDeliverySnackSlot: overallSlotIndex % snacksPerDay,
+          }),
           snackMacros: {
             C: (Number(choice.C) || 0) / snacksPerDay,
             P: (Number(choice.P) || 0) / snacksPerDay,
             F: (Number(choice.F) || 0) / snacksPerDay
           },
+          ...(fallback.length && fallbackSnackSelection(choice)),
           isAutoAssigned: true
         });
         assignedSnacks += 1;
@@ -1897,6 +2259,7 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
 
     if (newMeals.length === 0) continue;
 
+    newMeals.forEach(meal => Object.assign(meal, menuMealPlanFields(customer.nutrition)));
     await assertAssignmentMacros(newMeals);
     await appendKitchenMeals(menuId, email, existingRecord,
       {
@@ -1977,8 +2340,8 @@ async function runAutoPopulateMissing(menuId, dateKey, options) {
   return withKitchenPreparation(`menu:${menuId}:${dateKey}`, () => populateMissingKitchenSelections(menuId, dateKey, options));
 }
 
-async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs = false } = {}) {
-  const cacheKey = `menu:${menuId}:autoPopulated:v5:${dateKey}`;
+async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs = false, collectAllergyReviews = false } = {}) {
+  const cacheKey = `menu:${menuId}:autoPopulated:v7:${dateKey}`;
   const cached = freshInputs ? null : await cacheGet(cacheKey);
   if (cached && !freshInputs) return { data: cached, cached: true };
 
@@ -2005,30 +2368,39 @@ async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs =
 
   const existingRecords = await MenuSelectionRecord.find({ weeklyMenuId: menuId })
     .select('email legacyStorageEmail matterEmail matterCustomerId matterSubscriptionId selectedMeals skippedDays unpausedDays weeklyMenuId kitchenAutoHolds').lean();
-  const matterInputs = subscriptions.map((sub) => sub.kitchen_inputs).filter(Boolean);
-  const sourceOptions = { matterInputs };
+  const matterInputs = withMenuAllergyProfiles(subscriptions.map(sub => sub.kitchen_inputs));
+  const sourceOptions = { matterInputs, collectAllergyReviews };
+  const roster = subscriptions.map(({ kitchen_inputs, ...subscription }) => subscription);
   let alreadyCovered = 0;
   const newlyCreatedCustomers = 0; // Compatibility: kitchen never creates Internal customers.
   const needsAssignment = [], needsMatterCoreAssignment = [], needsSnackOnly = [], needsMatterCoreSnackOnly = [];
-  for (const sub of subscriptions) {
-    const nutrition = sub.kitchen_inputs;
+  const allergyOptionsByDate = new Map();
+  const reviewSaved = (record, nutrition) => collectAllergyReviews
+    ? undefined : reviewSavedKitchenAllergies(menuId, dateKey, record, nutrition, allergyOptionsByDate);
+  for (const nutrition of matterInputs) {
     const identity = matterSelectionIdentity(nutrition);
-    const matches = existingRecords.filter((record) => record.matterCustomerId
-      ? String(record.matterCustomerId) === identity.matterCustomerId
-      : normalizeMatterEmail(record.matterEmail || record.email) === identity.matterEmail
-        || String(record.matterSubscriptionId || '') === identity.matterSubscriptionId);
+    const matches = existingRecords.filter(record => matchesMatterSelectionRecord(record, nutrition));
     if (matches.length > 1) throw new Error('Multiple saved selections match the same Matter customer. Resolve the duplicate selection before production.');
     let record = matches[0];
     await reconcileMenuSkippedDays(record, nutrition);
-    if (record && (!record.matterCustomerId || record.matterEmail !== identity.matterEmail || record.matterSubscriptionId !== identity.matterSubscriptionId || normalizeMatterEmail(record.email) !== identity.matterEmail)) {
-      const resolved = { ...identity, email: identity.matterEmail,
+    // The permanent customer owns the weekly record. Dated meals carry the
+    // upcoming subscription ID without repointing the existing current link.
+    const linkedSubscriptionId = nutrition.is_upcoming_plan && record?.matterSubscriptionId
+      ? record.matterSubscriptionId : identity.matterSubscriptionId;
+    if (record && (!record.matterCustomerId || record.matterEmail !== identity.matterEmail || record.matterSubscriptionId !== linkedSubscriptionId || normalizeMatterEmail(record.email) !== identity.matterEmail)) {
+      const resolved = { ...identity, email: identity.matterEmail, matterSubscriptionId: linkedSubscriptionId,
         ...(normalizeMatterEmail(record.email) !== identity.matterEmail ? { legacyStorageEmail: record.legacyStorageEmail || record.email } : {}) };
       await MenuSelectionRecord.updateOne({ _id: record._id }, { $set: resolved });
       Object.assign(record, resolved);
     }
-    if (await kitchenDateUnavailable(record, dateKey, nutrition)) continue;
+    if (await kitchenDateUnavailable(record, dateKey, nutrition)) {
+      await reviewSaved(record, nutrition);
+      continue;
+    }
     record = await reconcileCoreBreakfast(record, dateKey, nutrition);
     record = await reconcileCoreMainMeals(record, dateKey, nutrition);
+    record = await reconcileCoreDoubleAddOns(record, dateKey, nutrition);
+    await reviewSaved(record, nutrition);
     const core = String(nutrition.plan_name || '').trim().toLowerCase() === 'matter core';
     const portions = (record?.selectedMeals || []).filter((meal) => toDateKey(meal.date) === dateKey && (core ? meal.mealType === 'main' : meal.mealType !== 'snack'))
       .reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
@@ -2087,8 +2459,8 @@ async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs =
 
   const summary = {
     ...(freshInputs ? {
-      kitchenInputs: subscriptions.map((sub) => sub.kitchen_inputs).filter(Boolean),
-      kitchenRoster: subscriptions.map(({ kitchen_inputs, ...subscription }) => subscription),
+      kitchenInputs: matterInputs,
+      kitchenRoster: roster,
       rosterComplete: true
     } : {}),
     matterSubscriptionsChecked: subscriptions.length,
@@ -2111,7 +2483,9 @@ async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs =
   // again soon.
   if (preparationHasFailures(summary)) {
     await cacheDelete(cacheKey);
-    throw kitchenPreparationFailure(summary, dateKey);
+    const failure = kitchenPreparationFailure(summary, dateKey);
+    if (collectAllergyReviews) return { data: summary, failure };
+    throw failure;
   }
   const cachedSummary = { ...summary };
   delete cachedSummary.kitchenInputs;
@@ -2125,14 +2499,16 @@ router.get('/:id/kitchen-state', protect, async (req, res) => {
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(req.query.date || '') || toDateKey(req.query.date) !== req.query.date) return res.status(400).json({ success: false, message: 'Select a valid date.' });
     res.set('Cache-Control', 'no-store');
-    return res.json({ success: true, ...await readKitchenState(req.params.id, req.query.date, req.query.job) });
+    return res.json({ success: true, ...await readKitchenState(req.params.id, req.query.date, req.query.job,
+      { verifyAllergies: req.query.verifyAllergies === 'true' }) });
   } catch (error) { return res.status(error.statusCode || 503).json({ success: false, message: error.message, code: error.code, selectionWindow: error.selectionWindow }); }
 });
 
 router.post('/:id/kitchen-state', protect, async (req, res) => {
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(req.body.date || '') || toDateKey(req.body.date) !== req.body.date) return res.status(400).json({ success: false, message: 'Select a valid date.' });
-    const state = await beginKitchenState(req.params.id, req.body.date, () => runAutoPopulateMissing(req.params.id, req.body.date, { freshInputs: true }), { refresh: req.body.refresh === true });
+    const state = await beginKitchenState(req.params.id, req.body.date,
+      () => runAutoPopulateMissing(req.params.id, req.body.date, { freshInputs: true, collectAllergyReviews: true }), { refresh: req.body.refresh === true });
     return res.status(state.state === 'running' ? 202 : 200).json({ success: true, ...state });
   } catch (error) { return res.status(error.statusCode || 503).json({ success: false, message: error.message, code: error.code, selectionWindow: error.selectionWindow }); }
 });
@@ -2364,7 +2740,7 @@ router.put('/:id/matter-core-meal-options', protect, async (req, res) => {
  * submitted a selection at all). `customers` here is the same shape both
  * callers already use: [{ email, name, customerId, mealFrequency, exclusions }].
  */
-async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [] } = {}) {
+async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [], collectAllergyReviews = false } = {}) {
 
     const menu = await WeeklyMenu.findById(menuId)
       .select('mainMealOptionsByDate breakfastOptionsByDate meals selectionDeadlines')
@@ -2373,7 +2749,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
       return { error: 'Menu not found', status: 404 };
     }
     assertKitchenSelectionClosed(menu, dateKey);
-    customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs);
+    customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs, { date: dateKey });
 
     // Rotation candidates come from that day's MenuItem records (tagged
     // portionType + rotationCategory in the meal editor) rather than the
@@ -2382,35 +2758,33 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
     // rotation no longer needs a duplicate, hand-typed pool to stay in sync
     // with. `intolerances` (already a comma/semicolon/pipe list on MenuItem)
     // fills the same role mainMealOptionSchema.exclusions used to.
-    const toOption = toKitchenOption;
     const allowedItemIds = (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item));
-    const dayMenuItems = await MenuItem.find({
+    const dayMenuItems = (await MenuItem.find({
       _id: { $in: allowedItemIds },
       itemDate: new Date(dateKey),
       mealType: 'main',
-      rotationCategory: { $in: ['main', 'sub'] }
-    }).lean();
-    let mainMeals = dayMenuItems.filter((i) => i.rotationCategory === 'main').map(toOption);
-    let subMeals = dayMenuItems.filter((i) => i.rotationCategory === 'sub').map(toOption);
+    }).lean()).map(identifyKitchenMenuItem);
+    let mainMeals = dayMenuItems.filter((i) => i.rotationCategory === 'main').map(toKitchenOption);
+    let subMeals = dayMenuItems.filter((i) => i.rotationCategory === 'sub').map(toKitchenOption);
 
     // Fallback for dates that haven't been tagged in the new meal editor yet
     // (e.g. a week planned before this switchover) — use the older,
     // manually-curated pool so auto-assign doesn't break for those dates.
     if (mainMeals.length === 0) {
-      const dayOptions = (menu.mainMealOptionsByDate || {})[dateKey] || { mainMeals: [], subMeals: [] };
-      mainMeals = dayOptions.mainMeals || [];
-      subMeals = dayOptions.subMeals || [];
+      const legacy = buildLegacyKitchenMainRotation(menu.mainMealOptionsByDate?.[dateKey], dayMenuItems);
+      mainMeals = legacy.mains;
+      subMeals = legacy.subs;
     }
 
     let breakfastOptions = (menu.breakfastOptionsByDate || {})[dateKey] || [];
     {
       // Hydrate saved rotations with dated component exclusions; when absent,
       // use that day's breakfast dishes from the menu file itself.
-      const dayBreakfastItems = await MenuItem.find({ _id: { $in: (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item)) }, itemDate: new Date(dateKey), mealType: 'breakfast' }).lean();
+      const dayBreakfastItems = await MenuItem.find({ _id: { $in: allowedItemIds }, itemDate: new Date(dateKey), mealType: 'breakfast' }).lean();
       breakfastOptions = breakfastOptions.length ? mergeKitchenMetadata(breakfastOptions, dayBreakfastItems) : dayBreakfastItems.map(toKitchenOption);
     }
 
-    if (mainMeals.length === 0) {
+    if (!mainMeals.length) {
       return { error: 'No main meals configured for this date', status: 400 };
     }
 
@@ -2424,7 +2798,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
     );
 
     const MAIN_MEAL_TYPE_ORDER = ['chicken', 'beef', 'fish'];
-    const nameKeyOf = (opt) => String(opt?.name || '').trim().toLowerCase();
 
     let assigned = 0;
     let skippedNoOption = 0;
@@ -2435,6 +2808,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
     let assignedBreakfast = 0;
     let skippedBreakfastNoOption = 0;
     let substitutedBreakfastWithMain = 0;
+    const allergyOptionsByDate = new Map();
 
     for (const customer of sortedCustomers) {
       const email = String(customer.email || '').trim();
@@ -2443,21 +2817,26 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
       const existingRecord = await MenuSelectionRecord.findOne({ weeklyMenuId: menuId, email }).lean();
       await reconcileMenuSkippedDays(existingRecord, customer.nutrition);
       if (await kitchenDateUnavailable(existingRecord, dateKey, customer.nutrition)) continue;
-      const existingMainMealsCount = (existingRecord?.selectedMeals || []).filter(
+      if (!collectAllergyReviews) await reviewSavedKitchenAllergies(menuId, dateKey, existingRecord, customer.nutrition, allergyOptionsByDate);
+      const existingMainMeals = (existingRecord?.selectedMeals || []).filter(
         (m) => toDateKey(m.date) === dateKey && m.mealType === 'main'
-      ).reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
+      );
+      const existingMainMealsCount = existingMainMeals.reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
       const hasBreakfastAlready = (existingRecord?.selectedMeals || []).some(
         (m) => toDateKey(m.date) === dateKey && m.mealType === 'breakfast'
       );
 
       const customerExclusions = (customer.exclusions || []).map((e) => String(e).toLowerCase().trim());
+      const allergyAllows = option => kitchenAllergyAllows(option, customer.nutrition.allergyProfile.allergies);
+      const safeMains = mainMeals.filter(allergyAllows);
+      const safeSubs = subMeals.filter(allergyAllows);
 
       // The Matter subscription's own breakfast_included flag (passed by the
       // caller) wins; the internal Customer profile is only the fallback.
       const breakfastInclude = typeof customer.breakfastIncluded === 'boolean'
         ? customer.breakfastIncluded
         : (breakfastIncludeByEmail.get(email.toLowerCase()) || false);
-      const eligibleBreakfasts = breakfastOptions.filter((opt) => !optionExcludedByCustomer(opt, customerExclusions));
+      const eligibleBreakfasts = breakfastOptions.filter(option => allergyAllows(option) && !optionExcludedByCustomer(option, customerExclusions));
       // Breakfast only takes one of meal_frequency's slots if the customer
       // will actually GET one (or already has one). If there's no eligible
       // breakfast that day (no options, or every option hits their
@@ -2473,11 +2852,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
       // Seed with what the customer already has today, so a re-run (or a
       // customer who already self-selected some meals) never duplicates a
       // dish they already have, on top of never duplicating within this run.
-      const assignedNamesToday = new Set(
-        (existingRecord?.selectedMeals || [])
-          .filter((m) => toDateKey(m.date) === dateKey && m.mealType === 'main')
-          .map((m) => String(m.mealName || '').trim().toLowerCase())
-      );
+      const assignedDishesToday = kitchenAssignedDishes(existingMainMeals, dayMenuItems);
 
       if (slotsNeeded > 0) {
         // One type per slot, in order — chicken, beef, fish. Slots beyond 3
@@ -2492,7 +2867,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
         typesForSlots.forEach((type) => {
           let chosen = null;
           const isEligible = (opt) => !optionExcludedByCustomer(opt, customerExclusions)
-            && !assignedNamesToday.has(nameKeyOf(opt));
+            && !assignedDishesToday.some(existing => sameKitchenDish(opt, existing));
 
           // Owner request: a slot should never stay empty. Walk the types
           // starting at this slot's own type and wrapping around the
@@ -2503,21 +2878,20 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
           const startIndex = MAIN_MEAL_TYPE_ORDER.indexOf(type);
           for (let offset = 0; offset < MAIN_MEAL_TYPE_ORDER.length && !chosen; offset += 1) {
             const tryType = MAIN_MEAL_TYPE_ORDER[(startIndex + offset) % MAIN_MEAL_TYPE_ORDER.length];
-            chosen = mainMeals.find((m) => m.type === tryType && isEligible(m))
-              || subMeals.find((s) => s.type === tryType && isEligible(s))
+            chosen = safeMains.find((m) => m.type === tryType && isEligible(m))
+              || safeSubs.find((s) => s.type === tryType && isEligible(s))
               || null;
           }
 
           // Owner (2026-09-30): a slot must never be skipped. If every dish
           // that day is already on this customer's plate (e.g. a 4-meal
           // customer on a day with only 3 dishes), repeat one — same type
-          // walk, exclusions still respected. Only when EVERY dish hits their
-          // exclusions is the slot left empty (never serve an excluded dish).
+          // walk, exclusions still respected.
           if (!chosen) {
             for (let offset = 0; offset < MAIN_MEAL_TYPE_ORDER.length && !chosen; offset += 1) {
               const tryType = MAIN_MEAL_TYPE_ORDER[(startIndex + offset) % MAIN_MEAL_TYPE_ORDER.length];
-              chosen = mainMeals.find((m) => m.type === tryType && !optionExcludedByCustomer(m, customerExclusions))
-                || subMeals.find((s) => s.type === tryType && !optionExcludedByCustomer(s, customerExclusions))
+              chosen = safeMains.find((m) => m.type === tryType && !optionExcludedByCustomer(m, customerExclusions))
+                || safeSubs.find((s) => s.type === tryType && !optionExcludedByCustomer(s, customerExclusions))
                 || null;
             }
             if (chosen) repeatedDish += 1;
@@ -2535,7 +2909,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
             let best = null;
             for (let offset = 0; offset < MAIN_MEAL_TYPE_ORDER.length; offset += 1) {
               const tryType = MAIN_MEAL_TYPE_ORDER[(startIndex + offset) % MAIN_MEAL_TYPE_ORDER.length];
-              [...mainMeals, ...subMeals]
+              [...safeMains, ...safeSubs]
                 .filter((opt) => opt.type === tryType)
                 .forEach((opt) => {
                   const conflicts = conflictsFor(opt);
@@ -2543,13 +2917,13 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
                 });
             }
             if (best) {
-              chosen = { ...best.opt, _exclusionConflict: best.conflicts };
+              chosen = best.opt;
               assignedWithExclusionConflict += 1;
             }
           }
 
           if (chosen) {
-            assignedNamesToday.add(nameKeyOf(chosen));
+            assignedDishesToday.push(chosen);
             assignedMeals.push(chosen);
             assigned += 1;
           } else {
@@ -2564,10 +2938,8 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
       const newMeals = assignedMeals.map((meal, index) => ({
         date: new Date(dateKey),
         mealType: 'main',
-        // Only MenuItem-sourced options have a real _id (the fallback pool's
-        // options are plain name/type/exclusions tuples, no document behind them).
-        menuItemId: meal._id || undefined,
-        mealName: meal.name,
+        menuItemId: meal.kitchenMenuItemId || undefined,
+        mealName: meal.rotationName || meal.name,
         manualProteinType: meal.type,
         quantity: 1,
         // Disambiguates same-mealType slots (e.g. a 3rd meal, also labeled
@@ -2575,7 +2947,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
         // when read back — see the mealType/slotNumber consolidation key in
         // GET /:id/selections.
         slotNumber: existingMainMealsCount + index,
-        exclusionConflict: meal._exclusionConflict || [],
         ...kitchenConflictFields(meal, customerExclusions),
         isAutoAssigned: true
       }));
@@ -2587,6 +2958,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
             date: new Date(dateKey),
             mealType: 'breakfast',
             mealName: choice.name,
+            ...(choice.kitchenMenuItemId && { menuItemId: choice.kitchenMenuItemId }),
             quantity: 1,
             isAutoAssigned: true
           });
@@ -2601,6 +2973,7 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
 
       if (newMeals.length === 0) continue;
 
+      newMeals.forEach(meal => Object.assign(meal, menuMealPlanFields(customer.nutrition)));
       await assertAssignmentMacros(newMeals);
       await appendKitchenMeals(menuId, email, existingRecord,
         {
@@ -2781,9 +3154,7 @@ router.get('/share/:token', async (req, res) => {
       });
     }
 
-    const menu = await WeeklyMenu.findOne({
-      'shareLink.token': token
-    })
+    const menu = await WeeklyMenu.findOne(menuShareFilter(token))
       .populate({
         path: 'meals.items',
         model: 'MenuItem'
@@ -2885,10 +3256,8 @@ const saveMenuResponse = async (req, res, creating) => {
       buildMealName, mergeUploadedSnackPools,
     });
     const warnings = [];
-    if (menu.shareLink?.token) {
-      try { await cacheDelete(`menu:share:${menu.shareLink.token}`); }
-      catch { warnings.push('Menu saved, but its public cache could not be refreshed. Retry the public menu shortly.'); }
-    }
+    try { await invalidateMenuShareCache(menu, cacheDelete); }
+    catch { warnings.push('Menu saved, but its public cache could not be refreshed. Retry the public menu shortly.'); }
     try {
       if (menu.isPublished) await syncMenuSelectionMainMealsToPartnerMenu(menu);
       // A saved withdrawal must remove its breakfast dates as well.
@@ -2934,12 +3303,15 @@ router.get('/:id/share-link', protect, async (req, res) => {
     }
 
     const fallbackOrigin = req.get('origin') || `${req.protocol}://${req.get('host')}`;
-    const shareUrl = `${process.env.FRONTEND_URL || fallbackOrigin}/menu-select/${menu.shareLink.token}`;
+    const shortToken = await ensureShortMenuToken(menu);
+    const origin = (process.env.FRONTEND_URL || fallbackOrigin).replace(/\/$/, '');
+    const shareUrl = `${origin}/m/${shortToken}`;
 
     res.json({
       success: true,
       data: {
         shareLink: menu.shareLink.token,
+        shortToken,
         shareUrl,
         expiresAt: menu.shareLink.expiresAt
       }
@@ -3232,6 +3604,7 @@ router.post('/customers/:email/skip-pause-preview', async (req, res) => {
       matterCustomerId: matterSub?.customer_id || null,
       skippedDateKeys: dates,
       restoredSkipDates: restoredMenuSkipDates(record, matterSub),
+      existingSkips: (record?.skippedDays || []).filter(day => !day.resumedAt).map(day => toDayKey(day.date)),
       weekendEnabled: matterSub?.weekend_enabled === true
     });
 
@@ -3310,7 +3683,12 @@ router.post('/customers/:email/select-meals', async (req, res) => {
 
     // Require an explicit date for every new pause before saving anything.
     const prior = weeklyMenuId ? await MenuSelectionRecord.findOne(selectionFilter)
-      .select('skippedDays unpausedDays matterSubscriptionId weeklyMenuId').lean() : null;
+      .select('skippedDays unpausedDays matterCustomerId matterSubscriptionId weeklyMenuId selectedMeals').lean() : null;
+    if (matterSub.replaces_subscription_id) {
+      const [earliestDate] = [...selections.map(sel => toDateKey(sel.date)), ...skippedDateKeys,
+        ...pauseDecisionByDate.keys(), ...(prior?.skippedDays || []).map(day => toDayKey(day.date))].filter(Boolean).sort();
+      matterSub = await matterApiService.withPriorKitchenSubscription(matterSub, earliestDate);
+    }
     await reconcileMenuSkippedDays(prior, matterSub);
     const restoredDates = new Set(restoredMenuSkipDates(prior, matterSub));
     // A stale tab still submits its old locked skips. Require a reload rather
@@ -3322,25 +3700,75 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     if (staleSkip) return res.status(409).json({ success: false, message: `Delivery on ${staleSkip} was unpaused in Matter. Reopen the menu to select your meals.` });
     const priorByDate = new Map((prior?.skippedDays || []).filter(day => !day.resumedAt).map((s) => [toDayKey(s.date), s]));
     skippedDateKeys = [...new Set([...priorByDate.keys(), ...skippedDateKeys])].sort();
-    const alreadyPaused = new Set([...priorByDate].filter(([, p]) => ['success', 'already_paused'].includes(p.pauseStatus)).map(([date]) => date));
+    const committedPauses = new Set([...priorByDate].filter(([, p]) => ['success', 'already_paused'].includes(p.pauseStatus)).map(([date]) => date));
+    const alreadyPaused = new Set(committedPauses);
     const claimedExisting = [...pauseDecisionByDate.values()].filter((d) => d.alreadyPaused && !alreadyPaused.has(toDayKey(d.date)));
-    const includesSaturday = skippedDateKeys.some((date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 6);
-    if (claimedExisting.length || includesSaturday) {
+    const newSkipDates = skippedDateKeys.filter(date => !priorByDate.has(date));
+    const includesSaturday = newSkipDates.some(date => new Date(`${date}T00:00:00Z`).getUTCDay() === 6);
+    if (hasDatedMenuPlans(matterSub) && (claimedExisting.length || includesSaturday)) {
+      const verifiedDates = [...new Set([...newSkipDates, ...claimedExisting.map(d => toDayKey(d.date))])].sort();
+      const preview = await previewSkipPauses({ email: cleanEmail, matterSubscriptionId: matterSub.subscription_id,
+        matterCustomerId: matterSub.customer_id, skippedDateKeys: verifiedDates, restoredSkipDates: [...restoredDates], existingSkips: [...priorByDate.keys()] });
+      if (preview.availabilityError) return res.status(502).json({ success: false, message: preview.availabilityError });
+      skippedDateKeys = [...new Set([...skippedDateKeys, ...(preview.pauses || []).map(pause => pause.date)])];
+      for (const pause of preview.pauses || []) {
+        if (pause.alreadyPaused) alreadyPaused.add(pause.date);
+        const decision = pauseDecisionByDate.get(pause.date);
+        if (decision) decision.alreadyPaused = pause.alreadyPaused;
+      }
+    } else if (claimedExisting.length || includesSaturday) {
       const ctx = await resolveSubscriptionContext({ email: cleanEmail, matterSubscriptionId: matterSub?.subscription_id || identity.matterSubscriptionId, matterCustomerId: matterSub?.customer_id || null });
       if (ctx.error) return res.status(502).json({ success: false, message: ctx.error });
-      skippedDateKeys = expandSaturdaySkips(skippedDateKeys, new Set([...ctx.activeDeliveryDates, ...ctx.existingPaused]));
+      skippedDateKeys = [...new Set([...skippedDateKeys, ...expandSaturdaySkips(newSkipDates, new Set([...ctx.activeDeliveryDates, ...ctx.existingPaused]))])].sort();
       skippedDateKeys = skippedDateKeys.filter((date) => !restoredDates.has(date) || pauseDecisionByDate.has(date));
       claimedExisting.forEach((d) => {
         d.alreadyPaused = ctx.existingPaused.has(toDayKey(d.date));
         if (d.alreadyPaused) alreadyPaused.add(toDayKey(d.date));
       });
     }
-    const resumeError = validateRequiredResumeDates({ skippedDateKeys, decisions: [...pauseDecisionByDate.values()], alreadyPaused });
+    const changedSkipDates = [...new Set([
+      ...skippedDateKeys.filter(date => !priorByDate.has(date)),
+      ...pauseDecisionByDate.keys(),
+    ])].filter(date => !committedPauses.has(date));
+    if (requiresDatedMenuCalendar(matterSub)) for (const date of changedSkipDates) {
+      const plan = menuNutritionForDate(matterSub, date);
+      if (!menuPlanOwnsDate(matterSub, plan, date) || (!plan.active_delivery_dates?.includes(date) && !plan.paused_delivery_dates?.includes(date))) {
+        return res.status(409).json({ success: false, message: 'Matter does not confirm a delivery for a skipped day. Reopen the menu.' });
+      }
+    }
+    const resumeError = validateRequiredResumeDates({ skippedDateKeys: changedSkipDates, blockedResumeDates: skippedDateKeys,
+      decisions: [...pauseDecisionByDate.values()], alreadyPaused });
     if (resumeError) return res.status(400).json({ success: false, message: resumeError });
 
+    const menu = await WeeklyMenu.findById(weeklyMenuId).populate({ path: 'meals.items', model: 'MenuItem' }).lean();
+    if (!menu) return res.status(404).json({ success: false, message: 'Menu not found.' });
+    const requestedDates = new Set([
+      ...selections.map(sel => toDateKey(sel.date)).filter(Boolean),
+      ...changedSkipDates,
+    ]);
+    const checkClosedRequest = now => [...requestedDates].find(date => kitchenSelectionWindow(menu, date, now).canAutoAssign);
+    const closedResponse = date => res.status(409).json({ success: false,
+      message: `Selection closed for ${date}. Reopen the menu before changing your other dates.` });
+    const closedRequest = checkClosedRequest(new Date());
+    if (closedRequest) return closedResponse(closedRequest);
+    const decisions = [...pauseDecisionByDate.values()].map(decision => ({
+      date: toDayKey(decision.date),
+      action: decision.action === 'decline' ? 'decline' : 'pause',
+      subscriptionId: String(decision.subscriptionId ?? '').trim(),
+      resumeDate: decision.resumeDate,
+      alreadyPaused: !!decision.alreadyPaused,
+    })).filter(decision => !committedPauses.has(decision.date));
+    if (decisions.some(decision => decision.action === 'pause' && (!decision.subscriptionId
+      || decision.subscriptionId !== String(menuNutritionForDate(matterSub, decision.date).subscription_id)))) {
+      return res.status(409).json({ success: false, message: 'Your Matter plan changed or was not verified. Reopen the pause calendar before confirming.' });
+    }
+
     // Validate before any selection or pause write, using the stored menu and verified profile.
-    const checkedSelections = await validatedMenuSelections({ menuId: weeklyMenuId, nutrition: matterSub, selections: Array.isArray(selections) ? selections.filter(sel => !skippedDateKeys.includes(toDayKey(sel.date))) : selections });
+    const checkedSelections = await validatedMenuSelections({ menuId: weeklyMenuId, loadedMenu: menu, nutrition: matterSub,
+      selections: selections.filter(sel => !skippedDateKeys.includes(toDayKey(sel.date))) });
     const mappedSelections = checkedSelections.map(sel => ({
+      matterSubscriptionId: sel.matterSubscriptionId,
+      isUpcomingPlan: sel.isUpcomingPlan === true,
       date: sel.date,
       mealType: sel.mealType,
       menuItemId: toMenuItemId(sel.menuItemId),
@@ -3384,25 +3812,26 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     // A date a prior submit already resolved to success/already_paused must
     // never be re-applied to Matter.
     if (weeklyMenuId) {
-      // Merge skipped days: keep a prior successful/already-paused outcome for a
-      // date that's still skipped (so a re-submit never double-pauses), mark
-      // everything else pending for the background processor to (re)try.
+      // Keep recorded outcomes unless the customer explicitly requests a
+      // fresh attempt for a still-open date.
       const skippedDays = skippedDateKeys.map((date) => {
-        const p = priorByDate.get(date);
-        if (p && (p.pauseStatus === 'success' || p.pauseStatus === 'already_paused')) {
-          return {
-            date,
-            pauseStatus: p.pauseStatus,
-            resumeDate: p.resumeDate,
-            subscriptionId: p.subscriptionId,
-            processedAt: p.processedAt
-          };
-        }
+        const previous = priorByDate.get(date);
+        if (previous && (committedPauses.has(date) || !pauseDecisionByDate.has(date))) return previous;
         return { date, pauseStatus: 'pending' };
       });
 
-      await MenuSelectionRecord.findOneAndUpdate(
-        selectionFilter,
+      // A later customer submission can edit other days in the menu. Keep
+      // saved portions on closed delivery dates.
+      const now = new Date();
+      const newlyClosedRequest = checkClosedRequest(now);
+      if (newlyClosedRequest) return closedResponse(newlyClosedRequest);
+      const protectedMeals = (prior?.selectedMeals || []).filter(meal => {
+        const date = toDateKey(meal.date);
+        return date && kitchenSelectionWindow(menu, date, now).canAutoAssign;
+      });
+      const saved = await MenuSelectionRecord.findOneAndUpdate(
+        { ...selectionFilter, ...(prior?._id && { _id: prior._id }),
+          ...(prior ? { $expr: matchSavedKitchenInputs(prior) } : { selectedMeals: { $exists: false } }) },
         {
           $set: {
             weeklyMenuId,
@@ -3411,7 +3840,7 @@ router.post('/customers/:email/select-meals', async (req, res) => {
             firstName: customer.firstName,
             lastName: customer.lastName,
             mealExclusion: matterExclusion,
-            selectedMeals: mappedSelections,
+            selectedMeals: [...protectedMeals, ...mappedSelections],
             skippedDays,
             submittedAt: new Date(),
             macros: resolvedMacros,
@@ -3422,8 +3851,9 @@ router.post('/customers/:email/select-meals', async (req, res) => {
             } : (cleanSubscriptionId ? { matterSubscriptionId: cleanSubscriptionId } : {}))
           }
         },
-        { upsert: true, new: true }
+        { upsert: !prior, new: true }
       );
+      if (!saved) return res.status(409).json({ success: false, message: 'Meals changed while submitting. Reopen the menu before trying again.' });
       console.log('MenuSelectionRecord upserted for', customer.email, 'menu', weeklyMenuId, '- skipped days:', skippedDateKeys.length);
     }
 
@@ -3442,56 +3872,36 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     // customer to review/retry. Skips any date a prior submit already resolved to
     // success/already_paused, same dedupe as the skippedDays build above, so
     // a re-submit never double-pauses.
-    let pauseResults = [];
-    if (weeklyMenuId && pauseDecisionByDate.size > 0) {
-      const decisions = Array.from(pauseDecisionByDate.values())
-        .map((d) => ({
-          date: toDayKey(d.date),
-          action: d.action === 'decline' ? 'decline' : 'pause',
-          resumeDate: d.resumeDate,
-          alreadyPaused: !!d.alreadyPaused
-        }))
-        .filter((d) => {
-          const p = priorByDate.get(d.date);
-          return !(p && (p.pauseStatus === 'success' || p.pauseStatus === 'already_paused'));
+    const pauseResults = decisions.filter(decision => decision.action === 'decline').map(decision => ({ date: decision.date, pauseStatus: 'declined' }));
+    if (decisions.length > 0) {
+      const groups = new Map();
+      for (const decision of decisions.filter(decision => decision.action === 'pause')) {
+        if (!groups.has(decision.subscriptionId)) groups.set(decision.subscriptionId, []);
+        groups.get(decision.subscriptionId).push(decision);
+      }
+      for (const [subscriptionId, group] of groups) {
+        const ctx = await resolveSubscriptionContext({ email: cleanEmail, matterCustomerId: matterSub.customer_id, date: group[0].date });
+        if (ctx.error || String(ctx.subscriptionId) !== String(subscriptionId)) {
+          pauseResults.push(...group.map(decision => ({ date: decision.date, pauseStatus: 'failed',
+            error: ctx.error || 'Your Matter plan changed. Reopen the menu.' })));
+        } else pauseResults.push(...await applyConfirmedPauses({ subscriptionId, decisions: group, matterCustomerId: matterSub.customer_id }));
+      }
+      const outcomeByDate = new Map(pauseResults.map((r) => [r.date, r]));
+      const freshRecord = await MenuSelectionRecord.findOne(selectionFilter).select('skippedDays').lean();
+      if (freshRecord) {
+        const mergedSkippedDays = (freshRecord.skippedDays || []).map((s) => {
+          const r = outcomeByDate.get(toDayKey(s.date));
+          if (!r) return s;
+          return {
+            date: s.date,
+            pauseStatus: r.pauseStatus,
+            resumeDate: r.resumeDate || s.resumeDate,
+            subscriptionId: r.subscriptionId || s.subscriptionId,
+            error: r.pauseStatus === 'failed' ? r.error : undefined,
+            processedAt: new Date()
+          };
         });
-
-      if (decisions.length > 0) {
-        const needsMatter = decisions.some((d) => d.action === 'pause');
-        let applied;
-        if (!needsMatter) {
-          applied = decisions.map((d) => ({ date: d.date, pauseStatus: 'declined' }));
-        } else {
-          const ctx = await resolveSubscriptionContext({
-            email: cleanEmail,
-            matterSubscriptionId: matterSub?.subscription_id || identity.matterSubscriptionId,
-            matterCustomerId: matterSub?.customer_id || null
-          });
-          applied = ctx.error
-            ? decisions.map((d) => (d.action === 'decline'
-                ? { date: d.date, pauseStatus: 'declined' }
-                : { date: d.date, pauseStatus: 'failed', error: ctx.error }))
-            : await applyConfirmedPauses({ subscriptionId: ctx.subscriptionId, decisions });
-        }
-
-        pauseResults = applied;
-        const outcomeByDate = new Map(applied.map((r) => [r.date, r]));
-        const freshRecord = await MenuSelectionRecord.findOne(selectionFilter).select('skippedDays').lean();
-        if (freshRecord) {
-          const mergedSkippedDays = (freshRecord.skippedDays || []).map((s) => {
-            const r = outcomeByDate.get(toDayKey(s.date));
-            if (!r) return s;
-            return {
-              date: s.date,
-              pauseStatus: r.pauseStatus,
-              resumeDate: r.resumeDate || s.resumeDate,
-              subscriptionId: r.subscriptionId || s.subscriptionId,
-              error: r.pauseStatus === 'failed' ? r.error : undefined,
-              processedAt: new Date()
-            };
-          });
-          await MenuSelectionRecord.updateOne(selectionFilter, { $set: { skippedDays: mergedSkippedDays } });
-        }
+        await MenuSelectionRecord.updateOne(selectionFilter, { $set: { skippedDays: mergedSkippedDays } });
       }
     }
 
@@ -3504,6 +3914,7 @@ router.post('/customers/:email/select-meals', async (req, res) => {
 
   } catch (error) {
     console.error('Error selecting meals:', error);
+    if (error.code === 11000) return res.status(409).json({ success: false, message: 'Meals changed while submitting. Reopen the menu before trying again.' });
     res.status(error.statusCode || 500).json({
       success: false,
       message: error.message
@@ -3699,8 +4110,12 @@ router.put('/:menuId/selections/:email', protect, async (req, res) => {
       : String(nutrition.customer_email || '').trim().toLowerCase() !== String(profileEmail || '').trim().toLowerCase())) {
       return res.status(409).json({ success: false, message: 'Could not save your selections.' });
     }
-    const checkedSelections = await validatedMenuSelections({ menuId, selections, nutrition, staffRecord: existingRecord });
+    const [earliestDate] = selections.map(meal => toDateKey(meal.date)).filter(Boolean).sort();
+    const checkedSelections = await validatedMenuSelections({ menuId, selections,
+      nutrition: await matterApiService.withPriorKitchenSubscription(nutrition, earliestDate), staffRecord: existingRecord });
     const normalizedSelections = checkedSelections.map((sel) => sel.isAutoAssigned ? sel : ({
+      matterSubscriptionId: sel.matterSubscriptionId,
+      isUpcomingPlan: sel.isUpcomingPlan === true,
       date: sel.date,
       mealType: sel.mealType,
       menuItemId: toMenuItemId(sel.menuItemId),

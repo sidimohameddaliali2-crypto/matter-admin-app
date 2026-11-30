@@ -2,14 +2,15 @@ import React from 'react';
 import { installActivityCapture } from './utils/activityCapture';
 import ReactDOM from 'react-dom/client';
 import './index.css';
-import App from './App.js'; // Add .js extension
+import EntryApp, { isPublicPath } from './EntryApp';
 
-installActivityCapture();
+// Public links need no staff activity queue or browser-storage initialization.
+if (!isPublicPath(window.location.pathname)) installActivityCapture();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
   <React.StrictMode>
-    <App />
+    <EntryApp />
   </React.StrictMode>
 );
 

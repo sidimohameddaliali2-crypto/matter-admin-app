@@ -69,8 +69,11 @@ async function initializeOutbox() {
 export async function withReportingEvents(write) {
   if (!reportingCaptureEnabled()) return write(undefined, async () => {});
   await initializeOutbox();
-  return mongoose.connection.transaction(async session => {
-    async function enqueue(eventType, subjectIds) {
+  // The installed Mongo driver returns the commit response. Callers need the
+  // last successful callback's business result after its transaction commits.
+  let result;
+  await mongoose.connection.transaction(async session => {
+    async function enqueue(eventType, subjectIds, occurredAt) {
       const ids = [...new Set(subjectIds.map(String))];
       if (ids.length === 0) return;
       const result = await ReportingCounter.findOneAndUpdate({ _id: counterId },
@@ -79,13 +82,14 @@ export async function withReportingEvents(write) {
         throw new Error('Reporting event sequence is unavailable');
       }
       const first = result.lastVersion - ids.length + 1;
-      const occurredAt = new Date();
-      const events = ids.map((subjectId, index) => ({ eventType, subjectId, occurredAt, sourceVersion: first + index }));
+      const eventClock = occurredAt ?? new Date();
+      const events = ids.map((subjectId, index) => ({ eventType, subjectId, occurredAt: eventClock, sourceVersion: first + index }));
       await ReportingOutbox.insertMany(events, { session });
       return events;
     }
-    return write(session, enqueue);
+    result = await write(session, enqueue);
   }, { readConcern: { level: 'snapshot' }, writeConcern: { w: 'majority' } });
+  return result;
 }
 
 export async function recordReportingDeliveryChanges(session, enqueue, ids, collection) {
@@ -143,6 +147,22 @@ export async function saveReportingDelivery(delivery) {
   } finally {
     delivery.$session(originalSession);
   }
+}
+
+// The change receipt is persisted after the delivery edit. Wake reporting in
+// that receipt's own transaction so an early read cannot miss the amendment.
+export async function saveAppliedChange(change, deliveries, collection) {
+  const ids = [...new Set(deliveries.map(String))];
+  if (!ids.length) return change.save();
+  change.appliedOrderIds = ids;
+  const prior = change.$session();
+  try {
+    return await withReportingEvents(async (session,enqueue) => {
+      const saved = await change.save({session});
+      await recordReportingDeliveryChanges(session,enqueue,ids,collection);
+      return saved;
+    });
+  } finally { change.$session(prior); }
 }
 
 export function reportingEnvelope(row) {

@@ -7,6 +7,8 @@ import Snapshot from '../models/KitchenProductionSnapshot.js';
 import Breakfast from '../models/KitchenBreakfastPreset.js';
 import Snack from '../models/KitchenSnackPreset.js';
 import Archive from '../models/MenuSelectionArchive.js';
+import Customer from '../models/Customer.js';
+import Item from '../models/MenuItem.js';
 import matter from './matterApiService.js';
 import { beginKitchenState } from './kitchenProductionSnapshot.js';
 import { runAssignMainMeals, runAssignSnacks, runAssignMatterCoreMeals, runAutoPopulateMissing } from '../routes/menus.js';
@@ -54,8 +56,8 @@ test('unscoped snacks preflight every selected date before assigning any custome
   await assert.rejects(() => runAssignSnacks('menu'), { code: 'KITCHEN_SELECTION_OPEN' });
 });
 
-test('open preview preserves saved choices, adds transient missing rows, and never starts preparation', async t => {
-  const saved = { email: 'chosen@example.invalid', matterCustomerId: '42', selectedMeals: [{ date: '2099-11-02', mealName: 'Chosen beef', quantity: 2 }] };
+test('open preview recovers a legacy choice by upcoming parent ID without saving or duplicating it', async t => {
+  const saved = { email: 'former@example.invalid', matterSubscriptionId: 'parent', selectedMeals: [{ date: '2099-11-02', mealName: 'Chosen beef', quantity: 2 }] };
   const before = JSON.stringify(saved);
   t.mock.method(Menu, 'findById', () => query({}));
   t.mock.method(Record, 'find', () => query([saved]));
@@ -63,7 +65,9 @@ test('open preview preserves saved choices, adds transient missing rows, and nev
   t.mock.method(Breakfast, 'findOne', () => query(null));
   t.mock.method(Snack, 'findOne', () => query(null));
   t.mock.method(matter, 'findSubscriptionsWithDeliveryOnDate', async () => [
-    { customer_id: '42', subscription_id: 'renewed', email: saved.email },
+    { customer_id: '42', subscription_id: 'renewed', email: 'chosen@example.invalid',
+      kitchen_inputs: { customer_id: '42', subscription_id: 'renewed', customer_email: 'chosen@example.invalid',
+        is_upcoming_plan: true, source_parent_subscription_id: 'parent', allergens: [] } },
     { customer_id: '43', subscription_id: 'missing', email: 'missing@example.invalid', name: 'Missing customer' },
   ]);
   t.mock.method(Snapshot, 'create', () => assert.fail('No job on open date'));
@@ -76,4 +80,23 @@ test('open preview preserves saved choices, adds transient missing rows, and nev
   assert.deepEqual(result.data.data.kitchenSelections[1].selectedMeals, []);
   const refreshed = await beginKitchenState('menu', '2099-11-02', () => assert.fail('Refresh must not assign before the deadline'), { refresh: true });
   assert.equal(refreshed.state, 'selection-open');
+});
+
+test('open preview keeps the saved choice but marks an allergy conflict for production export', async t => {
+  const date = '2099-11-02';
+  const meal = { date, mealType: 'main', menuItemId: 'dish', mealName: 'House bowl' };
+  const record = { email: 'fixture@example.invalid', matterCustomerId: '42', selectedMeals: [meal] };
+  t.mock.method(Menu, 'findById', () => query({ meals: [{ items: ['dish'] }] }));
+  t.mock.method(Record, 'find', () => query([record]));
+  t.mock.method(Breakfast, 'findOne', () => query(null));
+  t.mock.method(Snack, 'findOne', () => query(null));
+  t.mock.method(Customer, 'find', () => query([]));
+  t.mock.method(Item, 'find', () => query([{ _id: 'dish', mealType: 'main', mealName: 'House bowl', allergens: ['Nuts'] }]));
+  t.mock.method(matter, 'findSubscriptionsWithDeliveryOnDate', async () => [{ customer_id: '42', email: record.email,
+    kitchen_inputs: { customer_id: '42', customer_email: record.email, allergens: ['Peanuts'] } }]);
+  const result = await beginKitchenState('menu', date, () => assert.fail('Open preview cannot assign'));
+  assert.equal(result.state, 'selection-open');
+  assert.match(result.data.data.kitchenAllergyReview, /^1 saved/);
+  assert.match(result.data.data.kitchenAllergyCases[0].message, /House bowl.*Peanuts/);
+  assert.deepEqual(result.data.data.kitchenSelections[0].selectedMeals, [meal]);
 });

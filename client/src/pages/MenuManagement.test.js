@@ -1,7 +1,9 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { TextDecoder, TextEncoder } from 'util';
 import api from '../utils/api';
 import MenuManagement from './MenuManagement';
+import jsPDF from 'jspdf';
 import { mealCreationStore } from '../utils/mealCreationStore';
 import { recordActivityChange } from '../utils/activityCapture';
 jest.mock('../utils/activityCapture',()=>({...jest.requireActual('../utils/activityCapture'),recordActivityChange:jest.fn()}));
@@ -15,6 +17,57 @@ const mockExcelRows = jest.fn();
 const mockUploadRows = jest.fn();
 jest.mock('xlsx-js-style',()=>({read:()=>({Sheets:{Meals:{}},SheetNames:['Meals']}),utils:{sheet_to_json:()=>mockUploadRows(),book_new: () => ({}), aoa_to_sheet: rows => { mockExcelRows(rows); return {}; }, book_append_sheet: () => {} }, writeFile: jest.fn()}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
+global.TextEncoder ??= TextEncoder;
+global.TextDecoder ??= TextDecoder;
+
+test.each([false,true])('publishing immediately updates Preview to the copied short link (clipboard blocked: %s)',async blocked=>{
+  const shortToken='Ab3dE6fG9hJ2kL5m',shareUrl=`https://matterapp.online/m/${shortToken}`;
+  const menu={_id:'published-fixture',title:'Published fixture',startDate:'2099-01-05',endDate:'2099-01-11',isPublished:true,meals:[],shareLink:{token:'original-long-token',isActive:true}};
+  api.get.mockImplementation(async url=>({data:{success:true,data:url==='/menus'?[]:{shareUrl,shortToken}}}));
+  api.post.mockResolvedValue({data:{success:true,data:menu}});
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  const writeText=blocked?jest.fn().mockRejectedValue(new Error('Not allowed')):jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  const node=document.createElement('div');document.body.appendChild(node);const root=createRoot(node);
+  const click=async label=>act(async()=>[...node.querySelectorAll('button')].find(button=>button.textContent.trim()===label).click());
+  try{
+    await act(async()=>root.render(<MenuManagement/>));await click('New menu');
+    await act(async()=>{const input=node.querySelector('input[placeholder="Menu Title"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Published fixture');input.dispatchEvent(new Event('input',{bubbles:true}));});
+    await click('Publish & copy link');
+    expect(writeText).toHaveBeenCalledWith(shareUrl);
+    const preview=[...node.querySelectorAll('a')].find(link=>link.textContent.trim()==='Preview');
+    expect(preview.getAttribute('href')).toBe(`/m/${shortToken}`);
+    expect(api.get.mock.calls.filter(([url])=>url.endsWith('/share-link'))).toHaveLength(1);
+    if(blocked)expect(node.textContent).toContain('Menu saved. Use Copy link');
+  }finally{
+    await act(async()=>root.unmount());node.remove();
+    if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);else delete navigator.clipboard;
+    jest.clearAllMocks();
+  }
+});
+
+test('Copy link uses the short URL and updates Preview without rotating the original link', async()=>{
+  const code='Ab3dE6fG9hJ2kL5m', shareUrl=`https://matterapp.online/m/${code}`;
+  const menu={_id:'short-link-menu',title:'Short link fixture',startDate:'2099-01-05',endDate:'2099-01-11',isPublished:true,meals:[],shareLink:{token:'original-long-token',isActive:true}};
+  api.get.mockImplementation(async url=>({data:{success:true,data:url==='/menus'?[menu]:{shareUrl,shortToken:code,shareLink:menu.shareLink.token}}}));
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  const writeText=jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  const node=document.createElement('div');document.body.appendChild(node);const root=createRoot(node);
+  try{
+    await act(async()=>root.render(<MenuManagement/>));
+    expect(node.querySelector('a[target="_blank"]').getAttribute('href')).toBe('/menu-select/original-long-token');
+    await act(async()=>[...node.querySelectorAll('button')].find(button=>button.textContent.trim()==='Copy link').click());
+    expect(writeText).toHaveBeenCalledWith(shareUrl);
+    expect(node.textContent).toContain('Copied!');
+    expect(node.querySelector('a[target="_blank"]').getAttribute('href')).toBe(`/m/${code}`);
+    expect(menu.shareLink.token).toBe('original-long-token');
+  }finally{
+    await act(async()=>root.unmount());node.remove();
+    if(clipboard)Object.defineProperty(navigator,'clipboard',clipboard);else delete navigator.clipboard;
+    jest.clearAllMocks();
+  }
+});
 
 test('menu meal duplication, removal and allergen choices are observed before saving', async()=>{
   const date='2099-01-05', menu={_id:'week',title:'Fixture menu',startDate:date,endDate:date,meals:[{date,mealType:'main',items:[{_id:'meal',mealName:'Roast chicken',mealType:'main',allergens:''}]}]};
@@ -98,10 +151,17 @@ test('each menu has a whole-menu non-selector button that checks only the clicke
 });
 
 test.each([
-  [{preferenceConflict:['Coriander'],carbVegAction:'kept'},[]],
-  [{carbVegAction:'replace',carbConflict:['DAIRY'],vegConflict:['MUSHROOM']},['Replace carb: Dairy','Replace veg: Mushroom']],
-  [{carbVegAction:'kept',preferenceConflict:['Dairy'],keptCarbConflict:['DAIRY']},['Keep carb: Dairy']],
-])('saved selection views scope side tags and highlight portion warnings (%s)', async (flags, labels) => {
+  [{}, [], false],
+  [{preferenceConflict:['Coriander'],carbVegAction:'kept'},[],true],
+  [{carbVegAction:'replace',carbConflict:['DAIRY'],vegConflict:['MUSHROOM']},['Replace carb: Dairy','Replace veg: Mushroom'],false],
+  [{carbVegAction:'kept',preferenceConflict:['Dairy'],keptCarbConflict:['DAIRY']},['Keep carb: Dairy'],true],
+  [{carbVegAction:'kept',carbConflict:['DAIRY']},['Keep carb: Dairy'],true],
+  [{carbVegAction:'replace',keptCarbConflict:['DAIRY'],vegConflict:['CORIANDER']},['Replace veg: Coriander','Keep carb: Dairy'],true],
+  [{isAutoAssigned:true,exclusionConflict:['Dairy'],conflict:true},[],false],
+  [{isAutoAssigned:true,preferenceConflict:['Dairy']},[],false],
+  [{isUpcomingPlan:true},[],false],
+  [{isUpcomingPlan:true,isAutoAssigned:true},[],false],
+])('saved selection views show source and acknowledgement tags alongside component instructions (%s)', async (flags, labels, acknowledged) => {
   const date='2099-11-02';
   const meal={date,mealName:'Fixture dish',mealType:'main',menuItemId:'dish',quantity:1,...flags};
   const customer={_id:'person',firstName:'Test',email:'test@example.invalid',matterCustomerId:'person',selectedMeals:[meal]};
@@ -110,6 +170,10 @@ test.each([
     :url.endsWith('/selections')?[customer]:{customer_id:'person',customer_name:'Test',customer_email:customer.email,subscription_id:'sub'}}}));
   const node=document.createElement('div');document.body.appendChild(node);const root=createRoot(node);
   const verify=()=>{
+    const badgeTexts=[...node.querySelectorAll('span')].map(span=>span.textContent.trim());
+    expect(badgeTexts).toContain(flags.isUpcomingPlan ? (flags.isAutoAssigned ? 'Auto assign upcoming plan' : 'Selected upcoming plan') : (flags.isAutoAssigned ? 'Auto assigned' : 'Selected'));
+    expect(badgeTexts.includes('Exclusion acknowledged')).toBe(acknowledged);
+
     for(const label of labels)expect(node.textContent).toContain(label);
     expect(node.textContent).not.toMatch(/Keep carb\/veg|Replace carb\/veg/);
     if(flags.preferenceConflict?.length)expect(node.querySelector('.bg-yellow-50.ring-yellow-400')).not.toBeNull();
@@ -122,6 +186,51 @@ test.each([
     await act(async()=>node.querySelector('.cursor-pointer.border-2').click());
     verify();
   } finally {await act(async()=>root.unmount());node.remove();jest.clearAllMocks();}
+});
+
+test('Menu Management Kitchen Paper marks only automatically assigned meals in the downloaded PDF', async () => {
+  const date = '2026-11-06';
+  const email = 'fixture@example.invalid';
+  const selectedMeals = [
+    { date, mealType: 'main', mealName: 'Fixture Bowl', isAutoAssigned: true },
+    { date, mealType: 'main', mealName: 'Manual Bowl', isAutoAssigned: false },
+  ];
+  const customer = { _id: 'person', matterCustomerId: 'person', firstName: 'Fixture', email, selectedMeals };
+  const nutrition = { customer_id: 'person', customer_name: 'Fixture Customer', customer_email: email, subscription_id: 'sub',
+    source_fetched_at: new Date().toISOString(), plan_name: 'Custom', meal_frequency: 2, breakfast_included: false, snacks_per_day: 0,
+    macros: { carbohydrates: 90, protein: 90, fat: 20 }, active_delivery_dates: [date], exclusions: ['Capsicum'],
+    allergyProfile: { allergiesAvailable: true, allergies: ['Shellfish'] },
+    delivery_address_resolution: { status: 'resolved', reason: 'current', address: { id: 'address' } } };
+  api.get.mockImplementation(async path => {
+    if (path === '/menus') return { data: { success: true, data: [{ _id: 'menu', title: 'Fixture', startDate: date, endDate: date, meals: [] }] } };
+    if (path.endsWith('/selections')) return { data: { success: true, data: [customer] } };
+    if (path.includes('kitchen-inputs')) return { data: { success: true, data: nutrition } };
+    if (path.endsWith('/kitchen-state')) return { data: { state: 'ready', data: { success: true, data: {
+      kitchenSelections: [customer], kitchenInputs: [nutrition], rosterComplete: true,
+      kitchenRoster: [{ customer_id: 'person', email, subscription_id: 'sub', plan_name: 'Custom', meal_frequency: 2 }],
+      kitchenBreakfastPreset: {}, kitchenSnackPreset: {},
+    } } } };
+    return { data: { success: true, data: {} } };
+  });
+  const PDF = jest.requireActual('jspdf').jsPDF;
+  const pdf = new PDF();
+  pdf.save = jest.fn();
+  jsPDF.mockImplementationOnce(() => pdf);
+  const node = document.createElement('div'); document.body.appendChild(node);
+  const root = createRoot(node);
+  const click = label => act(async () => [...node.querySelectorAll('button')].find(button => button.textContent.trim() === label).click());
+  try {
+    await act(async () => root.render(<MenuManagement />));
+    await click('View selections');
+    await act(async () => node.querySelector('.cursor-pointer.border-2').click());
+    await click('Kitchen Paper');
+    expect(pdf.save).toHaveBeenCalledWith(expect.stringMatching(/^Fixture_Customer_Kitchen_Paper_.*\.pdf$/));
+    const bytes = pdf.output();
+    expect(bytes).toContain('Fixture Bowl \\(main\\) [AUTO]');
+    expect(bytes).toContain('Manual Bowl \\(main\\)');
+    expect(bytes.match(/\[AUTO\]/g)).toHaveLength(1);
+    expect(bytes.indexOf('Allergies: Shellfish')).toBeGreaterThan(bytes.indexOf('Meal exclusion: Capsicum'));
+  } finally { await act(async () => root.unmount()); node.remove(); jest.clearAllMocks(); }
 });
 
 test('downloaded template includes a TRUE/FALSE Core Plan column and visible guidance', async () => {
@@ -367,4 +476,43 @@ test('first cycle migration asks staff to choose instead of silently copying the
     await act(async()=>{const select=node.querySelector('select[aria-label="Saved cycle"]');select.value='NOV4';select.dispatchEvent(new Event('change',{bubbles:true}));});
     await click('Create from Cycle Menu');expect(node.querySelector('input[placeholder="Menu Title"]').value).toContain('NOV4');
   }finally{await act(async()=>root.unmount());node.remove();jest.clearAllMocks();}
+});
+
+
+for (const kind of ['menu', 'selection']) test(`the ${kind} PDF download uses the shared sample layout and actual dated meal data`, async () => {
+  const date = '2099-11-02';
+  const item = { _id: 'dish', mealName: 'Fixture Bowl', mealType: 'main', itemDate: date, carbs: 'Wild Rice' };
+  const menu = { _id: 'menu', title: 'Fixture Week', isPublished: true, startDate: date, endDate: date,
+    meals: [{ date, mealType: 'main', items: [item] }] };
+  const customer = { _id: 'person', matterCustomerId: 'person', firstName: 'Fixture', email: 'fixture@example.invalid',
+    selectedMeals: [{ date, mealType: 'main', menuItemId: 'dish', mealName: 'Fixture Bowl', quantity: 2 }] };
+  api.get.mockImplementation(async path => ({ data: { success: true, data: path === '/menus' ? [menu]
+    : path === '/menus/menu' ? menu : path.endsWith('/selections') ? [customer]
+    : { customer_id: 'person', customer_name: 'Fixture Customer', customer_email: customer.email, subscription_id: 'sub',
+      plan_name: 'Custom', meal_frequency: 2, active_delivery_dates: [date], exclusions: [], allergens: [], macros: { carbohydrates: 90, protein: 90, fat: 20 } } } }));
+  const PDF = jest.requireActual('jspdf').jsPDF;
+  const pdf = new PDF(); pdf.save = jest.fn();
+  const text = jest.spyOn(pdf, 'text');
+  jsPDF.mockImplementationOnce(() => pdf);
+  const node = document.createElement('div'); document.body.appendChild(node); const root = createRoot(node);
+  const click = label => act(async () => [...node.querySelectorAll('button')].find(button => button.textContent.trim() === label).click());
+  const screenshot = jest.requireMock('html2canvas'); screenshot.mockClear();
+  try {
+    await act(async () => root.render(<MenuManagement />));
+    if (kind === 'menu') {
+      await act(async () => node.querySelector('button[title="More actions"]').click());
+      await click('Download menu PDF');
+    } else {
+      await click('View selections');
+      await act(async () => node.querySelector('.cursor-pointer.border-2').click());
+      await click('PDF');
+    }
+    const labels = text.mock.calls.flatMap(call => call[0]);
+    expect(labels).toContain('DAY ONE — MONDAY');
+    expect(labels).toContain(kind === 'menu' ? 'Fixture Bowl' : 'Fixture Bowl ×2');
+    expect(labels).toContain('Wild Rice');
+    expect(pdf.save).toHaveBeenCalledWith(expect.stringMatching(kind === 'menu' ? /-menu\.pdf$/ : /_Selections_.*\.pdf$/));
+    expect(screenshot).not.toHaveBeenCalled();
+    expect(customer.selectedMeals[0].quantity).toBe(2);
+  } finally { await act(async () => root.unmount()); node.remove(); jest.clearAllMocks(); }
 });
