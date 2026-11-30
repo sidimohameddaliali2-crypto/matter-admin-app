@@ -15,9 +15,9 @@ export function removeClientCollectionRefund(value) {
 export function removeClientCollectionRequestEdits(value) {
   if (!value || typeof value !== 'object') return;
   for (const key of Object.keys(value)) {
-    if (key.split('.').includes('collectionRequest')) { delete value[key]; continue; }
+    if (key.split('.').some(part => ['collectionRequest', 'collectionArchive'].includes(part))) { delete value[key]; continue; }
     if (key === '$rename' && value[key] && typeof value[key] === 'object') {
-      for (const [source, target] of Object.entries(value[key])) if (source.split('.').includes('collectionRequest') || String(target).split('.').includes('collectionRequest')) delete value[key][source];
+      for (const [source, target] of Object.entries(value[key])) if (source.split('.').some(part => ['collectionRequest', 'collectionArchive'].includes(part)) || String(target).split('.').some(part => ['collectionRequest', 'collectionArchive'].includes(part))) delete value[key][source];
     }
     removeClientCollectionRequestEdits(value[key]);
   }

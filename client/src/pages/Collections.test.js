@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import Collections from './Collections';
 import api from '../utils/api';
 
-jest.mock('../utils/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('../utils/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
 // CRA's Jest 27 resolver predates React Router's package exports.
 jest.mock('react-router-dom', () => ({ Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }), { virtual: true });
 jest.mock('date-fns/locale', () => jest.requireActual('date-fns/locale.cjs'));
@@ -159,3 +159,25 @@ test('older matching requests show a review warning without changing any records
   await act(async () => dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(api.post).toHaveBeenCalledWith('/collections/collection-1/refund-request', expect.objectContaining({ refundRequestedAfterCollection: false, version: 2, reason: 'Owner correction: refund requested by mistake' }));
  });
+
+
+test('collection page does not poll in the background', async () => {
+  await click(document.querySelector('[aria-label="Close add collection"]'));
+  await act(async () => { jest.advanceTimersByTime(300); });
+  const calls = api.get.mock.calls.length;
+  await act(async () => { jest.advanceTimersByTime(120000); });
+  expect(api.get.mock.calls.length).toBe(calls);
+});
+
+
+test('an open collection can be assigned from this page with its current revision', async () => {
+  const record = { _id: 'collection-1', customerName: 'Sara', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  api.patch.mockResolvedValue({ data: { success: true } });
+  await act(async () => root.render(<Collections key="assignment" />));
+  await click(button('Assign driver'));
+  await change('#collection-assign-driver', 'driver-1');
+  await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt });
+  expect(container.textContent).toContain('Collection driver assigned.');
+});

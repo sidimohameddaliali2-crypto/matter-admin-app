@@ -22,6 +22,7 @@ import { saveReportingDelivery, withReportingEvents, recordReportingDeliveryChan
 import { historicalCollectionUpdate } from '../services/collectionHistoricalReport.js';
 import { storeHistoricalCollectionPhoto } from '../services/collectionHistoricalPhoto.js';
 import { collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
+import { collectionArchiveFilter, collectionArchiveUpdate } from '../services/collectionArchive.js';
 import { businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
@@ -83,7 +84,7 @@ router.get('/export', async (req, res) => {
   try {
     const refunds = req.query.report === 'refunds';
     const { filter, paid } = refunds ? await refundListFilter(req.query) : { filter: collectionListFilter(req.query), paid: [] };
-    const rows = await Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver').populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: 1, _id: 1 }).limit(5001).lean();
+    const rows = await Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver').populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).limit(5001).lean();
     if (rows.length > 5000) throw refundError('Export is limited to 5,000 rows. Narrow the filters.');
     const headers = refunds ? ['Customer', 'Customer ID', 'Scheduled collection date (Dubai)', 'Refund status', 'Refund owner', 'Transaction reference', 'Refund destination', 'Confirmed by'] : ['Customer', 'Customer ID', 'Collection date (Dubai)', 'Status', 'Driver', 'Next action'];
     const values = rows.map(row => refunds ? [row.customerName, row.customerId, toBusinessDateKey(row.scheduledTime), paid.includes(row.customerId) ? 'Done' : 'Pending', row.collectionRefund?.ownerName || 'Unassigned', row.collectionRefund?.reference || '', row.collectionRefund?.method === 'card' ? 'Credit/debit card' : row.collectionRefund?.method === 'bank_account' ? 'Bank account' : 'Not recorded', row.collectionRefund?.updatedByName || ''] : [row.customerName, row.customerId, toBusinessDateKey(row.scheduledTime), row.status, [row.driver?.profile?.firstName, row.driver?.profile?.lastName].filter(Boolean).join(' ') || 'Unassigned', openCollectionStatuses.includes(row.status) ? row.driver ? 'Collect / follow up' : 'Assign a driver' : 'History']);
@@ -98,10 +99,54 @@ router.get('/people', async (req, res) => {
     res.json({ success: true, drivers: people.filter(p => p.role === 'driver').map(p => ({ _id: p._id, name: name(p) })), owners: people.filter(p => canRecordCollectionRefund(p) && effectivePermissions(p).deliveries).map(p => ({ _id: p._id, name: name(p) })) });
   } catch { res.status(500).json({ success: false, message: 'Could not load staff. Retry before assigning an owner.' }); }
 });
+router.get('/archive-preview', authorize(['admin', 'super_admin']), async (req, res) => {
+  try {
+    const rows = await Delivery.find(collectionArchiveFilter(req.query.before)).select('_id customerName scheduledTime status updatedAt').sort({ scheduledTime: -1, _id: -1 }).limit(501).lean();
+    if (rows.length > 500) throw refundError('Archive is limited to 500 records.');
+    res.json({ success: true, data: rows });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not preview older collections.' }); }
+});
+router.post('/archive', authorize(['admin', 'super_admin']), async (req, res) => {
+  try {
+    const filter = collectionArchiveFilter(req.body.before);
+    const expected = req.body.records;
+    if (!Array.isArray(expected) || !expected.length || expected.length > 500 || expected.some(row => !row || !mongoose.isValidObjectId(row.id) || !row.updatedAt || !Number.isFinite(Date.parse(row.updatedAt))) || new Set(expected.map(row => row.id)).size !== expected.length) throw refundError('Preview the records before archiving.');
+    const ids = expected.map(row => row.id);
+    const data = await withReportingEvents(async (session, enqueue) => {
+      const rows = await Delivery.find({ ...filter, _id: { $in: ids } }).session(session).lean();
+      if (rows.length !== ids.length || rows.some(row => new Date(row.updatedAt).toISOString() !== expected.find(item => item.id === String(row._id)).updatedAt)) throw refundError('These records changed. Preview again before archiving.', 409);
+      // Validate the reason before any writes, including standalone Mongo deployments.
+      const updates = rows.map(row => ({ row, update: collectionArchiveUpdate(row, req.user, req.body.reason) }));
+      for (const { row, update } of updates) {
+        const result = await Delivery.updateOne({ ...filter, _id: row._id, updatedAt: row.updatedAt }, update, { session, runValidators: true });
+        if (result.modifiedCount !== 1) throw refundError('A record changed. Refresh the archive preview.', 409);
+      }
+      await recordReportingDeliveryChanges(session, enqueue, ids, Delivery.collection);
+      return Delivery.find({ _id: { $in: ids } }).session(session).lean();
+    });
+    data.forEach(record => req.app.get('io')?.emit('delivery:updated', record));
+    res.json({ success: true, count: data.length, message: 'Older collections archived. Open requests were cancelled; evidence and refund tracking are preserved.' });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Archive was not confirmed. Refresh before retrying.' }); }
+});
+router.post('/:id/restore', authorize(['admin', 'super_admin']), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) throw refundError('Choose a valid collection.');
+    const data = await withReportingEvents(async (session, enqueue) => {
+      const record = await Delivery.findOne({ _id: req.params.id, type: 'Collection', 'collectionArchive.archivedAt': { $ne: null } }).session(session).lean();
+      if (!record || !req.body.updatedAt || new Date(record.updatedAt).toISOString() !== req.body.updatedAt) throw refundError('This record changed. Refresh before restoring.', 409);
+      const saved = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt }, { $set: { status: record.collectionArchive.previousStatus }, $unset: { collectionArchive: 1 }, $push: { timeline: { status: 'collection_restored', timestamp: new Date(), notes: `Restored by ${req.user.email}` } } }, { session, new: true, runValidators: true });
+      if (!saved) throw refundError('This record changed. Refresh before restoring.', 409);
+      await recordReportingDeliveryChanges(session, enqueue, [record._id], Delivery.collection);
+      return saved;
+    });
+    req.app.get('io')?.emit('delivery:updated', data);
+    res.json({ success: true });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not restore this collection.' }); }
+});
 router.get('/summary', async (req, res) => {
   try {
     const paid = await paidCustomerIds();
-    const open = { type: 'Collection', status: { $in: openCollectionStatuses } };
+    const open = { type: 'Collection', 'collectionArchive.archivedAt': null, status: { $in: openCollectionStatuses } };
     const [openCount, unassigned, pastDate, pendingRefunds] = await Promise.all([
       Delivery.countDocuments(open), Delivery.countDocuments({ ...open, driver: null }),
       Delivery.countDocuments({ ...open, scheduledTime: { $lt: businessDayStart(toBusinessDateKey(new Date())) } }),
@@ -114,9 +159,9 @@ router.get('/refunds', async (req, res) => {
   try {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
     const { filter, paid } = await refundListFilter(req.query);
-    const sort = req.query.status === 'refunded' ? { 'collectionRefund.updatedAt': -1, _id: -1 } : { 'collectionDetails.collectedAt': 1, completedAt: 1, _id: 1 };
+    const sort = req.query.status === 'refunded' ? { 'collectionRefund.updatedAt': -1, _id: -1 } : { 'collectionDetails.collectedAt': -1, completedAt: -1, _id: -1 };
     const [records, total] = await Promise.all([
-      Delivery.find(filter).select('customerId customerName scheduledTime collectionDetails completedAt collectionRefund').sort(sort).skip((page - 1) * 25).limit(25).lean(),
+      Delivery.find(filter).select('customerId customerName scheduledTime collectionDetails completedAt collectionRefund collectionRequest').sort(sort).skip((page - 1) * 25).limit(25).lean(),
       Delivery.countDocuments(filter)
     ]);
 
@@ -260,8 +305,8 @@ router.get('/', async (req, res) => {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
     const filter = collectionListFilter(req.query);
     const [data, total] = await Promise.all([
-      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version createdAt updatedAt driver')
-        .populate('driver', 'profile.firstName profile.lastName').sort(req.query.view === 'history' ? { scheduledTime: -1, _id: -1 } : { scheduledTime: 1, _id: 1 }).skip((page - 1) * 25).limit(25).lean(),
+      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version collectionArchive createdAt updatedAt driver')
+        .populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).skip((page - 1) * 25).limit(25).lean(),
       Delivery.countDocuments(filter)
     ]);
     const reviewed = await Promise.all(data.map(async record => {
