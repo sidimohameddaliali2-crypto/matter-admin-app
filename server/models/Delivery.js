@@ -197,6 +197,7 @@ const deliverySchema = new mongoose.Schema({
     default: 'pending'
   },
   collectionDetails: {
+    manualReport: { identity: String, eventId: String, businessDate: String, outcome: String, occurredAt: Date, timePrecision: String, sourceUrl: String, reason: String, photoMissingReason: String, photoSha256: String, recordedAt: Date, recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, recordedByName: String, driverName: String, previousScheduledTime: Date, previousDriver: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, previousStatus: String },
     bagIds: [String],
     collectedAt: Date,
     collectedPhotoUrl: String,
@@ -351,6 +352,7 @@ deliveryType: {
 
 // One recorded AED 155 deposit refund per customer in the collection tracker.
 deliverySchema.index({ 'collectionRefund.depositKey': 1 }, { unique: true, sparse: true });
+deliverySchema.index({ 'collectionDetails.manualReport.identity': 1 }, { unique: true, sparse: true });
 // Index for better query performance
 deliverySchema.index({ scheduledTime: 1 });
 for (const [field, name] of MATTER_IMPORT_IDENTITIES) {
