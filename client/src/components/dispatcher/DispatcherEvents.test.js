@@ -1,7 +1,6 @@
 import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {DispatcherEvents} from './DispatcherActions';
-import api from '../../utils/api';
 import {businessToday} from '../../utils/dispatcher';
 jest.mock('../../utils/api',()=>({__esModule:true,default:{get:jest.fn()}}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
@@ -12,7 +11,7 @@ const day=number=>[...el.querySelectorAll('.dp-calendar button')].find(b=>b.text
 const click=async button=>act(async()=>button.click());
 beforeEach(async()=>{
  events=[fixture('Matter event',2,'Matter'),fixture('Yellow Block event',3,'Yellow Block',{driverProvider:'matter'}),fixture('Matter on mixed day',4,'Matter'),fixture('Yellow Block on mixed day',4,'Yellow Block'),fixture('Joint event',5,'Matter & Yellow Block'),fixture('Another company',6,'Other company')];
- api.get.mockReset();api.get.mockResolvedValue({data:{events}});el=document.createElement('div');document.body.append(el);root=createRoot(el);await act(async()=>root.render(<div className="dp-workspace"><DispatcherEvents onClose={()=>{}}/></div>));
+ el=document.createElement('div');document.body.append(el);root=createRoot(el);await act(async()=>root.render(<div className="dp-workspace"><DispatcherEvents events={events} initialDate={businessToday()} onClose={()=>{}}/></div>));
 });
 afterEach(async()=>{await act(async()=>root.unmount());el.remove();});
 test('day cells distinguish Matter, Yellow Block, both brands and days without events',()=>{

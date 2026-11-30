@@ -127,44 +127,28 @@ const dayBrandClass = events => {
 };
 const EventBrandLabels = ({ event }) => {
   const brands = eventBrands(event);
-  return <span className="dp-event-brands">{brands.length ? brands.map(brand =>
+  return <>{brands.length ? brands.map(brand =>
     <span key={brand} className={`dp-event-brand dp-event-brand-${brand}`}>{brandLabel(brand)}</span>
-  ) : <span className="dp-event-brand">{event.companyName || 'Company not recorded'}</span>}</span>;
+  ) : <span className="dp-event-brand">{event.companyName || 'Company not recorded'}</span>}</>;
 };
 export function DispatcherEvents({
+  events,
+  initialDate,
+  loading = false,
+  error = '',
+  onRetry,
   onClose
 }) {
-  const [events, setEvents] = useState([]),
-    [date, setDate] = useState(businessToday),
-    [month, setMonth] = useState(() => businessToday().slice(0, 7)),
-    [loading, setLoading] = useState(true),
-    [error, setError] = useState(''),
-    [event, setEvent] = useState(null),
-    [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api.get('/events').then(r => {
-      if (active) {
-        setEvents(r.data.events || []);
-        setError('');
-      }
-    }).catch(e => {
-      if (active) setError(errorMessage(e));
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [refresh]);
+  const [date, setDate] = useState(initialDate),
+    [month, setMonth] = useState(() => initialDate.slice(0, 7)),
+    [event, setEvent] = useState(null);
   const [year, m] = month.split('-').map(Number),
     first = new Date(Date.UTC(year, m - 1, 1)),
     days = new Date(Date.UTC(year, m, 0)).getUTCDate(),
     offset = (first.getUTCDay() + 6) % 7;
   const shift = delta => setMonth(new Date(Date.UTC(year, m - 1 + delta, 1)).toISOString().slice(0, 7));
   const forDay = events.filter(e => formatBusinessDateInput(e.eventDate) === date);
-  return <DispatcherDialog title={event ? event.eventName || event.name || 'Event details' : 'Events calendar'} onClose={onClose}>{loading && <p role="status">Loading events…</p>}{error && <p className="dp-error" role="alert">{error} <button onClick={() => setRefresh(r => r + 1)}>Retry</button></p>}{event ? <><div className="dp-detail-grid"><Cell label="Company" value={event.companyName} /><Cell label="Date" value={dateLabel(event.eventDate)} /><Cell label="Arrival time" value={event.arrivalTime} /><Cell label="Status" value={event.status} /><Cell label="Emirate" value={event.emirate} /></div><section className="dp-detail-section"><h3>Venue</h3><p>{event.venue?.address || event.venue?.area || 'Not recorded'}</p></section><section className="dp-detail-section"><h3>Contact</h3><p>{event.pointOfContact?.name || 'Not recorded'}</p>{event.pointOfContact?.phone && <a className="dp-call" href={`tel:${event.pointOfContact.phone}`}>{event.pointOfContact.phone}</a>}</section><section className="dp-detail-section"><h3>Instructions</h3><p>{event.notes || event.logistics?.specialRequests || 'No instructions recorded'}</p>{event.logistics?.food?.map((food, i) => <p key={i}>{food.name} · {food.quantity}</p>)}</section><button onClick={() => setEvent(null)}>Back to calendar</button></> : <><div className="dp-calendar-heading"><button aria-label="Previous month" onClick={() => shift(-1)}>←</button><strong>{first.toLocaleDateString('en-GB', {
+  return <DispatcherDialog title={event ? event.eventName || event.name || 'Event details' : 'Events calendar'} onClose={onClose}>{loading && <p role="status">Loading events…</p>}{error && <p className="dp-error" role="alert">{error} <button onClick={onRetry}>Retry</button></p>}{event ? <><div className="dp-detail-grid"><Cell label="Company" value={event.companyName} /><Cell label="Date" value={dateLabel(event.eventDate)} /><Cell label="Arrival time" value={event.arrivalTime} /><Cell label="Status" value={event.status} /><Cell label="Emirate" value={event.emirate} /></div><section className="dp-detail-section"><h3>Venue</h3><p>{event.venue?.address || event.venue?.area || 'Not recorded'}</p></section><section className="dp-detail-section"><h3>Contact</h3><p>{event.pointOfContact?.name || 'Not recorded'}</p>{event.pointOfContact?.phone && <a className="dp-call" href={`tel:${event.pointOfContact.phone}`}>{event.pointOfContact.phone}</a>}</section><section className="dp-detail-section"><h3>Instructions</h3><p>{event.notes || event.logistics?.specialRequests || 'No instructions recorded'}</p>{event.logistics?.food?.map((food, i) => <p key={i}>{food.name} · {food.quantity}</p>)}</section><button onClick={() => setEvent(null)}>Back to calendar</button></> : <><div className="dp-calendar-heading"><button aria-label="Previous month" onClick={() => shift(-1)}>←</button><strong>{first.toLocaleDateString('en-GB', {
             month: 'long',
             year: 'numeric',
             timeZone: 'UTC'
@@ -178,7 +162,7 @@ export function DispatcherEvents({
           const brands = [...new Set(dayEvents.flatMap(eventBrands))].map(brandLabel);
           const description = dayEvents.length ? ` · ${brands.join(' and ') || 'Other company'} · ${dayEvents.length} ${dayEvents.length === 1 ? 'event' : 'events'}` : '';
           return <button aria-label={dateLabel(key + 'T12:00:00Z') + description} aria-pressed={date === key} key={key} className={dayBrandClass(dayEvents)} onClick={() => setDate(key)}>{i + 1}</button>;
-        })}</div><div className="dp-calendar-legend" aria-label="Calendar event colors"><span><i className="dp-legend-matter" aria-hidden="true"/>MATTER</span><span><i className="dp-legend-yellow-block" aria-hidden="true"/>Yellow Block</span><span><i className="dp-legend-both" aria-hidden="true"/>Both</span></div><h3>{dateLabel(date + 'T12:00:00Z')}</h3>{forDay.map(e => <button className="dp-event" key={e._id} onClick={() => setEvent(e)}><EventBrandLabels event={e} /><strong>{e.eventName || e.name || 'Event'}</strong><small>{e.arrivalTime} · {e.venue?.area || e.emirate} · {e.status}</small></button>)}{!loading && !forDay.length && <p className="dp-empty">No events on this day.</p>}<button onClick={() => {
+        })}</div><div className="dp-calendar-legend" aria-label="Calendar event colors"><span><i className="dp-legend-matter" aria-hidden="true"/>MATTER</span><span><i className="dp-legend-yellow-block" aria-hidden="true"/>Yellow Block</span><span><i className="dp-legend-both" aria-hidden="true"/>Both</span></div><h3>{dateLabel(date + 'T12:00:00Z')}</h3>{forDay.map(e => <button className="dp-event" key={e._id} onClick={() => setEvent(e)}><span className="dp-event-brands"><span className="dp-type-tag">Event</span><EventBrandLabels event={e} /></span><strong>{e.eventName || e.name || 'Event'}</strong><small>{e.arrivalTime} · {e.venue?.area || e.emirate} · {e.status}</small></button>)}{!loading && !error && !forDay.length && <p className="dp-empty">No events on this day.</p>}<button onClick={() => {
         setMonth(businessToday().slice(0, 7));
         setDate(businessToday());
       }}>Today</button></>}</DispatcherDialog>;

@@ -6,7 +6,7 @@ import api from '../utils/api';
 import { logout } from '../store/slices/authSlice';
 import { useSocket } from '../contexts/SocketContext';
 import { businessToday, dispatchDateWindow, shiftDay, emptyFilters, emirate, driverId, staffName, isFinished, dispatchAddress, filterDispatchDeliveries, loadDispatchDay, errorMessage } from '../utils/dispatcher';
-import { formatBusinessTime } from '../utils/businessTime';
+import { formatBusinessDateInput, formatBusinessTime } from '../utils/businessTime';
 import DispatcherFilters, { DispatcherDialog } from '../components/dispatcher/DispatcherFilters';
 import { DeliveryDetails, DispatcherDeliveryForm, dateLabel, timestamp, Cell } from '../components/dispatcher/DispatcherDelivery';
 import { DispatcherAssignment, DispatcherOrder, DispatcherEvents } from '../components/dispatcher/DispatcherActions';
@@ -58,6 +58,9 @@ export default function DispatcherWorkspace() {
     [busy, setBusy] = useState(false),
     [customDate, setCustomDate] = useState(date),
     [driverSearch, setDriverSearch] = useState('');
+  const [eventSchedule, setEventSchedule] = useState({ events: [], loading: true, error: '' });
+  const [eventsVersion, setEventsVersion] = useState(0);
+  const refreshEvents = () => setEventsVersion(version => version + 1);
   const [receipts, setReceipts] = useState([]),
     [historyLoading, setHistoryLoading] = useState(false),
     [historyError, setHistoryError] = useState(''),
@@ -126,6 +129,16 @@ export default function DispatcherWorkspace() {
   useEffect(() => {
     loadDrivers();
   }, [loadDrivers]);
+  useEffect(() => {
+    let active = true;
+    setEventSchedule(current => ({ ...current, loading: true, error: '' }));
+    api.get('/events').then(({ data }) => {
+      if (active) setEventSchedule({ events: data.events || [], loading: false, error: '' });
+    }).catch(error => {
+      if (active) setEventSchedule(current => ({ ...current, loading: false, error: errorMessage(error) }));
+    });
+    return () => { active = false; };
+  }, [eventsVersion]);
   useEffect(() => {
     if (!fleetActor || view !== 'drivers') return;
     const controller = new AbortController();
@@ -197,6 +210,8 @@ export default function DispatcherWorkspace() {
   useEffect(() => {
     setPage(current => Math.min(current, Math.max(0, Math.ceil(rows.length / 30) - 1)));
   }, [rows.length]);
+  const collectionCount = useMemo(() => filterDispatchDeliveries(deliveries, { date, collections: true }).length, [deliveries, date]);
+  const eventCount = eventSchedule.error ? 0 : eventSchedule.events.filter(event => formatBusinessDateInput(event.eventDate) === date).length;
   const visible = rows.slice(page * 30, page * 30 + 30),
     chosen = deliveries.filter(d => selected.includes(d._id) && !isFinished(d));
   const zones = useMemo(() => [...new Set(deliveries.map(d => d.zone || d.addressDetails?.area || 'No zone'))].sort(), [deliveries]),
@@ -338,7 +353,7 @@ export default function DispatcherWorkspace() {
   const receiptRows = receipts.filter(r => (historyStatus === 'all' || r.status === historyStatus) && `${r.id} ${r.dispatcherName} ${r.driverName} ${r.bags.map(b => b.bagId).join(' ')}`.toLowerCase().includes(historySearch.trim().toLowerCase()));
   const nav = navigation.filter(([key]) => canBags || !['handover', 'history'].includes(key));
   const pill = d => <span className={`dp-pill ${d.status}`}>{labelStatus(d)}</span>;
-  const deliveryCard = d => <article key={d._id} className="dp-delivery-card"><div className="dp-card-head"><input aria-label={`Select ${d.customerName}`} type="checkbox" checked={selected.includes(d._id)} disabled={loading || isFinished(d)} onChange={() => toggle(d._id)} /><strong>{d.customerName}</strong>{pill(d)}</div><div className="dp-card-info"><span><MapPin size={15} />{d.zone || d.addressDetails?.area || 'No zone'}</span><span><Clock size={15} />{formatBusinessTime(d.scheduledTime)}</span></div><p className="dp-card-address">{dispatchAddress(d) || 'Address not recorded'}</p>{(d.combinedSunday || d.sundayOnlyCarriedOver) && <small className="dp-weekend">{d.combinedSunday ? 'Sunday meals included' : 'Sunday meal carried to Saturday'}</small>}<div className="dp-card-bottom"><span>{d.customerId || 'No customer ID'} · {d.driver ? staffName(typeof d.driver === 'object' ? d.driver : drivers.find(x => String(x._id) === driverId(d.driver))) : 'Unassigned'}</span><button onClick={() => openDetail(d)}>Details <ArrowRight size={16} /></button></div></article>;
+  const deliveryCard = d => <article key={d._id} className="dp-delivery-card"><div className="dp-card-head"><input aria-label={`Select ${d.customerName}`} type="checkbox" checked={selected.includes(d._id)} disabled={loading || isFinished(d)} onChange={() => toggle(d._id)} /><strong>{d.customerName}</strong>{pill(d)}</div><div className="dp-card-info"><span><MapPin size={15} />{d.zone || d.addressDetails?.area || 'No zone'}</span><span><Clock size={15} />{formatBusinessTime(d.scheduledTime)}</span>{d.type === 'Collection' && <span className="dp-type-tag">Collection</span>}</div><p className="dp-card-address">{dispatchAddress(d) || 'Address not recorded'}</p>{(d.combinedSunday || d.sundayOnlyCarriedOver) && <small className="dp-weekend">{d.combinedSunday ? 'Sunday meals included' : 'Sunday meal carried to Saturday'}</small>}<div className="dp-card-bottom"><span>{d.customerId || 'No customer ID'} · {d.driver ? staffName(typeof d.driver === 'object' ? d.driver : drivers.find(x => String(x._id) === driverId(d.driver))) : 'Unassigned'}</span><button onClick={() => openDetail(d)}>Details <ArrowRight size={16} /></button></div></article>;
   return <div className="dp-workspace"><aside className="dp-sidebar"><a href="/dispatcher" className="dp-brand" onClick={e => {
         e.preventDefault();
         tab('dispatch');
@@ -357,9 +372,18 @@ export default function DispatcherWorkspace() {
  {driverError && <p className="dp-error" role="alert">Drivers: {driverError} <button onClick={loadDrivers}>Retry drivers</button></p>}
  {view === 'dispatch' && <><div className="dp-heading"><div><p className="dp-eyebrow">DISPATCHER / DUBAI</p><h1>Your dispatch,<br className="dp-mobile-only" /> in hand.</h1><p>Deliveries, collections, and bag handovers.</p></div><button className="dp-new" aria-label="New delivery" onClick={() => setModal({
             type: 'new'
-          })}><Plus size={20} /><span>New delivery</span></button></div>{canBags && <button className="dp-handover-cta" onClick={() => tab('handover')}><span><Truck size={25} /></span><div><strong>Bag handover</strong><small>Your name. Every bag. On record.</small></div><ArrowRight size={22} /></button>}<div className="dp-toolbar"><button aria-pressed={collections} onClick={() => setCollections(v => !v)}><Package size={17} />Collections</button><button onClick={() => setModal({
-            type: 'events'
-          })}><CalendarDays size={17} />Events</button><button aria-label="Refresh deliveries" disabled={loading} onClick={() => { load(); loadDrivers(); }}><RefreshCw size={17} /></button></div><section className="dp-panel dp-board"><div className="dp-panel-title"><div><p className="dp-eyebrow">YOUR DELIVERY BOARD</p><h2>Deliveries <span>{deliveries.length}</span></h2></div><button className="dp-date" onClick={() => {
+          })}><Plus size={20} /><span>New delivery</span></button></div>{canBags && <button className="dp-handover-cta" onClick={() => tab('handover')}><span><Truck size={25} /></span><div><strong>Bag handover</strong><small>Your name. Every bag. On record.</small></div><ArrowRight size={22} /></button>}<div className="dp-toolbar">
+            <button type="button" aria-pressed={collections} aria-label={collectionCount ? `Collections, ${collectionCount}` : 'Collections'} onClick={() => setCollections(v => !v)}>
+              <Package size={17} />Collections {collectionCount > 0 && <span className="dp-count-badge">{collectionCount}</span>}
+            </button>
+            <button type="button" aria-label={eventCount ? `Events, ${eventCount}` : 'Events'} onClick={() => {
+              refreshEvents();
+              setModal({ type: 'events' });
+            }}>
+              <CalendarDays size={17} />Events {eventCount > 0 && <span className="dp-count-badge">{eventCount}</span>}
+            </button>
+            <button aria-label="Refresh deliveries" disabled={loading} onClick={() => { load(); loadDrivers(); refreshEvents(); }}><RefreshCw size={17} /></button>
+          </div><section className="dp-panel dp-board"><div className="dp-panel-title"><div><p className="dp-eyebrow">YOUR DELIVERY BOARD</p><h2>Deliveries <span>{deliveries.length}</span></h2></div><button className="dp-date" onClick={() => {
               setCustomDate(date);
               setModal({
                 type: 'date'
@@ -385,7 +409,7 @@ export default function DispatcherWorkspace() {
               Select all deliveries <b className="dp-count-badge dp-selection-count">{selectable.length}</b>
             </button>
             <span id="dispatch-select-all-scope" className="sr-only">Selects all matching deliveries across every page</span>
-          </div>{chosen.length > 0 && <div className="dp-selection"><strong>{chosen.length} selected</strong><button className="primary" disabled={loading || driverLoading} onClick={() => openAssign(chosen)}>Assign / reassign</button><button disabled={loading || !chosen.some(d => d.driver)} onClick={() => openUnassign(chosen)}>Unassign</button><button onClick={() => setSelected([])}>Clear</button></div>}{error && <p className="dp-error" role="alert">{error} <button onClick={load}>Retry</button></p>}{loading && <p className="dp-empty" role="status">Loading deliveries…</p>}{!loading && <><div className="dp-table-wrap"><table><thead><tr><th><input type="checkbox" aria-label="Select all filtered deliveries" checked={selectable.length > 0 && selectable.every(d => selected.includes(d._id))} onChange={e => setSelected(e.target.checked ? selectable.map(d => d._id) : [])} /></th><th>Customer / delivery</th><th>Area & time</th><th>Driver</th><th>Status</th><th /></tr></thead><tbody>{visible.map(d => <tr key={d._id}><td><input type="checkbox" aria-label={`Select ${d.customerName}`} disabled={isFinished(d)} checked={selected.includes(d._id)} onChange={() => toggle(d._id)} /></td><td><strong>{d.customerName}</strong><small>{d.customerId} · {d.type}</small><small className="dp-table-address">{dispatchAddress(d) || 'Address not recorded'}</small>{d.combinedSunday && <small>Sunday meals included</small>}{d.sundayOnlyCarriedOver && <small>Sunday meal carried to Saturday</small>}</td><td>{d.zone || 'No zone'}<small>{formatBusinessTime(d.scheduledTime)}</small></td><td>{d.driver ? staffName(typeof d.driver === 'object' ? d.driver : drivers.find(x => String(x._id) === driverId(d.driver))) : 'Unassigned'}</td><td>{pill(d)}</td><td><button aria-label={`Open ${d.customerName}`} onClick={() => openDetail(d)}><ArrowRight size={17} /></button></td></tr>)}</tbody></table></div><div className="dp-delivery-cards">{visible.map(deliveryCard)}</div>{!rows.length && !error && <p className="dp-empty">No deliveries match this date and these filters.</p>}</>}<footer className="dp-board-footer"><small>{rows.length} matching deliveries · Dubai time</small>{rows.length > 30 && <div><button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button><span>{page + 1} / {Math.ceil(rows.length / 30)}</span><button disabled={(page + 1) * 30 >= rows.length} onClick={() => setPage(p => p + 1)}>Next</button></div>}</footer></section></>}
+          </div>{chosen.length > 0 && <div className="dp-selection"><strong>{chosen.length} selected</strong><button className="primary" disabled={loading || driverLoading} onClick={() => openAssign(chosen)}>Assign / reassign</button><button disabled={loading || !chosen.some(d => d.driver)} onClick={() => openUnassign(chosen)}>Unassign</button><button onClick={() => setSelected([])}>Clear</button></div>}{error && <p className="dp-error" role="alert">{error} <button onClick={load}>Retry</button></p>}{loading && <p className="dp-empty" role="status">Loading deliveries…</p>}{!loading && <><div className="dp-table-wrap"><table><thead><tr><th><input type="checkbox" aria-label="Select all filtered deliveries" checked={selectable.length > 0 && selectable.every(d => selected.includes(d._id))} onChange={e => setSelected(e.target.checked ? selectable.map(d => d._id) : [])} /></th><th>Customer / delivery</th><th>Area & time</th><th>Driver</th><th>Status</th><th /></tr></thead><tbody>{visible.map(d => <tr key={d._id}><td><input type="checkbox" aria-label={`Select ${d.customerName}`} disabled={isFinished(d)} checked={selected.includes(d._id)} onChange={() => toggle(d._id)} /></td><td><strong>{d.customerName}</strong><small>{d.customerId}{d.type !== 'Collection' && ` · ${d.type}`}</small>{d.type === 'Collection' && <span className="dp-type-tag">Collection</span>}<small className="dp-table-address">{dispatchAddress(d) || 'Address not recorded'}</small>{d.combinedSunday && <small>Sunday meals included</small>}{d.sundayOnlyCarriedOver && <small>Sunday meal carried to Saturday</small>}</td><td>{d.zone || 'No zone'}<small>{formatBusinessTime(d.scheduledTime)}</small></td><td>{d.driver ? staffName(typeof d.driver === 'object' ? d.driver : drivers.find(x => String(x._id) === driverId(d.driver))) : 'Unassigned'}</td><td>{pill(d)}</td><td><button aria-label={`Open ${d.customerName}`} onClick={() => openDetail(d)}><ArrowRight size={17} /></button></td></tr>)}</tbody></table></div><div className="dp-delivery-cards">{visible.map(deliveryCard)}</div>{!rows.length && !error && <p className="dp-empty">No deliveries match this date and these filters.</p>}</>}<footer className="dp-board-footer"><small>{rows.length} matching deliveries · Dubai time</small>{rows.length > 30 && <div><button disabled={page === 0} onClick={() => setPage(p => p - 1)}>Previous</button><span>{page + 1} / {Math.ceil(rows.length / 30)}</span><button disabled={(page + 1) * 30 >= rows.length} onClick={() => setPage(p => p + 1)}>Next</button></div>}</footer></section></>}
  {view === 'drivers' && <>
    <div className="dp-heading">
      <div><p className="dp-eyebrow">PREPARE THE TEAM</p><h1>Drivers & their day.</h1><p>{dateLabel(date + 'T12:00:00Z')} · selected dispatch schedule</p></div>
@@ -433,7 +457,7 @@ export default function DispatcherWorkspace() {
       date,
       drivers
     }} onClose={close} onSaved={saved} />}
- {modal?.type === 'events' && <DispatcherEvents onClose={close} />}
+ {modal?.type === 'events' && <DispatcherEvents {...eventSchedule} initialDate={date} onRetry={refreshEvents} onClose={close} />}
  {modal?.type === 'receipt' && <DispatcherDialog title="Handover receipt" onClose={close}><p className="dp-help">{modal.receipt.id}</p><div className="dp-detail-grid"><Cell label="Prepared by" value={modal.receipt.dispatcherName} /><Cell label="Receiving driver" value={modal.receipt.driverName} /><Cell label="Prepared bags" value={String(modal.receipt.preparedCount)} /><Cell label="Accepted bags" value={String(modal.receipt.acceptedCount)} /></div><p>{timestamp(modal.receipt.preparedAt)}</p><ol className="dp-timeline">{modal.receipt.bags.map(b => <li key={b.eventId}><strong>{b.bagId}</strong><small>{b.status}{b.acceptedAt ? ' · ' + timestamp(b.acceptedAt) : ''}</small></li>)}</ol><p>{modal.receipt.note}</p><p className="dp-help">Preparation alone does not transfer custody. Accepted counts come from the receiving driver's recorded acceptance.</p></DispatcherDialog>}
  </div>;
 }
