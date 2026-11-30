@@ -732,7 +732,7 @@ test('Core double-day top-up repeats a safe dish instead of choosing beef with a
   assert(writes.every(meal => meal.mealName === 'Safe Chicken' && meal.exclusionConflict.length === 0));
 });
 
-for (const mode of ['tagged', 'legacy', 'mixed', 'legacy-sub', 'overlapping-pools', 'same-name sub', 'spaced main', 'only tagged sub', 'core', 'legacy-conflict']) {
+for (const mode of ['tagged', 'legacy', 'mixed', 'legacy-sub', 'overlapping-pools', 'same-name sub', 'spaced main', 'only tagged sub', 'core', 'legacy-conflict', 'seafood', 'legumes']) {
   test(`meal assignment checks dated component exclusions (${mode})`, async t => {
     const date = '2026-11-20';
     const mainId = '507f1f77bcf86cd799439021', subId = '507f1f77bcf86cd799439022';
@@ -742,12 +742,16 @@ for (const mode of ['tagged', 'legacy', 'mixed', 'legacy-sub', 'overlapping-pool
     const subName = sharedName ? 'Roast Chicken' : 'Lemon Chicken';
     const conflict = mode === 'legacy-conflict';
     const core = mode === 'core';
+    const categoryExclusion = {
+      seafood: { customer: 'All Seafood', ingredient: 'SHRIMPS' },
+      legumes: { customer: 'Legumes', ingredient: 'Kenya Beans' },
+    }[mode];
     const query = value => ({ select() { return this; }, sort() { return this; }, lean: async () => value });
     const dishes = [
       { _id: mainId, mealName: mode === 'spaced main' ? 'Roast  Chicken' : 'Roast Chicken', portionType: 'chicken', rotationCategory: overlap ? 'sub' : legacy ? '' : 'main',
         usedForCorePlan: core, ...(!overlap && { cycleMeal: { tags: 'SALAD BASE', components: [
           { type: 'Carb', name: 'Pilaf', exclusions: ['All Nuts'] },
-          { type: 'Sauce 2', name: 'Dressing', allergens: ['Sesame'] },
+          { type: 'Sauce 2', name: 'Dressing', allergens: [categoryExclusion?.ingredient || 'Sesame'] },
           { type: 'Garnish', ingredients: [{ name: 'Capsicum', visible: false }] },
         ] } }) },
       ...(!conflict ? [{ _id: subId, mealName: subName, portionType: 'chicken',
@@ -785,7 +789,8 @@ for (const mode of ['tagged', 'legacy', 'mixed', 'legacy-sub', 'overlapping-pool
     });
     const nutrition = { customer_id: 'fixture', customer_email: 'customer@example.invalid', subscription_id: 'sub',
       plan_name: core ? 'Matter Core' : 'Custom', meal_frequency: 2, breakfast_included: false, snacks_per_day: 0,
-      exclusions: ['All Nuts', 'Sesame', 'Capsicum', 'Cabbage'], active_delivery_dates: [date], double_delivery_dates: [] };
+      exclusions: categoryExclusion ? [categoryExclusion.customer] : ['All Nuts', 'Sesame', 'Capsicum', 'Cabbage'],
+      active_delivery_dates: [date], double_delivery_dates: [] };
     const assign = core ? runAssignMatterCoreMeals : runAssignMainMeals;
     const result = await assign('menu', date, [{ email: nutrition.customer_email }], { matterInputs: [nutrition] });
     const added = existing.selectedMeals[1];

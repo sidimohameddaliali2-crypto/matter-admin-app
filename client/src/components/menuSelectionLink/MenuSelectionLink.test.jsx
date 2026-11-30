@@ -83,7 +83,7 @@ beforeEach(() => {
 afterEach(() => {act(()=>root.unmount());node.remove();scroll.mockRestore();});
 const button = (text, scope = node) => [...scope.querySelectorAll('button')].find(element => element.textContent.trim() === text);
 const click = async element => {expect(element).toBeDefined();await act(async()=>element.click());};
-const card = () => [...node.querySelectorAll('div')].find(element => element.textContent === 'Private Fixture Meal').closest('.card');
+const card = (name = 'Private Fixture Meal') => [...node.querySelectorAll('div')].find(element => element.textContent === name).closest('.card');
 const setText = async (input, value) => act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true}));});
 const signIn = async (item, profile = {}, menuOverrides = {}) => {
   const menu={_id:'menu-private',title:'Saved menu',startDate:DELIVERY_DATE,endDate:DELIVERY_DATE,meals:[{date:DELIVERY_DATE,mealType:item.mealType,items:[item]}],...menuOverrides};
@@ -107,6 +107,52 @@ test('a portion preference warns and allows keeping the meal without changing sa
   const saved=api.post.mock.calls[0][1].selections[0];
   expect(saved).toMatchObject({mealName:'Private fixture meal',preferenceConflict:['Coriander'],exclusionConflict:[],keptCarbConflict:[],keptVegConflict:[]});
   expect(saved.carbVegAction).toBeUndefined();expect(saved.carbVegPreference).toBeUndefined();
+});
+
+test.each([
+  ['Fish category', () => cycleItem([], { portionType: 'fish' })],
+  ['shrimp component tag', () => cycleItem([privateComponent('portion', 'Protein', ['SHRIMPS'])])],
+  ['meal-level Seafood tag', () => cycleItem([], { allergens: ['SEAFOOD'] })],
+  ['recipe-level seafood tag', () => {
+    const item = cycleItem([]);
+    item.cycleMeal.exclusions = ['All Fish'];
+    return item;
+  }],
+])('All Seafood warns before adding a dish with a %s', async (_label, makeItem) => {
+  await signIn(makeItem(), { mealExclusion: 'All Seafood' });
+  await click(button('+', card()));
+  expect(node.querySelector('.dialog-title').textContent).toContain('This meal includes');
+  expect(button('Replace with another')).toBeDefined();
+  expect(api.post).not.toHaveBeenCalled();
+  await click(button('Keep selection'));
+  await click(button('Submit my week'));
+  expect(api.post.mock.calls[0][1].selections[0].preferenceConflict).toEqual(['All Seafood']);
+});
+
+test('a seafood tag repeated at meal level still offers a carb replacement when the conflict is in the carb', async () => {
+  await signIn(cycleItem([privateComponent('carb', 'Carb', ['SHRIMPS'])], { allergens: ['Seafood'] }),
+    { mealExclusion: 'All Sea Food' });
+  await click(button('+', card()));
+  await click(button('Replace it'));
+  await click(button('Submit my week'));
+  expect(api.post.mock.calls[0][1].selections[0]).toMatchObject({ carbVegAction: 'replace', carbConflict: ['SHRIMPS'] });
+});
+
+test('Legumes warns when chickpeas appear only in the menu dish name', async () => {
+  await signIn(cycleItem([], { mealName: 'CHICKEN WITH CHICKPEAS' }), { mealExclusion: 'Legumes' });
+  await click(button('+', card('Chicken With Chickpeas')));
+  expect(node.querySelector('.dialog-title').textContent).toContain('Legumes');
+  await click(button('Keep selection'));
+  await click(button('Submit my week'));
+  expect(api.post.mock.calls[0][1].selections[0].preferenceConflict).toEqual(['Legumes']);
+});
+
+test('Legumes offers a vegetable replacement when the side has Kenya beans', async () => {
+  await signIn(cycleItem([privateComponent('veg', 'Vegetable', [], 'Kenya Beans')]), { mealExclusion: 'Legumes' });
+  await click(button('+', card()));
+  await click(button('Replace it'));
+  await click(button('Submit my week'));
+  expect(api.post.mock.calls[0][1].selections[0]).toMatchObject({ carbVegAction: 'replace', vegConflict: ['Kenya Beans'] });
 });
 
 test('a saved Saturday skip leaves a new Sunday delivery selectable', async () => {

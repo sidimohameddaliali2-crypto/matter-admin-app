@@ -1,4 +1,4 @@
-import { exclusionMatchesTerm, allergenMatchesAny } from '../exclusionMatching/index.js';
+import { exclusionMatchesTerm, allergenMatchesAny, usesDishLevelExclusion } from '../exclusionMatching/index.js';
 
 const terms = value => Array.isArray(value) ? value.flatMap(term => terms(term?.name ?? term)) : String(value ?? '').split(/[,;|\n\r]+/).map(term => term.trim()).filter(Boolean);
 const unique = values => [...new Set(values)];
@@ -42,7 +42,16 @@ export function evaluateComponentSelection(item, exclusions = [], allergies = []
   const allergyMatches = terms(allergies).filter(allergy => allergenMatchesAny(allergy, allTerms));
   const combined = snapshot.carbCombined === true || String(snapshot.carbCombined || '').trim().toLowerCase() === 'yes';
   const classifiedTerms = Object.entries(groups).filter(([group]) => group !== 'general').flatMap(([, values]) => values);
-  const generalOnly = ex.filter(exclusion => groups.general.some(value => exclusionMatchesTerm(exclusion, value)) && !classifiedTerms.some(value => exclusionMatchesTerm(exclusion, value)));
+  // Seafood and legumes can appear in the dish title or a dish-level tag.
+  const dishLevelTerms = ex.some(usesDishLevelExclusion) ? [
+    item?.mealName, item?.name, item?.exclusions, item?.allergens,
+    ...(item?.mealType === 'main' ? [snapshot.exclusions, snapshot.allergens, snapshot.ingredients] : []),
+  ].flatMap(terms) : [];
+  const generalOnly = ex.filter(exclusion => {
+    const matches = value => exclusionMatchesTerm(exclusion, value);
+    return (groups.general.some(matches) || (usesDishLevelExclusion(exclusion) && dishLevelTerms.some(matches)))
+      && !classifiedTerms.some(matches);
+  });
   const wholeMeal = !!(matched.portion.length || generalOnly.length || (combined || snapshot.isFixedMeal === true) && (matched.carb.length || matched.veg.length || matched.salad.length));
   const vegConflict = unique([...matched.veg, ...matched.salad]);
   const carbVegConflict = unique([...matched.carb, ...vegConflict]);

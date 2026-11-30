@@ -1,6 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { hydrateMainRotation, kitchenConflictFields, kitchenConflictList, mergeKitchenMetadata } from './kitchenExclusions.js';
+import { evaluateComponentSelection } from '../../client/src/constants/componentSelectionRules/index.js';
+
+test('menu selection and kitchen checks both recognize seafood in dated meal fields', () => {
+  const exclusions = ['All Seafood'];
+  for (const item of [
+    { mealType: 'main', mealName: 'House special', portionType: 'fish' },
+    { mealType: 'main', mealName: 'House special', cycleMeal: { mealType: 'Fish' } },
+    { mealType: 'main', mealName: 'House special', intolerances: 'SEAFOOD' },
+    { mealType: 'main', mealName: 'House special', cycleMeal: {
+      components: [{ type: 'Protein', name: 'House protein', exclusions: ['SHRIMPS'] }],
+    } },
+  ]) {
+    assert.deepEqual(kitchenConflictList(item, exclusions), exclusions);
+    assert.deepEqual(evaluateComponentSelection(item, exclusions).publicConflicts, exclusions);
+  }
+  const sauce = { cycleMeal: { components: [{ type: 'Sauce', exclusions: ['SHRIMPS'] }] } };
+  assert.deepEqual(kitchenConflictFields(sauce, exclusions).sauceConflict, exclusions);
+  assert.equal(evaluateComponentSelection(sauce, exclusions).flags.needsSauceChange, true);
+});
 
 test('cycle snack exclusions survive empty legacy rotation tags without mutating either source', () => {
   const options = [{ name: 'BRAIN CLUSTER', exclusions: [] }];

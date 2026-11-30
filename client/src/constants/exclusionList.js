@@ -118,6 +118,7 @@ export const EXCLUSION_LIST = [
   'Labneh',
   'Lamb',
   'Leeks',
+  'Legumes',
   'Lemon',
   'Lentil',
   'Lettuce',
