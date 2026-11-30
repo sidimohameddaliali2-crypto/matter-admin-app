@@ -15,3 +15,8 @@ export const selectionComponentDetails = meal => [
   }));
 
 export const selectionHasWarning = meal => !!(meal?.conflict || meal?.preferenceConflict?.length);
+
+export const selectionAcknowledgedExclusion = meal =>
+  meal?.isAutoAssigned !== true && meal?.replacesAutoAssignment !== true
+  && (meal?.preferenceConflict?.length > 0
+    || selectionComponentDetails(meal).some(({ action }) => action === 'kept'));

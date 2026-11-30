@@ -1,4 +1,5 @@
 import { assertKitchenExportReady, kitchenMealChanges } from './kitchenIntegrity';
+import { selectionAcknowledgedExclusion } from './selectionComponentDetails';
 // Kitchen paper for ONE customer over a custom date range (PDF and Word).
 //
 // One page per delivery date, each laid out like the customer's block on the
@@ -43,6 +44,9 @@ const breakfastLabelFor = (entry) => (entry.breakfastIncluded === null || entry.
 export const isLargeBreakfast = (meal) => String(meal?.mealType || '').toLowerCase() === 'breakfast' && !!meal?.flags?.isLargeBreakfast;
 export const kitchenPaperAutoLabel = meal => meal?.isAutoAssigned === true ? 'Auto' : '';
 export const kitchenPaperPdfAutoSuffix = (meal, spacing = ' ') => kitchenPaperAutoLabel(meal) ? `${spacing}[AUTO]` : '';
+const exclusionAcknowledgedLabel = 'Exclusion acknowledged';
+export const kitchenPaperPdfAcknowledgementSuffix = (meal, spacing = ' ') =>
+  selectionAcknowledgedExclusion(meal) ? `${spacing}[${exclusionAcknowledgedLabel}]` : '';
 
 export const kitchenPaperExclusions = (entry, date) => {
   const profile = entry?.dietaryProfilesByDate?.[date] || entry;
@@ -61,15 +65,17 @@ export const kitchenPaperAllergyLine = (entry, date) => `Allergies: ${kitchenPap
 
 export const kitchenPaperMealPdfText = (meal, name) => {
   const changes = kitchenMealChanges(meal);
-  return `${name}${isLargeBreakfast(meal) ? '   [LARGE]' : ''}${kitchenPaperPdfAutoSuffix(meal, '   ')}${changes ? `\n${changes}` : ''}`;
+  const tags = `${isLargeBreakfast(meal) ? '   [LARGE]' : ''}${kitchenPaperPdfAutoSuffix(meal, '   ')}${kitchenPaperPdfAcknowledgementSuffix(meal, '   ')}`;
+  return `${name}${tags}${changes ? `\n${changes}` : ''}`;
 };
 
 export const kitchenPaperMealWordHtml = (meal, name, escape, tagSize) => {
   const tag = (label, background, color) => ` <span style="background:${background};color:${color};font-size:${tagSize}pt;font-weight:bold">&nbsp;${label}&nbsp;</span>`;
   const large = isLargeBreakfast(meal) ? tag('LARGE', '#6d28d9', '#ffffff') : '';
   const auto = kitchenPaperAutoLabel(meal) ? tag('AUTO', '#fef3c7', '#92400e') : '';
+  const acknowledged = selectionAcknowledgedExclusion(meal) ? tag(exclusionAcknowledgedLabel, '#fef3c7', '#92400e') : '';
   const changes = kitchenMealChanges(meal);
-  return `${escape(name)}${large}${auto}${changes ? `<br/><b>${escape(changes)}</b>` : ''}`;
+  return `${escape(name)}${large}${auto}${acknowledged}${changes ? `<br/><b>${escape(changes)}</b>` : ''}`;
 };
 
 export const downloadCustomerPaperPdf = async ({ entry, fromKey, toKey, helpers }) => {
