@@ -16,6 +16,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { effectivePermissions } from '../models/User.js';
 import { detectAreaFromAddress } from '../config/areas.js';
 import { buildCollectionRequest } from '../services/collectionRequest.js';
+import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
 import { saveReportingDelivery } from '../services/reportingOutbox.js';
 import { collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
 import { businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
@@ -182,12 +183,32 @@ router.post('/:id/refund', async (req, res) => {
   } catch (error) { res.status(error.code === 11000 ? 409 : error.statusCode || 500).json({ success: false, message: error.code === 11000 ? 'A refund was already recorded for this customer. Refresh the tracker.' : error.statusCode ? error.message : 'Unable to update refund tracking.' }); }
 });
 
+router.post('/:id/refund-request', async (req, res) => {
+  try {
+    if (!canEditCollectionRefundRequest(req.user)) throw refundError('Admin access is required to edit refund requests.', 403);
+    if (!mongoose.isValidObjectId(req.params.id)) throw refundError('Choose a valid collection.');
+    const record = await Delivery.findOne({ _id: req.params.id, type: 'Collection' }).lean();
+    if (!record) throw refundError('Collection not found.', 404);
+    const prior = record.collectionRequest?.editHistory?.find(event => event.eventId === req.body.eventId);
+    if (prior) {
+      if (String(prior.actor) !== String(req.user._id) || prior.refundRequested !== req.body.refundRequestedAfterCollection || prior.reason !== req.body.reason?.trim()) throw refundError('Edit ID already used.', 409);
+      return res.json({ success: true, duplicate: true });
+    }
+    const update = buildCollectionRefundRequestEdit(record, req.body, req.user);
+    if (req.body.refundRequestedAfterCollection && (await paidCustomerIds()).includes(record.customerId)) throw refundError('A refund is already recorded for this customer. Review the payment history first.', 409);
+    const data = await Delivery.findOneAndUpdate({ _id: record._id, type: 'Collection', 'collectionRefund.status': { $ne: 'refunded' }, 'collectionRefund.version': req.body.version === 0 ? { $in: [null, 0] } : req.body.version }, update, { new: true, runValidators: true });
+    if (!data) throw refundError('This collection or refund changed. Refresh before editing.', 409);
+    if (req.body.refundRequestedAfterCollection) await RefundEscalation.updateMany({ delivery: record._id, stage: 'adrian_24h', state: 'cancelled', sentAt: null }, { $set: { state: 'queued', nextAttemptAt: null, leaseUntil: null, errorCode: null } }).catch(() => {});
+    req.app.get('io')?.emit('delivery:updated', data);
+    res.json({ success: true, message: 'Refund-request setting updated. Collection and payment records are preserved.' });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not edit the refund request.' }); }
+});
 router.get('/', async (req, res) => {
   try {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
     const filter = collectionListFilter(req.query);
     const [data, total] = await Promise.all([
-      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest createdAt driver')
+      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionRefund.status collectionRefund.version createdAt driver')
         .populate('driver', 'profile.firstName profile.lastName').sort(req.query.view === 'history' ? { scheduledTime: -1, _id: -1 } : { scheduledTime: 1, _id: 1 }).skip((page - 1) * 25).limit(25).lean(),
       Delivery.countDocuments(filter)
     ]);
@@ -196,7 +217,7 @@ router.get('/', async (req, res) => {
       const duplicate = await Delivery.exists({ ...collectionDuplicateFilter({ ...record, collectionRequest: record.collectionRequest || {} }), _id: { $ne: record._id } });
       return { ...record, possibleDuplicateId: duplicate?._id || null };
     }));
-    res.json({ success: true, data: reviewed, page, total, pages: Math.ceil(total / 25) });
+    res.json({ success: true, data: reviewed, page, total, pages: Math.ceil(total / 25), canEditRefundRequest: canEditCollectionRefundRequest(req.user) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Unable to load collection requests.' });
   }

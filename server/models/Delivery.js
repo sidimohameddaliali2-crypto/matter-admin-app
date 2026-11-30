@@ -211,6 +211,7 @@ const deliverySchema = new mongoose.Schema({
     phone: String,
     depositAlreadyRefunded: Boolean, // Legacy declaration only; never reinterpret as a refund request.
     refundRequestedAfterCollection: Boolean,
+    editHistory: [{ _id: false, eventId: String, previousRefundRequested: Boolean, refundRequested: Boolean, reason: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, timestamp: Date }],
     duplicateReason: String,
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     recordedAt: Date

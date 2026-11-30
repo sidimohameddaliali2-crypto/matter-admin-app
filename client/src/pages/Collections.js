@@ -37,6 +37,10 @@ export default function Collections() {
   const [duplicates, setDuplicates] = useState([]), [duplicateAcknowledged, setDuplicateAcknowledged] = useState(false), [duplicateReason, setDuplicateReason] = useState('');
   const [exporting, setExporting] = useState(false);
   const [filterResetKey, setFilterResetKey] = useState(0);
+  const [refundRefreshKey, setRefundRefreshKey] = useState(0);
+  const [canEditRefundRequest, setCanEditRefundRequest] = useState(false), [editingRefund, setEditingRefund] = useState(null);
+  const [editRefundRequested, setEditRefundRequested] = useState(false), [editReason, setEditReason] = useState(''), [editError, setEditError] = useState(''), [editBusy, setEditBusy] = useState(false);
+  const editEventId = useRef(''), editSaving = useRef(false);
   const listRequest = useRef(0);
   useEffect(() => { setDuplicates([]); setDuplicateAcknowledged(false); setDuplicateReason(''); }, [form.customerName, form.customerId, form.phone, form.collectionDate]);
   const addressInput = useRef(null);
@@ -65,11 +69,26 @@ export default function Collections() {
       const { data } = await api.get('/collections', { params: { page, view, search, dateFrom, dateTo, driver } });
       if (requestId !== listRequest.current) return;
       setRecords(data.data); setPages(data.pages); setTotal(data.total);
+      setCanEditRefundRequest(data.canEditRefundRequest === true);
     } catch (err) { if (requestId === listRequest.current) setListError(err.response?.data?.message || 'Could not load collection requests.'); }
     finally { if (requestId === listRequest.current) setLoading(false); }
   }, [page, view, search, dateFrom, dateTo, driver]);
   useEffect(() => { load(); return () => { listRequest.current++; }; }, [load]);
-  useEffect(() => { if (formOpen) return undefined; const timer = setInterval(() => { load(); refreshSummary(); }, 30000); return () => clearInterval(timer); }, [load, refreshSummary, formOpen]);
+  useEffect(() => { if (formOpen || editingRefund) return undefined; const timer = setInterval(() => { load(); refreshSummary(); }, 30000); return () => clearInterval(timer); }, [load, refreshSummary, formOpen, editingRefund]);
+  function editRefundRequest(record) {
+    setEditingRefund(record); setEditRefundRequested(record.collectionRequest?.refundRequestedAfterCollection === true); setEditReason(''); setEditError('');
+    editEventId.current = window.crypto?.randomUUID?.() || `refund-request-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  }
+  async function saveRefundRequest(event) {
+    event.preventDefault(); if (editSaving.current) return;
+    if (!editReason.trim()) { setEditError('Enter a correction reason.'); return; }
+    editSaving.current = true; setEditBusy(true); setEditError('');
+    try {
+      await api.post(`/collections/${editingRefund._id}/refund-request`, { refundRequestedAfterCollection: editRefundRequested, reason: editReason.trim(), version: editingRefund.collectionRefund?.version || 0, eventId: editEventId.current });
+      setEditingRefund(null); setNotice('Refund-request setting updated.'); setRefundRefreshKey(value => value + 1); await load(); await refreshSummary();
+    } catch (err) { setEditError(err.response?.data?.message || 'Could not edit the refund request.'); }
+    finally { editSaving.current = false; setEditBusy(false); }
+  }
   async function exportRows() {
     setExporting(true); setListError('');
     try { await exportCollectionRows(api, { view, search, dateFrom, dateTo, driver }, 'collections.csv'); }
@@ -190,6 +209,17 @@ export default function Collections() {
         {notice && <p className="collection-notice" role="status">{notice}</p>}
       </section>
     </Dialog>
+    <Dialog open={!!editingRefund} onClose={() => { if (!editBusy) setEditingRefund(null); }} disableEscapeKeyDown={editBusy} fullWidth maxWidth="sm" aria-labelledby="collection-refund-edit-title">
+      <section className="collection-card"><h2 id="collection-refund-edit-title">Edit refund request</h2><p><strong>{editingRefund?.customerName}</strong></p>
+        <p>Change whether a bag deposit refund is requested after collection. This does not cancel the collection or record a payment.</p>
+        <form onSubmit={saveRefundRequest}><fieldset disabled={editBusy} style={{ border: 0, padding: 0 }}>
+          <label className="collection-checkbox"><input type="checkbox" checked={editRefundRequested} onChange={event => setEditRefundRequested(event.target.checked)} />Bag refund requested after collection</label>
+          <label htmlFor="collection-refund-edit-reason">Correction reason (required)</label><textarea id="collection-refund-edit-reason" required maxLength={1000} value={editReason} onChange={event => setEditReason(event.target.value)} />
+          {editError && <p role="alert" className="collection-error">{editError}</p>}
+          <div className="collection-refund-filters"><button type="submit" className="collection-primary" disabled={editingRefund?.collectionRequest?.refundRequestedAfterCollection === editRefundRequested}>{editBusy ? 'Saving…' : 'Save refund request'}</button><button type="button" className="collection-secondary" onClick={() => setEditingRefund(null)}>Cancel</button></div>
+        </fieldset></form>
+      </section>
+    </Dialog>
     <div className="collection-grid">
       <section id="collection-requests" className="collection-card collection-register"><div className="collection-register-heading"><h2><ShoppingBag size={19} /> Collection requests <span>{total}</span></h2><button type="button" className="collection-secondary" onClick={() => { load(); refreshSummary(); }} disabled={loading}>Refresh</button></div>
         <div className="collection-refund-filters" aria-label="Collection status filters">{[['open', 'Open'], ['history', 'History'], ['all', 'All']].map(([value, text]) => <button key={value} type="button" className="collection-secondary" aria-pressed={view === value} onClick={() => { setView(value); setPage(1); }}>{text}</button>)}</div>
@@ -201,6 +231,8 @@ export default function Collections() {
           <p>{record.address || 'Address not recorded'}</p><time>{formatDate(record.scheduledTime)} · Dubai</time>
           {record.possibleDuplicateId && <p className="collection-duplicate-warning"><strong>Possible duplicate request.</strong> A matching customer or phone has another open collection on this date. <Link to={`/deliveries/${record.possibleDuplicateId}`}>Review the other request</Link> before dispatch. This is not a confirmed duplicate.</p>}
           <div className="collection-record-meta"><span>{record.collectionRequest?.refundRequestedAfterCollection === true ? 'Refund requested after collection' : record.collectionRequest?.refundRequestedAfterCollection === false ? 'Refund not requested' : 'Refund request: not recorded'}</span>{record.collectionRequest?.phone && <a href={`tel:${record.collectionRequest.phone}`}>{record.collectionRequest.phone}</a>}</div>
+          {canEditRefundRequest && record.collectionRefund?.status !== 'refunded' && <button type="button" className="collection-secondary" onClick={() => editRefundRequest(record)}>Edit refund request</button>}
+          {!!record.collectionRequest?.editHistory?.length && <details><summary>Refund-request edit history</summary>{record.collectionRequest.editHistory.map(event => <p key={event.eventId}>{event.previousRefundRequested === true ? 'Requested' : event.previousRefundRequested === false ? 'Not requested' : 'Not recorded'} → {event.refundRequested ? 'Requested' : 'Not requested'} · {event.actorName} · {new Date(event.timestamp).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })} Dubai<br />{event.reason}</p>)}</details>}
           {record.driver && <p className="collection-hint">Driver: {[record.driver.profile?.firstName, record.driver.profile?.lastName].filter(Boolean).join(' ')}</p>}
           {collectionIsOpen(record.status) && <p className="collection-next-action"><strong>Next:</strong> {record.driver ? record.status === 'failed' ? 'Review the failed attempt and arrange follow-up.' : 'Driver to collect the bag.' : 'Assign a driver in Deliveries.'}{dubaiDateKey(record.scheduledTime) < dubaiDateKey() && ' Past scheduled date — review or reschedule.'}</p>}
           {record.collectionRequest?.duplicateReason && <p>Additional request reason: {record.collectionRequest.duplicateReason}</p>}
@@ -208,7 +240,7 @@ export default function Collections() {
         </li>)}</ul>}
         {pages > 1 && <nav className="collection-pagination" aria-label="Collection pages"><button type="button" disabled={page === 1 || loading} onClick={() => setPage(current => current - 1)}>Previous</button><span>Page {page} of {pages}</span><button type="button" disabled={page >= pages || loading} onClick={() => setPage(current => current + 1)}>Next</button></nav>}
       </section>
-      <CollectionRefundTracker search={search} dateFrom={dateFrom} dateTo={dateTo} owners={people.owners} resetKey={filterResetKey} onUpdated={refreshSummary} />
+      <CollectionRefundTracker search={search} dateFrom={dateFrom} dateTo={dateTo} owners={people.owners} resetKey={filterResetKey} refreshKey={refundRefreshKey} onUpdated={refreshSummary} />
     </div>
   </div>;
 }
