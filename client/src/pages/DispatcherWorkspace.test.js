@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import DispatcherWorkspace from './DispatcherWorkspace';
 import api from '../utils/api';
-import { dispatchDateWindow, dayRange } from '../utils/dispatcher';
+import { dispatchDateWindow, dayRange, shiftDay } from '../utils/dispatcher';
 jest.mock('../utils/api', () => ({
   __esModule: true,
   default: {
@@ -45,7 +45,7 @@ jest.mock('../components/SimpleQrScanner', () => ({
   rawValue: mockScan
 }])}>Scan test bag</button>);
 global.IS_REACT_ACT_ENVIRONMENT = true;
-let container, root, deliveries, drivers;
+let container, root, deliveries, drivers, events;
 const defaultDate = () => dispatchDateWindow().defaultDate;
 const buttons = () => [...container.querySelectorAll('button')];
 const button = text => buttons().find(b => b.textContent.trim() === text || b.getAttribute('aria-label') === text);
@@ -71,6 +71,7 @@ beforeEach(async () => {
   jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
   mockScan = 'BAG_00001';
   mockSocket = null;
+  events = [];
   deliveries = [{
     _id: 'delivery-1',
     customerId: 'C001',
@@ -183,7 +184,7 @@ beforeEach(async () => {
     };
     if (url === '/events') return {
       data: {
-        events: []
+        events
       }
     };
     throw new Error('Unexpected GET ' + url);
@@ -244,6 +245,32 @@ test('date choice loads the Dubai day and clears prior selection', async () => {
     params: expect.objectContaining(dayRange('2026-12-21'))
   }));
   expect(container.querySelector('.dp-selection')).toBeNull();
+});
+test('collection and event counts follow the selected Dubai date, and each type is tagged', async () => {
+  const date = deliveries[0].scheduledTime.slice(0, 10);
+  const nextDate = shiftDay(date, 1);
+  deliveries.push({ ...deliveries[0], _id: 'collection', customerName: 'Collection customer', type: 'Collection' });
+  events = [
+    { _id: 'matter', companyName: 'Matter', eventName: 'Matter fixture event', eventDate: `${shiftDay(date, -1)}T20:00:00Z` },
+    { _id: 'yellow', companyName: 'Yellow Block', eventName: 'Yellow Block fixture event', eventDate: `${date}T06:00:00Z` },
+    { _id: 'next', companyName: 'Matter', eventName: 'Next day event', eventDate: `${nextDate}T05:00:00Z` }
+  ];
+  await click('Refresh deliveries');
+  expect(button('Collections, 1').querySelector('.dp-count-badge').textContent).toBe('1');
+  expect(button('Events, 2').querySelector('.dp-count-badge').textContent).toBe('2');
+  expect([...container.querySelectorAll('.dp-delivery-card .dp-type-tag')].map(tag => tag.textContent)).toEqual(['Collection']);
+  expect([...container.querySelectorAll('.dp-table-wrap .dp-type-tag')].map(tag => tag.textContent)).toEqual(['Collection']);
+  await click('Collections, 1');
+  expect(container.querySelectorAll('.dp-delivery-card')).toHaveLength(1);
+  await click('Events, 2');
+  expect([...container.querySelectorAll('.dp-event .dp-type-tag')].map(tag => tag.textContent)).toEqual(['Event', 'Event']);
+  expect(container.querySelector('.dp-dialog-body').textContent).not.toContain('Next day event');
+  await click('Close dialog');
+  await act(async () => container.querySelector('.dp-date').click());
+  await fill(container.querySelector('input[type="date"]'), nextDate);
+  await submit(container.querySelector('[role="dialog"] form'));
+  expect(button('Collections').querySelector('.dp-count-badge')).toBeNull();
+  expect(button('Events, 1').querySelector('.dp-count-badge').textContent).toBe('1');
 });
 test('an open board switches to tomorrow at 9 a.m. Dubai time and clears checked rows', async () => {
   await act(async () => root.render(null));
