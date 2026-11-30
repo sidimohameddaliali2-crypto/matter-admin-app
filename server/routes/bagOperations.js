@@ -10,9 +10,11 @@ import {loadBagSnapshot,buildBagWorkspace,compareStockCount,staffName} from '../
 import {moveBag} from '../services/bagMovementStore.js';
 import {normalizeBagId,isStandardBagId} from '../services/bagInventoryAudit.js';
 import {findRegisteredBag} from '../services/bagRecordLookup.js';
+import {latestBagUseException} from '../services/bagDispatchPolicy.js';
 
 const router=express.Router();
 const writers=new Set(['super_admin','admin','manager','store_keeper']);
+const canAuditBagUse=user=>['super_admin','admin'].includes(user.role);
 router.use(protect,(req,res,next)=>{res.set('Cache-Control','no-store');next();});
 const access=(req,res,next)=>effectivePermissions(req.user).bags?next():res.status(403).json({success:false,message:'Bag permission is required.'});
 const writer=(req,res,next)=>writers.has(req.user.role)?access(req,res,next):res.status(403).json({success:false,message:'Warehouse or management access is required.'});
@@ -22,7 +24,7 @@ router.get('/',access,async(req,res)=>{
   try{
     const snapshot=await loadBagSnapshot(mongoose.connection.db);
     const reviews=await BagReviewCase.find({}).lean();
-    const data=buildBagWorkspace(snapshot,reviews);
+    const data=buildBagWorkspace(snapshot,reviews,new Date(),{includeUseExceptions:canAuditBagUse(req.user)});
     data.canOperate=writers.has(req.user.role);
     data.canRetire=['super_admin','admin','manager'].includes(req.user.role);
     data.reviewers=snapshot.users.filter(u=>u.isActive&&writers.has(u.role)&&effectivePermissions(u).bags).map(u=>({_id:String(u._id),name:staffName(u)}));
@@ -37,7 +39,12 @@ router.get('/pending',async(req,res)=>{
 });
 router.get('/bags/:id',access,async(req,res)=>{
   if(!mongoose.isValidObjectId(req.params.id))return res.status(400).json({success:false,message:'Invalid bag record.'});
-  try{const data=await Bag.collection.findOne({_id:new mongoose.Types.ObjectId(req.params.id)});if(!data)return res.status(404).json({success:false,message:'Bag not found.'});res.json({success:true,data});}catch(e){error(res,e);}
+  try{
+    const data=await Bag.collection.findOne({_id:new mongoose.Types.ObjectId(req.params.id)});
+    if(!data)return res.status(404).json({success:false,message:'Bag not found.'});
+    if(canAuditBagUse(req.user))data.conditionUseAudit=latestBagUseException(data.history);
+    res.json({success:true,data});
+  }catch(e){error(res,e);}
 });
 router.post('/register',writer,async(req,res)=>{
   const bagId=normalizeBagId(req.body?.bagId);
