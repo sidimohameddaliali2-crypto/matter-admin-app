@@ -10,7 +10,7 @@ import api from '../utils/api';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 import { loadKitchenSnapshot } from '../lib/kitchenSnapshot';
 import { assertKitchenExportReady } from '../utils/kitchenIntegrity';
-import { kitchenPaperAllergyLine, kitchenPaperPdfAutoSuffix, kitchenPaperExclusions } from '../utils/kitchenPaperCustomer';
+import { kitchenPaperAllergyLine, kitchenPaperPdfAutoSuffix, kitchenPaperPdfAcknowledgementSuffix, kitchenPaperExclusions } from '../utils/kitchenPaperCustomer';
 import { copyManagedMenuItem, managedMenuPayload } from '../utils/managedMenuItems';
 import { importCycleMenu } from '../utils/cycleMenuImport';
 import { mealCreationStore } from '../utils/mealCreationStore';
@@ -1249,7 +1249,7 @@ const MenuManagement = () => {
             const name = meal.mealName || meal.menuItemId?.mealName || 'Meal';
             const type = meal.mealType || meal.menuItemId?.mealType || 'Meal';
             const quantity = Number(meal.quantity) || 1;
-            const mealLine = `• ${name} (${type})${quantity > 1 ? ` x${quantity}` : ''}${kitchenPaperPdfAutoSuffix(meal)}`;
+            const mealLine = `• ${name} (${type})${quantity > 1 ? ` x${quantity}` : ''}${kitchenPaperPdfAutoSuffix(meal)}${kitchenPaperPdfAcknowledgementSuffix(meal)}`;
             const height = addTextLines(mealLine, margin + 2, currentY);
             currentY += height;
             currentY += addTextLines(`  P: ${meal.proteinWeight}g | C: ${meal.carbWeight}g | V: ${meal.vegWeight}g`, margin + 4, currentY);
