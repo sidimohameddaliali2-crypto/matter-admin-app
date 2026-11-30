@@ -7,6 +7,7 @@ import 'react-day-picker/dist/style.css';
 import api from '../utils/api';
 import { parseCollectionAddress } from '../utils/collectionAddress';
 import CollectionRefundTracker from '../components/bags/CollectionRefundTracker';
+import CollectionHistoricalResult from '../components/bags/CollectionHistoricalResult';
 import { dubaiDateKey, collectionIsOpen, exportCollectionRows } from '../utils/collectionOperations';
 import './Collections.css';
 
@@ -38,6 +39,7 @@ export default function Collections() {
   const [exporting, setExporting] = useState(false);
   const [filterResetKey, setFilterResetKey] = useState(0);
   const [refundRefreshKey, setRefundRefreshKey] = useState(0);
+  const [historicalRecord, setHistoricalRecord] = useState(null);
   const [canEditRefundRequest, setCanEditRefundRequest] = useState(false), [editingRefund, setEditingRefund] = useState(null);
   const [editRefundRequested, setEditRefundRequested] = useState(false), [editReason, setEditReason] = useState(''), [editError, setEditError] = useState(''), [editBusy, setEditBusy] = useState(false);
   const editEventId = useRef(''), editSaving = useRef(false);
@@ -74,7 +76,7 @@ export default function Collections() {
     finally { if (requestId === listRequest.current) setLoading(false); }
   }, [page, view, search, dateFrom, dateTo, driver]);
   useEffect(() => { load(); return () => { listRequest.current++; }; }, [load]);
-  useEffect(() => { if (formOpen || editingRefund) return undefined; const timer = setInterval(() => { load(); refreshSummary(); }, 30000); return () => clearInterval(timer); }, [load, refreshSummary, formOpen, editingRefund]);
+  useEffect(() => { if (formOpen || editingRefund || historicalRecord) return undefined; const timer = setInterval(() => { load(); refreshSummary(); }, 30000); return () => clearInterval(timer); }, [load, refreshSummary, formOpen, editingRefund, historicalRecord]);
   function editRefundRequest(record) {
     setEditingRefund(record); setEditRefundRequested(record.collectionRequest?.refundRequestedAfterCollection === true); setEditReason(''); setEditError('');
     editEventId.current = window.crypto?.randomUUID?.() || `refund-request-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -220,6 +222,8 @@ export default function Collections() {
         </fieldset></form>
       </section>
     </Dialog>
+    {canEditRefundRequest && <button type="button" className="collection-secondary" onClick={() => setHistoricalRecord({})}>Add historical no-bag attempt</button>}
+    {historicalRecord && <CollectionHistoricalResult record={historicalRecord} drivers={people.drivers} onClose={() => setHistoricalRecord(null)} onSaved={() => { setHistoricalRecord(null); setNotice('Historical collection result recorded.'); setRefundRefreshKey(value => value + 1); load(); refreshSummary(); }} />}
     <div className="collection-grid">
       <section id="collection-requests" className="collection-card collection-register"><div className="collection-register-heading"><h2><ShoppingBag size={19} /> Collection requests <span>{total}</span></h2><button type="button" className="collection-secondary" onClick={() => { load(); refreshSummary(); }} disabled={loading}>Refresh</button></div>
         <div className="collection-refund-filters" aria-label="Collection status filters">{[['open', 'Open'], ['history', 'History'], ['all', 'All']].map(([value, text]) => <button key={value} type="button" className="collection-secondary" aria-pressed={view === value} onClick={() => { setView(value); setPage(1); }}>{text}</button>)}</div>
@@ -235,6 +239,9 @@ export default function Collections() {
           {!!record.collectionRequest?.editHistory?.length && <details><summary>Refund-request edit history</summary>{record.collectionRequest.editHistory.map(event => <p key={event.eventId}>{event.previousRefundRequested === true ? 'Requested' : event.previousRefundRequested === false ? 'Not requested' : 'Not recorded'} → {event.refundRequested ? 'Requested' : 'Not requested'} · {event.actorName} · {new Date(event.timestamp).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })} Dubai<br />{event.reason}</p>)}</details>}
           {record.driver && <p className="collection-hint">Driver: {[record.driver.profile?.firstName, record.driver.profile?.lastName].filter(Boolean).join(' ')}</p>}
           {collectionIsOpen(record.status) && <p className="collection-next-action"><strong>Next:</strong> {record.driver ? record.status === 'failed' ? 'Review the failed attempt and arrange follow-up.' : 'Driver to collect the bag.' : 'Assign a driver in Deliveries.'}{dubaiDateKey(record.scheduledTime) < dubaiDateKey() && ' Past scheduled date — review or reschedule.'}</p>}
+          {canEditRefundRequest && collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => setHistoricalRecord(record)}>Record historical result</button>}
+          {record.collectionDetails?.manualReport && <p>Historical report: {record.collectionDetails.manualReport.businessDate} · {record.collectionDetails.noBagsAvailable ? 'No bag outside' : 'Bag collected'} · {record.collectionDetails.manualReport.timePrecision === 'date_only' ? 'Time not supplied' : `${formatDate(record.collectionDetails.manualReport.occurredAt)} · ${new Date(record.collectionDetails.manualReport.occurredAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit' })} Dubai`}<br />Entered by {record.collectionDetails.manualReport.recordedByName} · {formatDate(record.collectionDetails.manualReport.recordedAt)}{record.collectionDetails.manualReport.photoMissingReason && <><br />{record.collectionDetails.manualReport.photoMissingReason}</>}</p>}
+          {record.collectionDetails?.collectedPhotoUrl && <a href={record.collectionDetails.collectedPhotoUrl} target="_blank" rel="noreferrer">View collection photo</a>}
           {record.collectionRequest?.duplicateReason && <p>Additional request reason: {record.collectionRequest.duplicateReason}</p>}
           <Link to={`/deliveries/${record._id}`}>View collection →</Link>
         </li>)}</ul>}

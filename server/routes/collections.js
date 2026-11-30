@@ -1,5 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import multer from 'multer';
 import Delivery from '../models/Delivery.js';
 import Customer from '../models/Customer.js';
 import User from '../models/User.js';
@@ -17,7 +18,9 @@ import { effectivePermissions } from '../models/User.js';
 import { detectAreaFromAddress } from '../config/areas.js';
 import { buildCollectionRequest } from '../services/collectionRequest.js';
 import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
-import { saveReportingDelivery } from '../services/reportingOutbox.js';
+import { saveReportingDelivery, withReportingEvents, recordReportingDeliveryChanges } from '../services/reportingOutbox.js';
+import { historicalCollectionUpdate } from '../services/collectionHistoricalReport.js';
+import { storeHistoricalCollectionPhoto } from '../services/collectionHistoricalPhoto.js';
 import { collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
 import { businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
 
@@ -203,12 +206,61 @@ router.post('/:id/refund-request', async (req, res) => {
     res.json({ success: true, message: 'Refund-request setting updated. Collection and payment records are preserved.' });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not edit the refund request.' }); }
 });
+const historyPhoto = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+router.post('/historical-result', authorize(['admin', 'super_admin']), (req, res, next) => historyPhoto.single('photo')(req, res, error => error ? res.status(400).json({ success: false, message: 'Use one photo up to 5 MB.' }) : next()), async (req, res) => {
+  try {
+    if (typeof req.body.eventId !== 'string' || !/^[\w-]{8,120}$/.test(req.body.eventId)) throw refundError('A valid report ID is required.');
+    await Delivery.init();
+    const prior = await Delivery.findOne({ 'collectionDetails.manualReport.eventId': req.body.eventId }).lean();
+    if (prior) {
+      const report = prior.collectionDetails.manualReport;
+      if (String(report.recordedBy) !== String(req.user._id) || report.businessDate !== req.body.businessDate || report.outcome !== req.body.outcome || (req.body.deliveryId ? String(prior._id) !== req.body.deliveryId : prior.customerId !== req.body.customerId)) throw refundError('Report ID already used.', 409);
+      return res.json({ success: true, duplicate: true, id: prior._id });
+    }
+    let record = null, customer = null;
+    if (req.body.deliveryId) {
+      if (!mongoose.isValidObjectId(req.body.deliveryId)) throw refundError('Choose a valid collection.');
+      record = await Delivery.findOne({ _id: req.body.deliveryId, type: 'Collection' }).lean();
+      if (!record) throw refundError('Collection not found.', 404);
+    } else {
+      if (typeof req.body.customerId !== 'string') throw refundError('Select an internal customer.');
+      customer = await Customer.findOne({ customerId: req.body.customerId }).lean();
+      if (!customer) throw refundError('Customer not found.');
+      if (await Delivery.exists({ customerId: customer.customerId, type: 'Collection', status: { $in: openCollectionStatuses } })) throw refundError('This customer already has an open collection. Record its result instead.', 409);
+      if (req.body.outcome !== 'no_bag') throw refundError('Use an existing collection for a successful collection.');
+    }
+    if (!mongoose.isValidObjectId(req.body.driverId)) throw refundError('Choose a driver.');
+    const driver = await User.findOne({ _id: req.body.driverId, role: 'driver' }).lean();
+    const input = { ...req.body, photoUrl: req.file ? 'upload-pending' : null, photoSha256: undefined };
+    historicalCollectionUpdate(record, input, driver, req.user); // Validate before uploading.
+    if (req.file) Object.assign(input, await storeHistoricalCollectionPhoto(req.file, input.eventId));
+    else { delete input.photoUrl; delete input.photoSha256; }
+    const update = historicalCollectionUpdate(record, input, driver, req.user);
+    let data;
+    if (record) data = await withReportingEvents(async (session, enqueue) => {
+      const saved = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt, status: { $in: openCollectionStatuses }, 'collectionRefund.status': { $ne: 'refunded' } }, update, { new: true, runValidators: true, session });
+      if (saved) await recordReportingDeliveryChanges(session, enqueue, [saved._id], Delivery.collection);
+      return saved;
+    });
+    else {
+      const values = { customerId: customer.customerId, customerName: [customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.customerId, type: 'Collection', taskType: 'Bag Collection', company: 'Matter', collectionRequest: { customerSource: 'internal', refundRequestedAfterCollection: false, recordedBy: req.user._id, recordedAt: new Date() }, timeline: [update.$push.timeline] };
+      for (const [key, value] of Object.entries(update.$set)) {
+        if (key.startsWith('collectionDetails.')) (values.collectionDetails ||= {})[key.slice('collectionDetails.'.length)] = value;
+        else values[key] = value;
+      }
+      data = await saveReportingDelivery(new Delivery(values));
+    }
+    if (!data) throw refundError('The collection changed. Refresh before recording its result.', 409);
+    req.app.get('io')?.emit(record ? 'delivery:updated' : 'delivery:created', data);
+    res.json({ success: true, id: data._id, message: 'Historical collection result recorded with the supplied date and evidence.' });
+  } catch (error) { res.status(error.code === 11000 ? 409 : error.statusCode || 500).json({ success: false, message: error.code === 11000 ? 'A historical result already exists for this customer and date.' : error.statusCode ? error.message : 'Could not record the collection result. No result was confirmed; refresh before retrying.' }); }
+});
 router.get('/', async (req, res) => {
   try {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
     const filter = collectionListFilter(req.query);
     const [data, total] = await Promise.all([
-      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionRefund.status collectionRefund.version createdAt driver')
+      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version createdAt updatedAt driver')
         .populate('driver', 'profile.firstName profile.lastName').sort(req.query.view === 'history' ? { scheduledTime: -1, _id: -1 } : { scheduledTime: 1, _id: 1 }).skip((page - 1) * 25).limit(25).lean(),
       Delivery.countDocuments(filter)
     ]);
