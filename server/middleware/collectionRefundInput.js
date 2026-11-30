@@ -12,4 +12,19 @@ export function removeClientCollectionRefund(value) {
     removeClientCollectionRefund(value[key]);
   }
 }
-export function protectCollectionRefundInput(req, _res, next) { removeClientCollectionRefund(req.body); next(); }
+export function removeClientCollectionRequestEdits(value) {
+  if (!value || typeof value !== 'object') return;
+  for (const key of Object.keys(value)) {
+    if (key.split('.').includes('collectionRequest')) { delete value[key]; continue; }
+    if (key === '$rename' && value[key] && typeof value[key] === 'object') {
+      for (const [source, target] of Object.entries(value[key])) if (source.split('.').includes('collectionRequest') || String(target).split('.').includes('collectionRequest')) delete value[key][source];
+    }
+    removeClientCollectionRequestEdits(value[key]);
+  }
+}
+export function protectCollectionRefundInput(req, _res, next) {
+  removeClientCollectionRefund(req.body);
+  // Intent/history corrections use the dedicated admin endpoint, not generic delivery edits.
+  if (['PUT', 'PATCH'].includes(req.method)) removeClientCollectionRequestEdits(req.body);
+  next();
+}

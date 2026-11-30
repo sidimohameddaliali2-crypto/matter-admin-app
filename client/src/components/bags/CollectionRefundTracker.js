@@ -5,7 +5,7 @@ import { waitingDays, dubaiDateKey, exportCollectionRows } from '../../utils/col
 const labels = { pending: 'Pending', not_refunded: 'Pending', refunded: 'Done' };
 const emailLabels = { not_queued: 'Waiting for today’s daily summary', queued: 'Email queued', sending: 'Sending to Brevo', sent: 'Accepted by Brevo', uncertain: 'Send result uncertain — retrying safely', needs_review: 'Send needs staff review', failed: 'Email failed — check configuration', cancelled: 'Email cancelled' };
 const date = value => value ? new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai' }) : 'Not recorded';
-export default function CollectionRefundTracker({ search = '', dateFrom = '', dateTo = '', owners = [], resetKey = 0, onUpdated } = {}) {
+export default function CollectionRefundTracker({ search = '', dateFrom = '', dateTo = '', owners = [], resetKey = 0, refreshKey = 0, onUpdated } = {}) {
   const [rows, setRows] = useState([]), [filter, setFilter] = useState('pending'), [page, setPage] = useState(1), [pages, setPages] = useState(0), [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true), [canUpdate, setCanUpdate] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [method, setMethod] = useState('');
@@ -30,7 +30,7 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
     finally { if (current === request.current) setLoading(false); }
   }, [filter, page, search, dateFrom, dateTo, ownerFilter]);
   useEffect(() => { setPage(1); setSelected(null); }, [search, dateFrom, dateTo, ownerFilter]);
-  useEffect(() => { load(); return () => { request.current++; }; }, [load]);
+  useEffect(() => { load(); return () => { request.current++; }; }, [load, refreshKey]);
   useEffect(() => { if (selected) return undefined; const timer = setInterval(load, 30000); return () => clearInterval(timer); }, [load, selected]);
   function choose(row, action = 'refund') {
     setEmailConfirmed(false);

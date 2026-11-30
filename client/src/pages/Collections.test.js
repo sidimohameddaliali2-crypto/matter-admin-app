@@ -144,3 +144,18 @@ test('older matching requests show a review warning without changing any records
   expect(container.querySelector('a[href="/deliveries/other"]').textContent).toBe('Review the other request');
   expect(api.post).not.toHaveBeenCalled();
 });
+
+ test('admin corrects refund intent using a reason without deleting the collection', async () => {
+  await act(async () => document.querySelector('[aria-labelledby="collection-modal-title"] button[aria-label="Close add collection"]').click());
+  const row = { _id: 'collection-1', customerName: 'Angela', status: 'pending', scheduledTime: '2026-11-27T00:00:00+04:00', collectionRequest: { refundRequestedAfterCollection: true }, collectionRefund: { version: 2 } };
+  api.get.mockImplementation(path => Promise.resolve({ data: path === '/collections' ? { data: [row], total: 1, pages: 1, canEditRefundRequest: true } : { data: [], total: 0, pages: 0 } }));
+  await click(button('Refresh')); await click(button('Edit refund request'));
+  expect(button('Save refund request').disabled).toBe(true);
+  const dialog = document.querySelector('[aria-labelledby="collection-refund-edit-title"]');
+  await click(dialog.querySelector('[type="checkbox"]'));
+  await act(async () => dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).not.toHaveBeenCalled();
+  await change('#collection-refund-edit-reason', 'Owner correction: refund requested by mistake');
+  await act(async () => dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).toHaveBeenCalledWith('/collections/collection-1/refund-request', expect.objectContaining({ refundRequestedAfterCollection: false, version: 2, reason: 'Owner correction: refund requested by mistake' }));
+ });
