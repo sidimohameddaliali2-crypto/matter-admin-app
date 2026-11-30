@@ -16,3 +16,10 @@ export function collectionArchiveUpdate(record, actor, reason, now = new Date())
   const name = [actor.profile?.firstName, actor.profile?.lastName].filter(Boolean).join(' ') || actor.email;
   return { $set: { collectionArchive: { archivedAt: now, archivedBy: actor._id, archivedByName: name, reason: reason.trim(), previousStatus: record.status }, ...(openCollectionStatuses.includes(record.status) ? { status: 'cancelled' } : {}) }, $push: { timeline: { status: 'collection_archived', timestamp: now, notes: `Archived by ${name}: ${reason.trim()}` } } };
 }
+export function collectionArchiveRevisionFilter(filter, record) {
+  // The same old imports can also have text updatedAt values. Preserve the
+  // revision check without casting text to a BSON Date that cannot match it.
+  return { ...filter, _id: record._id, $expr: { $and: [filter.$expr,
+    { $eq: [{ $convert: { input: '$updatedAt', to: 'date', onError: null, onNull: null } }, new Date(record.updatedAt)] }
+  ] } };
+}
