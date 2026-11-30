@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectionArchiveFilter, collectionArchiveUpdate } from './collectionArchive.js';
 import { collectionListFilter } from './collectionOperations.js';
+import Delivery from '../models/Delivery.js';
 const actor = { _id: 'admin', role: 'admin', email: 'admin@example.com' };
 test('archive cutoff excludes 28 November and later using Dubai day boundaries', () => {
   const filter = collectionArchiveFilter('2026-11-28', new Date('2026-11-30T01:00:00Z'));
-  assert.equal(filter.scheduledTime.$lt.toISOString(), '2026-11-27T20:00:00.000Z');
+  assert.equal(filter.$expr.$and[1].$lt[1].toISOString(), '2026-11-27T20:00:00.000Z');
+  assert.equal(filter.$expr.$and[0].$ne[0].$convert.input, '$scheduledTime');
+  assert.equal(filter.$expr.$and[0].$ne[0].$convert.onError, null);
+  assert.doesNotThrow(() => Delivery.find(filter).cast());
   assert.equal(filter.type, 'Collection');
   assert.throws(() => collectionArchiveFilter('2026-02-30'), /cutoff/);
   assert.throws(() => collectionArchiveFilter('2026-12-01', new Date('2026-11-30T01:00:00Z')), /cutoff/);
