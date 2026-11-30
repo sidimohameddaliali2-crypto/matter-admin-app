@@ -4,7 +4,11 @@ import { refundError } from './collectionRefund.js';
 
 export function collectionArchiveFilter(before, now = new Date()) {
   if (!isDateKey(before) || before > toBusinessDateKey(now)) throw refundError('Choose today or an earlier cutoff date in Dubai.');
-  return { type: 'Collection', 'collectionArchive.archivedAt': null, scheduledTime: { $lt: businessDayStart(before) } };
+  // Older imports can store ISO text rather than BSON dates. Compare the actual
+  // instant in either case; malformed/missing dates must never enter a bulk archive.
+  const scheduled = { $convert: { input: '$scheduledTime', to: 'date', onError: null, onNull: null } };
+  return { type: 'Collection', 'collectionArchive.archivedAt': null,
+    $expr: { $and: [{ $ne: [scheduled, null] }, { $lt: [scheduled, businessDayStart(before)] }] } };
 }
 export function collectionArchiveUpdate(record, actor, reason, now = new Date()) {
   if (!['admin', 'super_admin'].includes(actor?.role)) throw refundError('Admin access is required.', 403);
