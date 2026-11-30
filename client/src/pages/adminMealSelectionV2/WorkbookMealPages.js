@@ -207,4 +207,4 @@ export function MealComposer({ meal, isNew, revision, onSave }) {
   </>;
 }
 
-export function CyclePlanner({ meals, libraryMeals, source, onImport, boards, revision, onSaveBoards, cycleSelector }) { return <WeeklyCycleBoard meals={meals} libraryMeals={libraryMeals} cycleSelector={cycleSelector} source={source} onImport={onImport} initialBoards={boards} revision={revision} onSaveBoards={onSaveBoards} importDialog={(onClose, handleImport) => <WorkbookImport onClose={onClose} onImport={handleImport}/>}/>; }
+export function CyclePlanner({ meals, libraryMeals, cycleId, source, onImport, boards, revision, onSaveBoards, cycleSelector }) { return <WeeklyCycleBoard meals={meals} libraryMeals={libraryMeals} cycleId={cycleId} cycleSelector={cycleSelector} source={source} onImport={onImport} initialBoards={boards} revision={revision} onSaveBoards={onSaveBoards} importDialog={(onClose, handleImport) => <WorkbookImport onClose={onClose} onImport={handleImport}/>}/>; }
