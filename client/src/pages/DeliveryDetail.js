@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { fetchDeliveryById } from '../store/slices/deliverySlice';
 import api from '../utils/api';
+import { deliveryPhotoUrls, deliveryWindow, timingDuration } from '../utils/deliveryWindow';
 import UserAvatar from '../components/users/UserAvatar';
 import LocationPinPicker from '../components/LocationPinPicker';
 import { parseGPSFromLink } from '../utils/gpsParsing';
@@ -231,60 +232,12 @@ const DeliveryDetail = () => {
     }
   };
 
-  const EARLY_WINDOW_MINUTES = 180;
-
-  const formatDuration = (minutes = 0) => {
-    const value = Math.abs(Math.round(minutes));
-    if (value < 60) {
-      return `${value}m`;
-    }
-
-    const hours = Math.floor(value / 60);
-    const mins = value % 60;
-    return `${hours}h:${mins.toString().padStart(2, '0')}m`;
-  };
-
-  const pluralizeMinutes = (value = 0) => {
-    return formatDuration(value);
-  };
-
-  const getTimingStatus = (delivery) => {
-    if (!delivery) return null;
-
-    const scheduled = delivery.scheduledTime ? new Date(delivery.scheduledTime) : null;
-    const delivered = delivery.deliveredTime ? new Date(delivery.deliveredTime) : null;
-
-    let deliveryType = delivery.deliveryType || delivery.status;
-    let earlyMinutes = delivery.earlyMinutes ?? 0;
-    let lateMinutes = delivery.lateMinutes ?? 0;
-
-    if (scheduled && delivered && !Number.isNaN(scheduled.getTime()) && !Number.isNaN(delivered.getTime())) {
-      const earlyCutoff = new Date(scheduled.getTime() - EARLY_WINDOW_MINUTES * 60 * 1000);
-      const computedEarlyMinutes = delivered < earlyCutoff
-        ? Math.max(0, Math.round((earlyCutoff - delivered) / (1000 * 60)))
-        : 0;
-      const diffMinutes = Math.round((delivered - scheduled) / (1000 * 60));
-      const computedLateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-
-      earlyMinutes = computedEarlyMinutes;
-      lateMinutes = computedLateMinutes;
-
-      if (computedLateMinutes > 0) {
-        deliveryType = 'late';
-      } else if (computedEarlyMinutes > 0) {
-        deliveryType = 'early';
-      } else {
-        deliveryType = 'on-time';
-      }
-    } else if (!deliveryType) {
-      deliveryType = 'pending';
-    }
-
+  const getTimingStatus = ({ status: deliveryType, difference, end }) => {
     if (deliveryType === 'early') {
       return {
         icon: ArrowDownCircle,
         label: 'Early Delivery',
-        description: `Arrived ${formatDuration(earlyMinutes)} before the window opened`,
+        description: `Marked delivered ${timingDuration(difference)} before the window opened`,
         containerClass: 'border border-yellow-200 bg-yellow-50 text-yellow-900',
         iconClass: 'text-yellow-600',
         descriptionClass: 'text-yellow-800'
@@ -295,20 +248,18 @@ const DeliveryDetail = () => {
       return {
         icon: ArrowUpCircle,
         label: 'Late Delivery',
-        description: `Arrived ${formatDuration(lateMinutes)} after the scheduled time`,
+        description: `Marked delivered ${timingDuration(difference)} after the scheduled time`,
         containerClass: 'border border-red-200 bg-red-50 text-red-900',
         iconClass: 'text-red-600',
         descriptionClass: 'text-red-800'
       };
     }
 
-    if (deliveryType === 'on-time' || deliveryType === 'delivered') {
+    if (deliveryType === 'on-time') {
       return {
         icon: Timer,
-        label: delivered ? 'On-Time Delivery' : 'On Schedule',
-        description: delivered
-          ? 'Delivery completed within the scheduled window'
-          : 'No timing variance recorded yet',
+        label: 'On-Time Delivery',
+        description: 'Delivery completed within the scheduled window',
         containerClass: 'border border-green-200 bg-green-50 text-green-900',
         iconClass: 'text-green-600',
         descriptionClass: 'text-green-800'
@@ -318,7 +269,7 @@ const DeliveryDetail = () => {
     return {
       icon: Clock,
       label: 'Timing Pending',
-      description: 'Waiting for delivery completion to calculate timing',
+      description: end === null ? 'Delivery deadline unavailable' : 'Waiting for delivery completion to calculate timing',
       containerClass: 'border border-gray-200 bg-gray-50 text-gray-800',
       iconClass: 'text-gray-500',
       descriptionClass: 'text-gray-600'
@@ -349,7 +300,9 @@ const DeliveryDetail = () => {
   }
 
   const statusInfo = getStatusInfo(currentDelivery?.status);
-  const timingStatus = getTimingStatus(currentDelivery);
+  const proofUrls = deliveryPhotoUrls(currentDelivery.proof);
+  const timing = deliveryWindow(currentDelivery);
+  const timingStatus = getTimingStatus(timing);
   const TimingIcon = timingStatus?.icon;
 
   const shipmentIdLabel = `${currentDelivery.type === 'Collection' ? 'Collection' : 'Shipment'} ID: ${(currentDelivery._id || '').slice(-8).toUpperCase()}`;
@@ -530,10 +483,10 @@ const DeliveryDetail = () => {
                 <p className="text-xs text-gray-400">Scheduled</p>
                 <p className="text-sm text-gray-700">{formatTime(currentDelivery.scheduledTime)}</p>
               </div>
-              {currentDelivery.deliveredTime && (
+              {timing.completed !== null && (
                 <div className="border-l-2 border-blue-600 bg-blue-50/50 rounded-r-md pl-3 py-1">
                   <p className="text-xs text-blue-600 font-medium">Actual</p>
-                  <p className="text-sm font-semibold text-blue-700">{formatTime(currentDelivery.deliveredTime)}</p>
+                  <p className="text-sm font-semibold text-blue-700">{formatTime(timing.completed)}</p>
                 </div>
               )}
             </div>
@@ -643,8 +596,8 @@ const DeliveryDetail = () => {
               <span className="material-symbols-outlined text-[20px]">photo_camera</span>
               <h2 className="text-[11px] font-semibold uppercase tracking-wider">Proof of Delivery</h2>
             </div>
-            {(currentDelivery?.proof?.images?.length > 0) && (
-              <span className="text-xs bg-gray-50 px-2 py-1 rounded-md text-gray-500">{currentDelivery.proof.images.length} Files</span>
+            {proofUrls.length > 0 && (
+              <span className="text-xs bg-gray-50 px-2 py-1 rounded-md text-gray-500">{proofUrls.length} Files</span>
             )}
           </div>
           {currentDelivery?.proof?.location?.lat != null && (
@@ -661,9 +614,9 @@ const DeliveryDetail = () => {
               </a>
             </div>
           )}
-          {currentDelivery?.proof?.images?.length > 0 || currentDelivery?.proof?.photoUrl ? (
+          {proofUrls.length > 0 ? (
             <div className="grid grid-cols-2 gap-3">
-              {(currentDelivery?.proof?.images || (currentDelivery?.proof?.photoUrl ? [currentDelivery.proof.photoUrl] : [])).map((imageEntry, index) => {
+              {proofUrls.map((imageEntry, index) => {
                 const resolvedUrl = resolveImageUrl(imageEntry);
                 if (!resolvedUrl) {
                   return (
@@ -761,10 +714,10 @@ const DeliveryDetail = () => {
                       <p className="text-xs text-gray-500 mb-1">Scheduled</p>
                       <p className="text-sm font-mono text-gray-900">{formatTime(currentDelivery.scheduledTime)}</p>
                     </div>
-                    {currentDelivery.deliveredTime && (
+                    {timing.completed !== null && (
                       <div>
                         <p className="text-xs text-gray-500 mb-1">Actual</p>
-                        <p className="text-sm font-mono text-gray-900 font-bold">{formatTime(currentDelivery.deliveredTime)}</p>
+                        <p className="text-sm font-mono text-gray-900 font-bold">{formatTime(timing.completed)}</p>
                       </div>
                     )}
                   </div>
@@ -1018,9 +971,9 @@ const DeliveryDetail = () => {
               </div>
             )}
 
-            {currentDelivery?.proof?.images?.length > 0 || currentDelivery?.proof?.photoUrl ? (
+            {proofUrls.length > 0 ? (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {(currentDelivery?.proof?.images || (currentDelivery?.proof?.photoUrl ? [currentDelivery.proof.photoUrl] : [])).map((imageEntry, index) => {
+                {proofUrls.map((imageEntry, index) => {
                   const resolvedUrl = resolveImageUrl(imageEntry);
                   if (!resolvedUrl) {
                     return (
