@@ -139,7 +139,7 @@
     "server/routes/customerServiceGallabox.js": "be4c4acdb13d8c5e1a6396e4bfce473871d16bb9d6723aca96b0a10910a5e709",
     "server/routes/customerServiceMedia.js": "859ce650109cba321179faac0a7dd8c2f54bc1a0a5001a78ea908abb9400abd7",
     "server/routes/customerServiceWebhook.js": "c9741bdaeb62a0f0b0c7e0434594f438fdb4a03f1b260aa0849d1feca52b60e9",
-    "server/routes/deliveries.js": "1c58a4e82ad20b51ba989272b37eac86d85246be4d719223b3d1f6e8229b19e0",
+    "server/routes/deliveries.js": "045a8d8f38176f2b6a2f9e5eb33f07431e269ac6544874e44136e15845ce0c33",
     "server/routes/deliveryChanges.js": "8061adb59ae2fda79b1427085fee133df1206efc64d8e2b53a14093cf3a8e0b1",
     "server/routes/deliveryIssues.js": "0de921f1e6e027c8ed5d2cb75910267d025bce3c0605ecdd09c5e67fa8fd166b",
     "server/routes/deliveryOrder.js": "8ac06833fbcaa1cbc086af60731ed7f78f9b9af0fd88811ec9209738cb8bfb2f",
