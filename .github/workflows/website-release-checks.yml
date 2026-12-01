@@ -23,11 +23,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: sudo apt-get update && sudo apt-get install -y nginx
+      - run: sudo apt-get update && sudo apt-get install -y nginx redis-server iproute2
       - run: npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
       - run: node --test .github/scripts/website-release.test.mjs .github/scripts/website-nginx.test.mjs .github/scripts/api-handoff.test.mjs .github/scripts/api-gateway.test.mjs .github/scripts/api-nginx.test.mjs server/services/apiRuntime.test.js server/services/apiRuntimeEnv.test.js
         env:
           NGINX_BIN: /usr/sbin/nginx
+      - name: Verify compatibility with the retained legacy API without restarting it
+        run: |
+          # The disposable fixture uses the qualified production executable paths.
+          if [ ! -x /usr/bin/node ]; then sudo ln -s "$(command -v node)" /usr/bin/node; fi
+          if [ ! -x /usr/bin/npm ]; then sudo ln -s "$(command -v npm)" /usr/bin/npm; fi
+          node --test .github/scripts/api-legacy-owner.test.mjs
+        env:
+          LEGACY_REDIS_TEST: '1'
       - name: Install isolated PM2 launcher test dependency
         run: npm install --prefix "$RUNNER_TEMP/gateway-pm2" --ignore-scripts --no-audit --no-fund pm2@7.1.2
       - name: Verify the real PM2 gateway launcher and initial-install repair

@@ -18,6 +18,15 @@ The worker can retain quality observations separately. Vehicle GPS by itself ide
 
 ## Components and source ownership
 
+The [legacy API qualification](../deployment/API_HANDOFF.md#qualify-the-retained-older-api-without-restarting-it)
+can verify the pinned older job owner using Linux process/source/configuration
+identity and a transient Redis protocol probe. It never starts the collector,
+changes a report serving pointer or restarts GPS/import work. Report-enabled
+capacity is derived from the effective retained configuration; the new web
+reader still needs its own readiness pass. Local fixtures verify unchanged job
+ticks and refusal after source/configuration/PID changes. Live report, review,
+original GPS/photo evidence and separate worker acceptance remain pending.
+
 Initial gateway launcher repair is configuration-only: verify the frozen runtime
 digest and original port-5000 target, retain the private launcher backup, and
 recreate only the unused gateway registration. The retained GPS/import job owner

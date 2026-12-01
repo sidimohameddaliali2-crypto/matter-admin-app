@@ -1,10 +1,9 @@
 # API handoff without stopping the serving API
 
-This is a prepared, manual-only deployment path. It has not been activated on
-production. The owner requested that pause-only PR #230 remain open. Its proposed
-trigger removal has therefore not established a live pause. Do not merge, enable
-automation or run any of the activation commands below without a separate live
-qualification and the owner's authorization.
+This is a manual-only deployment path; the deployment workflow has no push
+trigger. Keep automatic deployment paused. A prepared or merged change is not
+proof of live activation. Use a separately reviewed manual release after live
+qualification; do not restart the retained job owner to qualify a web handoff.
 
 ## Runtime ownership
 
@@ -32,12 +31,12 @@ and readers. No destructive migration or worker-code replacement is performed.
 
 1. Keep the current app serving and automation paused. Confirm its actual Actions
    state; this repository's local manual-only workflow is not proof of live state.
-2. Qualify a job-owner baseline containing the readiness fields in this change.
-   Require exactly one online `matter-delivery-api` on port 5000, connected MongoDB,
-   enabled background jobs, healthy Redis fan-out and ready configured Customer
-   Service and Driver Reports connections. An older health response is rejected.
-   Installing that initial baseline is a separately approved migration; this code
-   does not claim uninterrupted migration from an unqualified legacy process.
+2. Qualify exactly one online `matter-delivery-api` on port 5000. A modern owner
+   must report connected MongoDB, enabled jobs, ready Redis and configured feature
+   connections. The reviewed older `4136bad994e541bfa0ced6f6a2895ffdf07b7eef`
+   baseline can instead use the bounded compatibility qualification below. Other
+   old versions and explicit modern readiness failures remain rejected. This
+   does not install a baseline or restart any GPS/import process.
 3. Verify staff Socket.IO authentication and events across the job owner and a web
    candidate using the same actual Redis adapter. Without this the handoff stops;
    an in-memory-only adapter cannot carry job broadcasts to the new web process.
@@ -79,6 +78,50 @@ and readers. No destructive migration or worker-code replacement is performed.
 
 If the job-owner baseline, gateway, feature readiness or capacity checks fail,
 the candidate workflow stops rather than falling back to delete/start deployment.
+
+### Qualify the retained older API without restarting it
+
+From a reviewed operations checkout or separately staged scripts, run:
+
+```bash
+node .github/scripts/api-legacy-owner.mjs /home/matter/matter-delivery-tracker
+```
+
+This is a read-only process/source/configuration check and a transient Redis
+subscription/protocol probe. It writes no application data, imports no application
+entry point and never starts/stops PM2 or business jobs. It reads private inputs
+only in memory and emits a small redacted verdict. No reusable approval flag or
+cached receipt bypasses the checks: the deployer performs fresh verification
+before preparing a candidate and again immediately before traffic moves.
+
+The compatibility path is restricted to the exact baseline above, a clean tracked
+server tree predating the process, the existing `npm start --prefix server` fork,
+and the actual port-5000 Node listener descended from that PM2 PID. Both Node and
+npm must resolve to the installed `/usr/bin` executables. The server cwd must be
+the shared server directory. Linux process start ticks protect against PID reuse.
+Private environment files must predate the process; effective configuration is
+hashed and compared without printing credentials. Configuration, source or process
+changes require investigation, not an override or an automatic restart.
+
+The selected Redis must be local. The probe maps the original Node PID's actual
+TCP connection to Redis's subscriber list, requires the expected root-namespace
+adapter subscriber count and waits for all adapters to answer a normal
+`fetchSockets` request to a unique empty room. This reads no staff handshakes,
+emits no delivery events and disconnects its observer on success or failure.
+`PONG` or a bare subscriber alone is insufficient. Unexpected peers, restricted
+Redis inspection permissions, missing adapter replies and identity changes fail
+closed. Report capacity uses the retained process's effective configuration.
+
+An original older health response is accepted during rollback only after fresh
+qualification of the same owner and confirmation that the gateway targets 5000.
+It is not treated as modern feature readiness. New web candidates still require
+their private readiness socket, connected database/event bus and ready configured
+Customer Service/Driver Reports connections. Authenticated live feature and GPS
+acceptance remains separate from this local engineering qualification.
+
+On an older live checkout that does not yet ignore `.api/`, add `/.api/` to its
+local `.git/info/exclude` before preparing private release configuration. Never
+stage `.api` process files, which inherit secret environment values.
 
 ### Repair an initial #232 PM2 launcher
 

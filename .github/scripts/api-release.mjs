@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { handoffApi } from './api-handoff.mjs';
 import { gatewayProtocol } from './api-gateway.mjs';
+import { qualifyJobOwner, publicApiMatches } from './api-legacy-owner.mjs';
 import { publishWebsite, publishLiveWebsite, rollbackWebsite, rollbackLiveWebsite, checkPublicWebsite } from './website-release.mjs';
 
 const run = promisify(execFile);
@@ -118,9 +119,14 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
     if (owners.length !== 1 || owners[0].pm2_env.status !== 'online') throw Error('Exactly one existing online job owner is required');
     const owner = owners[0];
     const ownerHealth = await health(5000);
-    if (ownerHealth.database !== 'connected' || ownerHealth.deployment?.role !== 'legacy-jobs'
-      || ownerHealth.deployment?.backgroundJobs !== true || ownerHealth.deployment?.socketBusReady !== true
-      || ownerHealth.deployment?.ready !== true || typeof ownerHealth.deployment?.reportEnabled !== 'boolean') stop('JOB_OWNER_NOT_QUALIFIED');
+    const peerCount = items => 1 + items.filter(item => /^matter-api-[a-f0-9]{40}-\d+-\d+$/.test(item.name) && item.pm2_env.status === 'online').length;
+    const qualification = await qualifyJobOwner({ appRoot, owner, body: ownerHealth, expectedPeers: peerCount(processes) });
+    const verifyOwner = async () => {
+      const live = JSON.parse((await pm2(['jlist'])).stdout);
+      const ownersNow = live.filter(item => item.name === owner.name);
+      if (ownersNow.length !== 1 || ownersNow[0].pid !== owner.pid || ownersNow[0].pm2_env.status !== 'online') stop('JOB_OWNER_NOT_QUALIFIED');
+      await qualifyJobOwner({ appRoot, owner: ownersNow[0], body: await health(5000), expectedPeers: peerCount(live), previous: qualification });
+    };
     const previous = current?.candidate || { role: 'jobs', name: 'matter-delivery-api', port: 5000 };
     if ((await gateway('status')).port !== previous.port) throw Error('Gateway and API state disagree');
     const memory = await fs.readFile('/proc/meminfo', 'utf8');
@@ -128,7 +134,7 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
     const disk = await fs.statfs(root);
     // The retained report reader can allocate a 1 GiB child heap. Do not cold
     // start its replacement on the earlier 256 MiB assumption.
-    const requiredMemory = ownerHealth.deployment.reportEnabled ? 2 * 1024 ** 3 : 512 * 1024 ** 2;
+    const requiredMemory = qualification.reportEnabled ? 2 * 1024 ** 3 : 512 * 1024 ** 2;
     if (available < requiredMemory || disk.bavail * disk.bsize < 1024 ** 3) stop('API_CAPACITY_INSUFFICIENT');
     const releaseRoot = path.join(root, 'releases', releaseId);
     const stat = await fs.lstat(releaseRoot);
@@ -166,13 +172,15 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
         MATTER_API_PORT: String(port), MATTER_SHARED_SERVER_ROOT: sharedRoot, MATTER_API_WEB_ONLY: '1', MATTER_API_CONTROL_SOCKET: candidate.socketPath } }] };
     const processFile = path.join(releaseRoot, 'process.private.json'); await writeJson(processFile, config);
     let committed;
-    const publicReady = async selected => eventually(async () => {
-      const response = await fetch(origin + '/api/health?release=' + (selected.releaseId || 'jobs'), { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000) });
-      if (!response.ok) return false;
-      const body = await response.json();
-      return body.database === 'connected' && body.deployment?.ready === true
-        && (selected.role === 'jobs' ? body.deployment.role === 'legacy-jobs' : body.deployment.releaseId === selected.releaseId);
-    });
+    const publicReady = async selected => {
+      if (selected.role === 'jobs') await verifyOwner();
+      return eventually(async () => {
+        const response = await fetch(origin + '/api/health?release=' + (selected.releaseId || 'jobs'), { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(5000) });
+        if (!response.ok) return false;
+        const body = await response.json();
+        return publicApiMatches(body, selected, qualification, (await gateway('status')).port);
+      });
+    };
     const ops = {
       recordPending: record => writeJson(pendingFile, { version: 1, ...record, websiteMode, startedAt: new Date().toISOString() }),
       start: async () => { await pm2(['start', processFile]); await pm2(['save']); },
@@ -180,7 +188,7 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
         const body = await controlRequest(selected.socketPath);
         return body.releaseId === selected.releaseId && body.ready && body.backgroundJobs === false && body.socketBusReady && !body.draining;
       }),
-      switchTraffic: (to, from) => gateway('switch', to, from),
+      switchTraffic: async (to, from) => { await verifyOwner(); return gateway('switch', to, from); },
       restoreTraffic: async (prior, next) => {
         const actual = (await gateway('status')).port;
         if (actual === prior.port) return { drainToken: next.port };
