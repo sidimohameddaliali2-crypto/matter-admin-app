@@ -1,0 +1,27 @@
+name: Matter import worker checks
+on:
+  pull_request:
+    paths:
+      - 'server/services/matterImportJobService*.js'
+      - 'server/jobs/processMatterImports.js'
+      - 'server/models/MatterImportJob*.js'
+      - 'server/models/TrackerSyncLease.js'
+      - 'server/package*.json'
+      - '.github/workflows/matter-import-worker-checks.yml'
+permissions:
+  contents: read
+jobs:
+  import-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        working-directory: server
+      - run: node --test services/matterImportJobService.test.js models/MatterImportJob.indexes.test.js
+        working-directory: server
