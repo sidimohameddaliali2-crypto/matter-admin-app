@@ -177,7 +177,7 @@
     "server/routes/webhooks.js": "191a71d5d7831f089fa05421449614342048f1c9e5728ce2869b002a9003a3a1",
     "server/routes/xero.js": "72264b338337eab6945a892300c7424e77f4b4539a0264794471b48fd0d7e5cc",
     "server/routes/yellowblock.js": "7369950e2f9b35759a4bd71678566c3e6b9bb9c2c2109020f2bf8967d03259e4",
-    "server/server.js": "c0c7b1b4422b0e68d72261040060eddac41f330bd4fabd28ff6ec8bc7fe5e6d1",
+    "server/server.js": "8d59db3627eafa23529799474a61f209c8d02b66e892b06e360861099df36d12",
     "server/services/customerServiceAdminMount.js": "ecb83e0ab51bd9ea272ba45bfb7c00409130c845b8003b0ae5bba540cba00b51",
     "server/services/driverAuditIntegration.js": "2e26d452e79043c93f1bae0cc81d077b27d69a6cbe30266f441f8c8a832eff2e",
     "server/vendor/driver-audits/integration/cloud/cloud-http.mjs": "b4daaedf7f9b2a8df9ea5fa9660b98f8291e880723843730e8d1f22b0f69017a"
@@ -12613,7 +12613,7 @@
     {
       "id": "089abcb7620e7ade",
       "method": "GET",
-      "source": "server/server.js:298",
+      "source": "server/server.js:313",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12621,6 +12621,7 @@
       ],
       "responseKeys": [
         "database",
+        "deployment",
         "message",
         "success",
         "timestamp"
@@ -12629,6 +12630,7 @@
       "referencedCalls": [],
       "path": "/api/health",
       "middlewareDeclarations": [
+        "apiRuntime.track",
         "createRequestTrace({ resolveRoute: resolveTraceRoute })",
         "driverAuditIntegration",
         "cors(corsOptions)",
@@ -12641,7 +12643,7 @@
     {
       "id": "c29a469271fd28ce",
       "method": "HEAD",
-      "source": "server/server.js:307",
+      "source": "server/server.js:325",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12652,6 +12654,7 @@
       "referencedCalls": [],
       "path": "/api/health",
       "middlewareDeclarations": [
+        "apiRuntime.track",
         "createRequestTrace({ resolveRoute: resolveTraceRoute })",
         "driverAuditIntegration",
         "cors(corsOptions)",
@@ -12664,7 +12667,7 @@
     {
       "id": "6d60c150d6a24c0b",
       "method": "GET",
-      "source": "server/server.js:312",
+      "source": "server/server.js:330",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12677,6 +12680,7 @@
       "referencedCalls": [],
       "path": "/api/test",
       "middlewareDeclarations": [
+        "apiRuntime.track",
         "createRequestTrace({ resolveRoute: resolveTraceRoute })",
         "driverAuditIntegration",
         "cors(corsOptions)",
@@ -12689,7 +12693,7 @@
     {
       "id": "eafb4524ecc7b522",
       "method": "GET",
-      "source": "server/server.js:321",
+      "source": "server/server.js:339",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12702,6 +12706,7 @@
       "referencedCalls": [],
       "path": "/api/users/drivers/test",
       "middlewareDeclarations": [
+        "apiRuntime.track",
         "createRequestTrace({ resolveRoute: resolveTraceRoute })",
         "driverAuditIntegration",
         "cors(corsOptions)",
@@ -12716,7 +12721,7 @@
     {
       "id": "710f3d0488501add",
       "method": "GET",
-      "source": "server/server.js:341",
+      "source": "server/server.js:359",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12727,6 +12732,7 @@
       "referencedCalls": [],
       "path": "/*",
       "middlewareDeclarations": [
+        "apiRuntime.track",
         "createRequestTrace({ resolveRoute: resolveTraceRoute })",
         "driverAuditIntegration",
         "cors(corsOptions)",
@@ -13630,12 +13636,12 @@
     {
       "event": "connection",
       "direction": "on",
-      "source": "server/server.js:330"
+      "source": "server/server.js:348"
     },
     {
       "event": "disconnect",
       "direction": "on",
-      "source": "server/server.js:335"
+      "source": "server/server.js:353"
     },
     {
       "event": "driver:join",

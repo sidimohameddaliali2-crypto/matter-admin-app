@@ -26,24 +26,45 @@ export function trackerTime(value) {
     .toISOString().replace('T', ' ').slice(0, 19);
 }
 
-export default function TrackerVisitCard({ delivery }) {
+export function useDeliveryEvidence(delivery) {
+  const id = delivery?._id;
   const [latest, setLatest] = useState(null);
   useEffect(() => {
     let cancelled = false;
-    setLatest(null);
-    if (!delivery?._id) return undefined;
+    if (!id) return undefined;
+    let timer;
     const refresh = async () => {
       try {
-        const res = await api.get(`/deliveries/${delivery._id}`);
-        if (!cancelled) setLatest(res.data?.data?.delivery || null);
-      } catch { /* Keep the last known result if offline. */ }
+        const res = await api.get(`/deliveries/${id}`);
+        const record = res.data?.data?.delivery;
+        if (record?._id !== id) throw new Error('Delivery unavailable');
+        if (!cancelled) setLatest({ id, record, state: 'ready' });
+      } catch {
+        if (!cancelled) setLatest(previous => ({
+          id, record: previous?.id === id ? previous.record : null, state: 'error',
+        }));
+      } finally {
+        if (!cancelled) timer = setTimeout(refresh, 60000);
+      }
     };
     refresh();
-    const timer = setInterval(refresh, 60000);
-    return () => { cancelled = true; clearInterval(timer); };
-  }, [delivery?._id]);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [id]);
+  const source = latest?.id === id ? latest : null;
+  // Both endpoints return complete records. A missing optional field in a
+  // newer snapshot can mean that a photo or tracker verdict was withdrawn.
+  const detail = source?.record;
+  const rowIsNewer = Date.parse(delivery?.updatedAt) > Date.parse(detail?.updatedAt);
+  return { current: detail && !rowIsNewer ? detail : delivery,
+    state: source?.state || (id ? 'loading' : 'idle') };
+}
 
-  const current = latest || delivery;
+export default function TrackerVisitCard({ delivery }) {
+  const { current, state } = useDeliveryEvidence(delivery);
+  return <TrackerEvidence current={current} state={state} />;
+}
+
+export function TrackerEvidence({ current, state }) {
   if (!current || (current.type && current.type !== 'Delivery')) return null;
   const visit = current.trackerVisit || {};
   const proof = current.proof || {};
@@ -60,19 +81,21 @@ export default function TrackerVisitCard({ delivery }) {
       : 'border-gray-200 bg-gray-50 text-gray-700';
   return (
     <section aria-label="Tracker visit verification" className={`rounded-lg border p-3 text-xs ${style}`}>
-      <p className="font-semibold">Customer radius: {visit.radiusMetres || CUSTOMER_RADIUS_METRES} m</p>
-      <p className="mt-1 font-medium">{label}</p>
+      <p className="tracker-verdict font-medium">{label}</p>
+      <p className="mt-1">Customer radius: {visit.radiusMetres ?? CUSTOMER_RADIUS_METRES} m</p>
+      {state === 'loading' && <p role="status">Checking latest evidence…</p>}
+      {state === 'error' && <p role="status">Refresh unavailable. Showing last known evidence.</p>}
       {visit.errorCode && <p className="mt-1 opacity-80">Tracker check will retry automatically ({visit.errorCode}).</p>}
       <dl className="mt-2 space-y-1">
         <div><dt className="inline font-medium">Tracker arrival: </dt><dd className="inline">{trackerTime(visit.arrivedAt)}</dd></div>
         <div><dt className="inline font-medium">Camera capture time: </dt><dd className="inline">{hasPhoto && !hasCaptureTime ? 'Not sent by driver app' : trackerTime(proof.photoCapturedAt)}</dd></div>
-        {hasPhoto && proof.receivedAt && <div><dt className="inline font-medium">Photo received by server: </dt><dd className="inline">{trackerTime(proof.receivedAt)}</dd></div>}
+        <div><dt className="inline font-medium">Photo received by server: </dt><dd className="inline">{trackerTime(proof.receivedAt)}</dd></div>
         <div><dt className="inline font-medium">Tracker departure: </dt><dd className="inline">{trackerTime(visit.departedAt)}</dd></div>
       </dl>
-      <p className="mt-2 opacity-80">Dubai time · Camera time reported by driver device. Tracker times are approximate.</p>
       {hasPhoto && !hasCaptureTime && <p className="mt-1 opacity-80">The photo is saved. Server receipt time cannot establish when the camera took it.</p>}
       {visit.evidenceSource === 'truckoom_gps_samples' && <p className="mt-1 font-medium">Visit times estimated from recorded vehicle GPS. {visit.errorCode ? 'Truckoom alert verification could not be completed.' : 'Truckoom returned no matching alert for this customer and vehicle.'}</p>}
       {visit.checkedAt && <p className="mt-1 opacity-70">Checked: {trackerTime(visit.checkedAt)}</p>}
+      <p className="mt-2 opacity-80">Dubai time · Camera time reported by driver device. Tracker times are approximate.</p>
     </section>
   );
 }
