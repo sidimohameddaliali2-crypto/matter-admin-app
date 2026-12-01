@@ -2513,7 +2513,7 @@ router.patch('/:id/bag-assignment', async (req, res) => {
       if (proof) {
         const previousPhoto = primaryProofPhoto(delivery.proof);
         const previousReceipt = delivery.fleetProofReceipt?.toObject();
-        delivery.proof = { ...delivery.proof, ...proof };
+        delivery.proof = { ...delivery.proof?.toObject(), ...proof };
         recordProofReceipt(delivery, proof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
           handsetLocation: normalizeLocationPayload(proof.location) });
       }

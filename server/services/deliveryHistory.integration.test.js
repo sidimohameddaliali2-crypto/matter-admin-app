@@ -329,11 +329,13 @@ test('delivery history through authorized routes on a disposable replica databas
 
       const completed = await submit(`driver-${path}`);
       const replayed = await submit(`driver-${path}`);
-      assert.equal(completed.status, 200);
-      assert.equal(replayed.status, 200);
+      assert.equal(completed.status, 200, `${path}: ${JSON.stringify(completed.json)}`);
+      assert.equal(replayed.status, 200, `${path}: ${JSON.stringify(replayed.json)}`);
       if (path === 'bag-assignment') {
         assert.equal(completed.json._id, row.id);
         assert.equal(completed.json.status, 'delivered');
+        assert.equal(completed.json.proof.photoUrl, 'https://example.invalid/new.jpg');
+        assert.deepEqual(completed.json.proof.bagIds, [bagId]);
         assert.equal(replayed.json.deliveredTime, completed.json.deliveredTime);
       }
       assert.equal((await Bag.collection.findOne({ bagId })).history.length, 1);
