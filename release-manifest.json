@@ -1,10 +1,11 @@
 {
   "baseline": "21b702d93bd0a03178cacf34eedc43f241644739-46687903933-3",
-  "reader": "4de52d328a5c87fbba07de42e0e74d02c477ac7c-20261201222127-1",
+  "reader": "4de52d328a5c87fbba07de42e0e74d02c477ac7c-20261201222127-2",
   "website": "6a706ae6b9ceae27b566d5e0376b7b20a88ea6a9-20261201222127-1",
   "sha256": {
-    "reader-website-build.tar.gz": "d24da1a09b232e93fc72d21ea2436b2e00f364ef4351b44206a6313b145c4a4f",
+    "reader-website-build.tar.gz": "e36e72c53675f82f79fca499abd4de3789289daeab72f0e57c8f727fa1186ee8",
     "popup-website-build.tar.gz": "701b9d19643ba594a955b0eec84c2a26d50f0fe90aa782e058027bf141eb63d5",
-    "reader-api.tar.gz": "3f3e001256f38dd1596c3266d8017059057b13b89a32f1cdef6eca760078868e"
-  }
+    "reader-api.tar.gz": "d3228bcd926bb06dd3a1f23f760ea4be918e543e1187add257a93f31d3b9c942"
+  },
+  "archiveCorrection": "Include exact server-imported kitchenFallbackSnacks, exclusionMatching and componentSelectionRules modules and their package scopes."
 }
