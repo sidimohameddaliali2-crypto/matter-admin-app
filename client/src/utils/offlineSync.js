@@ -115,7 +115,8 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
       proof: updateData.proof,
       // Provide a primary bag for association on the delivery record
       bagIds,
-      bagId: queueItem.proof?.type === 'bag_collection' ? undefined : bagIds[0]
+      bagId: queueItem.proof?.type === 'bag_collection' ? undefined : bagIds[0],
+      operationId: `web-offline:${queueItem.id}:${queueItem.timestamp || ''}`
     });
     requireDeliveryConfirmation(deliveryResponse.data, queueItem.deliveryId, updateData.status);
 

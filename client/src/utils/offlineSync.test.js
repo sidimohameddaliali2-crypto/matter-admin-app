@@ -11,7 +11,7 @@ test('offline collection keeps its typed proof and sends no reassignment or ware
   storage.getPendingSyncQueue.mockResolvedValue([{id:1,deliveryId:'d1',status:'completed',bagIds:['BAG-0001'],proof:{type:'bag_collection',scannedBags:['BAG-0001']}}]);
   api.patch.mockResolvedValue({data:{success:true,delivery:{_id:'d1',status:'completed'}}});await syncOfflineData();
   expect(api.patch).toHaveBeenCalledTimes(1);
-  expect(api.patch).toHaveBeenCalledWith('/deliveries/d1/status',expect.objectContaining({bagIds:['BAG-0001'],bagId:undefined,proof:expect.objectContaining({type:'bag_collection'})}));
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/d1/status',expect.objectContaining({bagIds:['BAG-0001'],bagId:undefined,operationId:'web-offline:1:',proof:expect.objectContaining({type:'bag_collection'})}));
   expect(storage.markQueueItemSynced).toHaveBeenCalledWith(1);
 });
 test('failed bag movements are left failed and not marked synced',async()=>{

@@ -4,7 +4,7 @@ import {moveBag} from './bagMovementStore.js';
 import {normalizeBagId} from './bagInventoryAudit.js';
 import {findRegisteredBag} from './bagRecordLookup.js';
 
-export async function recordDeliveryBagMovements(delivery,payload,user) {
+export async function recordDeliveryBagMovements(delivery,payload,user,transaction) {
   if(!['delivered','completed','collected'].includes(payload.status))return;
   const proof=payload.proof?.toObject?.()||payload.proof||{};
   const collection=delivery.type==='Collection'||delivery.taskType==='Bag Collection'||proof.type==='bag_collection';
@@ -14,7 +14,7 @@ export async function recordDeliveryBagMovements(delivery,payload,user) {
   const scanned=proof.qrSkipped===true?[]:codes([proof.bagId||[],proof.bagIds||[],payload.bagIds||[]]);
   const registered=new Map();const scanCodes=new Map();
   for(const code of [...new Set([...outgoingCodes,...incomingCodes])]){
-    const bag=await findRegisteredBag(Bag.collection,code);
+    const bag=await findRegisteredBag(Bag.collection,code,transaction?.session);
     const newDeliveryScan=!collection&&user.role==='driver'&&outgoingCodes.includes(code)&&scanned.includes(code);
     if(!bag&&!newDeliveryScan)throw Object.assign(new Error(`Bag ${code} is not registered. Check the full printed label, including leading zeros.`),{statusCode:404,bagId:code});
     const stockId=bag?normalizeBagId(bag.bagId):code;
@@ -28,7 +28,7 @@ export async function recordDeliveryBagMovements(delivery,payload,user) {
   for(const [action,list] of [['deliver',outgoing],['collect',incoming]])for(const bagId of list){
     await moveBag(bagId,{action,eventId:`delivery:${delivery._id}:${action}:${bagId}`,physicalScan:scannedStock.has(bagId),
       ...(!collection && scannedStock.has(bagId) ? acquisitionForProof(proof,scanCodes.get(bagId),delivery._id) : {}),
-      scanCode:scanCodes.get(bagId),occurredAt:proof.timestamp||payload.capturedAt,note:`${action} at delivery ${delivery._id}`,deliveryId:String(delivery._id),customerId:delivery.customerId},user);
+      scanCode:scanCodes.get(bagId),occurredAt:proof.timestamp||payload.capturedAt,note:`${action} at delivery ${delivery._id}`,deliveryId:String(delivery._id),customerId:delivery.customerId},user,transaction);
   }
   if(outgoing.length)delivery.bagAssignment={bagId:outgoing[0],assignedAt:new Date(),assignedBy:user._id,status:'delivered'};
   // All IDs are preserved in typed proof fields; the primary bag is compatibility only.

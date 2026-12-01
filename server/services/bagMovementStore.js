@@ -30,24 +30,28 @@ function bindDelivery(command,user,delivery) {
   return {...command,deliveryId:delivery._id,customerId:delivery.customerId,customerName:delivery.customerName};
 }
 
-export async function moveBag(bagId,command,user) {
+export async function moveBag(bagId,command,user,{session,enqueue}={}) {
   for(const value of [command.driverId,command.deliveryId])if(value&&!mongoose.isValidObjectId(value))throw Object.assign(new Error('Invalid driver or delivery reference.'),{statusCode:400});
   if(command.driverId){const target=await User.findById(command.driverId).select('role isActive');if(!target||target.role!=='driver'||!target.isActive)throw Object.assign(new Error('Select an active driver.'),{statusCode:400});command={...command,driverId:new mongoose.Types.ObjectId(String(command.driverId))};}
   const name=[user.profile?.firstName,user.profile?.lastName].filter(Boolean).join(' ')||user.name||user.role;
   const actor={_id:user._id,role:user.role,name};
-  if (command.action==='deliver' && command.deliveryId && reportingCaptureEnabled()) {
-    return withReportingEvents(async (session,enqueue) => {
-      const delivery = await Delivery.findById(command.deliveryId).session(session).select('driver customerId customerName');
+  if (command.deliveryId && (
+    session && ['deliver','collect'].includes(command.action) ||
+    command.action==='deliver' && reportingCaptureEnabled()
+  )) {
+    const move = async (movementSession,publish) => {
+      const delivery = await Delivery.findById(command.deliveryId).session(movementSession).select('driver customerId customerName');
       const movement = bindDelivery(command,user,delivery);
-      const result = await executeBagMovement(repository(session),bagId,movement,actor);
-      if (!result.duplicate) {
+      const result = await executeBagMovement(repository(movementSession),bagId,movement,actor);
+      if (publish && command.action==='deliver' && !result.duplicate) {
         const affected = affectedBagDeliveries(result.bag,movement.eventId);
         // Old bag custody can refer to an order subsequently deleted.
-        const existing = await Delivery.find({_id:{$in:affected}}).session(session).select('_id').lean();
-        await recordReportingDeliveryChanges(session,enqueue,existing.map(row=>row._id),Delivery.collection);
+        const existing = await Delivery.find({_id:{$in:affected}}).session(movementSession).select('_id').lean();
+        await recordReportingDeliveryChanges(movementSession,publish,existing.map(row=>row._id),Delivery.collection);
       }
       return result;
-    });
+    };
+    return session ? move(session,enqueue) : withReportingEvents(move);
   }
   if(['deliver','collect'].includes(command.action)&&command.deliveryId){
     const delivery=await Delivery.findById(command.deliveryId).select('driver customerId customerName');

@@ -1,4 +1,11 @@
-import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
+import { recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
+import {
+  assignmentHistoryEvent, cameraDeliveryOperationKey, deliveryHistoryActor, deliveryHistoryError, deliveryHistoryEvent, deliveryOperationId,
+  deliveryRelationId, editableDeliveryFields, editDeliveryWithHistory, readDeliveryHistory, recordDeliveryHistoryReporting,
+  saveDriverDeliveryAction,
+} from '../services/deliveryHistory.js';
+import { runDeliveryAssignment } from '../services/deliveryAssignmentOperation.js';
+import { applyStoredDeliveryChange, deliveryChangeFields } from '../services/applyDeliveryChange.js';
 import { recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
@@ -21,10 +28,9 @@ import { getUploadToSpaces } from '../config/spaces.js';
 import { detectAreaFromAddress } from '../config/areas.js';
 import { resolveDeliveryCoordinatesCached, isPlausibleCoordinate, geocodeAddress } from '../services/geocoding.js';
 import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
-import { flagDeliveryChangeIfNeeded } from '../services/deliveryChangeFlag.js';
 import { recalculateDriverKPI } from '../services/driverKpiService.js';
 import { businessRangeBounds, getTimingOverview, getTimingRecords } from '../services/deliveryTimingHistory.js';
-import { businessOffsetMs, getBusinessDayBounds, isDateKey, setBusinessTimeOfDay } from '../utils/businessDate.js';
+import { businessOffsetMs, getBusinessDayBounds, isDateKey } from '../utils/businessDate.js';
 import { protectMatterRevenueInput } from '../middleware/matterRevenueInput.js';
 import { protectCollectionRefundInput } from '../middleware/collectionRefundInput.js';
 import { fillProofAddressInBackground, resolveProofAddressWithin } from '../services/proofLocationAddress.js';
@@ -228,145 +234,32 @@ async function sendDeliveryRemovalToSlack(deliveries, meta = {}) {
 
 // Helper function to apply changes to delivery
 export async function applyChangesToDelivery(delivery, changes) {
-  const updateFields = {};
-  
-  // Convert Mongoose Map to plain object if needed
-  const changesObj = changes instanceof Map ? Object.fromEntries(changes) : changes;
-  
-  console.log('Changes to apply (converted):', changesObj);
-  
-  Object.keys(changesObj).forEach(field => {
-    if (field === 'scheduledTime') {
-      // "HH:mm" Dubai time on the delivery's existing BUSINESS day (issue #5:
-      // taking the UTC date first moved a 00:00-03:59 Dubai delivery to the
-      // previous day). Throws on an invalid time before anything is written.
-      updateFields[field] = setBusinessTimeOfDay(delivery.scheduledTime, changesObj[field]);
-    } else if (field === 'customerName') {
-      updateFields[field] = changesObj[field];
-    } else if (field === 'customerPhone') {
-      updateFields[field] = changesObj[field];
-    } else if (field === 'location' && !changesObj.address) {
-      // Normalize 'location' to 'address' if provided
-      updateFields['address'] = changesObj[field];
-    } else {
-      updateFields[field] = changesObj[field];
-    }
-  });
-
-  console.log('Update fields for delivery:', delivery._id, updateFields);
-  
-  // Auto-detect area/zone if address is being changed
-  if (updateFields.address) {
-    const detectedArea = detectAreaFromAddress(updateFields.address, delivery.zone, {
-      company: updateFields.company || delivery.company || ''
-    });
-    updateFields.zone = detectedArea;
-    console.log(`🗺️ Area auto-detection in change apply: "${updateFields.zone}" for address: "${updateFields.address}"`);
-  }
-  
-  const updatedDelivery = await updateReportingDelivery(Delivery, delivery._id, { $set: updateFields });
-  
-  console.log('Delivery updated successfully:', updatedDelivery._id);
-  console.log('Updated values:', updateFields);
-  
-  return updatedDelivery;
+  const fields = deliveryChangeFields(delivery, changes, { alwaysDetectZone: true });
+  return updateReportingDelivery(Delivery, delivery._id, { $set: fields });
 }
 
-// Helper function to check and apply pending changes for a new delivery
 async function checkAndApplyPendingChanges(delivery) {
   const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(delivery.scheduledTime);
-
-  console.log('========== AUTO-APPLY PENDING CHANGES ==========');
-  console.log('Delivery:', {
-    id: delivery._id.toString(),
-    customerId: delivery.customerId,
-    customerIdType: typeof delivery.customerId,
-    customerIdTrimmed: delivery.customerId.trim(),
-    scheduledTime: delivery.scheduledTime,
-    scheduledTimeISO: delivery.scheduledTime.toISOString()
-  });
-  console.log('Search range:', {
-    startOfDay: startOfDay.toISOString(),
-    endOfDayExclusive: endOfDayExclusive.toISOString()
-  });
-
-  // Find pending or mis-marked applied changes for this customer and date
-  // Normalize customerId by trimming whitespace and normalizing case
-  const normalizedCustomerId = delivery.customerId.toString().trim();
-  
-  const pendingChanges = await DeliveryChange.find({
-    customerId: normalizedCustomerId,
-    scheduledDate: {
-      $gte: startOfDay,
-      $lt: endOfDayExclusive
-    },
+  const changes = await DeliveryChange.find({
+    customerId: delivery.customerId.toString().trim(),
+    scheduledDate: { $gte: startOfDay, $lt: endOfDayExclusive },
     $or: [
       { status: 'pending' },
-      { status: 'applied', appliedToDelivery: { $exists: false } },
-      { status: 'applied', appliedToDelivery: null }
-    ]
-  });
-
-  console.log('Query result: Found', pendingChanges.length, 'changes for customerId:', normalizedCustomerId);
-  
-  if (pendingChanges.length === 0) {
-    // Debug: check if there are ANY changes for this customer with different customerIds
-    const allChanges = await DeliveryChange.find({ 
-      customerId: { $regex: new RegExp('^\\s*' + delivery.customerId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i') }
-    }).limit(10);
-    console.log('DEBUG: All changes for similar customerIds:');
-    allChanges.forEach(c => {
-      const inRange = c.scheduledDate >= startOfDay && c.scheduledDate < endOfDayExclusive;
-      console.log('  -', {
-        id: c._id.toString(),
-        customerId: c.customerId,
-        customerIdType: typeof c.customerId,
-        scheduledDate: c.scheduledDate.toISOString(),
-        scheduledDateMs: c.scheduledDate.getTime(),
-        status: c.status,
-        appliedTo: c.appliedToDelivery?.toString() || 'null',
-        inDateRange: inRange,
-        startOfDayMs: startOfDay.getTime(),
-        endOfDayExclusiveMs: endOfDayExclusive.getTime()
-      });
-    });
-  }
-  console.log('================================================');
-
-  // Apply each pending change
-  for (const change of pendingChanges) {
+      { status: 'applied', appliedToDelivery: null, 'appliedOrderIds.0': { $exists: false } },
+    ],
+  }).select('_id');
+  let applied = 0;
+  for (const change of changes) {
     try {
-      console.log('Applying pending change:', change._id.toString(), 'with changes:', change.changes);
-      console.log('Change status BEFORE update:', change.status);
-      
-      const updatedDelivery = await applyChangesToDelivery(delivery, change.changes);
-      
-      // Mark change as applied
-      change.status = 'applied';
-      change.appliedAt = new Date();
-      change.appliedToDelivery = delivery._id;
-      
-      console.log('Change status AFTER update (before save):', change.status);
-      console.log('AppliedToDelivery:', change.appliedToDelivery.toString());
-      
-      await saveAppliedChange(change,[delivery._id],Delivery.collection);
-      
-      console.log('✅ Pending change applied successfully and SAVED:', change._id.toString());
-      
-      // Verify the save worked by re-querying
-      const verifyChange = await DeliveryChange.findById(change._id);
-      console.log('Verification - change status in DB:', verifyChange.status, 'appliedTo:', verifyChange.appliedToDelivery?.toString());
-      
+      const result = await applyStoredDeliveryChange(change._id, {
+        deliveryId: delivery._id, alwaysDetectZone: true,
+      });
+      if (!result.replayed) applied += 1;
     } catch (error) {
-      console.error('❌ Error applying pending change:', change._id.toString(), error.message);
-      // Continue with other changes even if one fails
+      console.error('Pending delivery change could not be applied:', String(change._id), error.message);
     }
   }
-
-  console.log(`Applied ${pendingChanges.length} pending changes to delivery ${delivery._id.toString()}`);
-  console.log('================================================');
-
-  return pendingChanges.length;
+  return applied;
 }
 
 // All routes are protected
@@ -380,8 +273,10 @@ router.use(function protectTrackerEvidence(req, res, next) {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) { value.forEach(clean); return; }
     for (const key of Object.keys(value)) {
-      if (key === 'trackerVisit' || key.startsWith('trackerVisit.')
+      if (key === 'timeline' || key.startsWith('timeline.')
+        || key === 'trackerVisit' || key.startsWith('trackerVisit.')
         || key === 'trackerVisitGpsBaseline' || key.startsWith('trackerVisitGpsBaseline.')
+        || key === 'routePlanNoOpIds' || key.startsWith('routePlanNoOpIds.')
         || key === 'fleetProofReceipt' || key.startsWith('fleetProofReceipt.') || key === 'receivedAt' || key === 'proof.receivedAt') delete value[key];
       else if (key === '$rename' && value[key] && typeof value[key] === 'object') {
         for (const [path, target] of Object.entries(value[key])) {
@@ -1512,6 +1407,19 @@ router.get('/timing-records', async (req, res) => {
   }
 });
 
+// Linked history never uses the detail handler's proof address enrichment.
+router.get('/:id/history', async (req, res) => {
+  try {
+    res.json({ success: true, data: await readDeliveryHistory(req.params.id, req.user, req.query) });
+  } catch (error) {
+    if (!error.statusCode) console.error('Delivery history read failed:', error.message);
+    res.status(error.statusCode || 500).json({
+      success: false,
+      message: error.statusCode ? error.message : 'Could not load delivery history',
+    });
+  }
+});
+
 // @desc    Get delivery by ID
 // @route   GET /api/deliveries/:id
 // @access  Private
@@ -1982,12 +1890,13 @@ router.post('/optimize-routes/apply', [
       req.body.routes,
       req.body.handoffs || [],
       req.body.kitchenReturns || [],
-      { createdBy: req.user?._id }
+      { createdBy: req.user?._id, actor: req.user,
+        operationId: deliveryOperationId(req.user, 'optimizer', req.get('Idempotency-Key') || req.body.operationId) }
     );
     res.json({ success: true, data: result });
   } catch (error) {
     console.error('Apply route plan error:', error.message);
-    res.status(500).json({ success: false, message: error.message || 'Failed to apply route plan' });
+    res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Failed to apply route plan' });
   }
 });
 
@@ -2008,62 +1917,52 @@ router.patch('/assign-driver', [
 
     const { deliveryIds, driverId } = req.body;
 
-    const driver = await User.findOne({ _id: driverId, role: 'driver', isActive: true });
-    if (!driver) {
-      return res.status(404).json({
-        success: false,
-        message: 'Driver not found'
-      });
-    }
-
-    const deliveries = await Delivery.find({ _id: { $in: deliveryIds } });
-    if (deliveries.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'No deliveries found for the provided IDs'
-      });
-    }
-
-    if (deliveries.some(delivery => delivery.type === 'Collection' && (delivery.collectionArchive?.archivedAt || !['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(delivery.status)))) {
-      return res.status(409).json({ success: false, message: 'A collection is closed or archived. Refresh before assigning a driver.' });
-    }
-    if (req.body.expectedUpdatedAt && (deliveries.length !== 1 || new Date(deliveries[0].updatedAt).toISOString() !== req.body.expectedUpdatedAt)) {
-      return res.status(409).json({ success: false, message: 'This collection changed. Refresh before assigning a driver.' });
-    }
-    const updatedDeliveries = [];
-    const driverName = resolveUserDisplayName(driver) || driver.email || driver._id.toString();
-    req.activityTargetName = resolveUserDisplayName(driver) || 'the selected driver';
-    const reassignments = [];
-
-    for (const delivery of deliveries) {
-      const oldDriverId = delivery.driver ? delivery.driver.toString() : null;
-      if (oldDriverId !== driverId) {
-        reassignments.push({ delivery, oldDriverId });
+    const key = req.get('Idempotency-Key') || req.body.operationId;
+    const operationId = deliveryOperationId(req.user, 'assign', key);
+    const request = key ? {
+      deliveryIds: [...new Set(deliveryIds.map(deliveryRelationId))].sort(),
+      driverId: deliveryRelationId(driverId), expectedUpdatedAt: req.body.expectedUpdatedAt ?? null,
+    } : null;
+    const { updatedDeliveries, changedDeliveries, reassignments = [], driverName } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
+      const driver = await User.findOne({ _id: driverId, role: 'driver', isActive: true }).session(session);
+      if (!driver) throw deliveryHistoryError(404, 'Driver not found');
+      const driverName = resolveUserDisplayName(driver) || driver.email || driver._id.toString();
+      const deliveries = await Delivery.find({ _id: { $in: deliveryIds } }).session(session);
+      if (!deliveries.length) throw deliveryHistoryError(404, 'No deliveries found for the provided IDs');
+      if (deliveries.some(delivery => delivery.type === 'Collection' && (delivery.collectionArchive?.archivedAt || !['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(delivery.status)))) {
+        throw deliveryHistoryError(409, 'A collection is closed or archived. Refresh before assigning a driver.');
       }
-      if (delivery.type === 'Collection') delivery.$where = { updatedAt: delivery.updatedAt };
-      delivery.driver = driverId;
-      if (delivery.status === 'pending') {
-        delivery.status = 'assigned';
+      if (req.body.expectedUpdatedAt && (deliveries.length !== 1 || new Date(deliveries[0].updatedAt).toISOString() !== req.body.expectedUpdatedAt)) {
+        throw deliveryHistoryError(409, 'This collection changed. Refresh before assigning a driver.');
       }
-
-      if (!Array.isArray(delivery.timeline)) {
-        delivery.timeline = [];
+      const reassignments = [];
+      const changedDeliveries = [];
+      const at = new Date();
+      for (const delivery of deliveries) {
+        const oldDriverId = deliveryRelationId(delivery.driver);
+        const event = assignmentHistoryEvent(delivery.driver, driver, { actor: req.user, at, operationId });
+        if (!event && delivery.status !== 'pending') continue;
+        delivery.driver = driverId;
+        if (delivery.status === 'pending') delivery.status = 'assigned';
+        if (event) {
+          delivery.timeline.push(event);
+          reassignments.push({ delivery, oldDriverId });
+        }
+        await delivery.save({ session });
+        changedDeliveries.push(delivery);
       }
-
-      delivery.timeline.push({
-        status: 'driver_assigned',
-        timestamp: new Date(),
-        notes: `Assigned to ${driverName}`
-      });
-
-      await saveReportingDelivery(delivery);
+      await recordDeliveryHistoryReporting(session, enqueue, changedDeliveries.map(delivery => delivery._id));
+      return { updatedDeliveries: deliveries, changedDeliveries, reassignments, driverName };
+    });
+    req.activityTargetName = driverName;
+    for (const delivery of updatedDeliveries) {
+      delivery.$session(null);
       await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
-      updatedDeliveries.push(delivery);
     }
 
     const io = req.app.get('io');
     if (io) {
-      updatedDeliveries.forEach(delivery => io.emit('delivery:updated', delivery));
+      changedDeliveries.forEach(delivery => io.emit('delivery:updated', delivery));
     } else {
       console.warn('Socket.io not initialized - cannot emit delivery updates (assign-driver)');
     }
@@ -2084,9 +1983,9 @@ router.patch('/assign-driver', [
     });
   } catch (error) {
     console.error('Assign driver to deliveries error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Server error'
+      message: error.statusCode ? error.message : 'Server error'
     });
   }
 });
@@ -2111,54 +2010,37 @@ router.patch('/unassign-driver', [
 
     const { deliveryIds } = req.body;
 
-    const deliveries = await Delivery.find({ _id: { $in: deliveryIds } });
-    if (deliveries.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: 'No deliveries found for the provided IDs'
-      });
-    }
-
-    const unassignerName = resolveUserDisplayName(req.user) || req.user?.email || 'Dispatcher';
-    const updatedDeliveries = [];
-    const removedFromDrivers = [];
-
-    for (const delivery of deliveries) {
-      if (UNASSIGN_LOCKED_STATUSES.includes(delivery.status)) continue;
-
-      const oldDriverId = delivery.driver ? delivery.driver.toString() : null;
-      if (!oldDriverId) continue; // already unassigned
-
-      delivery.driver = null;
-      if (['assigned', 'on_route', 'picked_up'].includes(delivery.status)) {
-        delivery.status = 'pending';
+    const key = req.get('Idempotency-Key') || req.body.operationId;
+    const operationId = deliveryOperationId(req.user, 'unassign', key);
+    const request = key ? { deliveryIds: [...new Set(deliveryIds.map(deliveryRelationId))].sort() } : null;
+    const { updatedDeliveries, changedDeliveries, removedFromDrivers = [], selectedCount } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
+      const deliveries = await Delivery.find({ _id: { $in: deliveryIds } }).session(session);
+      if (!deliveries.length) throw deliveryHistoryError(404, 'No deliveries found for the provided IDs');
+      const updatedDeliveries = [];
+      const removedFromDrivers = [];
+      const at = new Date();
+      for (const delivery of deliveries) {
+        if (UNASSIGN_LOCKED_STATUSES.includes(delivery.status)) continue;
+        const oldDriverId = deliveryRelationId(delivery.driver);
+        if (!oldDriverId) continue;
+        delivery.timeline.push(assignmentHistoryEvent(delivery.driver, null, { actor: req.user, at, operationId }));
+        delivery.driver = null;
+        if (['assigned', 'on_route', 'picked_up'].includes(delivery.status)) delivery.status = 'pending';
+        await delivery.save({ session });
+        updatedDeliveries.push(delivery);
+        removedFromDrivers.push({ driverId: oldDriverId, delivery });
       }
-
-      if (!Array.isArray(delivery.timeline)) {
-        delivery.timeline = [];
+      if (!updatedDeliveries.length) {
+        throw deliveryHistoryError(400, 'Selected deliveries have no driver to unassign, or are already completed');
       }
-      delivery.timeline.push({
-        status: 'driver_unassigned',
-        timestamp: new Date(),
-        notes: `Unassigned by ${unassignerName}`
-      });
-
-      await saveReportingDelivery(delivery);
-      await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
-      updatedDeliveries.push(delivery);
-      removedFromDrivers.push({ driverId: oldDriverId, delivery });
-    }
-
-    if (updatedDeliveries.length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: 'Selected deliveries have no driver to unassign, or are already completed'
-      });
-    }
+      await recordDeliveryHistoryReporting(session, enqueue, removedFromDrivers.map(({ delivery }) => delivery._id));
+      return { updatedDeliveries, changedDeliveries: updatedDeliveries, removedFromDrivers, selectedCount: deliveries.length };
+    });
+    for (const delivery of updatedDeliveries) delivery.$session(null);
 
     const io = req.app.get('io');
     if (io) {
-      updatedDeliveries.forEach(delivery => io.emit('delivery:updated', delivery));
+      changedDeliveries.forEach(delivery => io.emit('delivery:updated', delivery));
     } else {
       console.warn('Socket.io not initialized - cannot emit delivery updates (unassign-driver)');
     }
@@ -2170,14 +2052,14 @@ router.patch('/unassign-driver', [
 
     res.json({
       success: true,
-      message: `Unassigned ${updatedDeliveries.length} of ${deliveries.length} selected deliveries`,
+      message: `Unassigned ${updatedDeliveries.length} of ${selectedCount} selected deliveries`,
       data: { deliveries: updatedDeliveries }
     });
   } catch (error) {
     console.error('Unassign driver from deliveries error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Server error'
+      message: error.statusCode ? error.message : 'Server error'
     });
   }
 });
@@ -2187,94 +2069,34 @@ router.patch('/unassign-driver', [
 // @access  Private/Admin
 router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
-    const updateData = req.body;
+    const updateData = editableDeliveryFields(req.body);
+    if (!Object.keys(updateData).length) throw deliveryHistoryError(400, 'No editable delivery fields provided');
 
-    if (updateData.scheduledTime) {
+    if (Object.hasOwn(updateData, 'scheduledTime')) {
       const normalized = normalizeScheduledTimeInput(updateData.scheduledTime);
-      if (!normalized) {
-        return res.status(400).json({
-          success: false,
-          message: 'Invalid scheduledTime. Provide a valid datetime-local value.'
-        });
-      }
+      if (!normalized) throw deliveryHistoryError(400, 'Invalid scheduledTime. Provide a valid datetime-local value.');
       updateData.scheduledTime = normalized;
     }
 
-    // Get the original delivery before updating
-    const originalDelivery = await Delivery.findById(req.params.id);
-    if (!originalDelivery) {
-      return res.status(404).json({
-        success: false,
-        message: 'Delivery not found'
-      });
-    }
-
-    const delivery = await updateReportingDelivery(Delivery, req.params.id, updateData);
-    if (!delivery) return res.status(404).json({ success: false, message: 'Delivery not found' });
+    const operationId = deliveryOperationId(req.user, 'edit', req.get('Idempotency-Key') || req.body.operationId);
+    const { originalDelivery, delivery, newValues, replayed } = await editDeliveryWithHistory(req.params.id, updateData, {
+      actor: req.user, operationId, notes: typeof req.body.changeReason === 'string' ? req.body.changeReason : null,
+    });
     await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
-
-    // Track changes
-    const changes = [];
-    const fieldsToTrack = [
-      'customerName', 'customerId', 'company', 'address', 'addressDetails', 'zone',
-      'scheduledTime', 'driver', 'status', 'notes', 'gpsLocation'
-    ];
-
-    const changesMap = new Map();
-    for (const field of fieldsToTrack) {
-      const oldValue = originalDelivery[field];
-      const newValue = delivery[field];
-      
-      // Handle nested objects (like driver, address)
-      const oldStr = typeof oldValue === 'object' ? JSON.stringify(oldValue) : String(oldValue || '');
-      const newStr = typeof newValue === 'object' ? JSON.stringify(newValue) : String(newValue || '');
-      
-      if (oldStr !== newStr) {
-        changesMap.set(field, {
-          oldValue: oldValue,
-          newValue: newValue
-        });
-      }
-    }
-
-    // Create delivery change record if there are changes
-    if (changesMap.size > 0) {
-      await saveAppliedChange(new DeliveryChange({
-        customerId: delivery.customerId || 'UNKNOWN',
-        customerName: delivery.customerName || 'Unknown Customer',
-        customerPhone: '',
-        scheduledDate: delivery.scheduledTime || new Date(),
-        appliedToDelivery: delivery._id,
-        uploadedBy: req.user._id,
-        changes: changesMap,
-        reason: updateData.changeReason || 'Delivery updated',
-        status: 'applied',
-        appliedAt: new Date()
-      }), [delivery._id], Delivery.collection);
-    }
-
-    // Surface a "changed since assignment" banner to the driver app when a
-    // driver-relevant field changed on a delivery that already has a driver.
-    await flagDeliveryChangeIfNeeded(originalDelivery, delivery.toObject());
 
     // Emit real-time update
     const io = req.app.get('io');
-    if (io) {
+    if (io && !replayed) {
       io.emit('delivery:updated', delivery);
-    } else {
+    } else if (!io && !replayed) {
       console.warn('Socket.io not initialized - cannot emit delivery:updated');
     }
 
     // Push notify the driver — only for a real driver reassignment or a
     // status change, not for every minor field edit (avoids spamming the
     // driver's phone every time a dispatcher fixes a typo in notes/address).
-    // Note: `changesMap.get('driver')` isn't usable for this comparison —
-    // `originalDelivery.driver` is an unpopulated ObjectId while `delivery.driver`
-    // is populated, so their JSON always differs even when unchanged.
-    const oldDriverId = originalDelivery.driver ? originalDelivery.driver.toString() : null;
-    const newDriverId = delivery.driver
-      ? (delivery.driver._id ? delivery.driver._id.toString() : delivery.driver.toString())
-      : null;
+    const oldDriverId = deliveryRelationId(originalDelivery.driver);
+    const newDriverId = deliveryRelationId(delivery.driver);
 
     if (oldDriverId !== newDriverId) {
       if (newDriverId) {
@@ -2287,7 +2109,7 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
           console.warn('Delivery-removed push notify failed (caught):', err?.message || err);
         });
       }
-    } else if (changesMap.has('status') && newDriverId) {
+    } else if (Object.hasOwn(newValues, 'status') && newDriverId) {
       sendDeliveryPushToDriver({ driverId: newDriverId, type: 'delivery_updated', delivery }).catch((err) => {
         console.warn('Delivery-updated push notify failed (caught):', err?.message || err);
       });
@@ -2300,9 +2122,9 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
     });
   } catch (error) {
     console.error('Update delivery error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Server error'
+      message: error.statusCode ? error.message : 'Server error'
     });
   }
 });
@@ -2476,32 +2298,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const deliveryId = req.params.id;
     const normalizedLocation = normalizeLocationPayload(location);
 
-    // Find delivery
-    const delivery = await Delivery.findById(deliveryId).select('+fleetProofReceipt');
-    if (!delivery) {
-      return res.status(404).json({
-        success: false,
-        message: 'Delivery not found'
-      });
-    }
-
-    const deliveryDriverId = getDeliveryDriverId(delivery);
     const requesterId = getUserId(req.user);
-    if (!deliveryDriverId) {
-      return res.status(400).json({
-        success: false,
-        message: 'Delivery has not been assigned to a driver yet'
-      });
-    }
 
-    if (!requesterId || deliveryDriverId !== requesterId) {
-      return res.status(403).json({
-        success: false,
-        message: 'Access denied'
-      });
-    }
-
-    authorizedDeliveryId=delivery._id;
     // Handle proof images (multipart file uploads — legacy web flow)
     const proofImages = req.files ? req.files.map(file => file.filename) : [];
 
@@ -2514,52 +2312,53 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
-    // CDN photo URL can also arrive as a top-level req.body.photoUrl
-    const bodyPhotoUrl = req.body.photoUrl || bodyProof.photoUrl || null;
+    const cameraKey = cameraDeliveryOperationKey(bodyProof);
+    const operationId = deliveryOperationId(req.user, 'complete', req.get('Idempotency-Key') || req.body.operationId || cameraKey);
+    const { delivery, replayed } = await saveDriverDeliveryAction(deliveryId, req.user, operationId, 'delivered', async (delivery, transaction) => {
+      authorizedDeliveryId = delivery._id;
 
-    // Build proof: body proof takes precedence; fall back to uploaded files
-    const proofLocation = normalizedLocation || (bodyProof.cameraBinding ? normalizeLocationPayload(bodyProof.location) : undefined);
-    const previousPhoto = primaryProofPhoto(delivery.proof);
-    const previousReceipt = delivery.fleetProofReceipt?.toObject();
-    const mergedImages = bodyProof.images?.length
-      ? bodyProof.images
-      : proofImages.length
-        ? proofImages
-        : bodyPhotoUrl
-          ? [bodyPhotoUrl]
-          : [];
+      // CDN photo URL can also arrive as a top-level req.body.photoUrl
+      const bodyPhotoUrl = req.body.photoUrl || bodyProof.photoUrl || null;
 
-    const serverReceivedAt = new Date();
-    delivery.proof = {
-      ...bodyProof,
-      images: mergedImages,
-      photoUrl: bodyPhotoUrl || mergedImages[0] || undefined,
-      timestamp: multipartProofTimestamp(bodyProof, serverReceivedAt),
-      location: proofLocation
-    };
-    const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: delivery.proof.photoUrl };
-    recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
-      actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
+      // Build proof: body proof takes precedence; fall back to uploaded files
+      const proofLocation = normalizedLocation || (bodyProof.cameraBinding ? normalizeLocationPayload(bodyProof.location) : undefined);
+      const previousPhoto = primaryProofPhoto(delivery.proof);
+      const previousReceipt = delivery.fleetProofReceipt?.toObject();
+      const mergedImages = bodyProof.images?.length
+        ? bodyProof.images
+        : proofImages.length
+          ? proofImages
+          : bodyPhotoUrl
+            ? [bodyPhotoUrl]
+            : [];
+
+      const serverReceivedAt = new Date();
+      delivery.proof = {
+        ...bodyProof,
+        images: mergedImages,
+        photoUrl: bodyPhotoUrl || mergedImages[0] || undefined,
+        timestamp: multipartProofTimestamp(bodyProof, serverReceivedAt),
+        location: proofLocation
+      };
+      const submittedProof = bodyProof.cameraBinding ? bodyProof : { ...bodyProof, photoUrl: delivery.proof.photoUrl };
+      recordProofReceipt(delivery, submittedProof, serverReceivedAt, {
+        actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
+      });
+
+      await recordDeliveryBagMovements(delivery,{status:'delivered',proof:delivery.proof,bagId:req.body.bagId||bodyProof.bagId||delivery.bagAssignment?.bagId||delivery.bag?.bagId},req.user,transaction);
+
+      delivery.completionFailure = undefined;
+      await delivery.updateStatus('delivered', notes || 'Delivery completed', normalizedLocation || location, {
+        actor: deliveryHistoryActor(req.user), operationId, session: transaction.session,
+      });
+      await User.findByIdAndUpdate(req.user._id, { 'profile.status': 'available' }, { session: transaction.session });
     });
-
-    await recordDeliveryBagMovements(delivery,{status:'delivered',proof:delivery.proof,bagId:req.body.bagId||bodyProof.bagId||delivery.bagAssignment?.bagId||delivery.bag?.bagId},req.user);
-
-    // Complete delivery
-    delivery.completionFailure=undefined;
-    await delivery.updateStatus(
-      'delivered',
-      notes || 'Delivery completed',
-      normalizedLocation || location
-    );
-
-    // Update driver status; KPI counts are recomputed from scratch below
-    // (month-to-date, not incremented) since they reset every calendar month.
-    await User.findByIdAndUpdate(req.user._id, {
-      'profile.status': 'available'
-    });
+    if (replayed) return res.json({ success: true, message: 'Delivery completed successfully', data: { delivery } });
 
     // Recalculate this month's KPI scorecard
-    await recalculateDriverKPI(req.user._id);
+    recalculateDriverKPI(req.user._id).catch(error => {
+      console.warn('KPI recalculate failed (caught):', error?.message || error);
+    });
 
     // Emit real-time updates
     const io = req.app.get('io');
@@ -2582,8 +2381,10 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     });
   } catch (error) {
     console.error('Complete delivery error:', error);
-    try{await recordCompletionFailure(authorizedDeliveryId,req.user?._id,req.body,error);}
-    catch{console.warn('Unable to record failed completion bag details');}
+    if (authorizedDeliveryId && error.statusCode !== 409) {
+      try { await recordCompletionFailure(authorizedDeliveryId, req.user?._id, req.body, error); }
+      catch { console.warn('Unable to record failed completion bag details'); }
+    }
     // Preserve actionable bag/validation rejections for the driver's saved sync
     // queue. Treating every rejection as HTTP 500 causes endless blind retries.
     const status = Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode < 500
@@ -2679,71 +2480,58 @@ router.patch('/:id/acknowledge-change', async (req, res) => {
 });
 
 router.patch('/:id/bag-assignment', async (req, res) => {
+  let authorizedDeliveryId;
   try {
     const { bagId, proof } = req.body;
-    
-    const delivery = await Delivery.findById(req.params.id).select('+fleetProofReceipt');
-    
-    if (!delivery) {
-      return res.status(404).json({ message: 'Delivery not found' });
-    }
-
-    const deliveryDriverId = getDeliveryDriverId(delivery);
     const requesterId = getUserId(req.user);
-    if (!deliveryDriverId) {
-      return res.status(400).json({ message: 'Delivery has not been assigned to a driver yet' });
-    }
-    if (!requesterId || deliveryDriverId !== requesterId) {
-      return res.status(403).json({ message: 'Access denied' });
-    }
-
     if (!cameraRequestMatches(proof, req.params.id, requesterId)) {
       return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
-    // Update delivery status and bag assignment
-    delivery.status = 'delivered';
-    delivery.deliveredTime = new Date();
-    
-    // Calculate timing deltas with 3-hour early threshold
-    const scheduledTime = new Date(delivery.scheduledTime);
-    const deliveredTime = new Date();
-    const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
-    const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
-    const isEarly = deliveredTime < earlyThresholdTime;
+    const cameraKey = cameraDeliveryOperationKey(proof);
+    const operationId = deliveryOperationId(req.user, 'bag-assignment', req.get('Idempotency-Key') || req.body.operationId || cameraKey);
+    const { delivery } = await saveDriverDeliveryAction(req.params.id, req.user, operationId, 'delivered', async (delivery, transaction) => {
+      authorizedDeliveryId = delivery._id;
+      delivery.status = 'delivered';
+      const deliveredTime = new Date();
+      delivery.deliveredTime = deliveredTime;
 
-    delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-    delivery.earlyMinutes = isEarly
-      ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
-      : 0;
-    delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
+      // Calculate timing deltas with the existing 3-hour early threshold.
+      const scheduledTime = new Date(delivery.scheduledTime);
+      const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
+      const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
+      const isEarly = deliveredTime < earlyThresholdTime;
+      delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
+      delivery.earlyMinutes = isEarly
+        ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
+        : 0;
+      delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
 
-    // Add bag assignment and proof
-    delivery.completionFailure=undefined;
-    await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user);
+      delivery.completionFailure = undefined;
+      await recordDeliveryBagMovements(delivery, { ...req.body, status: delivery.status }, req.user, transaction);
 
-    if (proof) {
-      const previousPhoto = primaryProofPhoto(delivery.proof);
-      const previousReceipt = delivery.fleetProofReceipt?.toObject();
-      delivery.proof = { ...delivery.proof, ...proof };
-      recordProofReceipt(delivery, proof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
-        handsetLocation: normalizeLocationPayload(proof.location) });
-    }
+      if (proof) {
+        const previousPhoto = primaryProofPhoto(delivery.proof);
+        const previousReceipt = delivery.fleetProofReceipt?.toObject();
+        delivery.proof = { ...delivery.proof, ...proof };
+        recordProofReceipt(delivery, proof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
+          handsetLocation: normalizeLocationPayload(proof.location) });
+      }
 
-    // Add to timeline
-    delivery.timeline.push({
-      status: 'delivered',
-      timestamp: new Date(),
-      notes: bagId ? `Delivery completed with bag ${bagId}` : 'Delivery completed'
+      delivery.timeline.push(deliveryHistoryEvent('delivered', {
+        actor: req.user, operationId,
+        notes: bagId ? `Delivery completed with bag ${bagId}` : 'Delivery completed',
+      }));
+      await delivery.save({ session: transaction.session });
     });
 
-    await saveReportingDelivery(delivery);
-    
     res.json(delivery);
   } catch (error) {
     console.error('Error updating delivery with bag assignment:', error);
-    try{await recordCompletionFailure(req.params.id,req.user?._id,req.body,error);}
-    catch{console.warn('Unable to record failed completion bag details');}
+    if (authorizedDeliveryId && error.statusCode !== 409) {
+      try { await recordCompletionFailure(authorizedDeliveryId, req.user?._id, req.body, error); }
+      catch { console.warn('Unable to record failed completion bag details'); }
+    }
     res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'Server error', error: error.message });
   }
 });
@@ -2753,126 +2541,119 @@ router.patch('/:id/bag-assignment', async (req, res) => {
 // Update delivery status (for driver)
 // Update delivery status (for driver)
 router.patch('/:id/status', async (req, res) => {
+  let authorizedDeliveryId;
   try {
     const { status, proof, bagId } = req.body;
     
-    const delivery = await Delivery.findById(req.params.id).select('+fleetProofReceipt');
-    
-    if (!delivery) {
-      return res.status(404).json({ message: 'Delivery not found' });
-    }
-
-    const deliveryDriverId = getDeliveryDriverId(delivery);
     const requesterId = getUserId(req.user);
-    if (!deliveryDriverId) {
-      return res.status(400).json({ message: 'Delivery has not been assigned to a driver yet' });
-    }
-    if (!requesterId || deliveryDriverId !== requesterId) {
-      return res.status(403).json({ message: 'Access denied' });
-    }
 
     if (!cameraRequestMatches(proof, req.params.id, requesterId)) {
       return res.status(409).json({ success: false, message: 'Camera proof does not match this delivery submission.' });
     }
 
-    // Update delivery status
-    delivery.status = status;
+    const cameraKey = cameraDeliveryOperationKey(proof);
+    const operationId = deliveryOperationId(req.user, `status:${status}`, req.get('Idempotency-Key') || req.body.operationId || cameraKey);
+    const { delivery, replayed } = await saveDriverDeliveryAction(req.params.id, req.user, operationId, status, async (delivery, transaction) => {
+      authorizedDeliveryId = delivery._id;
 
-    if (status === 'delivered') {
-      const deliveredTime = new Date();
-      delivery.deliveredTime = deliveredTime;
-      delivery.completedAt = deliveredTime;
-      
-      // Calculate timing deltas with 3-hour early threshold
-      const scheduledTime = new Date(delivery.scheduledTime);
-      const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
-      const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
-      const isEarly = deliveredTime < earlyThresholdTime;
+      // Update delivery status
+      delivery.status = status;
 
-      delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-      delivery.earlyMinutes = isEarly
-        ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
-        : 0;
-      delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
-    } else if (status === 'completed') {
-      const completedTime = new Date();
-      delivery.completedAt = completedTime;
-      // Tasks marked as completed should not carry over delivery timing penalties
-      delivery.deliveredTime = delivery.deliveredTime || completedTime;
-      delivery.deliveryType = 'on-time';
-      delivery.lateMinutes = 0;
-      delivery.earlyMinutes = 0;
-    } else {
-      // Reset timing metadata if status moves away from terminal states
-      delivery.deliveryType = 'on-time';
-      delivery.lateMinutes = 0;
-      delivery.earlyMinutes = 0;
-      delivery.completedAt = undefined;
-      if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
-    }
+      if (status === 'delivered') {
+        const deliveredTime = new Date();
+        delivery.deliveredTime = deliveredTime;
+        delivery.completedAt = deliveredTime;
 
-    // Handle proof data safely
-    if (proof) {
-      const previousPhoto = primaryProofPhoto(delivery.proof);
-      const previousReceipt = delivery.fleetProofReceipt?.toObject();
-      // Initialize proof object if it doesn't exist
-      if (!delivery.proof) {
-        delivery.proof = {};
+        // Calculate timing deltas with 3-hour early threshold
+        const scheduledTime = new Date(delivery.scheduledTime);
+        const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
+        const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
+        const isEarly = deliveredTime < earlyThresholdTime;
+
+        delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
+        delivery.earlyMinutes = isEarly
+          ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
+          : 0;
+        delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
+      } else if (status === 'completed') {
+        const completedTime = new Date();
+        delivery.completedAt = completedTime;
+        // Tasks marked as completed should not carry over delivery timing penalties
+        delivery.deliveredTime = delivery.deliveredTime || completedTime;
+        delivery.deliveryType = 'on-time';
+        delivery.lateMinutes = 0;
+        delivery.earlyMinutes = 0;
+      } else {
+        // Reset timing metadata if status moves away from terminal states
+        delivery.deliveryType = 'on-time';
+        delivery.lateMinutes = 0;
+        delivery.earlyMinutes = 0;
+        delivery.completedAt = undefined;
+        if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
       }
-      
-      // Safely merge proof data
-      Object.keys(proof).forEach(key => {
-        if (proof[key] !== undefined && proof[key] !== null) {
-          delivery.proof[key] = proof[key];
+
+      // Handle proof data safely
+      if (proof) {
+        const previousPhoto = primaryProofPhoto(delivery.proof);
+        const previousReceipt = delivery.fleetProofReceipt?.toObject();
+        // Initialize proof object if it doesn't exist
+        if (!delivery.proof) {
+          delivery.proof = {};
         }
-      });
 
-      // Keep photoUrl and images in sync so both web and React Native sources work
-      if (delivery.proof.photoUrl && (!delivery.proof.images || delivery.proof.images.length === 0)) {
-        delivery.proof.images = [delivery.proof.photoUrl];
-      } else if (delivery.proof.images && delivery.proof.images.length > 0 && !delivery.proof.photoUrl) {
-        delivery.proof.photoUrl = delivery.proof.images[0];
+        // Safely merge proof data
+        Object.keys(proof).forEach(key => {
+          if (proof[key] !== undefined && proof[key] !== null) {
+            delivery.proof[key] = proof[key];
+          }
+        });
+
+        // Keep photoUrl and images in sync so both web and React Native sources work
+        if (delivery.proof.photoUrl && (!delivery.proof.images || delivery.proof.images.length === 0)) {
+          delivery.proof.images = [delivery.proof.photoUrl];
+        } else if (delivery.proof.images && delivery.proof.images.length > 0 && !delivery.proof.photoUrl) {
+          delivery.proof.photoUrl = delivery.proof.images[0];
+        }
+
+        // Ensure timestamp is set
+        if (!delivery.proof.timestamp) {
+          delivery.proof.timestamp = new Date();
+        }
+        const completionActor = ['delivered', 'completed'].includes(status) ? req.user : null;
+        recordProofReceipt(delivery, proof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
+          handsetLocation: normalizeLocationPayload(proof.location) });
+
+        // Owner (2026-10-10): "make two pins, the actual location and the
+        // driver location, do not overwrite" — this used to copy the driver's
+        // phone GPS at delivery time into delivery.gpsLocation, silently
+        // replacing the address/geocoded pin with wherever the driver's phone
+        // happened to be standing (which can be off by blocks — GPS drift,
+        // parked nearby, inside a building). proof.location is already
+        // preserved as its own field by the Object.keys(proof) merge above —
+        // it's the driver's on-site GPS, kept separate from the address pin
+        // so both can be shown (see DriverRouteMap2GIS.jsx).
       }
 
-      // Ensure timestamp is set
-      if (!delivery.proof.timestamp) {
-        delivery.proof.timestamp = new Date();
-      }
-      const completionActor = ['delivered', 'completed'].includes(status) ? req.user : null;
-      recordProofReceipt(delivery, proof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
-        handsetLocation: normalizeLocationPayload(proof.location) });
+      // Add bag assignment if provided
+      delivery.completionFailure=undefined;
+      await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user,transaction);
 
-      // Owner (2026-10-10): "make two pins, the actual location and the
-      // driver location, do not overwrite" — this used to copy the driver's
-      // phone GPS at delivery time into delivery.gpsLocation, silently
-      // replacing the address/geocoded pin with wherever the driver's phone
-      // happened to be standing (which can be off by blocks — GPS drift,
-      // parked nearby, inside a building). proof.location is already
-      // preserved as its own field by the Object.keys(proof) merge above —
-      // it's the driver's on-site GPS, kept separate from the address pin
-      // so both can be shown (see DriverRouteMap2GIS.jsx).
-    }
+      delivery.timeline.push(deliveryHistoryEvent(status, {
+        actor: req.user, operationId,
+        notes: bagId ? `Delivery completed with bag ${bagId}` : undefined,
+      }));
 
-    // Add bag assignment if provided
-    delivery.completionFailure=undefined;
-    await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user);
-
-    // Add to timeline
-    delivery.timeline.push({
-      status: status,
-      timestamp: new Date(),
-      notes: bagId ? `Delivery completed with bag ${bagId}` : `Status updated to ${status}`
+      await delivery.save({ session: transaction.session });
     });
-
-    await saveReportingDelivery(delivery);
-
-    // Populate driver information before returning
     await delivery.populate('driver');
+    if (replayed) {
+      return res.json({ success: true, message: 'Delivery status updated successfully', delivery: delivery.toObject() });
+    }
 
     // Recalculate this month's KPI scorecard whenever this endpoint reaches
     // a terminal outcome (the mobile driver app's status-update path).
-    if (['delivered', 'completed', 'failed'].includes(status) && deliveryDriverId) {
-      recalculateDriverKPI(deliveryDriverId).catch((err) => {
+    if (['delivered', 'completed', 'failed'].includes(status) && requesterId) {
+      recalculateDriverKPI(requesterId).catch((err) => {
         console.warn('KPI recalculate failed (caught):', err?.message || err);
       });
     }
@@ -2886,8 +2667,8 @@ router.patch('/:id/status', async (req, res) => {
     });
   } catch (error) {
     console.error('Error updating delivery status:', error);
-    if(['delivered','completed','collected'].includes(req.body?.status)){
-      try{await recordCompletionFailure(req.params.id,req.user?._id,req.body,error);}
+    if(authorizedDeliveryId && error.statusCode !== 409 && ['delivered','completed','collected'].includes(req.body?.status)){
+      try{await recordCompletionFailure(authorizedDeliveryId,req.user?._id,req.body,error);}
       catch{console.warn('Unable to record failed completion bag details');}
     }
     res.status(error.statusCode || 500).json({ 
@@ -3057,22 +2838,11 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
 // is the dispatcher map-assign tool (DispatcherMapAssignModal.jsx).
 router.patch('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
-    const { id } = req.params;
-    const { gpsLocation } = req.body;
-
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ success: false, message: 'Invalid delivery ID' });
-    }
-
-    const originalDelivery = await Delivery.findById(id);
-    if (!originalDelivery) {
-      return res.status(404).json({ success: false, message: 'Delivery not found' });
-    }
-
-    const delivery = await updateReportingDelivery(Delivery, id, { gpsLocation });
-    if (!delivery) return res.status(404).json({ success: false, message: 'Delivery not found' });
-
-    await flagDeliveryChangeIfNeeded(originalDelivery, { gpsLocation });
+    if (!Object.hasOwn(req.body, 'gpsLocation')) throw deliveryHistoryError(400, 'GPS location is required');
+    const operationId = deliveryOperationId(req.user, 'edit-pin', req.get('Idempotency-Key') || req.body.operationId);
+    const { delivery } = await editDeliveryWithHistory(req.params.id, { gpsLocation: req.body.gpsLocation }, {
+      actor: req.user, operationId,
+    });
 
     res.json({
       success: true,
@@ -3081,9 +2851,9 @@ router.patch('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']
     });
   } catch (error) {
     console.error('Update delivery error:', error);
-    res.status(500).json({
+    res.status(error.statusCode || 500).json({
       success: false,
-      message: 'Server error',
+      message: error.statusCode ? error.message : 'Server error',
       error: process.env.NODE_ENV === 'development' ? error.message : undefined
     });
   }
