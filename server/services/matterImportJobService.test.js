@@ -65,7 +65,7 @@ const summary = extra => ({ date: '2026-11-22', complete: true, total: 11, creat
 test('repeated idle polls issue zero job or lease writes', async t => {
   const db = store();
   const now = new Date('2026-12-01T12:00:00Z');
-  const service = createMatterImportJobs({ ...db, clock: () => now });
+  const service = createMatterImportJobs({ ...db, clock: () => now, runImport: async () => summary() });
   const writes = [
     ...['create', 'updateMany', 'findOneAndUpdate', 'updateOne'].map(name => t.mock.method(db.Job, name)),
     ...['findOneAndUpdate', 'updateOne', 'deleteOne'].map(name => t.mock.method(db.Lease, name)),
@@ -76,6 +76,10 @@ test('repeated idle polls issue zero job or lease writes', async t => {
     { status: 'running', leaseUntil: new Date(now.getTime() + 60000) });
   for (let tick = 0; tick < 12; tick++) await service.tick();
   for (const write of writes) assert.equal(write.mock.callCount(), 0);
+
+  const queued = await service.enqueue('2026-12-01');
+  await service.tick();
+  assert.equal((await service.get(queued.id)).status, 'completed');
 });
 
 test('enqueue is immediate and simultaneous clicks share one job without upstream or delivery writes', async () => {
