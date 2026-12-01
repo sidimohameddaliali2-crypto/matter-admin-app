@@ -28,3 +28,9 @@ jobs:
       - run: node --test .github/scripts/website-release.test.mjs .github/scripts/website-nginx.test.mjs .github/scripts/api-handoff.test.mjs .github/scripts/api-gateway.test.mjs .github/scripts/api-nginx.test.mjs server/services/apiRuntime.test.js server/services/apiRuntimeEnv.test.js
         env:
           NGINX_BIN: /usr/sbin/nginx
+      - name: Install isolated PM2 launcher test dependency
+        run: npm install --prefix "$RUNNER_TEMP/gateway-pm2" --ignore-scripts --no-audit --no-fund pm2@7.1.2
+      - name: Verify the real PM2 gateway launcher and initial-install repair
+        run: node --test .github/scripts/api-gateway-pm2.test.mjs
+        env:
+          PM2_BIN: ${{ runner.temp }}/gateway-pm2/node_modules/.bin/pm2

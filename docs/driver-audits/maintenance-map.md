@@ -18,6 +18,13 @@ The worker can retain quality observations separately. Vehicle GPS by itself ide
 
 ## Components and source ownership
 
+Initial gateway launcher repair is configuration-only: verify the frozen runtime
+digest and original port-5000 target, retain the private launcher backup, and
+recreate only the unused gateway registration. The retained GPS/import job owner
+and separate report workers must keep their existing identities. A real PM2
+launch/loopback/control check is required; an online PM2 row alone is not proof
+of a listening gateway. See [the initial launcher repair](../deployment/API_HANDOFF.md#repair-an-initial-232-pm2-launcher).
+
 The proposed [API handoff](../deployment/API_HANDOFF.md) adds an isolated web
 release and a separately pinned local gateway. Its manual workflow never resets
 the running job-owner checkout, pauses the report source/builder, or restarts

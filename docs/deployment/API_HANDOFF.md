@@ -80,6 +80,31 @@ and readers. No destructive migration or worker-code replacement is performed.
 If the job-owner baseline, gateway, feature readiness or capacity checks fail,
 the candidate workflow stops rather than falling back to delete/start deployment.
 
+### Repair an initial #232 PM2 launcher
+
+The original #232 process configuration asked PM2's Node interpreter to load the
+ES module. PM2 wraps/imports it, so `process.argv[1]` can point to PM2's container
+instead of the gateway. The CLI guard then skips startup, leaving an online-looking
+PM2 entry with no gateway listener and no startup log. The corrected preparation
+runs the qualified Node executable directly with `interpreter: "none"` and the
+pinned gateway module as its first argument. The gateway bytes and digest are
+not changed by repairing an existing installation.
+
+For an initial gateway that has not received traffic, use the reviewed fix's
+`api-gateway.mjs repair-launcher APP_ROOT` command. It requires the original port
+5000 target and no committed API handoff, verifies the retained runtime's bytes,
+preserves the qualified Node path, and saves the original private launcher before
+atomically replacing that file. It does not start/stop processes, edit Nginx,
+change the upstream pointer or touch the existing job owner. Do not rerun `prepare`
+or edit the pinned gateway module to work around a launcher failure.
+
+After confirming the gateway is not serving traffic, recreate **only** its PM2
+registration from the corrected private process file, then verify loopback health
+on 34999 and the pinned private control digest before proceeding. Do not delete
+or restart `matter-delivery-api`, and do not run this initial-setup repair on an
+activated gateway. Actual PM2 launch coverage is included separately from the
+in-process gateway/Nginx fixture tests.
+
 ## Manual release behavior
 
 The manual workflow creates checksummed website and tracked API-source artifacts
