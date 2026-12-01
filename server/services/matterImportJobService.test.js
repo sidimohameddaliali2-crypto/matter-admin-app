@@ -13,6 +13,7 @@ function store() {
   const clone = value => value == null ? value : structuredClone(value);
   const query = value => ({ lean: async () => clone(value), sort: () => ({ lean: async () => clone(value) }) });
   const match = (row, filter) => Object.entries(filter).every(([key, value]) => {
+    if (key === '$or') return value.some(condition => match(row, condition));
     if (value && typeof value === 'object' && '$lte' in value) return +new Date(row[key]) <= +value.$lte;
     if (value && typeof value === 'object' && '$gt' in value) return +new Date(row[key]) > +value.$gt;
     return row[key] === value;
@@ -23,6 +24,7 @@ function store() {
   };
   const Job = {
     init: async () => {},
+    exists: async filter => rows.some(row => match(row, filter)) ? { _id: 'match' } : null,
     create: async data => {
       if (rows.some(r => r.activeKey === data.activeKey)) throw Object.assign(new Error('duplicate'), { code: 11000 });
       const row = { ...clone(data), _id: `job${rows.length + 1}`, createdAt: new Date() };
@@ -59,6 +61,26 @@ function store() {
   return { Job, Lease, rows, steal: () => { lock.owner = 'other-worker'; } };
 }
 const summary = extra => ({ date: '2026-11-22', complete: true, total: 11, created: 11, ...extra });
+
+test('repeated idle polls issue zero job or lease writes', async t => {
+  const db = store();
+  const now = new Date('2026-12-01T12:00:00Z');
+  const service = createMatterImportJobs({ ...db, clock: () => now, runImport: async () => summary() });
+  const writes = [
+    ...['create', 'updateMany', 'findOneAndUpdate', 'updateOne'].map(name => t.mock.method(db.Job, name)),
+    ...['findOneAndUpdate', 'updateOne', 'deleteOne'].map(name => t.mock.method(db.Lease, name)),
+  ];
+
+  await service.tick();
+  db.rows.push({ status: 'completed' }, { status: 'failed' }, { status: 'incomplete' },
+    { status: 'running', leaseUntil: new Date(now.getTime() + 60000) });
+  for (let tick = 0; tick < 12; tick++) await service.tick();
+  for (const write of writes) assert.equal(write.mock.callCount(), 0);
+
+  const queued = await service.enqueue('2026-12-01');
+  await service.tick();
+  assert.equal((await service.get(queued.id)).status, 'completed');
+});
 
 test('enqueue is immediate and simultaneous clicks share one job without upstream or delivery writes', async () => {
   const db = store();

@@ -57,6 +57,13 @@ export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerS
         if (saved.matchedCount !== 1) { lost = true; throw interrupted(); }
       };
       try {
+        // Even unmatched writes create activity records. Only take the worker
+        // lease when there is a queued import or an interrupted job to recover.
+        const actionableJob = await Job.exists({ $or: [
+          { status: 'queued' },
+          { status: 'running', leaseUntil: { $lte: clock() } },
+        ] });
+        if (!actionableJob) return;
         let lease;
         try { lease = await Lease.findOneAndUpdate({ _id: LOCK, expiresAt: { $lte: clock() } },
           { $set: { owner, expiresAt: new Date(+clock() + LEASE_MS) } }, { upsert: true, new: true }); }
