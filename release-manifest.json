@@ -1,11 +1,11 @@
 {
   "baseline": "21b702d93bd0a03178cacf34eedc43f241644739-46687903933-3",
-  "reader": "4de52d328a5c87fbba07de42e0e74d02c477ac7c-20261201222127-2",
+  "reader": "4de52d328a5c87fbba07de42e0e74d02c477ac7c-20261201222127-3",
   "website": "6a706ae6b9ceae27b566d5e0376b7b20a88ea6a9-20261201222127-1",
   "sha256": {
-    "reader-website-build.tar.gz": "e36e72c53675f82f79fca499abd4de3789289daeab72f0e57c8f727fa1186ee8",
+    "reader-website-build.tar.gz": "952023f4448bb5d9870e74da52e3de3320e8b5cd82268e5bdaee0875c2cb2166",
     "popup-website-build.tar.gz": "701b9d19643ba594a955b0eec84c2a26d50f0fe90aa782e058027bf141eb63d5",
-    "reader-api.tar.gz": "d3228bcd926bb06dd3a1f23f760ea4be918e543e1187add257a93f31d3b9c942"
+    "reader-api.tar.gz": "916b6cdf62e86c8e571441def2417d2385bf09fff68bb17ba2d742d1407516c2"
   },
-  "archiveCorrection": "Include exact server-imported kitchenFallbackSnacks, exclusionMatching and componentSelectionRules modules and their package scopes."
+  "archiveCorrection": "Match the retained serving runtime: server, .github/scripts, client/package.json, client/src/constants and docs/traceability/routes.json, all from the pinned reader commit."
 }
