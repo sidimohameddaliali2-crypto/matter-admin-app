@@ -49,3 +49,37 @@ test('activating the worker removes existing fleet cache entries without removin
   await cleanup;
   assert.deepEqual(removed, [fleetOptions, fleetSave]);
 });
+
+test('history GET bypasses same-URL cached evidence, and activation preserves unrelated offline entries', async () => {
+  const history = { url: origin + '/api/deliveries/fixture/history?limit=6', method: 'GET' };
+  const nextPage = { url: origin + '/API/Deliveries/fixture/History/?cursor=next', method: 'GET' };
+  const proxyHistory = { url: origin + '/proxy/api/deliveries/fixture/history', method: 'GET' };
+  const queued = { url: origin + '/api/deliveries/fixture/status', method: 'PATCH' };
+  const removed = [];
+  const calls = [];
+  const replies = [];
+  const offline = new Error('network unavailable');
+  const events = worker({
+    fetch: async (request, options) => { calls.push([request, options.cache]); throw offline; },
+    caches: {
+      keys: async () => [],
+      open: async () => ({
+        keys: async () => [history, nextPage, proxyHistory, delivery, queued],
+        delete: async request => removed.push(request),
+      }),
+      match: async () => Response.json({ events: ['previous-staff-history'] }),
+    },
+  });
+  events.get('message')({ data: { type: 'DELIVERY_HISTORY_NETWORK_ONLY' }, ports: [{ postMessage: reply => replies.push(reply) }] });
+  assert.deepEqual(replies, ['delivery-history-v1']);
+  for (const request of [history, nextPage, proxyHistory]) {
+    let response;
+    events.get('fetch')({ request, respondWith: promise => { response = promise; } });
+    await assert.rejects(response, offline);
+  }
+  assert.deepEqual(calls, [[history, 'no-store'], [nextPage, 'no-store'], [proxyHistory, 'no-store']]);
+  let activation;
+  events.get('activate')({ waitUntil: promise => { activation = promise; } });
+  await activation;
+  assert.deepEqual(removed, [history, nextPage, proxyHistory]);
+});

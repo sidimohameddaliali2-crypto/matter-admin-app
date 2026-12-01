@@ -11,6 +11,7 @@ const isDriverAuditPath = pathname => pathname === '/driver-audit-view'
   || pathname === '/api/session' || pathname === '/api/session/refresh'
   || pathname.startsWith('/api/reporting/')
   || pathname.startsWith('/report-data/') || pathname.startsWith('/report-assets/');
+const isDeliveryHistoryPath = pathname => /\/api\/deliveries\/[^/]+\/history\/?$/i.test(pathname);
 const isDispatcherFleetPath = pathname => /^\/api\/dispatcher-fleet(?:\/|$)/i.test(pathname);
 const isKitchenComponentsPath = pathname => /^\/api\/menus\/[^/]+\/kitchen-components\/?$/.test(pathname);
 
@@ -60,7 +61,7 @@ self.addEventListener('activate', (event) => {
       const requests = await cache.keys();
       await Promise.all(requests.filter(request => {
         const url = new URL(request.url);
-        return url.origin === location.origin && (isDriverAuditPath(url.pathname) || isDispatcherFleetPath(url.pathname)
+        return url.origin === location.origin && (isDriverAuditPath(url.pathname) || isDispatcherFleetPath(url.pathname) || isDeliveryHistoryPath(url.pathname)
           || url.pathname.startsWith('/api/traceability/') || isKitchenComponentsPath(url.pathname));
       }).map(request => cache.delete(request)));
       console.log('[Service Worker] Claiming clients');
@@ -80,7 +81,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (isDriverAuditPath(url.pathname)) return;
-  if (isDispatcherFleetPath(url.pathname) || url.pathname.startsWith('/api/traceability/')) {
+  if (isDeliveryHistoryPath(url.pathname) || isDispatcherFleetPath(url.pathname) || url.pathname.startsWith('/api/traceability/')) {
     event.respondWith(fetch(request, { cache: 'no-store' }));
     return;
   }
@@ -229,6 +230,10 @@ async function syncOfflineData() {
 self.addEventListener('message', (event) => {
   console.log('[Service Worker] Message received:', event.data);
 
+  if (event.data?.type === 'DELIVERY_HISTORY_NETWORK_ONLY') {
+    event.ports[0]?.postMessage('delivery-history-v1');
+    return;
+  }
   if (event.data?.type === 'DRIVER_AUDIT_NETWORK_ONLY') {
     event.ports[0]?.postMessage('reporting-v1');
     return;

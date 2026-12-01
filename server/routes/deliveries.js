@@ -1,3 +1,4 @@
+import { readDeliveryHistory } from '../services/deliveryHistory.js';
 import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
 import { recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
@@ -368,6 +369,14 @@ async function checkAndApplyPendingChanges(delivery) {
 
   return pendingChanges.length;
 }
+
+// Older driver service workers explicitly cache successful API reads. Vary: * also
+// prevents Cache Storage from accepting this account-specific response.
+router.use('/:id/history', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', '*');
+  next();
+});
 
 // All routes are protected
 router.use(protect);
@@ -1509,6 +1518,18 @@ router.get('/timing-records', async (req, res) => {
     if (isRangeError(error)) return res.status(400).json({ success: false, message: error.message });
     console.error('Timing records error:', error);
     res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+router.get('/:id/history', async (req, res) => {
+  try {
+    const data = await readDeliveryHistory(req.params.id, req.user, req.query);
+    res.json({ success: true, data });
+  } catch (error) {
+    if (!error.statusCode) console.error('Delivery history read failed:', error.message);
+    res.status(error.statusCode || 500).json({
+      success: false, message: error.statusCode ? error.message : 'Could not load delivery history',
+    });
   }
 });
 
