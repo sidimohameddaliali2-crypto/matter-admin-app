@@ -52,6 +52,16 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Legacy-owner compatibility impact check (1 December 2026): the deployment-only
+probe verifies the retained process/source/configuration and event-bus protocol;
+it does not invoke Customer Service routes or change staff workflows, registry
+fields, identities, canonical storage or provider behavior. Shared presentation
+and workflow definitions remain applicable. A new web candidate must still pass
+its existing connection readiness; legacy health is accepted only for the pinned
+existing owner and verified rollback, not as new feature acceptance. Live release
+and staff verdicts remain pending and must be recorded in the existing shared
+readiness/acceptance files during an authorized rollout.
+
 Prepared API-handoff impact check: no Customer Service screen, registry, identity,
 permission, command, reporting definition or canonical storage/provider behavior
 changes. Existing shared presentation and workflow/data definitions remain valid;

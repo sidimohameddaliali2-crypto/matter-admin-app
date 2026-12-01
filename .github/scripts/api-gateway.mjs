@@ -95,20 +95,55 @@ export async function prepareApiGateway(appRoot) {
   const settings = { version: 1, protocol: gatewayProtocol, sha256, stateFile, socketPath, port: 34999 };
   await fs.writeFile(path.join(root, 'gateway.private.json'), JSON.stringify(settings), { mode: 0o600, flag: 'wx' });
   await fs.writeFile(path.join(root, 'gateway-process.private.json'), JSON.stringify({ apps: [{
-    name: 'matter-api-gateway', script: path.join(runtime, 'api-gateway.mjs'), args: ['serve', path.join(root, 'gateway.private.json')],
-    interpreter: process.execPath, instances: 1, exec_mode: 'fork', cwd: root,
+    // PM2's Node interpreter wraps/imports ESM and changes process.argv[1].
+    // Spawn Node as the executable so the pinned module's CLI guard runs.
+    name: 'matter-api-gateway', script: process.execPath,
+    args: [path.join(runtime, 'api-gateway.mjs'), 'serve', path.join(root, 'gateway.private.json')],
+    interpreter: 'none', instances: 1, exec_mode: 'fork', cwd: root,
   }] }), { mode: 0o600, flag: 'wx' });
   return { prepared: true, sha256, gatewayPort: 34999, targetPort: 5000 };
+}
+
+export async function repairGatewayLauncher(appRoot) {
+  if (process.platform !== 'linux') throw Error('Linux required');
+  const root = path.join(await fs.realpath(appRoot), '.api');
+  const directory = await fs.lstat(root);
+  if (!directory.isDirectory() || directory.isSymbolicLink() || directory.uid !== process.getuid() || directory.mode & 0o077) throw Error('Private API directory required');
+  const settingsFile = path.join(root, 'gateway.private.json'), processFile = path.join(root, 'gateway-process.private.json');
+  const settings = JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+  if (settings.protocol !== gatewayProtocol || !/^[a-f0-9]{64}$/.test(settings.sha256 || '')) throw Error('Invalid pinned gateway');
+  const selected = JSON.parse(await fs.readFile(path.join(root, 'upstream.json'), 'utf8'));
+  const activeRelease = await fs.lstat(path.join(root, 'current.json')).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+  if (selected.port !== 5000 || activeRelease) throw Error('Launcher repair is only for initial gateway setup');
+  const runtime = path.join(root, `gateway-${settings.sha256}`, 'api-gateway.mjs');
+  const actualDigest = digest(Buffer.concat(await Promise.all([fs.readFile(runtime), fs.readFile(path.join(path.dirname(runtime), 'private-socket.mjs'))])));
+  if (actualDigest !== settings.sha256) throw Error('Pinned gateway bytes differ');
+  const original = await fs.readFile(processFile), config = JSON.parse(original);
+  if (!Array.isArray(config.apps) || config.apps.length !== 1) throw Error('Unexpected gateway process configuration');
+  const app = config.apps[0];
+  if (app.name !== 'matter-api-gateway' || app.exec_mode !== 'fork' || app.instances !== 1 || app.cwd !== root) throw Error('Unexpected gateway process identity');
+  const nodeExecutable = app.interpreter === 'none' ? app.script : app.interpreter;
+  if (!path.isAbsolute(nodeExecutable || '') || !['node', 'nodejs'].includes(path.basename(nodeExecutable))) throw Error('Unexpected Node executable');
+  const executable = await fs.stat(nodeExecutable);
+  if (!executable.isFile() || !(executable.mode & 0o111)) throw Error('Qualified Node executable unavailable');
+  if (app.interpreter === 'none' && JSON.stringify(app.args) === JSON.stringify([runtime, 'serve', settingsFile])) return { repaired: false, alreadyCorrect: true };
+  if (app.script !== runtime || !path.isAbsolute(app.interpreter || '') || !['node', 'nodejs'].includes(path.basename(app.interpreter))
+    || JSON.stringify(app.args) !== JSON.stringify(['serve', settingsFile])) throw Error('Unexpected gateway launch arguments');
+  await fs.writeFile(path.join(root, 'gateway-process.before-node-launch.json'), original, { flag: 'wx', mode: 0o600 });
+  app.args = [runtime, ...app.args]; app.script = app.interpreter; app.interpreter = 'none';
+  await atomicJson(processFile, config);
+  return { repaired: true, runtimePreserved: true, targetPreserved: true };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, file] = process.argv.slice(2);
   try {
     if (command === 'prepare') console.log(JSON.stringify(await prepareApiGateway(file)));
+    else if (command === 'repair-launcher') console.log(JSON.stringify(await repairGatewayLauncher(file)));
     else if (command === 'serve') {
       const settings = JSON.parse(await fs.readFile(file, 'utf8'));
       if (settings.protocol !== gatewayProtocol || settings.sha256 !== await runtimeDigest() || settings.port !== 34999) throw Error('Gateway identity differs');
       await createApiGateway(settings);
-    } else throw Error('Use prepare APP_ROOT or serve PRIVATE_CONFIG');
+    } else throw Error('Use prepare/repair-launcher APP_ROOT or serve PRIVATE_CONFIG');
   } catch { console.error('Gateway operation refused; inspect private configuration without exposing it.'); process.exitCode = 1; }
 }

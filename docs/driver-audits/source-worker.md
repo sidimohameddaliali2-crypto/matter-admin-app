@@ -1,5 +1,12 @@
 # Driver Reports source worker
 
+The [pinned legacy-owner compatibility check](../deployment/API_HANDOFF.md#qualify-the-retained-older-api-without-restarting-it)
+is read-only apart from transient Redis subscriptions. It must not be used to
+start a second source, restart GPS, change source admission or replace the private
+generator/builder. A new serving reader still requires its own readiness and the
+existing live acceptance checks; successful local probes do not establish fresh
+report evidence or worker publication.
+
 The proposed [API handoff](../deployment/API_HANDOFF.md) keeps this source/builder
 release separate from the serving web release and the retained GPS/import job
 owner. The web deploy does not pause, replace or restart those workers. Its
