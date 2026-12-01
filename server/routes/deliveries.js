@@ -1231,13 +1231,11 @@ router.get('/late-early',  async (req, res) => {
       status: { $ne: 'delivered' }
     });
 
-    // Base query for delivered deliveries within date range
-    let baseQuery = {
+    // The selected service date belongs to the deadline, even when completion crosses midnight.
+    const baseQuery = {
       status: 'delivered',
-      deliveredTime: {
-        $gte: rangeStart,
-        $lt: rangeEndExclusive
-      }
+      deliveredTime: { $type: 'date' },
+      scheduledTime: { $gte: rangeStart, $lt: rangeEndExclusive },
     };
 
     const deliveries = await Delivery.find(baseQuery)

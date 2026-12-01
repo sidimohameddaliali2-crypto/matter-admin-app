@@ -484,10 +484,13 @@ test('delivery history through authorized routes on a disposable replica databas
       rows.push(await create({driver:driverA,status:'delivered',scheduledTime,
         deliveredTime:new Date(+scheduledTime+offset),lateMinutes:0,earlyMinutes:0}));
     }
+    const priorDay = await create({driver:driverA,status:'delivered',
+      scheduledTime:new Date('2026-01-14T19:59:59Z'),deliveredTime:new Date('2026-01-14T20:00:01Z')});
     for (const [filter,index] of [['early',0],['late',3]]) {
       const list = await request('/deliveries/late-early?startDate=2026-01-15&endDate=2026-01-15&type='+filter);
       assert.equal(list.status,200);
       assert.deepEqual(list.json.deliveries.filter(row=>rows.some(source=>source.id===row._id)).map(row=>row._id),[rows[index].id]);
+      assert.ok(!list.json.deliveries.some(row=>row._id===priorDay.id));
     }
     const read = await request('/deliveries/timing-records?start=2026-01-15&end=2026-01-15');
     assert.equal(read.status,200);

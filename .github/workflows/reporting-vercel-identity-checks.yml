@@ -119,9 +119,16 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.1'
-      - name: Record the integrated code under test
+      - name: Verify the integrated code under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git show -s --format='commit=%H parents=%P tree=%T' HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          # The default checkout is shallow. Read the actual commit headers.
+          parents=$(git cat-file -p HEAD | sed '/^$/q' | sed -n 's/^parent //p')
+          test "$parents" = "$(printf '%s\n%s' "$BASE_SHA" "$PR_HEAD_SHA")"
+          git show -s --format='commit=%H tree=%T' HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'base=%s head=%s\n' "$BASE_SHA" "$PR_HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify reporting identity, operator settings and fleet pairing
         run: bash .github/scripts/delivery-evidence-checks.sh identity
       - name: Check whether the dispatcher client changed
