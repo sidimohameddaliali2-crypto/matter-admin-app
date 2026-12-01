@@ -1,3 +1,5 @@
+import { trackerAlias } from './fleetDispatch.js';
+
 // Pure capture classification. Repeat observations remain in raw history.
 const date = value => {
   if (!(value instanceof Date) && (typeof value !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(value))) return null;
@@ -11,14 +13,14 @@ export function buildVehicleLocationSamples({ fleet, drivers, recordedAt, mappin
   if (!Array.isArray(fleet) || !Array.isArray(drivers) || !receipt) throw new Error('Valid capture inputs required');
   const mappings = new Map();
   for (const driver of drivers) {
-    const vehicle = String(driver.profile?.truckoomVehicleNo || '').trim();
+    const vehicle = trackerAlias(driver.profile?.truckoomVehicleNo);
     if (!vehicle || !driver._id) continue;
     if (!mappings.has(vehicle)) mappings.set(vehicle, new Set());
     mappings.get(vehicle).add(String(driver._id));
   }
   const rows = [], summary = { fleetRows: fleet.length, storedRows: 0, rejectedRows: 0, missingFixClock: 0, staleFixObservations: 0, futureClock: 0, ambiguousDriver: 0, invalidCoordinates: 0, unusablePositionRows: 0, rejectedVehicles: [] };
   for (const vehicle of fleet) {
-    const vehicleNo = String(vehicle.vehicleNo || '').trim();
+    const vehicleNo = trackerAlias(vehicle.vehicleNo);
     if (!vehicleNo) {
       summary.rejectedRows++;
       summary.rejectedVehicles.push({ vehicleNo: null, reason: 'missing_vehicle_identity', sourceReceipt: vehicle.sourceReceipt || null });

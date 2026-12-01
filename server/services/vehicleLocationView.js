@@ -1,8 +1,10 @@
+import { trackerAlias } from './fleetDispatch.js';
+
 // Shared read projections. Internal archive payloads never belong in API views.
 export function driverMappings(drivers) {
   const groups = new Map();
   for (const driver of drivers) {
-    const vehicle = String(driver.profile?.truckoomVehicleNo || '').trim();
+    const vehicle = trackerAlias(driver.profile?.truckoomVehicleNo);
     if (!vehicle || !driver._id) continue;
     if (!groups.has(vehicle)) groups.set(vehicle, new Map());
     groups.get(vehicle).set(String(driver._id), driver);

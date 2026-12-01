@@ -131,7 +131,7 @@ export function buildFleetPlan({ kind, pairs }, { drivers, vehicles, heads }, ro
 
   const aliases = new Set([...desired.keys()].map(id => roster.assets.get(id).trackerAlias).filter(Boolean));
   for (const alias of aliases) {
-    const holders = drivers.filter(driver => driver.role === 'driver' && trackerAlias(driver.profile?.truckoomVehicleNo) === alias);
+    const holders = drivers.filter(driver => trackerAlias(driver.profile?.truckoomVehicleNo) === alias);
     if (holders.length > 1 || holders.some(driver => !participants.has(String(driver._id)))) {
       throw fleetError(409, 'A confirmed tracker has a conflicting driver mapping.');
     }

@@ -6,7 +6,9 @@ import { protect, admin } from '../middleware/auth.js';
 import { getDirections } from '../services/googleDirectionsService.js';
 import { addressForDriver } from '../services/reverseGeocode.js';
 import { mapWithLimit } from '../utils/concurrency.js';
-import { fleetRoster, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
+import { fleetChanged, fleetError, fleetRoster, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
+import { withFleetAssignmentWrite } from '../services/fleetAssignmentGuard.js';
+import { trackerAliasFilter, trackerField } from '../services/fleetDispatchStore.js';
 
 const router = express.Router();
 
@@ -591,50 +593,67 @@ router.put('/:id', protect, admin, async (req, res) => {
   try {
     const { firstName, lastName, phone, status, email, colorCode, profile } = req.body;
 
-    const driver = await User.findById(req.params.id);
-    if (!driver || driver.role !== 'driver') {
-      return res.status(404).json({ message: 'Driver not found' });
-    }
-
-    let keepTracker = false;
-    if (profile && Object.hasOwn(profile, 'truckoomVehicleNo')) {
-      const roster = fleetRoster();
-      const previous = trackerAlias(driver.profile?.truckoomVehicleNo);
-      const requested = trackerAlias(profile.truckoomVehicleNo);
-      keepTracker = Boolean(roster && (roster.driverIds.has(String(driver._id))
-        || roster.trackerAliases.has(previous) || roster.trackerAliases.has(requested)));
-      if (keepTracker && previous !== requested) throw legacyFleetConflict();
-    }
-
-    if (email) {
-      driver.email = email;
-    }
-
-    if (!driver.profile) {
-      driver.profile = {};
-    }
-
-    const directProfileUpdates = { firstName, lastName, phone, status, colorCode };
-    Object.entries(directProfileUpdates).forEach(([field, value]) => {
-      if (value !== undefined) {
-        driver.profile[field] = value;
+    const changesTracker = profile && Object.hasOwn(profile, 'truckoomVehicleNo');
+    const save = async session => {
+      const driver = await User.findById(req.params.id).session(session);
+      if (!driver || driver.role !== 'driver') {
+        throw fleetError(404, 'Driver not found');
       }
-    });
 
-    if (profile && typeof profile === 'object') {
-      Object.entries(profile).forEach(([field, value]) => {
-        if (value !== undefined && (!keepTracker || field !== 'truckoomVehicleNo')) {
+      if (changesTracker) {
+        const roster = fleetRoster();
+        const saved = driver.profile?.truckoomVehicleNo ?? null;
+        const previous = trackerAlias(saved);
+        const requested = trackerAlias(profile.truckoomVehicleNo);
+        if (previous !== requested) {
+          if (roster && (roster.driverIds.has(String(driver._id))
+            || roster.trackerAliases.has(previous) || roster.trackerAliases.has(requested))) throw legacyFleetConflict();
+          if (requested && await User.exists({ _id: { $ne: driver._id }, ...trackerAliasFilter([requested]) }).session(session)) {
+            throw fleetError(409, 'This tracker is linked to another account. Release the existing link first.');
+          }
+          // Protect an intervening assignment on this account, including an
+          // explicit release. An echo of the same alias does not write it back.
+          driver.$where = { role: 'driver', [trackerField]: saved };
+          driver.set(trackerField, requested);
+        }
+      }
+
+      if (email) {
+        driver.email = email;
+      }
+
+      if (!driver.profile) {
+        driver.profile = {};
+      }
+
+      const directProfileUpdates = { firstName, lastName, phone, status, colorCode };
+      Object.entries(directProfileUpdates).forEach(([field, value]) => {
+        if (value !== undefined) {
           driver.profile[field] = value;
         }
       });
-    }
 
-    await driver.save();
+      if (profile && typeof profile === 'object') {
+        Object.entries(profile).forEach(([field, value]) => {
+          if (value !== undefined && field !== 'truckoomVehicleNo') {
+            driver.profile[field] = value;
+          }
+        });
+      }
 
-    const updatedDriver = await User.findById(driver._id).select('-password');
+      try { await driver.save({ session }); }
+      catch (error) {
+        if (changesTracker && error.name === 'DocumentNotFoundError') throw fleetChanged();
+        throw error;
+      }
+      return driver._id;
+    };
+    const driverId = await (changesTracker ? withFleetAssignmentWrite(save) : save(null));
+
+    const updatedDriver = await User.findById(driverId).select('-password');
     res.json(updatedDriver);
   } catch (error) {
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    if ([404, 409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 });

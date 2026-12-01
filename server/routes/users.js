@@ -1,7 +1,9 @@
 import express from 'express';
 import User, { getDefaultPermissions, effectivePermissions } from '../models/User.js';
 import { protect, authorize, admin, superAdmin } from '../middleware/auth.js';
-import { fleetRoster, legacyFleetConflict } from '../services/fleetDispatch.js';
+import Vehicle from '../models/Vehicle.js';
+import { withFleetAssignmentWrite } from '../services/fleetAssignmentGuard.js';
+import { fleetError, fleetRoster, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
 
 // Return a plain user object with `permissions` replaced by the effective set
 // the client should enforce (role defaults for unconfigured users, stored
@@ -197,57 +199,70 @@ router.put('/:id', async (req, res) => {
       isActive 
     } = req.body;
 
-    const user = await User.findById(req.params.id);
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-
-    // Check permissions
-    if (req.user.role !== 'super_admin' && req.user.role !== 'admin' && req.user.id !== req.params.id) {
-      return res.status(403).json({ message: 'Access denied' });
-    }
-
-    // Role change restrictions
-    if (role && role !== user.role) {
-      if (req.user.role !== 'super_admin' && role === 'super_admin') {
-        return res.status(403).json({ message: 'Only super admin can assign super admin role' });
+    const canEditRole = ['super_admin', 'admin'].includes(req.user.role);
+    const save = async session => {
+      const user = await User.findById(req.params.id).session(session);
+      if (!user) {
+        throw fleetError(404, 'User not found');
       }
-      
-      if (user.role === 'super_admin' && req.user.id !== user._id.toString()) {
-        return res.status(403).json({ message: 'Cannot change super admin role' });
+
+      // Check permissions
+      if (req.user.role !== 'super_admin' && req.user.role !== 'admin' && req.user.id !== req.params.id) {
+        throw fleetError(403, 'Access denied');
       }
-    }
 
-    // Update fields
-    if (firstName) user.profile.firstName = firstName;
-    if (lastName) user.profile.lastName = lastName;
-    if (phone) user.profile.phone = phone;
-    if (department) user.profile.department = department;
-    if (position) user.profile.position = position;
-    
-    // Only admins can change role, permissions, and active status
-    if (req.user.role === 'super_admin' || req.user.role === 'admin') {
-      if (role && role !== user.role && fleetRoster()?.driverIds.has(String(user._id))) throw legacyFleetConflict();
-      if (role) user.role = role;
-      if (permissions) {
-        // Assign after role so the pre-save hook (which only re-seeds when
-        // permissions weren't also touched) doesn't discard these, and mark the
-        // user as explicitly configured so stored `false` values are enforced.
-        user.permissions = permissions;
-        user.permissionsConfigured = true;
+      // Role change restrictions
+      if (role && role !== user.role) {
+        if (req.user.role !== 'super_admin' && role === 'super_admin') {
+          throw fleetError(403, 'Only super admin can assign super admin role');
+        }
+
+        if (user.role === 'super_admin' && req.user.id !== user._id.toString()) {
+          throw fleetError(403, 'Cannot change super admin role');
+        }
       }
-      if (isActive !== undefined) user.isActive = isActive;
-    }
 
-    await user.save();
+      // Update fields
+      if (firstName) user.profile.firstName = firstName;
+      if (lastName) user.profile.lastName = lastName;
+      if (phone) user.profile.phone = phone;
+      if (department) user.profile.department = department;
+      if (position) user.profile.position = position;
 
-    const updatedUser = await User.findById(user._id)
+      // Only admins can change role, permissions, and active status
+      if (canEditRole) {
+        if (role && role !== user.role && fleetRoster()?.driverIds.has(String(user._id))) throw legacyFleetConflict();
+        if (role && role !== user.role && role !== 'driver') {
+          if (trackerAlias(user.profile?.truckoomVehicleNo)) {
+            throw fleetError(409, 'Release this driver’s tracker before changing their role.');
+          }
+          if (await Vehicle.exists({ assignedDriver: user._id }).session(session)) {
+            throw fleetError(409, 'Release this driver’s Fleet vehicles before changing their role.');
+          }
+        }
+        if (role) user.role = role;
+        if (permissions) {
+          // Assign after role so the pre-save hook (which only re-seeds when
+          // permissions weren't also touched) doesn't discard these, and mark the
+          // user as explicitly configured so stored `false` values are enforced.
+          user.permissions = permissions;
+          user.permissionsConfigured = true;
+        }
+        if (isActive !== undefined) user.isActive = isActive;
+      }
+
+      await user.save({ session });
+      return user._id;
+    };
+    const userId = await (role && canEditRole ? withFleetAssignmentWrite(save) : save(null));
+
+    const updatedUser = await User.findById(userId)
       .select('-password')
       .populate('createdBy', 'profile firstName lastName');
 
     res.json(withEffectivePermissions(updatedUser));
   } catch (error) {
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    if ([400, 403, 404, 409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
     console.error('Update user error:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }
@@ -256,28 +271,36 @@ router.put('/:id', async (req, res) => {
 // Delete user (super_admin only)
 router.delete('/:id', superAdmin, async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
-    
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
+    await withFleetAssignmentWrite(async session => {
+      const user = await User.findById(req.params.id).session(session);
 
-    // Prevent self-deletion
-    if (req.user.id === req.params.id) {
-      return res.status(400).json({ message: 'Cannot delete your own account' });
-    }
+      if (!user) {
+        throw fleetError(404, 'User not found');
+      }
 
-    // Prevent deletion of other super_admins
-    if (user.role === 'super_admin' && req.user.id !== user._id.toString()) {
-      return res.status(403).json({ message: 'Cannot delete other super admin accounts' });
-    }
+      // Prevent self-deletion
+      if (req.user.id === req.params.id) {
+        throw fleetError(400, 'Cannot delete your own account');
+      }
 
-    if (fleetRoster()?.driverIds.has(String(user._id))) throw legacyFleetConflict();
-    await User.findByIdAndDelete(req.params.id);
+      // Prevent deletion of other super_admins
+      if (user.role === 'super_admin' && req.user.id !== user._id.toString()) {
+        throw fleetError(403, 'Cannot delete other super admin accounts');
+      }
+
+      const roster = fleetRoster();
+      if (roster && (roster.driverIds.has(String(user._id)) || roster.trackerAliases.has(trackerAlias(user.profile?.truckoomVehicleNo)))) {
+        throw legacyFleetConflict();
+      }
+      if (await Vehicle.exists({ assignedDriver: user._id }).session(session)) {
+        throw fleetError(409, 'Release this driver’s Fleet vehicles before deleting their account.');
+      }
+      await User.findByIdAndDelete(req.params.id).session(session);
+    });
 
     res.json({ message: 'User deleted successfully' });
   } catch (error) {
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    if ([400, 403, 404, 409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
     console.error('Delete user error:', error);
     res.status(500).json({ message: 'Server error', error: error.message });
   }

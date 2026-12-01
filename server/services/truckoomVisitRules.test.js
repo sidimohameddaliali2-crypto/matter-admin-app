@@ -82,6 +82,18 @@ test('offline photo capture time survives a later server receipt', async () => {
   assert.equal(evaluate('04:05:00', { photoCapturedAt: d.proof.photoCapturedAt }).status, 'inside_window');
 });
 
+test('replacement proof invalidates its dated verdict but retains a missing saved tracker link', async () => {
+  const d = new Delivery({ customerId: 'C1', customerName: 'Customer', scheduledTime: start,
+    proof: { photoUrl: '/replacement.jpg', receivedAt: at('04:07:00') },
+    trackerVisit: { status: 'no_tracker', assignmentEvidence: 'dated_untracked' } });
+  recordProofReceipt(d, { photoUrl: '/replacement.jpg', photoCapturedAt: at('04:08:00').toISOString(),
+    photoSource: 'camera' }, at('04:10:00'), { replacedProof: true });
+  await d.validate();
+  assert.equal(d.trackerVisit.status, 'awaiting_events');
+  assert.equal(d.trackerVisit.vehicleNo, null);
+  assert.equal(d.trackerVisit.assignmentEvidence, undefined);
+});
+
 test('invalid, timezone-free or future capture times remain unverified', () => {
   for (const value of ['invalid', '2026-10-22T04:05:00', '2026-10-23T04:05:00Z']) {
     const d = { proof: { photoUrl: '/proof.jpg' } };

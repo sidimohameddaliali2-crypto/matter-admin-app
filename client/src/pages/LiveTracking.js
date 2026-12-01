@@ -337,18 +337,27 @@ const LiveTracking = () => {
       .catch(() => setAllDrivers([]));
   }, []);
 
-  // Owner (2026-10-09): "add an option to change the assigned driver to the
-  // tracker" — reassign which driver a vehicle belongs to right from this
-  // page, instead of going through the driver's own profile edit form. The
-  // server clears the old driver's mapping (if any) so a vehicle never ends
-  // up pointing at two drivers at once.
-  const handleReassign = async (vehicleNo, driverId) => {
+  const pendingTrackerAssignments = useRef(new Map());
+  const handleReassign = async (vehicle, nextDriverId) => {
+    const { vehicleNo } = vehicle;
+    const driverId = nextDriverId || null;
+    const pending = pendingTrackerAssignments.current;
+    let attempt = pending.get(vehicleNo);
+    if (!attempt || attempt.driverId !== driverId) {
+      const expectedDriverId = vehicle.driver?.id || null;
+      const operationId = globalThis.crypto?.randomUUID?.() ||
+        `tracker-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      attempt = { driverId, expectedDriverId, operationId,
+        ...(expectedDriverId && driverId && driverId !== expectedDriverId && { releaseDriverId: expectedDriverId }) };
+      pending.set(vehicleNo, attempt);
+    }
     setReassigningVehicleNo(vehicleNo);
     setError('');
     try {
-      const res = await api.put(`/truckoom/vehicles/${vehicleNo}/driver`, { driverId: driverId || null });
+      const res = await api.put(`/truckoom/vehicles/${encodeURIComponent(vehicleNo)}/driver`, attempt);
+      if (pending.get(vehicleNo) === attempt) pending.delete(vehicleNo);
       const newDriver = res.data?.data?.driver || null;
-      setVehicles((prev) => prev.map((v) => {
+      if (!res.data?.replayed) setVehicles((prev) => prev.map((v) => {
         if (v.vehicleNo === vehicleNo) return { ...v, driver: newDriver };
         // Clear the vehicle this driver used to be on, if any — mirrors the
         // server's own "one vehicle, one driver" rule immediately, without
@@ -358,6 +367,10 @@ const LiveTracking = () => {
       }));
       fetchVehicles(); // pick up the newly mapped driver's phone pin and addresses
     } catch (err) {
+      const status = err.response?.status;
+      if (status >= 400 && status < 500 && ![408, 429].includes(status) && pending.get(vehicleNo) === attempt) {
+        pending.delete(vehicleNo);
+      }
       setError(err.response?.data?.message || err.message || 'Failed to reassign driver');
     } finally {
       setReassigningVehicleNo(null);
@@ -675,7 +688,7 @@ const LiveTracking = () => {
                       <select
                         value={v.driver?.id || ''}
                         disabled={reassigningVehicleNo === v.vehicleNo}
-                        onChange={(e) => handleReassign(v.vehicleNo, e.target.value)}
+                        onChange={(e) => handleReassign(v, e.target.value)}
                         onClick={(e) => e.stopPropagation()}
                         className="flex-1 min-w-0 text-xs border border-gray-200 rounded px-2 py-1 bg-white text-gray-700 disabled:opacity-50"
                       >

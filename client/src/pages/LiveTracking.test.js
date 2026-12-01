@@ -186,3 +186,33 @@ test('keeps the selected driver through a tracker outage and recovery', async ()
   expect(container.querySelector('[data-testid="driver-route-panel"]')).not.toBeNull();
   expect(container.textContent).not.toContain('Tracker unavailable');
 });
+
+test('the existing driver selector names the released holder and reuses the operation after a lost response', async () => {
+  api.get.mockImplementation((url) => {
+    if (url === '/truckoom/vehicles') return Promise.resolve({ data: { data: fleet } });
+    if (url === '/users/drivers') return Promise.resolve({ data: [
+      { _id: 'D1', profile: { firstName: 'Driver One' } },
+      { _id: 'D2', profile: { firstName: 'Driver Two' } },
+    ] });
+    throw new Error(`Unexpected request: ${url}`);
+  });
+  api.put.mockReset().mockRejectedValueOnce(new Error('Response lost'))
+    .mockResolvedValueOnce({ data: { data: { driver: fleet[1].driver } } });
+  await mount();
+
+  const chooseSecondDriver = async () => {
+    const select = container.querySelector('select');
+    await act(async () => {
+      select.value = 'D2';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  };
+  await chooseSecondDriver();
+  expect(container.textContent).toContain('Response lost');
+  const attempt = api.put.mock.calls[0][1];
+  expect(api.put.mock.calls[0]).toEqual(['/truckoom/vehicles/V1/driver', {
+    driverId: 'D2', expectedDriverId: 'D1', releaseDriverId: 'D1', operationId: expect.any(String),
+  }]);
+  await chooseSecondDriver();
+  expect(api.put.mock.calls[1]).toEqual(['/truckoom/vehicles/V1/driver', attempt]);
+});
