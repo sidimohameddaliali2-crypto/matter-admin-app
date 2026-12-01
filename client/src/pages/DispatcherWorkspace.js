@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarDays, Check, Clock, History, LayoutDashboard, ListOrdered, LogOut, MapPin, Package, Plus, RefreshCw, Search, Truck, Users, X } from 'lucide-react';
 import api from '../utils/api';
+import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import { logout } from '../store/slices/authSlice';
 import { useSocket } from '../contexts/SocketContext';
 import { businessToday, dispatchDateWindow, shiftDay, emptyFilters, emirate, driverId, staffName, isFinished, dispatchAddress, filterDispatchDeliveries, loadDispatchDay, errorMessage } from '../utils/dispatcher';
@@ -316,7 +317,7 @@ export default function DispatcherWorkspace() {
     setBusy(true);
     setFormError('');
     try {
-      const r = await api.patch('/deliveries/unassign-driver', {
+      const r = await saveDeliveryAssignment('unassign', {
         deliveryIds: modal.targets.map(d => d._id)
       });
       if (r.data.success === false) throw new Error(r.data.message);

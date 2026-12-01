@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import FleetAssignmentReceipt from '../models/FleetAssignmentReceipt.js';
 import User from '../models/User.js';
 import Vehicle from '../models/Vehicle.js';
+import { initializeFleetAssignmentGuard, lockFleetAssignments } from './fleetAssignmentGuard.js';
 import { reportingCaptureEnabled, withReportingEvents } from './reportingOutbox.js';
 import {
   activeFleetStatuses, buildFleetPlan, driverSourceId, fleetChanged, fleetError, fleetRequestHash,
@@ -10,7 +11,17 @@ import {
 } from './fleetDispatch.js';
 
 const eventType = 'fleet.assignment-changed';
-const trackerField = 'profile.truckoomVehicleNo';
+export const trackerField = 'profile.truckoomVehicleNo';
+// Keep the database comparison aligned with the provider alias normalization in
+// trackerAlias. Stored aliases are exact, case-sensitive provider values.
+const trackerWhitespace = '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+export const trackerAliasFilter = aliases => ({
+  $expr: { $in: [
+    { $trim: { chars: trackerWhitespace, input: { $convert: { input: '$' + trackerField, to: 'string', onError: '', onNull: '' } } } },
+    { $literal: aliases },
+  ] },
+});
 const queryTimeout = 3000;
 let initialization;
 
@@ -62,13 +73,8 @@ async function readFleetPlan(command, roster, session = null) {
   const managed = vehicles.map(vehicle => String(vehicle._id)).filter(id => roster.assets.has(id));
   const aliases = managed.map(id => roster.assets.get(id).trackerAlias).filter(Boolean);
   const candidates = [{ _id: { $in: driverIds } }];
-  if (aliases.length) {
-    // Match whitespace normalization used by Live Tracking and GPS capture.
-    candidates.push({ role: 'driver', $expr: { $in: [
-      { $trim: { input: { $convert: { input: '$' + trackerField, to: 'string', onError: '', onNull: '' } } } },
-      aliases,
-    ] } });
-  }
+  // A stale mapping can be held by inactive drivers or accounts whose role changed.
+  if (aliases.length) candidates.push(trackerAliasFilter(aliases));
   const drivers = await User.find({ $or: candidates }).select('role isActive ' + trackerField)
     .session(session).maxTimeMS(queryTimeout).lean();
 
@@ -139,7 +145,7 @@ async function applyFleetPlan(command, changes, session) {
   }
 }
 
-export async function dispatchFleet({ phase, command: input, operationId, reviewProof }, { actorId, secret, roster }) {
+export async function dispatchFleet({ phase, command: input, operationId, reviewProof }, { actorId, secret, roster, scopeVehicleId }) {
   if (!['review', 'commit'].includes(phase)) throw fleetError(400, 'Review the pairing before saving it.');
   const command = readFleetCommand(input);
   if (phase === 'review') {
@@ -157,10 +163,11 @@ export async function dispatchFleet({ phase, command: input, operationId, review
   }
   if (!reportingCaptureEnabled()) throw new Error('Fleet assignments require reporting capture');
   await initializeFleetReceipts();
+  await initializeFleetAssignmentGuard();
 
   let saved;
   await withReportingEvents(async (session, enqueue) => {
-    if (!session) throw new Error('Fleet assignments require a MongoDB transaction');
+    await lockFleetAssignments(session);
     const actor = await User.findById(actorId).select('role isActive').session(session).maxTimeMS(queryTimeout).lean();
     if (!actor?.isActive || !operatorAllowed(actor, process.env)) {
       throw fleetError(403, 'This account cannot save a Dispatch vehicle assignment.');
@@ -170,7 +177,8 @@ export async function dispatchFleet({ phase, command: input, operationId, review
     const existing = await FleetAssignmentReceipt.findOne({ operationId }).select('+requestHash')
       .session(session).maxTimeMS(queryTimeout).lean();
     if (existing) {
-      if (existing.actorId !== actorId || existing.requestHash !== requestHash) throw fleetChanged();
+      if (existing.actorId !== actorId || existing.requestHash !== requestHash
+          || (scopeVehicleId && !existing.changes.some(change => change.sourceVehicleId === scopeVehicleId))) throw fleetChanged();
       // An acknowledged or previously uncertain save remains recoverable even
       // after expiry, a clock change or subsequent vehicle/driver changes.
       saved = savedOperation(existing);
@@ -181,7 +189,8 @@ export async function dispatchFleet({ phase, command: input, operationId, review
     if (!review) throw fleetError(422, 'Review this pairing before saving it.');
     if (Date.now() >= review.expiresAt) throw fleetError(422, 'This pairing review expired. Review the pairing again.');
     const plan = await readFleetPlan(command, roster, session);
-    if (plan.fingerprint !== review.fingerprint) throw fleetChanged();
+    if (plan.fingerprint !== review.fingerprint
+        || (scopeVehicleId && !plan.changes.some(change => change.sourceVehicleId === scopeVehicleId))) throw fleetChanged();
 
     const previous = await FleetAssignmentReceipt.findOne().sort({ sourceVersion: -1 })
       .select('effectiveAt').session(session).maxTimeMS(queryTimeout).lean();

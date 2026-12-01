@@ -6,7 +6,6 @@ export const fetchDeliveryById = createAsyncThunk(
   'deliveries/fetchDeliveryById',
   async (deliveryId, { rejectWithValue }) => {
     try {
-      console.log('Making API request for delivery:', deliveryId);
       const response = await api.get(`/deliveries/${deliveryId}`);
       
       if (!response.data) {
@@ -27,29 +26,12 @@ export const fetchDeliveryById = createAsyncThunk(
 
       // If server returned { delivery, bags } unwrap it
       const delivery = returned.delivery || returned;
+      if (delivery._id !== deliveryId) throw new Error('Delivery response does not match the requested record');
       const bags = returned.bags || [];
 
       // Return an object with delivery and bags for the reducer to handle
       return { delivery, bags };
     } catch (error) {
-      // Improved error logging for debugging
-      if (error?.isAxiosError) {
-        try {
-          console.error('Delivery fetch axios error:', {
-            message: error.message,
-            info: error.toJSON ? error.toJSON() : undefined,
-            status: error.response?.status,
-            data: error.response?.data,
-            headers: error.config?.headers,
-            url: error.config?.url,
-          });
-        } catch (logErr) {
-          console.error('Error while logging axios error:', logErr);
-        }
-      } else {
-        console.error('Delivery fetch error in thunk (non-axios):', error);
-      }
-
       return rejectWithValue({
         message: error.response?.data?.message || error.message || 'Failed to fetch delivery details',
         status: error.response?.status,
@@ -157,6 +139,7 @@ const deliverySlice = createSlice({
     lateDeliveries: [],
     currentDelivery: null,
     currentDeliveryBags: [],
+    currentDeliveryRequestId: null,
     isLoading: false,
     error: null,
   },
@@ -171,9 +154,15 @@ const deliverySlice = createSlice({
       state.error = action.payload;
     },
     setCurrentDelivery: (state, action) => {
+      if (state.currentDeliveryRequestId) state.isLoading = false;
+      state.currentDeliveryRequestId = null;
+      state.currentDeliveryBags = [];
       state.currentDelivery = action.payload;
     },
     clearCurrentDelivery: (state) => {
+      if (state.currentDeliveryRequestId) state.isLoading = false;
+      state.currentDeliveryRequestId = null;
+      state.currentDeliveryBags = [];
       state.currentDelivery = null;
     },
   },
@@ -208,11 +197,18 @@ const deliverySlice = createSlice({
         state.error = action.payload?.message || 'Failed to fetch deliveries';
       })
       // Delivery by ID
-      .addCase(fetchDeliveryById.pending, (state) => {
+      .addCase(fetchDeliveryById.pending, (state, action) => {
+        state.currentDeliveryRequestId = action.meta.requestId;
+        if (state.currentDelivery?._id !== action.meta.arg) {
+          state.currentDelivery = null;
+          state.currentDeliveryBags = [];
+        }
         state.isLoading = true;
         state.error = null;
       })
       .addCase(fetchDeliveryById.fulfilled, (state, action) => {
+        if (state.currentDeliveryRequestId !== action.meta.requestId) return;
+        state.currentDeliveryRequestId = null;
         state.isLoading = false;
         // Thunk now returns { delivery, bags }
         if (action.payload && action.payload.delivery) {
@@ -234,6 +230,9 @@ const deliverySlice = createSlice({
         state.error = null;
       })
       .addCase(fetchDeliveryById.rejected, (state, action) => {
+        if (state.currentDeliveryRequestId !== action.meta.requestId) return;
+        state.currentDeliveryRequestId = null;
+        state.currentDeliveryBags = [];
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch delivery';
         state.currentDelivery = null;

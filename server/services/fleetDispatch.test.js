@@ -120,6 +120,11 @@ test('an unmanaged Fleet link or competing tracker holder stops the operation be
   const duplicateAlias = state();
   duplicateAlias.drivers.push({ _id: outside, role: 'driver', isActive: true, profile: { truckoomVehicleNo: ' fixture-van ' } });
   assert.throws(() => buildFleetPlan(swap, duplicateAlias, roster), { status: 409 });
+  for (const [role, isActive] of [['driver', false], ['viewer', false]]) {
+    const conflictingAccount = state();
+    conflictingAccount.drivers.push({ _id: outside, role, isActive, profile: { truckoomVehicleNo: '\u00a0fixture-van\t' } });
+    assert.throws(() => buildFleetPlan(swap, conflictingAccount, roster), { status: 409 });
+  }
   const outsideAlias = state({ firstAlias: 'outside-tracker' });
   assert.throws(() => buildFleetPlan(swap, outsideAlias, roster), { status: 409 });
 });

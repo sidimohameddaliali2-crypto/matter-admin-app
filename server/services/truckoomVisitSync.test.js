@@ -301,6 +301,36 @@ test('a completed proof with no captured vehicle cannot borrow a later tracker m
   assert.equal(visit.vehicleNo, undefined);
 });
 
+test('a completed missing association stays missing without a geofence after a profile edit', async t => {
+  for (const previous of [{ status: 'no_tracker' }, { status: 'awaiting_events', vehicleNo: null }]) {
+    await t.test(JSON.stringify(previous), async sub => {
+      const fixture = setup(sub, {
+        status: 'delivered', trackerVisit: previous,
+        driver: { _id: 'driver1', profile: { truckoomVehicleNo: 'V1' } },
+      });
+      await syncCustomerTrackerVisits({ now: fixture.now });
+      const { trackerVisit } = fixture.writes[0].update.$set;
+      assert.equal(trackerVisit.status, 'no_tracker');
+      assert.equal(trackerVisit.vehicleNo, previous.vehicleNo);
+      assert.equal(trackerVisit.assignmentEvidence, undefined);
+      assert.equal(truckoom.getAlertData.mock.callCount(), 0);
+      assert.equal(VehicleLocationHistory.find.mock.callCount(), 0);
+    });
+  }
+});
+
+test('a completed alias remains tied to its original driver without a saved geofence', async t => {
+  const fixture = setup(t, {
+    status: 'delivered', trackerVisit: { vehicleNo: 'V1', driverId: 'driver1' },
+    driver: { _id: 'driver2', profile: { truckoomVehicleNo: 'V2' } },
+  });
+  await syncCustomerTrackerVisits({ now: fixture.now });
+  const { trackerVisit } = fixture.writes[0].update.$set;
+  assert.equal(trackerVisit.status, 'inside_window');
+  assert.equal(trackerVisit.vehicleNo, 'V1');
+  assert.equal(trackerVisit.driverId, 'driver1');
+});
+
 function managedVisit(t, {
   alias = 'V2', hasBinding = true, crossesHandover = false, captureBound = true,
   startsBeforeEntry = false, pilotTiming = 'before-capture', stillRostered = true, receivedAfterTick = false,
@@ -359,6 +389,7 @@ test('managed camera proof after a swap uses the dated alias and keeps the previ
   const update = fixture.writes[0].update.$set;
   assert.equal(update.trackerVisit.vehicleNo, 'V2');
   assert.equal(update.trackerVisit.status, 'awaiting_events');
+  assert.equal(update.trackerVisit.assignmentEvidence, 'dated_tracked');
   assert.deepEqual(update['trackerVisitGpsBaseline.beforeFleet'].evidence, fixture.row.trackerVisit);
   assert.equal(update.trackerVisitGpsBaseline, undefined);
   assert.equal(fixture.row.trackerVisitGpsBaseline.evidence.status, 'gps_visit_observed');
@@ -404,6 +435,7 @@ test('managed proof crossing a handover or lacking one dated binding stays unver
       await syncCustomerTrackerVisits({ now: fixture.now });
       const { trackerVisit: visit } = fixture.writes[0].update.$set;
       assert.equal(visit.status, 'assignment_unverified');
+      assert.equal(visit.assignmentEvidence, 'dated_unconfirmed');
       assert.equal(visit.vehicleNo, null);
       assert.equal(visit.arrivedAt, null);
       assert.equal(visit.needsReview, false);
@@ -438,6 +470,7 @@ test('confirmed untracked custody cannot borrow a frozen or current alias', asyn
   await syncCustomerTrackerVisits({ now: fixture.now });
   const { trackerVisit: visit } = fixture.writes[0].update.$set;
   assert.equal(visit.status, 'no_tracker');
+  assert.equal(visit.assignmentEvidence, 'dated_untracked');
   assert.equal(visit.vehicleNo, null);
   assert.equal(fixture.dates.length, 0);
 });

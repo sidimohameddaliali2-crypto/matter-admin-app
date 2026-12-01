@@ -1,25 +1,19 @@
 import express from 'express';
 import { protect, dispatcher } from '../middleware/auth.js';
-import { fleetRoster, fleetUnavailable, operatorAllowed } from '../services/fleetDispatch.js';
+import { fleetUnavailable } from '../services/fleetDispatch.js';
+import { fleetRequestContext } from '../services/fleetDispatchAdapter.js';
 import { dispatchFleet, readDispatchOptions } from '../services/fleetDispatchStore.js';
-import { reportingCaptureEnabled } from '../services/reportingOutbox.js';
 
 const router = express.Router();
 
 router.use(protect, dispatcher, (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
-  if (!operatorAllowed(req.user, process.env)) return res.sendStatus(404);
-  if (req.headers['sec-fetch-site'] === 'cross-site') return res.sendStatus(403);
-  if (req.get('x-matter-fleet-actor') !== String(req.user._id)) {
-    return res.status(403).json({ message: 'The Dispatch account changed. Reload to continue with the current account.' });
-  }
   try {
-    const secret = process.env.MATTER_FLEET_LINK_SECRET;
-    if (!reportingCaptureEnabled() || !/^[\x21-\x7e]{32,256}$/.test(secret ?? '')) throw fleetUnavailable();
-    req.fleetDispatch = { actorId: String(req.user._id), secret, roster: fleetRoster() };
+    req.fleetDispatch = fleetRequestContext(req);
     return next();
-  } catch {
-    return res.status(503).json({ message: fleetUnavailable().message });
+  } catch (error) {
+    if (error.status === 404 || req.headers['sec-fetch-site'] === 'cross-site') return res.sendStatus(error.status);
+    return res.status(error.status ?? 503).json({ message: error.status ? error.message : fleetUnavailable().message });
   }
 });
 

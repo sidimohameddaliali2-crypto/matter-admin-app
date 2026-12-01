@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { X, Route, MapPin, AlertTriangle, Loader2, Repeat, Printer, Clock, CheckCircle2, Truck, GripVertical } from 'lucide-react';
 import api from '../utils/api';
+import saveRoutePlan from '../utils/saveRoutePlan';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 
 // "HH:MM" <-> seconds-from-midnight, for the departure-time and hub-ready
@@ -125,6 +126,7 @@ export default function RouteOptimizationModal({ open, onClose, deliveries = [],
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
   const [plan, setPlan] = useState(null);
+  const pendingRoutePlan = useRef(null);
   // One-time, per-plan dispatcher controls (owner, 2026-09-06) — nothing here
   // is remembered/persisted; they only shape the next Generate Routes call.
   const [departureClock, setDepartureClock] = useState(''); // '' = let the solver float as usual
@@ -242,7 +244,7 @@ export default function RouteOptimizationModal({ open, onClose, deliveries = [],
         vanReason: k.vanReason,
         deliveryIds: k.deliveryIds
       }));
-      await api.post('/deliveries/optimize-routes/apply', { routes, handoffs, kitchenReturns });
+      await saveRoutePlan(pendingRoutePlan, { routes, handoffs, kitchenReturns });
       onApplied?.();
       handleClose();
     } catch (err) {

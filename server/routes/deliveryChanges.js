@@ -1,4 +1,4 @@
-import { saveAppliedChange, updateReportingDelivery } from '../services/reportingOutbox.js';
+import { updateReportingDelivery } from '../services/reportingOutbox.js';
 import express from 'express';
 import multer from 'multer';
 import csv from 'csv-parser';
@@ -7,10 +7,10 @@ import axios from 'axios';
 import DeliveryChange from '../models/DeliveryChange.js';
 import Delivery from '../models/Delivery.js';
 import User from '../models/User.js';
-import { detectAreaFromAddress } from '../config/areas.js';
 import { protect, admin } from '../middleware/auth.js';
-import { flagDeliveryChangeIfNeeded } from '../services/deliveryChangeFlag.js';
-import { eachBusinessDate, getBusinessDayBounds, setBusinessTimeOfDay, parseTimeOfDay } from '../utils/businessDate.js';
+import { applyStoredDeliveryChange, deliveryChangeFields, saveDeliveryChangeInSession } from '../services/applyDeliveryChange.js';
+import { canReadDeliveryChangeHistory, withDeliveryHistoryTransaction } from '../services/deliveryHistory.js';
+import { eachBusinessDate, getBusinessDayBounds, parseTimeOfDay } from '../utils/businessDate.js';
 
 const router = express.Router();
 
@@ -185,56 +185,7 @@ const upload = multer({
 
 // Helper function to apply changes to delivery
 export async function applyChangesToDelivery(delivery, changes) {
-  const updateFields = {};
-  
-  // Convert Mongoose Map to plain object if needed
-  const changesObj = changes instanceof Map ? Object.fromEntries(changes) : changes;
-  
-  console.log('Changes to apply (converted):', changesObj);
-  
-  Object.keys(changesObj).forEach(field => {
-    if (field === 'scheduledTime') {
-      // Same shared conversion as routes/deliveries.js: "HH:mm" Dubai time on
-      // the delivery's existing business day (issue #5). Throws on invalid.
-      updateFields[field] = setBusinessTimeOfDay(delivery.scheduledTime, changesObj[field]);
-    } else if (field === 'customerName') {
-      updateFields[field] = changesObj[field];
-    } else if (field === 'customerPhone') {
-      updateFields[field] = changesObj[field];
-    } else if (field === 'location' && !changesObj.address) {
-      // Normalize 'location' to 'address' if provided
-      updateFields['address'] = changesObj[field];
-    } else {
-      updateFields[field] = changesObj[field];
-    }
-  });
-
-  // Keep zone in sync when address changes, unless zone is explicitly provided.
-  if (updateFields.address && updateFields.zone === undefined) {
-    updateFields.zone = detectAreaFromAddress(
-      updateFields.address,
-      delivery.zone,
-      {
-        company: updateFields.company || delivery.company || ''
-      }
-    );
-  }
-
-  console.log('Update fields for delivery:', delivery._id, updateFields);
-  
-  const updatedDelivery = await updateReportingDelivery(Delivery, delivery._id, { $set: updateFields });
-  
-  if (!updatedDelivery) {
-    throw new Error('Failed to update delivery - delivery not found');
-  }
-  
-  console.log('Delivery updated successfully:', updatedDelivery._id);
-  console.log('Updated values:', Object.keys(updateFields).reduce((acc, key) => {
-    acc[key] = updatedDelivery[key];
-    return acc;
-  }, {}));
-  
-  return updatedDelivery;
+  return updateReportingDelivery(Delivery, delivery._id, { $set: deliveryChangeFields(delivery, changes) });
 }
 
   const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -321,47 +272,32 @@ export async function applyChangesToDelivery(delivery, changes) {
         }
       }
 
-      const deliveries = await Delivery.find({
-        customerId,
-        scheduledTime: {
-          $gte: day.dayStart,
-          $lt: day.dayEndExclusive
-        }
+      const { change: deliveryChange } = await withDeliveryHistoryTransaction(async (session, enqueue) => {
+        const deliveries = await Delivery.find({
+          customerId,
+          scheduledTime: { $gte: day.dayStart, $lt: day.dayEndExclusive },
+        }).sort({ scheduledTime: 1, _id: 1 }).session(session);
+        const change = new DeliveryChange({
+          customerId,
+          customerName,
+          customerPhone: customerPhone || '',
+          scheduledDate: day.scheduledDate,
+          changes,
+          reason: reason || 'Manual entry',
+          uploadedBy,
+          fileReference,
+          matchConfidence,
+          matchingFields,
+          status: 'pending',
+          rangeBatchId: batchId,
+          rangeStartDate,
+          rangeEndDate,
+          rangeSequence: isRange ? offset + 1 : undefined,
+          rangeCount: isRange ? totalDays : undefined,
+        });
+        return saveDeliveryChangeInSession(change, deliveries, { session, enqueue, actor: uploadedBy });
       });
-
-      const deliveryChange = new DeliveryChange({
-        customerId,
-        customerName,
-        customerPhone: customerPhone || '',
-        scheduledDate: day.scheduledDate,
-        changes,
-        reason: reason || 'Manual entry',
-        uploadedBy,
-        fileReference,
-        matchConfidence,
-        matchingFields,
-        status: deliveries.length > 0 ? 'applied' : 'pending',
-        appliedAt: deliveries.length > 0 ? new Date() : null,
-        appliedToDelivery: deliveries[0]?._id || null,
-        rangeBatchId: batchId,
-        rangeStartDate,
-        rangeEndDate,
-        rangeSequence: isRange ? offset + 1 : undefined,
-        rangeCount: isRange ? totalDays : undefined
-      });
-
-      if (deliveries.length > 0) {
-        for (const delivery of deliveries) {
-          const updatedDelivery = await applyChangesToDelivery(delivery, changes);
-          // `delivery` here is still the pre-update doc (findByIdAndUpdate
-          // inside applyChangesToDelivery doesn't mutate it) — compare
-          // against the real post-update values, since applyChangesToDelivery
-          // transforms some fields (e.g. scheduledTime "HH:mm" -> Date).
-          await flagDeliveryChangeIfNeeded(delivery, updatedDelivery.toObject());
-        }
-      }
-
-      await saveAppliedChange(deliveryChange,deliveries.map(delivery => delivery._id),Delivery.collection);
+      deliveryChange.$session(null);
       await deliveryChange.populate([
         { path: 'uploadedBy', select: 'profile firstName lastName email' },
         { path: 'appliedToDelivery', select: 'customerName scheduledTime status' }
@@ -597,174 +533,27 @@ router.get('/debug/customer/:customerId', protect, async (req, res) => {
   }
 });
 
-// APPLY A SPECIFIC CHANGE
-router.post('/:id/apply', protect, async (req, res) => {
-  console.log('=== MANUAL APPLY CHANGE REQUEST ===');
-  console.log('Change ID:', req.params.id);
-  
-  try {
-    const change = await DeliveryChange.findById(req.params.id);
-    if (!change) {
-      return res.status(404).json({ 
-        success: false,
-        message: 'Change not found' 
+// Both response shapes are kept for their existing callers.
+function handleApplyChange(idParam, legacy = false) {
+  return async (req, res) => {
+    try {
+      const { change, updatedDeliveries: [delivery] } = await applyStoredDeliveryChange(req.params[idParam], {
+        actor: req.user, allowAppliedReplay: canReadDeliveryChangeHistory(req.user),
+      });
+      if (delivery && !legacy) await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
+      res.json({ ...(!legacy ? { success: true } : {}), message: 'Changes applied successfully', change, delivery });
+    } catch (error) {
+      if (!error.statusCode) console.error('Apply delivery change failed:', error.message);
+      res.status(error.statusCode || 500).json({
+        ...(!legacy ? { success: false } : {}),
+        message: error.statusCode ? error.message : 'Server error',
       });
     }
+  };
+}
 
-    if (change.status === 'applied') {
-      return res.status(400).json({ 
-        success: false,
-        message: 'Changes already applied' 
-      });
-    }
-
-    const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(change.scheduledDate);
-
-    console.log('Looking for delivery:', { 
-      customerId: change.customerId, 
-      startOfDay: startOfDay.toISOString(), 
-      endOfDayExclusive: endOfDayExclusive.toISOString()
-    });
-
-    // Debug: Check ALL deliveries for this customer to see what's available
-    const allCustomerDeliveries = await Delivery.find({ customerId: change.customerId });
-    console.log('All deliveries for customer:', allCustomerDeliveries.map(d => ({
-      id: d._id.toString(),
-      customerId: d.customerId,
-      scheduledTime: d.scheduledTime.toISOString(),
-      address: d.address
-    })));
-
-    const delivery = await Delivery.findOne({
-      customerId: change.customerId,
-      scheduledTime: {
-        $gte: startOfDay,
-        $lt: endOfDayExclusive
-      }
-    }).sort({ scheduledTime: 1 });
-
-    console.log('Found delivery:', delivery ? delivery._id.toString() : 'None');
-
-    if (!delivery) {
-      return res.status(404).json({ 
-        success: false,
-        message: 'No delivery found for this date' 
-      });
-    }
-
-    console.log('Before applying changes:', {
-      deliveryId: delivery._id,
-      address: delivery.address,
-      changes: change.changes
-    });
-
-    // Apply changes and get updated delivery
-    const updatedDelivery = await applyChangesToDelivery(delivery, change.changes);
-
-    // `delivery` is still the pre-update doc fetched above — surface the
-    // "changed since assignment" banner to the driver if this touched
-    // anything driver-relevant on an already-assigned delivery.
-    await flagDeliveryChangeIfNeeded(delivery, updatedDelivery.toObject());
-
-    // Log the change on the delivery timeline so it is visible in delivery details
-    const changeReason = change.reason || 'delivery change';
-    const changedFields = Object.keys(change.changes instanceof Map ? Object.fromEntries(change.changes) : change.changes || {});
-    const changeNotes = `Delivery change applied (${changeReason}). Fields: ${changedFields.length ? changedFields.join(', ') : 'none'}`;
-    updatedDelivery.timeline = updatedDelivery.timeline || [];
-    updatedDelivery.timeline.push({ status: 'delivery_change_applied', notes: changeNotes, timestamp: new Date() });
-    await updatedDelivery.save();
-
-    console.log('After applying changes:', {
-      deliveryId: updatedDelivery._id,
-      address: updatedDelivery.address
-    });
-
-    // Update change record
-    change.status = 'applied';
-    change.appliedAt = new Date();
-    change.appliedToDelivery = delivery._id;
-    await saveAppliedChange(change,[delivery._id],Delivery.collection);
-
-    // Populate the updated delivery for response
-    const populatedDelivery = await Delivery.findById(updatedDelivery._id)
-      .populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
-
-    res.json({ 
-      success: true,
-      message: 'Changes applied successfully',
-      change,
-      delivery: populatedDelivery 
-    });
-  } catch (error) {
-    console.error('Apply change error:', error);
-    res.status(500).json({ 
-      success: false,
-      message: 'Server error', 
-      error: error.message 
-    });
-  }
-});
-
-router.post('/apply/:changeId', protect, admin, async (req, res) => {
-  try {
-    const change = await DeliveryChange.findById(req.params.changeId);
-    if (!change) {
-      return res.status(404).json({ message: 'Change not found' });
-    }
-
-    if (change.status === 'applied') {
-      return res.status(400).json({ message: 'Changes already applied' });
-    }
-
-    // Find delivery for this customer and exact business day
-    const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(change.scheduledDate);
-
-    console.log('Looking for delivery:', {
-      customerId: change.customerId,
-      startOfDay,
-      endOfDayExclusive
-    });
-
-    const delivery = await Delivery.findOne({
-      customerId: change.customerId,
-      scheduledTime: {
-        $gte: startOfDay,
-        $lt: endOfDayExclusive
-      }
-    }).sort({ scheduledTime: 1 });
-
-    console.log('Found delivery:', delivery);
-
-    if (!delivery) {
-      return res.status(404).json({ 
-        message: 'No delivery found for this customer and date',
-        details: {
-          customerId: change.customerId,
-          date: change.scheduledDate
-        }
-      });
-    }
-
-    // Apply changes
-    const updatedDelivery = await applyChangesToDelivery(delivery, change.changes);
-    await flagDeliveryChangeIfNeeded(delivery, updatedDelivery.toObject());
-
-    // Update change record
-    change.status = 'applied';
-    change.appliedAt = new Date();
-    change.appliedToDelivery = delivery._id;
-    await saveAppliedChange(change,[delivery._id],Delivery.collection);
-
-    res.json({ 
-      message: 'Changes applied successfully',
-      change,
-      delivery 
-    });
-  } catch (error) {
-    console.error('Apply changes error:', error);
-    res.status(500).json({ message: 'Server error', error: error.message });
-  }
-});
+router.post('/:id/apply', protect, handleApplyChange('id'));
+router.post('/apply/:changeId', protect, admin, handleApplyChange('changeId', true));
 
 // GET ALL DELIVERY CHANGES
 router.get('/', protect, admin, async (req, res) => {

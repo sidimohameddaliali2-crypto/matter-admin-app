@@ -61,3 +61,26 @@ test('all 1,440 Dubai deadline minutes include both boundaries and exclude adjac
 test.each([null, '', false, true, [], {}])('malformed timestamps cannot supply a completion', value => {
   expect(deliveryWindow({ scheduledTime: '2026-12-01T09:00:00+04:00', deliveredTime: value }).status).toBe('unknown');
 });
+
+test('uses the preceding three hours for a fractional-hour deadline that crosses a month boundary', () => {
+  const window = deliveryWindow({ scheduledTime: '2026-12-01T01:30', completedAt: '2026-11-30T22:29:59.999' });
+  expect(window.start).toBe(Date.parse('2026-11-30T22:30:00+04:00'));
+  expect(window.status).toBe('early');
+  expect(window.difference).toBe(1);
+});
+
+test.each(['2026-02-29T03:00:00Z', '2026-12-01T24:00:00Z', '2026-04-31T03:00:00Z'])(
+  'impossible calendar deadline %s is not rolled over', scheduledTime => {
+    expect(deliveryWindow({ scheduledTime, completedAt: '2026-12-01T00:00:00Z' }).status).toBe('unknown');
+  }
+);
+
+test('keeps alternate clocks and surfaces a one-millisecond conflict across an exact boundary', () => {
+  const window = deliveryWindow({
+    scheduledTime: '2026-12-01T09:30:00+04:00', completedAt: '2026-12-01T09:30:00+04:00',
+    deliveredTime: '2026-12-01T09:30:00.001+04:00', collectionDetails: { collectedAt: '2026-12-01T09:22:00+04:00' },
+  });
+  expect(window.status).toBe('on-time');
+  expect(window.significantConflict).toBe(true);
+  expect(window.alternatives.map(clock => clock.source)).toEqual(['Delivered time', 'Collected time']);
+});

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Search } from 'lucide-react';
 import api from '../../utils/api';
+import saveDeliveryAssignment from '../../utils/saveDeliveryAssignment';
 import { DispatcherDialog } from './DispatcherFilters';
 import { driverId, errorMessage, staffName, isFinished, businessToday } from '../../utils/dispatcher';
 import { formatBusinessDateInput, formatBusinessTime } from '../../utils/businessTime';
@@ -23,7 +24,7 @@ export function DispatcherAssignment({
     setBusy(true);
     setError('');
     try {
-      const r = await api.patch('/deliveries/assign-driver', {
+      const r = await saveDeliveryAssignment('assign', {
         deliveryIds: targets.map(d => d._id),
         driverId: chosen
       });

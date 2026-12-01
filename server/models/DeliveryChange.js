@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
 
+function hideAppliedEvidence(_change, output) {
+  delete output.appliedValues;
+  delete output.appliedOrderIds;
+  return output;
+}
+
 const deliveryChangeSchema = new mongoose.Schema({
   customerId: {
     type: String,
@@ -32,6 +38,7 @@ const deliveryChangeSchema = new mongoose.Schema({
     ref: 'Delivery'
   },
   appliedOrderIds: {type:[mongoose.Schema.Types.ObjectId], default:undefined, select:false},
+  appliedValues: { type: mongoose.Schema.Types.Mixed, select: false },
   reason: String,
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
@@ -54,12 +61,16 @@ const deliveryChangeSchema = new mongoose.Schema({
   rangeSequence: Number,
   rangeCount: Number
 }, {
-  timestamps: true
+  timestamps: true,
+  toObject: { transform: hideAppliedEvidence },
+  toJSON: { transform: hideAppliedEvidence },
 });
 
 // Index for efficient pending changes lookup
 deliveryChangeSchema.index({ scheduledDate: 1, status: 1 });
 deliveryChangeSchema.index({ customerId: 1, scheduledDate: 1 });
 deliveryChangeSchema.index({ rangeBatchId: 1, scheduledDate: 1 });
+deliveryChangeSchema.index({ appliedToDelivery: 1, status: 1 });
+deliveryChangeSchema.index({ appliedOrderIds: 1, status: 1 });
 
 export default mongoose.model('DeliveryChange', deliveryChangeSchema);
