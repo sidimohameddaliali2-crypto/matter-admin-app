@@ -9,6 +9,12 @@ on:
       - 'server/middleware/reportingVercelIdentity*.js'
       - 'server/routes/externalReportingApi.js'
       - 'server/routes/deliveries.js'
+      - 'server/routes/deliveryChanges.js'
+      - 'server/services/deliveryHistory*.js'
+      - 'server/services/deliveryAssignmentOperation.js'
+      - 'server/services/applyDeliveryChange.js'
+      - 'server/services/bagMovementStore.js'
+      - 'server/services/fleetAssignmentGuard.js'
       - 'server/routes/trackerEvidence.test.js'
       - 'server/models/Delivery.js'
       - 'server/models/ReportingOutbox.js'
@@ -39,6 +45,15 @@ on:
       - 'client/src/components/dispatcher/DispatcherFleet.js'
       - 'client/src/components/drivers/EditDriverModal*.js'
       - 'client/src/components/deliveries/TrackerVisitCard*'
+      - 'client/src/components/deliveries/DeliveryDetailModal*'
+      - 'client/src/components/deliveries/DeliveryHistory*'
+      - 'client/src/components/deliveries/useDeliveryHistory.js'
+      - 'client/src/components/deliveries/deliveryEvidenceFormatting.js'
+      - 'client/src/utils/deliveryWindow*'
+      - 'client/src/utils/saveDeliveryAssignment*'
+      - 'client/src/utils/offlineSync*'
+      - 'client/src/pages/DeliveryDetail.js'
+      - 'client/src/pages/LiveTracking*'
       - 'client/src/pages/DispatcherWorkspace.js'
       - 'client/src/pages/DispatcherWorkspace.test.js'
       - 'client/src/pages/FleetManagement.js'
@@ -75,7 +90,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
-          if grep -qE '^client/(public/service-worker\.js|src/components/(dispatcher/DispatcherFleet|drivers/EditDriverModal(\.test)?)\.js|src/components/deliveries/TrackerVisitCard\.(jsx|test\.js)|src/pages/(DispatcherWorkspace(\.test)?|FleetManagement)\.js)$' <<< "$files"; then
+          if grep -qE '^client/(public/service-worker\.js|src/components/(dispatcher/DispatcherFleet|drivers/EditDriverModal(\.test)?)\.js|src/components/deliveries/(TrackerVisitCard|DeliveryDetailModal|DeliveryHistory|useDeliveryHistory|deliveryEvidenceFormatting).*|src/utils/(deliveryWindow|offlineSync|saveDeliveryAssignment).*|src/pages/(DispatcherWorkspace(\.test)?|FleetManagement|LiveTracking(\.test)?|DeliveryDetail)\.js)$' <<< "$files"; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
   reporting-mongo:
@@ -116,6 +131,11 @@ jobs:
         env:
           REPORTING_TEST_MONGO_URI: mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true
         run: node --test --test-concurrency=1 routes/dispatcherFleet.integration.test.js
+      - name: Verify delivery history and offline completion transactions
+        working-directory: server
+        env:
+          REPORTING_TEST_MONGO_URI: mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true
+        run: node --test --test-concurrency=1 services/deliveryHistory.test.js services/deliveryHistory.integration.test.js services/bagMovementStore.test.js routes/deliveryChangeDates.test.js routes/timeEdit.test.js
       - name: Verify existing dispatch, delivery ordering and completion fixtures
         working-directory: server
         run: node --test routes/dispatcherAssignment.test.js routes/dispatcherHandovers.test.js services/deliveryOrder.test.js services/deliveryCompletionFailure.test.js
@@ -145,5 +165,5 @@ jobs:
           REACT_APP_DISPATCH_FLEET_ENABLED: '1'
         run: |
           npm ci --no-audit --no-fund
-          CI=true npm test -- --watchAll=false --runInBand --runTestsByPath src/pages/DispatcherWorkspace.test.js src/components/drivers/EditDriverModal.test.js src/components/deliveries/TrackerVisitCard.test.js
+          CI=true npm test -- --watchAll=false --runInBand --runTestsByPath src/pages/DispatcherWorkspace.test.js src/components/drivers/EditDriverModal.test.js src/components/deliveries/TrackerVisitCard.test.js src/components/deliveries/DeliveryDetailModal.test.js src/utils/deliveryWindow.test.js src/utils/offlineSync.test.js src/utils/saveDeliveryAssignment.test.js src/pages/Collections.test.js src/pages/LiveTracking.test.js
           npm run build
