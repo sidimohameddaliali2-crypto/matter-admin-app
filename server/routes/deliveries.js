@@ -6,7 +6,7 @@ import {
 } from '../services/deliveryHistory.js';
 import { runDeliveryAssignment } from '../services/deliveryAssignmentOperation.js';
 import { applyStoredDeliveryChange, deliveryChangeFields } from '../services/applyDeliveryChange.js';
-import { recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
+import { recordDeliveryBagMovements, legacyBagReturn, savedCustodyFields, submittedProofFields } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
 import { moveBag } from '../services/bagMovementStore.js';
@@ -30,7 +30,7 @@ import { resolveDeliveryCoordinatesCached, isPlausibleCoordinate, geocodeAddress
 import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
 import { recalculateDriverKPI } from '../services/driverKpiService.js';
 import { businessRangeBounds, getTimingOverview, getTimingRecords } from '../services/deliveryTimingHistory.js';
-import { businessOffsetMs, getBusinessDayBounds, isDateKey } from '../utils/businessDate.js';
+import { businessOffsetMs, completionTiming, getBusinessDayBounds, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 import { protectMatterRevenueInput } from '../middleware/matterRevenueInput.js';
 import { protectCollectionRefundInput } from '../middleware/collectionRefundInput.js';
 import { fillProofAddressInBackground, resolveProofAddressWithin } from '../services/proofLocationAddress.js';
@@ -917,29 +917,9 @@ function enrichDeliveryTiming(delivery) {
 
   const scheduled = new Date(delivery.scheduledTime);
   const delivered = delivery.deliveredTime ? new Date(delivery.deliveredTime) : null;
-  const earlyThreshold = new Date(scheduled.getTime() - (180 * 60 * 1000));
-
-  let lateMinutes = delivery.lateMinutes ?? 0;
-  let earlyMinutes = delivery.earlyMinutes ?? 0;
-  let deliveryType = delivery.deliveryType ?? 'on-time';
-
+  let { earlyMinutes, lateMinutes, deliveryType = 'on-time' } = delivery;
   if (delivered && !Number.isNaN(delivered.getTime())) {
-    const diffMinutes = Math.round((delivered - scheduled) / (1000 * 60));
-    const computedEarlyMinutes = delivered < earlyThreshold
-      ? Math.max(0, Math.round((earlyThreshold - delivered) / (1000 * 60)))
-      : 0;
-    const computedLateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-
-    earlyMinutes = computedEarlyMinutes;
-    lateMinutes = computedLateMinutes;
-
-    if (computedLateMinutes > 0) {
-      deliveryType = 'late';
-    } else if (computedEarlyMinutes > 0) {
-      deliveryType = 'early';
-    } else {
-      deliveryType = 'on-time';
-    }
+    ({ earlyMinutes, lateMinutes, deliveryType } = completionTiming(scheduled, delivered));
   } else {
     earlyMinutes = 0;
     lateMinutes = 0;
@@ -1226,34 +1206,13 @@ router.get('/late-early',  async (req, res) => {
   try {
     const { startDate, endDate, type = 'all' } = req.query;
     
-    // Default to today if no dates provided
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
-    const rangeStart = startDate ? new Date(startDate) : new Date(today);
-    if (Number.isNaN(rangeStart.getTime())) {
-      return res.status(400).json({
-        message: 'Invalid start date format. Expected YYYY-MM-DD.'
-      });
+    const from = startDate || toBusinessDateKey(new Date());
+    const to = endDate || from;
+    if (!isDateKey(from) || !isDateKey(to) || to < from) {
+      return res.status(400).json({ message: 'Expected a valid YYYY-MM-DD date range.' });
     }
-    rangeStart.setHours(0, 0, 0, 0);
-
-    const endBase = endDate ? new Date(endDate) : new Date(rangeStart);
-    if (Number.isNaN(endBase.getTime())) {
-      return res.status(400).json({
-        message: 'Invalid end date format. Expected YYYY-MM-DD.'
-      });
-    }
-    endBase.setHours(0, 0, 0, 0);
-
-    const rangeEndExclusive = new Date(endBase);
-    rangeEndExclusive.setDate(rangeEndExclusive.getDate() + 1);
-
-    if (rangeEndExclusive <= rangeStart) {
-      return res.status(400).json({
-        message: 'End date must be on or after the start date.'
-      });
-    }
+    const rangeStart = getBusinessDayBounds(from).startOfDay;
+    const { startOfDay: endBase, endOfDayExclusive: rangeEndExclusive } = getBusinessDayBounds(to);
 
     // Get all deliveries in the date range (for total count)
     const allDeliveriesInRange = await Delivery.countDocuments({
@@ -1281,15 +1240,6 @@ router.get('/late-early',  async (req, res) => {
       }
     };
 
-    // Add coarse type filter. We skip the on-time case here to avoid dropping
-    // records where lateMinutes/earlyMinutes were never persisted (we refine
-    // the set after computing exact timing deltas below).
-    if (type === 'late') {
-      baseQuery.lateMinutes = { $gt: 0 };
-    } else if (type === 'early') {
-      baseQuery.earlyMinutes = { $gt: 0 };
-    }
-
     const deliveries = await Delivery.find(baseQuery)
       .populate('driver', 'profile.firstName profile.lastName profile.colorCode email')
       .sort({ deliveredTime: -1 })
@@ -1297,27 +1247,8 @@ router.get('/late-early',  async (req, res) => {
 
     // Calculate late/early minutes and enhance data
     const enhancedDeliveries = deliveries.map(delivery => {
-      const scheduledTime = new Date(delivery.scheduledTime);
-      const deliveredTime = new Date(delivery.deliveredTime);
-
-      const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
-      const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
-
-      const isLate = diffMinutes > 0;
-      const isEarly = deliveredTime < earlyThresholdTime;
-
-      const earlyMinutes = isEarly
-        ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
-        : 0;
-
-      return {
-        ...delivery,
-        actualLateMinutes: isLate ? diffMinutes : 0,
-        earlyMinutes,
-        deliveryType: isEarly ? 'early' : isLate ? 'late' : 'on-time',
-        scheduledTime,
-        deliveredTime
-      };
+      const timing = completionTiming(delivery.scheduledTime, delivery.deliveredTime);
+      return { ...delivery, ...timing, actualLateMinutes: timing.lateMinutes };
     });
 
     // Filter based on type after calculation
@@ -1891,7 +1822,7 @@ router.post('/optimize-routes/apply', [
       req.body.handoffs || [],
       req.body.kitchenReturns || [],
       { createdBy: req.user?._id, actor: req.user,
-        operationId: deliveryOperationId(req.user, 'optimizer', req.get('Idempotency-Key') || req.body.operationId) }
+        key: req.get('Idempotency-Key') || req.body.operationId }
     );
     res.json({ success: true, data: result });
   } catch (error) {
@@ -1923,7 +1854,7 @@ router.patch('/assign-driver', [
       deliveryIds: [...new Set(deliveryIds.map(deliveryRelationId))].sort(),
       driverId: deliveryRelationId(driverId), expectedUpdatedAt: req.body.expectedUpdatedAt ?? null,
     } : null;
-    const { updatedDeliveries, changedDeliveries, reassignments = [], driverName } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
+    const { updatedDeliveries, changedDeliveries, reassignments = [], driverName, assignment } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
       const driver = await User.findOne({ _id: driverId, role: 'driver', isActive: true }).session(session);
       if (!driver) throw deliveryHistoryError(404, 'Driver not found');
       const driverName = resolveUserDisplayName(driver) || driver.email || driver._id.toString();
@@ -1978,8 +1909,8 @@ router.patch('/assign-driver', [
 
     res.json({
       success: true,
-      message: `Assigned ${updatedDeliveries.length} deliveries to ${driverName}`,
-      data: { deliveries: updatedDeliveries }
+      message: `Assigned ${assignment?.deliveryIds.length ?? updatedDeliveries.length} deliveries to ${driverName}`,
+      data: { deliveries: updatedDeliveries, ...(assignment && { assignment }) }
     });
   } catch (error) {
     console.error('Assign driver to deliveries error:', error);
@@ -2013,7 +1944,7 @@ router.patch('/unassign-driver', [
     const key = req.get('Idempotency-Key') || req.body.operationId;
     const operationId = deliveryOperationId(req.user, 'unassign', key);
     const request = key ? { deliveryIds: [...new Set(deliveryIds.map(deliveryRelationId))].sort() } : null;
-    const { updatedDeliveries, changedDeliveries, removedFromDrivers = [], selectedCount } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
+    const { updatedDeliveries, changedDeliveries, removedFromDrivers = [], selectedCount, assignment } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
       const deliveries = await Delivery.find({ _id: { $in: deliveryIds } }).session(session);
       if (!deliveries.length) throw deliveryHistoryError(404, 'No deliveries found for the provided IDs');
       const updatedDeliveries = [];
@@ -2052,8 +1983,8 @@ router.patch('/unassign-driver', [
 
     res.json({
       success: true,
-      message: `Unassigned ${updatedDeliveries.length} of ${selectedCount} selected deliveries`,
-      data: { deliveries: updatedDeliveries }
+      message: `Unassigned ${assignment?.deliveryIds.length ?? updatedDeliveries.length} of ${selectedCount} selected deliveries`,
+      data: { deliveries: updatedDeliveries, ...(assignment && { assignment }) }
     });
   } catch (error) {
     console.error('Unassign driver from deliveries error:', error);
@@ -2334,7 +2265,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
 
       const serverReceivedAt = new Date();
       delivery.proof = {
-        ...bodyProof,
+        ...savedCustodyFields(delivery.proof),
+        ...submittedProofFields(bodyProof),
         images: mergedImages,
         photoUrl: bodyPhotoUrl || mergedImages[0] || undefined,
         timestamp: multipartProofTimestamp(bodyProof, serverReceivedAt),
@@ -2345,7 +2277,12 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
         actor: req.user, previousPhoto, previousReceipt, handsetLocation: proofLocation, replacedProof: true,
       });
 
-      await recordDeliveryBagMovements(delivery,{status:'delivered',proof:delivery.proof,bagId:req.body.bagId||bodyProof.bagId||delivery.bagAssignment?.bagId||delivery.bag?.bagId},req.user,transaction);
+      const existingBag = ['delivered', 'returned'].includes(delivery.bagAssignment?.status)
+        ? undefined : delivery.bagAssignment?.bagId || delivery.bag?.bagId;
+      await recordDeliveryBagMovements(delivery, {
+        ...req.body, status: 'delivered', proof: bodyProof,
+        bagId: req.body.bagId || bodyProof.bagId || existingBag,
+      }, req.user, transaction);
 
       delivery.completionFailure = undefined;
       await delivery.updateStatus('delivered', notes || 'Delivery completed', normalizedLocation || location, {
@@ -2496,28 +2433,18 @@ router.patch('/:id/bag-assignment', async (req, res) => {
       const deliveredTime = new Date();
       delivery.deliveredTime = deliveredTime;
 
-      // Calculate timing deltas with the existing 3-hour early threshold.
-      const scheduledTime = new Date(delivery.scheduledTime);
-      const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
-      const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
-      const isEarly = deliveredTime < earlyThresholdTime;
-      delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-      delivery.earlyMinutes = isEarly
-        ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
-        : 0;
-      delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
+      Object.assign(delivery, completionTiming(delivery.scheduledTime, deliveredTime));
 
       delivery.completionFailure = undefined;
-      await recordDeliveryBagMovements(delivery, { ...req.body, status: delivery.status }, req.user, transaction);
-
       if (proof) {
         const previousPhoto = primaryProofPhoto(delivery.proof);
         const previousReceipt = delivery.fleetProofReceipt?.toObject();
-        delivery.proof = { ...delivery.proof?.toObject(), ...proof };
+        delivery.proof = { ...delivery.proof?.toObject(), ...submittedProofFields(proof) };
         recordProofReceipt(delivery, proof, new Date(), { actor: req.user, previousPhoto, previousReceipt,
           handsetLocation: normalizeLocationPayload(proof.location) });
       }
 
+      await recordDeliveryBagMovements(delivery, { ...req.body, status: delivery.status }, req.user, transaction);
       delivery.timeline.push(deliveryHistoryEvent('delivered', {
         actor: req.user, operationId,
         notes: bagId ? `Delivery completed with bag ${bagId}` : 'Delivery completed',
@@ -2564,17 +2491,7 @@ router.patch('/:id/status', async (req, res) => {
         delivery.deliveredTime = deliveredTime;
         delivery.completedAt = deliveredTime;
 
-        // Calculate timing deltas with 3-hour early threshold
-        const scheduledTime = new Date(delivery.scheduledTime);
-        const diffMinutes = Math.round((deliveredTime - scheduledTime) / (1000 * 60));
-        const earlyThresholdTime = new Date(scheduledTime.getTime() - (180 * 60 * 1000));
-        const isEarly = deliveredTime < earlyThresholdTime;
-
-        delivery.lateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-        delivery.earlyMinutes = isEarly
-          ? Math.max(0, Math.round((earlyThresholdTime - deliveredTime) / (1000 * 60)))
-          : 0;
-        delivery.deliveryType = isEarly ? 'early' : diffMinutes > 0 ? 'late' : 'on-time';
+        Object.assign(delivery, completionTiming(delivery.scheduledTime, deliveredTime));
       } else if (status === 'completed') {
         const completedTime = new Date();
         delivery.completedAt = completedTime;
@@ -2602,9 +2519,9 @@ router.patch('/:id/status', async (req, res) => {
         }
 
         // Safely merge proof data
-        Object.keys(proof).forEach(key => {
-          if (proof[key] !== undefined && proof[key] !== null) {
-            delivery.proof[key] = proof[key];
+        Object.entries(submittedProofFields(proof)).forEach(([key, value]) => {
+          if (value !== undefined && value !== null) {
+            delivery.proof[key] = value;
           }
         });
 

@@ -197,6 +197,7 @@ test('the existing driver selector names the released holder and reuses the oper
     throw new Error(`Unexpected request: ${url}`);
   });
   api.put.mockReset().mockRejectedValueOnce(new Error('Response lost'))
+    .mockRejectedValueOnce({ response: { status: 403, data: { message: 'Permission temporarily unavailable' } } })
     .mockResolvedValueOnce({ data: { data: { driver: fleet[1].driver } } });
   await mount();
 
@@ -214,5 +215,9 @@ test('the existing driver selector names the released holder and reuses the oper
     driverId: 'D2', expectedDriverId: 'D1', releaseDriverId: 'D1', operationId: expect.any(String),
   }]);
   await chooseSecondDriver();
-  expect(api.put.mock.calls[1]).toEqual(['/truckoom/vehicles/V1/driver', attempt]);
+  expect(container.textContent).toContain('Permission temporarily unavailable');
+  await chooseSecondDriver();
+  expect(api.put.mock.calls.slice(1)).toEqual([
+    ['/truckoom/vehicles/V1/driver', attempt], ['/truckoom/vehicles/V1/driver', attempt],
+  ]);
 });

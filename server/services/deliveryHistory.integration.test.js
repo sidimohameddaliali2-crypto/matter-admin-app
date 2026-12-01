@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { readFile, unlink } from 'node:fs/promises';
 import test from 'node:test';
 import express from 'express';
 import jwt from 'jsonwebtoken';
@@ -81,9 +82,10 @@ test('delivery history through authorized routes on a disposable replica databas
   const request = async (path, { method = 'GET', subject = admin, body, key } = {}) => {
     const headers = {};
     if (subject) headers.authorization = `Bearer ${jwt.sign({ id: String(subject) }, requestSecret)}`;
-    if (body) headers['content-type'] = 'application/json';
+    const multipart = body instanceof FormData;
+    if (body && !multipart) headers['content-type'] = 'application/json';
     if (key) headers['idempotency-key'] = key;
-    const response = await existingFetch(base + path, { method, headers, body: body && JSON.stringify(body) });
+    const response = await existingFetch(base + path, { method, headers, body: multipart ? body : body && JSON.stringify(body) });
     return { status: response.status, json: await response.json() };
   };
   const route = row => `/deliveries/${row._id}`;
@@ -151,8 +153,10 @@ test('delivery history through authorized routes on a disposable replica databas
     const optimize = key => request('/deliveries/optimize-routes/apply', {
       method: 'POST', body: { routes: [{ driverId: driverA, stops: [{ deliveryId: row.id, routeOrder: 2 }] }] }, key,
     });
-    assert.equal((await optimize('optimize')).status, 200);
-    assert.equal((await optimize('optimize')).json.data.replayed, true);
+    const savedPlan = await optimize('optimize');
+    assert.deepEqual(savedPlan.json.data, { modifiedCount: 1, handoffsCreated: 0 });
+    const planRetry = await optimize('optimize');
+    assert.deepEqual(planRetry.json.data, { ...savedPlan.json.data, replayed: true });
     assert.equal((await optimize('optimized-no-change')).json.data.modifiedCount, 0);
     const unassign = () => request('/deliveries/unassign-driver', {
       method: 'PATCH', body: { deliveryIds: [row.id] }, key: 'unassign',
@@ -160,11 +164,39 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.equal((await unassign()).status, 200);
     assert.equal((await unassign()).status, 200);
     assert.equal((await optimize('optimized-no-change')).json.data.replayed, true);
+    const laterReplay = await optimize('optimize');
+    assert.deepEqual(laterReplay.json.data, planRetry.json.data);
+    assert.equal((await Delivery.findById(row.id).lean()).driver, null);
     const history = await readHistory(row);
     assert.equal(history.pageInfo.total, 4);
     assert.deepEqual(history.events.map(event => event.kind), ['driver_unassigned', 'driver_reassigned', 'driver_reassigned', 'driver_assigned']);
     assert.ok(history.events.every(event => event.actor.name === 'Fixture Operator' && event.operationId));
     assert.equal(history.events.find(event => event.operationId.startsWith('optimizer')).newValues.driver.name, 'Fixture Driver A');
+  });
+
+  await t.test('a changed route plan cannot reuse a saved key or partially apply a missing stop', async () => {
+    const first = await create({ notes: 'Original note', proof: { photoUrl: 'https://example.invalid/legacy.jpg' } });
+    const second = await create({ notes: 'Second fixture' });
+    const beforeSecond = await Delivery.collection.findOne({ _id: second._id });
+    const beforeFirst = await Delivery.collection.findOne({ _id: first._id });
+    const plan = (driver, ids, key) => request('/deliveries/optimize-routes/apply', {
+      method: 'POST', key, body: { routes: [{ driverId: driver, stops: ids.map((deliveryId, routeOrder) => ({ deliveryId, routeOrder })) }] },
+    });
+    assert.equal((await plan(driverA, [first.id, String(id())], 'missing-stop')).status, 409);
+    assert.deepEqual(await Delivery.collection.findOne({ _id: first._id }), beforeFirst);
+    assert.equal((await plan(driverA, [first.id, first.id], 'duplicated-stop')).status, 400);
+    assert.deepEqual(await Delivery.collection.findOne({ _id: first._id }), beforeFirst);
+    const saved = await plan(driverA, [first.id], 'bound route');
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.equal((await plan(driverB, [first.id, second.id], 'bound route')).status, 409);
+    assert.equal((await plan(driverB, [second.id], 'bound route')).status, 409);
+    assert.deepEqual(await Delivery.collection.findOne({ _id: second._id }), beforeSecond);
+    const after = await Delivery.collection.findOne({ _id: first._id });
+    assert.deepEqual(after.proof, beforeFirst.proof);
+    assert.equal(after.notes, beforeFirst.notes);
+    assert.equal(String(after.driver), String(driverA));
+    assert.equal(after.routeOrder, 0);
+    assert.equal(after.timeline.length, beforeFirst.timeline.length + 1);
   });
 
   await t.test('lost batch responses never overwrite later assignments on initially unchanged rows', async () => {
@@ -186,15 +218,25 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.equal((await assign([unchanged], driverB, 'new driver')).status, 200);
     assert.equal((await assign([unchanged], driverA, 'lost batch assignment')).status, 409);
     const beforeAssignReplay = events.length;
-    assert.equal((await assign([unchanged, changed], driverA, 'lost batch assignment')).status, 200);
+    const replay = await assign([unchanged, changed], driverA, 'lost batch assignment');
+    assert.equal(replay.status, 200);
+    assert.deepEqual(replay.json.data.assignment, first[0].json.data.assignment);
+    assert.equal(replay.json.data.assignment.driverId, String(driverA));
+    assert.deepEqual(replay.json.data.assignment.deliveryIds.slice().sort(), [unchanged.id, changed.id].sort());
+    assert.equal(replay.json.data.deliveries.find(row => row._id === unchanged.id).driver._id, String(driverB));
     assert.equal(events.length, beforeAssignReplay);
     assert.equal(String((await Delivery.findById(unchanged._id).lean()).driver), String(driverB));
 
     const empty = await create({});
-    assert.equal((await unassign([empty, changed], 'lost batch unassignment')).status, 200);
+    const savedUnassignment = await unassign([empty, changed], 'lost batch unassignment');
+    assert.equal(savedUnassignment.status, 200);
     assert.equal((await assign([empty], driverB, 'new assignment')).status, 200);
     const beforeUnassignReplay = events.length;
-    assert.equal((await unassign([empty, changed], 'lost batch unassignment')).status, 200);
+    const replayUnassignment = await unassign([empty, changed], 'lost batch unassignment');
+    assert.equal(replayUnassignment.status, 200);
+    assert.deepEqual(replayUnassignment.json.data.assignment, savedUnassignment.json.data.assignment);
+    assert.deepEqual(replayUnassignment.json.data.assignment.deliveryIds, [changed.id]);
+    assert.equal(replayUnassignment.json.data.assignment.driverId, null);
     assert.equal(events.length, beforeUnassignReplay);
     assert.equal(String((await Delivery.findById(empty._id).lean()).driver), String(driverB));
     assert.deepEqual((await readHistory(empty)).events.map(event => event.kind), ['driver_assigned']);
@@ -363,4 +405,93 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.ok(history.events.every(event => event.kind === 'delivered' && !Object.hasOwn(event, 'proof')));
     assert.equal(history.currentEvidence.proof.photoUrl, 'https://example.invalid/replacement.jpg');
   });
+  await t.test('each completion path binds the original camera and preserves custody through photo replacement', async () => {
+    for (const [index, path] of ['status', 'bag-assignment', 'complete'].entries()) {
+      const bagId = 'BAG-00998' + index;
+      const scheduledTime = new Date('2026-01-14T20:05:00Z');
+      const row = await create({ driver: driverA, status: 'assigned', scheduledTime, notes: 'Keep original note',
+        gpsLocation: {lat:25.11,lng:55.12}, trackerVisitGpsBaseline:{recordedAt:schedule,evidence:{source:'fixture'}} });
+      const before = await Delivery.collection.findOne({_id:row._id});
+      const clock = new Date('2026-01-14T19:59:00Z').toISOString();
+      const photoUrl = 'https://example.invalid/original.jpg';
+      const photo = {photoUrl, photoCapturedAt:clock, photoSource:'camera', timestamp:clock,
+        cameraBinding:{orderId:row.id,actorId:String(driverA),capturedAt:clock}};
+      const bag = {bagId,bagIds:[bagId],bagAcquisitions:[{orderId:row.id,bagId,method:'qr',scannedAt:clock}]};
+      const send = (key, proof) => request(route(row)+'/'+path, {
+        method:path === 'complete' ? 'POST' : 'PATCH', key, subject:driverA, body:{status:'delivered',proof}
+      });
+      const first = await send('bound-camera', {...photo,...bag});
+      assert.equal(first.status,200,JSON.stringify(first.json));
+      const recorded = await Delivery.collection.findOne({_id:row._id});
+      assert.equal(recorded.fleetProofReceipt?.actorId,String(driverA));
+      assert.deepEqual(recorded.fleetProofReceipt.receivedAt,recorded.proof.receivedAt);
+      assert.equal(recorded.proof.photoCapturedAt.toISOString(),clock);
+      assert.deepEqual(recorded.gpsLocation,before.gpsLocation);
+      assert.deepEqual(recorded.trackerVisitGpsBaseline,before.trackerVisitGpsBaseline);
+      assert.deepEqual(recorded.proof.bagIds,[bagId]);
+      assert.equal(recorded.proof.bagAcquisitions[0].method,'qr');
+      const movement = await Bag.collection.findOne({bagId});
+      assert.equal(movement.history.length,1);
+      const originalHistory = recorded.timeline;
+      assert.equal((await send('bound-camera',{...photo,...bag})).status,200);
+      assert.deepEqual(await Delivery.collection.findOne({_id:row._id}),recorded);
+      assert.deepEqual(await Bag.collection.findOne({bagId}),movement);
+
+      const replacement = {photoUrl:'https://example.invalid/replacement.jpg',photoSource:'upload',
+        bagIds:[],bagAcquisitions:[],photoCapturedAt:'2040-01-14T19:59:00Z'};
+      assert.equal((await send('new-upload',replacement)).status,200);
+      const updated = await Delivery.collection.findOne({_id:row._id});
+      assert.deepEqual(updated.proof.images,[replacement.photoUrl]);
+      assert.equal(updated.proof.photoCapturedAt,undefined);
+      assert.equal(updated.fleetProofReceipt,null);
+      assert.deepEqual(updated.bagAssignment,recorded.bagAssignment);
+      assert.deepEqual(updated.proof.bagScanCodes,recorded.proof.bagScanCodes);
+      assert.deepEqual(updated.proof.bagIds,recorded.proof.bagIds);
+      assert.deepEqual(updated.proof.bagAcquisitions,recorded.proof.bagAcquisitions);
+      assert.deepEqual(updated.timeline.slice(0,-1),originalHistory);
+      assert.deepEqual(updated.trackerVisitGpsBaseline,before.trackerVisitGpsBaseline);
+      assert.equal(updated.notes,before.notes);
+      assert.deepEqual(await Bag.collection.findOne({bagId}),movement);
+    }
+  });
+
+  await t.test('multipart completion preserves the uploaded bytes and the first acknowledged URL', async t => {
+    const row = await create({driver:driverA,status:'assigned'});
+    const bytes = Buffer.from('anonymous upload fixture');
+    const form = new FormData();
+    form.append('proofImages',new Blob([bytes],{type:'image/png'}),'fixture.png');
+    const uploaded = await request(route(row)+'/complete',{method:'POST',key:'multipart',subject:driverA,body:form});
+    assert.equal(uploaded.status,200,JSON.stringify(uploaded.json));
+    const filename = uploaded.json.data.delivery.proof.photoUrl;
+    assert.match(filename,/^proofImages-[0-9]+-[0-9]+\.png$/);
+    const fixtureFile = new URL('../uploads/'+filename,import.meta.url);
+    t.after(()=>unlink(fixtureFile));
+    assert.deepEqual(await readFile(fixtureFile),bytes);
+    const stored = await Delivery.collection.findOne({_id:row._id});
+    const replay = await request(route(row)+'/complete',{method:'POST',key:'multipart',subject:driverA,body:{}});
+    assert.equal(replay.status,200);
+    assert.deepEqual(await Delivery.collection.findOne({_id:row._id}),stored);
+    assert.deepEqual(stored.proof.images,[filename]);
+    assert.equal(stored.proof.photoSource,'unknown');
+    assert.ok(stored.proof.receivedAt instanceof Date);
+  });
+
+  await t.test('Dubai overnight filters preserve exact boundary and millisecond classifications on old records', async () => {
+    const scheduledTime = new Date('2026-01-14T20:05:00Z');
+    const offsets = [-10800001, -10800000, 0, 1];
+    const rows = [];
+    for (const offset of offsets) {
+      rows.push(await create({driver:driverA,status:'delivered',scheduledTime,
+        deliveredTime:new Date(+scheduledTime+offset),lateMinutes:0,earlyMinutes:0}));
+    }
+    for (const [filter,index] of [['early',0],['late',3]]) {
+      const list = await request('/deliveries/late-early?startDate=2026-01-15&endDate=2026-01-15&type='+filter);
+      assert.equal(list.status,200);
+      assert.deepEqual(list.json.deliveries.filter(row=>rows.some(source=>source.id===row._id)).map(row=>row._id),[rows[index].id]);
+    }
+    const read = await request('/deliveries/timing-records?start=2026-01-15&end=2026-01-15');
+    assert.equal(read.status,200);
+    assert.deepEqual(rows.map(row=>read.json.data.records.find(record=>record._id===row.id)?.timing),['early','on','on','late']);
+  });
+
 });

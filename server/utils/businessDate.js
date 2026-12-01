@@ -8,6 +8,17 @@
 // The offset is read on every call (not captured at import time) so it
 // always reflects the loaded env and tests can set it directly.
 
+export const EARLY_THRESHOLD_MINUTES = 180;
+export function completionTiming(scheduledTime, deliveredTime) {
+  const difference = new Date(deliveredTime).getTime() - new Date(scheduledTime).getTime();
+  const windowStartDifference = difference + EARLY_THRESHOLD_MINUTES * 60000;
+  return {
+    earlyMinutes: Math.max(0, Math.round(-windowStartDifference / 60000)),
+    lateMinutes: Math.max(0, Math.round(difference / 60000)),
+    deliveryType: difference > 0 ? 'late' : windowStartDifference < 0 ? 'early' : 'on-time',
+  };
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 

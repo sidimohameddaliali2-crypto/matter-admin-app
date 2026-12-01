@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { MATTER_IMPORT_IDENTITIES } from '../config/matterImportIdentity.js';
 import { sanitizeDeliveryAddressEdit } from '../services/deliveryAddressEdit.js';
+import { completionTiming } from '../utils/businessDate.js';
 import { saveReportingDelivery } from '../services/reportingOutbox.js';
 import { applyZoneRules, isAbuDhabiEmirate, ABU_DHABI_ZONE } from '../config/zoneRules.js';
 
@@ -470,6 +471,7 @@ deliverySchema.methods.updateStatus = async function (status, notes, location, {
 
   if (status === 'delivered') {
     this.deliveredTime = new Date();
+    Object.assign(this, completionTiming(this.scheduledTime, this.deliveredTime));
   }
 
   const parsedLocation =

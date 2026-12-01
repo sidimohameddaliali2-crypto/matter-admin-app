@@ -164,7 +164,7 @@ router.put('/vehicles/:vehicleNo/driver', async (req, res) => {
           throw fleetError(409, 'This tracker is linked to another account. Release the existing link first.');
         }
         const released = await User.updateOne(
-          { _id: holder._id, role: 'driver', [trackerField]: holder.profile.truckoomVehicleNo },
+          { _id: holder._id, role: 'driver', ...trackerAliasFilter([alias]) },
           { $set: { [trackerField]: null } }, { session }
         );
         if (released.matchedCount !== 1) throw fleetChanged();
@@ -176,9 +176,9 @@ router.put('/vehicles/:vehicleNo/driver', async (req, res) => {
       const driverToUpdate = destination || holders[0];
       if (!driverToUpdate) return null;
 
-      const previous = driverToUpdate.profile?.truckoomVehicleNo ?? null;
+      const previous = trackerAlias(driverToUpdate.profile?.truckoomVehicleNo);
       const driver = await User.findOneAndUpdate(
-        { _id: driverToUpdate._id, role: 'driver', [trackerField]: previous },
+        { _id: driverToUpdate._id, role: 'driver', ...trackerAliasFilter([previous ?? '']) },
         { $set: { [trackerField]: driverId ? alias : null } },
         { new: true, runValidators: true, session }
       ).select(DRIVER_MAPPING_FIELDS);

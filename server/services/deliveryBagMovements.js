@@ -4,6 +4,20 @@ import {moveBag} from './bagMovementStore.js';
 import {normalizeBagId} from './bagInventoryAudit.js';
 import {findRegisteredBag} from './bagRecordLookup.js';
 
+// Physical movements own the normalized stock references. Photo-only updates
+// can replace the photographed evidence without erasing earlier bag receipts.
+const custodyFields = ['bagId', 'bagIds', 'bagScanCodes', 'returnedBags', 'scannedBags', 'bagAcquisitions'];
+export function submittedProofFields(proof) {
+  const fields = Object.fromEntries(Object.entries(proof || {}).filter(([field]) => field !== 'receivedAt' && !custodyFields.includes(field)));
+  if (fields.photoUrl && !fields.images?.length) fields.images = [fields.photoUrl];
+  if (!fields.photoUrl && fields.images?.length) fields.photoUrl = fields.images[0];
+  return fields;
+}
+
+export function savedCustodyFields(proof) {
+  return Object.fromEntries(custodyFields.filter(field => proof?.[field] != null).map(field => [field, proof[field]]));
+}
+
 export async function recordDeliveryBagMovements(delivery,payload,user,transaction) {
   if(!['delivered','completed','collected'].includes(payload.status))return;
   const proof=payload.proof?.toObject?.()||payload.proof||{};
@@ -30,9 +44,27 @@ export async function recordDeliveryBagMovements(delivery,payload,user,transacti
       ...(!collection && scannedStock.has(bagId) ? acquisitionForProof(proof,scanCodes.get(bagId),delivery._id) : {}),
       scanCode:scanCodes.get(bagId),occurredAt:proof.timestamp||payload.capturedAt,note:`${action} at delivery ${delivery._id}`,deliveryId:String(delivery._id),customerId:delivery.customerId},user,transaction);
   }
-  if(outgoing.length)delivery.bagAssignment={bagId:outgoing[0],assignedAt:new Date(),assignedBy:user._id,status:'delivered'};
-  // All IDs are preserved in typed proof fields; the primary bag is compatibility only.
-  delivery.proof={...(delivery.proof?.toObject?.()||delivery.proof||{}),...proof,bagId:outgoing[0]||proof.bagId,bagIds:outgoing,bagScanCodes:scanned,returnedBags:incoming,scannedBags:collection?incoming:proof.scannedBags};
+  if (!outgoing.length && !incoming.length) return;
+  if (outgoing.length && (delivery.bagAssignment?.bagId !== outgoing[0] || !['delivered', 'returned'].includes(delivery.bagAssignment.status))) {
+    delivery.bagAssignment = {bagId:outgoing[0], assignedAt:new Date(), assignedBy:user._id, status:'delivered'};
+  }
+  delivery.proof ??= {};
+  const saved = delivery.proof;
+  const appendCodes = (previous, next) => [...new Set([...(previous || []), ...next])];
+  saved.bagId = outgoing[0] || saved.bagId;
+  saved.bagIds = appendCodes(saved.bagIds, outgoing);
+  saved.bagScanCodes = appendCodes(saved.bagScanCodes, scanned);
+  saved.returnedBags = appendCodes(saved.returnedBags, incoming);
+  if (collection) saved.scannedBags = appendCodes(saved.scannedBags, incoming);
+  for (const acquisition of Array.isArray(proof.bagAcquisitions) ? proof.bagAcquisitions : []) {
+    if (!acquisition || typeof acquisition !== 'object') continue;
+    const existing = saved.bagAcquisitions || [];
+    if (!existing.some(item => item.orderId === acquisition.orderId && item.bagId === acquisition.bagId
+      && item.method === acquisition.method && (item.scannedAt == null && acquisition.scannedAt == null
+        || +new Date(item.scannedAt) === +new Date(acquisition.scannedAt)))) {
+      saved.bagAcquisitions = [...existing, acquisition];
+    }
+  }
 }
 
 export async function legacyBagReturn(identifier,payload,user){

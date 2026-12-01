@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
 import test from 'node:test';
@@ -6,7 +7,7 @@ import FleetAssignmentReceipt from '../models/FleetAssignmentReceipt.js';
 import User from '../models/User.js';
 import Vehicle from '../models/Vehicle.js';
 import { readFleetTrackerBinding } from '../services/fleetDispatchStore.js';
-import { readReportingChanges, readReportingWatermark } from '../services/reportingOutbox.js';
+import { inspectReportingMongoTopology, readReportingChanges, readReportingWatermark } from '../services/reportingOutbox.js';
 import truckoomApiService from '../services/truckoomApiService.js';
 import dispatcherFleet from './dispatcherFleet.js';
 import drivers from './drivers.js';
@@ -75,8 +76,14 @@ const syntheticUser = (id, role, alias = null) => ({
 
 test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced reporting receipt', { skip: !uri, timeout: 55_000 }, async t => {
   assert.equal(uri, 'mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true');
-  await mongoose.connect(uri, { autoCreate: false, autoIndex: false, serverSelectionTimeoutMS: 5000 });
-  t.after(() => mongoose.disconnect());
+  const dbName = `fleet_assignment_fixture_${randomUUID().replaceAll('-', '')}`;
+  await mongoose.connect(uri, { dbName, autoCreate: false, autoIndex: false, serverSelectionTimeoutMS: 5000 });
+  t.after(async () => {
+    assert.equal(mongoose.connection.name, dbName);
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+  });
+  assert.deepEqual(await inspectReportingMongoTopology(), { topology: 'replica_set', supported: true, writable: true });
   useEnv(t, {
     JWT_SECRET: staffSecret,
     DELIVERY_API_KEYS: 'reporting:synthetic-reporting-key,ordinary:synthetic-ordinary-key',
@@ -233,7 +240,8 @@ test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced
 
   const saveTrackedBike = await review(command('assign', [third, trackedBike]));
   const competingBike = await review(command('assign', [first, trackedBike]));
-  const tracked = await dispatch(saveTrackedBike);
+  const [tracked, legacyClaim] = await Promise.all([dispatch(saveTrackedBike), updateTracker(privateBikeAlias, outside)]);
+  assert.equal(legacyClaim.code, 409);
   assert.equal(tracked.code, 200, tracked.body?.message);
   assert.equal((await driverMapping(third)).truckoomVehicleNo, privateBikeAlias);
   assert.equal((await dispatch(competingBike)).code, 409);
@@ -397,6 +405,38 @@ test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced
       params: { id: owner }, headers: bearer(admin), body: { role: 'viewer' },
     })).code, 409);
     assert.equal(await readReportingWatermark(), base + 7);
+
+    // Fleet can hold two ordinary vehicles for the same driver. Releasing
+    // one must preserve the other, its notes and the separate tracker link.
+    const createVehicle = label => request(vehicles, 'post', '/', { headers: bearer(admin), body: {
+      vehicleId: label, plateNumber: label, type: 'car', assignedDriver: owner, notes: 'Original fixture note',
+    } });
+    const vehicleA = await createVehicle('FIXTURE-MULTI-A');
+    const vehicleB = await createVehicle('FIXTURE-MULTI-B');
+    assert.equal(vehicleA.code, 201);
+    assert.equal(vehicleB.code, 201);
+    const peerBefore = await Vehicle.collection.findOne({ _id: vehicleB.body.data._id });
+    assert.equal(String(peerBefore.assignedDriver), owner);
+    assert.equal((await editFleet(String(vehicleA.body.data._id), { assignedDriver: null })).code, 200);
+    assert.deepEqual(await Vehicle.collection.findOne({ _id: vehicleB.body.data._id }), peerBefore);
+    assert.equal((await driverMapping(owner)).truckoomVehicleNo, alias);
+
+    // BSON numeric provider IDs predate the String schema. The same tracker
+    // identity must match on both reads and conditional writes.
+    const fixtureUserId = new mongoose.Types.ObjectId(next);
+    await User.collection.updateOne({ _id: fixtureUserId }, { $set: { [setter]: 90471, 'profile.phone': 'fixture-phone' } });
+    const beforeLegacy = await User.collection.findOne({ _id: fixtureUserId });
+    assert.equal((await editDriver(next, { profile: { truckoomVehicleNo: {} } })).code, 400);
+    assert.deepEqual(await User.collection.findOne({ _id: fixtureUserId }), beforeLegacy);
+    assert.equal((await tracker('90471', { driverId: owner })).code, 409);
+    assert.equal((await tracker('90471', { driverId: null })).code, 200);
+    const afterLegacy = await User.collection.findOne({ _id: fixtureUserId });
+    assert.deepEqual(afterLegacy.profile, { ...beforeLegacy.profile, truckoomVehicleNo: null });
+    await User.collection.updateOne({ _id: fixtureUserId }, { $set: { [setter]: 90471 } });
+    assert.equal((await editDriver(next, { profile: { truckoomVehicleNo: 'fixture-relinked' } })).code, 200);
+    assert.equal((await driverMapping(next)).phone, 'fixture-phone');
+    assert.equal((await driverMapping(next)).truckoomVehicleNo, 'fixture-relinked');
+    assert.equal((await tracker('fixture-relinked', { driverId: null })).code, 200);
 
     const lifecycle = request(users, 'delete', '/:id', { params: { id: next }, headers: bearer(admin) });
     const create = request(vehicles, 'post', '/', { headers: bearer(admin), body: {

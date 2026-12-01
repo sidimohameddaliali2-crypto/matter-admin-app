@@ -601,10 +601,14 @@ router.put('/:id', protect, admin, async (req, res) => {
       }
 
       if (changesTracker) {
+        const alias = profile.truckoomVehicleNo;
+        if (alias != null && typeof alias !== 'string' && typeof alias !== 'number') {
+          throw fleetError(400, 'Choose a tracker alias or explicitly clear its link.');
+        }
         const roster = fleetRoster();
         const saved = driver.profile?.truckoomVehicleNo ?? null;
         const previous = trackerAlias(saved);
-        const requested = trackerAlias(profile.truckoomVehicleNo);
+        const requested = trackerAlias(alias);
         if (previous !== requested) {
           if (roster && (roster.driverIds.has(String(driver._id))
             || roster.trackerAliases.has(previous) || roster.trackerAliases.has(requested))) throw legacyFleetConflict();
@@ -613,7 +617,7 @@ router.put('/:id', protect, admin, async (req, res) => {
           }
           // Protect an intervening assignment on this account, including an
           // explicit release. An echo of the same alias does not write it back.
-          driver.$where = { role: 'driver', [trackerField]: saved };
+          driver.$where = { role: 'driver', ...trackerAliasFilter([previous ?? '']) };
           driver.set(trackerField, requested);
         }
       }
@@ -653,7 +657,7 @@ router.put('/:id', protect, admin, async (req, res) => {
     const updatedDriver = await User.findById(driverId).select('-password');
     res.json(updatedDriver);
   } catch (error) {
-    if ([404, 409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
+    if ([400, 404, 409, 503].includes(error.status)) return res.status(error.status).json({ message: error.message });
     res.status(500).json({ message: 'Server error', error: error.message });
   }
 });

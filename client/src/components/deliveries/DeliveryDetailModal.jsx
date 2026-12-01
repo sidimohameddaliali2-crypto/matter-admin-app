@@ -1,13 +1,11 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, X } from 'lucide-react';
-import api from '../../utils/api';
 import { getDeliveryLatLng, haversineKm } from '../../utils/deliveryCoords';
 import { deliveryPhotoUrls, deliveryWindow, parseDeliveryInstant, timingDuration } from '../../utils/deliveryWindow';
-import { proofImageUrl } from '../../utils/dispatcher';
 import DeliveryHistory from './DeliveryHistory';
 import useDeliveryHistory from './useDeliveryHistory';
-import { deliveryClock, deliveryDay, deliveryExactClock, deliveryFullClock, fullEvidenceTime, visibleEvidenceTime } from './deliveryEvidenceFormatting';
+import { deliveryClock, deliveryDay, deliveryExactClock, deliveryFullClock, fullEvidenceTime, resolveDeliveryPhotoUrl, visibleEvidenceTime } from './deliveryEvidenceFormatting';
 import './DeliveryDetailModal.css';
 
 const finalStatuses = ['delivered', 'completed', 'collected'];
@@ -68,22 +66,6 @@ function Dialog({ children, onClose, name, className }) {
     }}>
     {children}
   </dialog>;
-}
-
-function fixRelativePhotoUrl(url) {
-  if (/^data:image\//i.test(url)) return url;
-  // Legacy multipart completion persists a filename under the uploads mount.
-  if (!/[\/:?#\\]/.test(url)) return proofImageUrl(url, api.defaults?.baseURL);
-  try {
-    const apiRoot = new URL(api.defaults?.baseURL || '/', window.location.href);
-    apiRoot.pathname = apiRoot.pathname.replace(/\/api\/?$/, '').replace(/\/?$/, '/');
-    apiRoot.search = '';
-    apiRoot.hash = '';
-    const resolved = new URL(url, apiRoot);
-    return ['https:', 'http:'].includes(resolved.protocol) ? resolved.href : null;
-  } catch {
-    return null;
-  }
 }
 
 function Photo({ url, index }) {
@@ -245,12 +227,12 @@ function DeliveryPopup({ row, onClose }) {
   const history = useDeliveryHistory(row, { watchEvidence: true });
   const { currentDelivery: delivery, proof, trackerVisit, evidenceStale } = history;
   const timing = deliveryWindow(delivery);
-  const proofUrls = deliveryPhotoUrls(proof).map(fixRelativePhotoUrl).filter(Boolean);
+  const proofUrls = deliveryPhotoUrls(proof).map(resolveDeliveryPhotoUrl).filter(Boolean);
   const [primaryPhoto] = deliveryPhotoUrls({ photoUrl: proof?.photoUrl || proof?.images?.[0] });
-  const resolvedPrimaryPhoto = primaryPhoto && fixRelativePhotoUrl(primaryPhoto);
+  const resolvedPrimaryPhoto = primaryPhoto && resolveDeliveryPhotoUrl(primaryPhoto);
   const primaryProofUrl = proofUrls.includes(resolvedPrimaryPhoto) ? resolvedPrimaryPhoto : null;
   const collectionPhoto = delivery.type === 'Collection' && delivery.collectionDetails?.collectedPhotoUrl;
-  const photoUrls = [...new Set([...proofUrls, collectionPhoto && fixRelativePhotoUrl(collectionPhoto)].filter(Boolean))];
+  const photoUrls = [...new Set([...proofUrls, collectionPhoto && resolveDeliveryPhotoUrl(collectionPhoto)].filter(Boolean))];
   const name = delivery.customerName || 'Customer';
   const company = delivery.otherCompany || delivery.company;
   const jobType = delivery.taskType || (delivery.type !== 'Delivery' ? delivery.type : null);

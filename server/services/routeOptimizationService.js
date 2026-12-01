@@ -1,7 +1,8 @@
 import {
-  assignmentHistoryEvent, deliveryHistoryEvent, deliveryOperationId, deliveryRelationId,
-  recordDeliveryHistoryReporting, withDeliveryHistoryTransaction,
+  assignmentHistoryEvent, deliveryHistoryError, deliveryHistoryEvent, deliveryOperationId, deliveryRelationId,
+  recordDeliveryHistoryReporting,
 } from './deliveryHistory.js';
+import { withAssignmentReceipt } from './deliveryAssignmentOperation.js';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -547,27 +548,31 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
  * @param {Array} [handoffs] as returned by optimizeRoutes
  * @param {{createdBy?: string}} [meta]
  */
-export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [], { createdBy, actor = createdBy, operationId = deliveryOperationId(actor, 'optimizer') } = {}) {
+export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [], { createdBy, actor = createdBy, key } = {}) {
+  const operationId = deliveryOperationId(actor, 'optimizer', key);
   const stops = new Map();
   for (const route of routes) {
     for (const stop of route.stops) {
-      stops.set(String(stop.deliveryId), { ...stop, driverId: route.driverId });
+      const id = deliveryRelationId(stop.deliveryId);
+      if (stops.has(id)) throw deliveryHistoryError(400, 'A delivery appears more than once in this route plan');
+      stops.set(id, { ...stop, driverId: route.driverId });
     }
   }
 
-  if (!stops.size) return { modifiedCount: 0, handoffsCreated: 0 };
   const optimizedAt = new Date();
 
-  const result = await withDeliveryHistoryTransaction(async (session, enqueue) => {
+  const result = await withAssignmentReceipt(operationId, key ? { routes, handoffs, kitchenReturns } : null, async (session, enqueue) => {
+    if (!stops.size) return { modifiedCount: 0, handoffsCreated: 0 };
     const vanHandoffs = Array.isArray(handoffs) ? handoffs : [];
     const kitchenReturnList = Array.isArray(kitchenReturns) ? kitchenReturns : [];
     const plannedHandoffs = [...vanHandoffs, ...kitchenReturnList];
-    const ids = [...new Set([...stops.keys(), ...plannedHandoffs.flatMap(h => (h.deliveryIds || []).map(String))])];
+    const ids = [...new Set([...stops.keys(), ...plannedHandoffs.flatMap(h => (h.deliveryIds || []).map(deliveryRelationId))])];
     const deliveries = await Delivery.find({ _id: { $in: ids } })
       .select('driver scheduledTime routeOrder handoff timeline.operationId +routePlanNoOpIds').sort({ _id: 1 }).session(session).lean();
+    if (deliveries.length !== ids.length) throw deliveryHistoryError(409, 'A delivery in this route plan no longer exists');
     if (deliveries.some(delivery => delivery.routePlanNoOpIds?.includes(operationId)
       || delivery.timeline?.some(entry => entry.operationId === operationId))) {
-      return { modifiedCount: 0, handoffsCreated: 0, replayed: true };
+      throw deliveryHistoryError(409, 'This older route save has no complete operation receipt. Refresh before choosing a new action.');
     }
     const driverIds = [...new Set([
       ...deliveries.map(delivery => deliveryRelationId(delivery.driver)).filter(Boolean),
@@ -644,11 +649,9 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
     const { modifiedCount } = writes.length ? await Delivery.bulkWrite(writes, { session }) : { modifiedCount: 0 };
     if (writes.length) {
       await recordDeliveryHistoryReporting(session, enqueue, writes.map(write => write.updateOne.filter._id));
-    } else if (deliveries.length) {
-      await Delivery.collection.updateOne({ _id: deliveries[0]._id }, { $addToSet: { routePlanNoOpIds: operationId } }, { session });
     }
     return { modifiedCount, handoffsCreated };
-  });
+  }, ({ modifiedCount, handoffsCreated }) => ({ modifiedCount, handoffsCreated }));
 
   // Push once per driver after the entire route and its handoffs commit.
   if (!result.replayed && (result.modifiedCount || result.handoffsCreated)) {

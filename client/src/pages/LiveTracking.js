@@ -343,18 +343,19 @@ const LiveTracking = () => {
     const driverId = nextDriverId || null;
     const pending = pendingTrackerAssignments.current;
     let attempt = pending.get(vehicleNo);
-    if (!attempt || attempt.driverId !== driverId) {
+    if (!attempt || attempt.payload.driverId !== driverId) {
       const expectedDriverId = vehicle.driver?.id || null;
       const operationId = globalThis.crypto?.randomUUID?.() ||
         `tracker-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      attempt = { driverId, expectedDriverId, operationId,
+      const payload = { driverId, expectedDriverId, operationId,
         ...(expectedDriverId && driverId && driverId !== expectedDriverId && { releaseDriverId: expectedDriverId }) };
+      attempt = { payload, uncertain: false };
       pending.set(vehicleNo, attempt);
     }
     setReassigningVehicleNo(vehicleNo);
     setError('');
     try {
-      const res = await api.put(`/truckoom/vehicles/${encodeURIComponent(vehicleNo)}/driver`, attempt);
+      const res = await api.put(`/truckoom/vehicles/${encodeURIComponent(vehicleNo)}/driver`, attempt.payload);
       if (pending.get(vehicleNo) === attempt) pending.delete(vehicleNo);
       const newDriver = res.data?.data?.driver || null;
       if (!res.data?.replayed) setVehicles((prev) => prev.map((v) => {
@@ -368,9 +369,9 @@ const LiveTracking = () => {
       fetchVehicles(); // pick up the newly mapped driver's phone pin and addresses
     } catch (err) {
       const status = err.response?.status;
-      if (status >= 400 && status < 500 && ![408, 429].includes(status) && pending.get(vehicleNo) === attempt) {
-        pending.delete(vehicleNo);
-      }
+      const rejected = status >= 400 && status < 500 && ![408, 429].includes(status);
+      if (!rejected) attempt.uncertain = true;
+      if (rejected && !attempt.uncertain && pending.get(vehicleNo) === attempt) pending.delete(vehicleNo);
       setError(err.response?.data?.message || err.message || 'Failed to reassign driver');
     } finally {
       setReassigningVehicleNo(null);

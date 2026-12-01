@@ -1,3 +1,5 @@
+import api from '../../utils/api';
+import { proofImageUrl } from '../../utils/dispatcher';
 import { parseDeliveryInstant } from '../../utils/deliveryWindow';
 
 const timeZone = 'Asia/Dubai';
@@ -25,4 +27,21 @@ export function visibleEvidenceTime(value, reference) {
 export function fullEvidenceTime(value) {
   const ms = parseDeliveryInstant(value);
   return ms === null ? 'Not recorded' : deliveryFullClock(ms);
+}
+
+export function resolveDeliveryPhotoUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  if (/^data:image\//i.test(url)) return url;
+  // Legacy multipart completion persists a filename under the uploads mount.
+  if (!/[\/:?#\\]/.test(url)) return proofImageUrl(url, api.defaults?.baseURL);
+  try {
+    const apiRoot = new URL(api.defaults?.baseURL || '/', window.location.href);
+    apiRoot.pathname = apiRoot.pathname.replace(/\/api\/?$/, '').replace(/\/?$/, '/');
+    apiRoot.search = '';
+    apiRoot.hash = '';
+    const resolved = new URL(url, apiRoot);
+    return ['https:', 'http:'].includes(resolved.protocol) ? resolved.href : null;
+  } catch {
+    return null;
+  }
 }
