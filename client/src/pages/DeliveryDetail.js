@@ -17,6 +17,8 @@ import { fetchDeliveryById } from '../store/slices/deliverySlice';
 import api from '../utils/api';
 import { deliveryPhotoUrls, deliveryWindow, timingDuration } from '../utils/deliveryWindow';
 import UserAvatar from '../components/users/UserAvatar';
+import DeliveryHistory from '../components/deliveries/DeliveryHistory';
+import useDeliveryHistory from '../components/deliveries/useDeliveryHistory';
 import LocationPinPicker from '../components/LocationPinPicker';
 import { parseGPSFromLink } from '../utils/gpsParsing';
 import {
@@ -97,6 +99,7 @@ const DeliveryDetail = () => {
   const location = useLocation();
   const dispatch = useDispatch();
   const { currentDelivery, currentDeliveryBags, isLoading, error } = useSelector(state => state.delivery);
+  const history = useDeliveryHistory(currentDelivery?._id === id ? currentDelivery : null);
   const [actionLoading, setActionLoading] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -537,29 +540,7 @@ const DeliveryDetail = () => {
             <span className="material-symbols-outlined text-[20px]">timeline</span>
             <h2 className="text-[11px] font-semibold uppercase tracking-wider">Tracking Timeline</h2>
           </div>
-          {currentDelivery.timeline && currentDelivery.timeline.length > 0 ? (
-            <div className="relative pl-6 flex flex-col gap-5 before:content-[''] before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-gray-100">
-              {currentDelivery.timeline.map((event, index) => {
-                const isLast = index === currentDelivery.timeline.length - 1;
-                const isFinal = isLast && ['delivered', 'collected', 'failed'].includes(event.status);
-                return (
-                  <div key={index} className="relative">
-                    <div className={`absolute -left-6 top-0 w-6 h-6 rounded-full flex items-center justify-center z-10 ${isFinal ? 'bg-white border-2 border-blue-600' : 'bg-white border-2 border-gray-200'}`}>
-                      <div className={`w-2 h-2 rounded-full ${isFinal ? 'bg-blue-600' : 'bg-gray-300'}`} />
-                    </div>
-                    <p className={`text-sm text-gray-900 capitalize ${isFinal ? 'font-semibold' : 'font-medium'}`}>{event.status.replace('_', ' ')}</p>
-                    {event.notes && <p className="text-sm text-gray-500 mt-0.5">{event.notes}</p>}
-                    <p className="text-xs text-gray-400 mt-0.5">{formatDateTime(event.timestamp)}</p>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="text-center py-6 text-gray-400">
-              <span className="material-symbols-outlined text-[32px] mb-1 block">timeline</span>
-              <div className="text-sm">No timeline events recorded</div>
-            </div>
-          )}
+          <DeliveryHistory history={history} variant="mobile" />
         </div>
 
         {/* Location Card */}
@@ -1112,48 +1093,7 @@ const DeliveryDetail = () => {
           >
             <h3 className="text-lg font-semibold text-gray-900 mb-6">Tracking Timeline</h3>
 
-            {currentDelivery.timeline && currentDelivery.timeline.length > 0 ? (
-              <div className="relative">
-                <div className="absolute left-[11px] top-2 bottom-2 w-0.5 bg-gray-200" />
-                <div className="space-y-6 relative">
-                  {currentDelivery.timeline.map((event, index) => {
-                    const isLast = index === currentDelivery.timeline.length - 1;
-                    const isFinal = isLast && ['delivered', 'collected', 'failed'].includes(event.status);
-                    return (
-                      <div key={index} className="flex gap-4">
-                        <div className={`relative z-10 w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${
-                          isFinal
-                            ? 'bg-blue-600 text-white ring-4 ring-blue-100'
-                            : 'bg-white border-2 border-blue-600'
-                        }`}>
-                          {isFinal ? (
-                            <span className="material-symbols-outlined text-[14px]">check</span>
-                          ) : (
-                            <div className="w-2 h-2 rounded-full bg-blue-600" />
-                          )}
-                        </div>
-                        <div className="pt-0.5">
-                          <p className={`text-sm text-gray-900 capitalize ${isFinal ? 'font-bold' : 'font-medium'}`}>
-                            {event.status.replace('_', ' ')}
-                          </p>
-                          <p className={`font-mono text-[11px] mt-0.5 ${isFinal ? 'text-blue-600 font-medium' : 'text-gray-400'}`}>
-                            {formatDateTime(event.timestamp)}
-                          </p>
-                          {event.notes && (
-                            <p className="text-sm text-gray-500 mt-1">{event.notes}</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-8 text-gray-400">
-                <span className="material-symbols-outlined text-[40px] mb-2 block">timeline</span>
-                <div className="text-sm">No timeline events recorded</div>
-              </div>
-            )}
+            <DeliveryHistory history={history} />
           </motion.div>
 
         </div>
