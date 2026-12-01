@@ -1,0 +1,11 @@
+{
+  "website": "6a706ae6b9ceae27b566d5e0376b7b20a88ea6a9-20261201222127-1",
+  "api": "4de52d328a5c87fbba07de42e0e74d02c477ac7c-20261201222127-3",
+  "ready": true,
+  "database": "connected",
+  "publicAssetHashesMatched": [
+    "index",
+    "service-worker",
+    "main-bundle"
+  ]
+}
