@@ -18,6 +18,12 @@ The worker can retain quality observations separately. Vehicle GPS by itself ide
 
 ## Components and source ownership
 
+The isolated API archive must include the startup route catalogue under
+`docs/traceability/routes.json`. The package test loads the real catalogue and
+checks declared external runtime assets before upload. This engineering check
+starts no API, source/builder, database or GPS job and does not promote live
+acceptance. Existing report store, worker identities and evidence stay unchanged.
+
 API artifact completeness is checked by `.github/scripts/api-source.test.mjs`:
 the release carries the shared client constants imported by kitchen/menu server
 modules, so those imports cannot abort startup before report readiness is reached.
