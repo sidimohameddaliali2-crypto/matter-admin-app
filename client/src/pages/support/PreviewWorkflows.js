@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ListChecks, Plus } from 'lucide-react';
+import { ChevronRight, ListChecks, Plus, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { workspaceRoot } from './navigation';
 
 const temporary = new Map();
 
 function readWorkflows(key) {
-  if (temporary.has(key)) return { items: temporary.get(key), persistent: false };
+  if (temporary.has(key))
+    return { items: temporary.get(key), persistent: false };
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) || '[]');
     if (!Array.isArray(saved)) throw new Error('Invalid workflow list');
@@ -14,6 +15,18 @@ function readWorkflows(key) {
   } catch {
     return { items: [], persistent: false };
   }
+}
+
+function onBackdrop(event) {
+  if (event.target !== event.currentTarget) return false;
+  const { left, right, top, bottom } =
+    event.currentTarget.getBoundingClientRect();
+  return (
+    event.clientX < left ||
+    event.clientX >= right ||
+    event.clientY < top ||
+    event.clientY >= bottom
+  );
 }
 
 export default function PreviewWorkflows({ definitions, staffId, children }) {
@@ -24,6 +37,7 @@ export default function PreviewWorkflows({ definitions, staffId, children }) {
   const [error, setError] = useState('');
   const dialog = useRef(null);
   const opener = useRef(null);
+  const backdropPress = useRef(false);
   const types = definitions?.ticketTypes?.types || [];
   const active = types.filter((t) => t.active);
   const typeName = (id) => types.find((t) => t.id === id)?.name || id;
@@ -45,8 +59,10 @@ export default function PreviewWorkflows({ definitions, staffId, children }) {
     setMode(nextMode);
   }
   function close() {
+    backdropPress.current = false;
+    if (dialog.current?.open) dialog.current.close();
     setMode('');
-    opener.current?.focus();
+    if (opener.current?.isConnected) opener.current.focus();
   }
   function save(event) {
     event.preventDefault();
@@ -130,15 +146,43 @@ export default function PreviewWorkflows({ definitions, staffId, children }) {
       {mode && (
         <dialog
           ref={dialog}
+          className="workflow-dialog"
+          onPointerDown={(event) => {
+            backdropPress.current = event.button === 0 && onBackdrop(event);
+          }}
+          onPointerCancel={() => {
+            backdropPress.current = false;
+          }}
+          onClick={(event) => {
+            const dismiss = backdropPress.current && onBackdrop(event);
+            backdropPress.current = false;
+            if (dismiss) close();
+          }}
           aria-labelledby="workflow-dialog-title"
           onCancel={(e) => {
             e.preventDefault();
             close();
           }}
         >
+          <div className="workflow-dialog-header">
+            <h2 id="workflow-dialog-title">
+              {mode === 'view'
+                ? selected.name
+                : selected
+                  ? 'Edit workflow'
+                  : 'Add workflow'}
+            </h2>
+            <button
+              className="workflow-dismiss"
+              type="button"
+              aria-label="Close workflow dialog"
+              onClick={close}
+            >
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
           {mode === 'view' ? (
             <div className="support-form workflow-form">
-              <h2 id="workflow-dialog-title">{selected.name}</h2>
               <p>{typeName(selected.type)}</p>
               <ol>
                 {selected.steps.map((step, index) => (
@@ -172,9 +216,6 @@ export default function PreviewWorkflows({ definitions, staffId, children }) {
             </div>
           ) : (
             <form className="support-form workflow-form" onSubmit={save}>
-              <h2 id="workflow-dialog-title">
-                {selected ? 'Edit workflow' : 'Add workflow'}
-              </h2>
               <label>
                 Workflow name
                 <input
