@@ -8,6 +8,7 @@ import {
 } from '../../components/customerService/serviceUtils';
 import { Load } from './common';
 import { workspaceRoot } from './navigation';
+import PreviewWorkflows from './PreviewWorkflows';
 
 const views = {
   open: 'All open',
@@ -133,7 +134,14 @@ export function TicketTable({ rows, owners, asOf }) {
   );
 }
 
-function OverviewLower({ data, owners, teamScope, staffId, fictional }) {
+function OverviewLower({
+  data,
+  owners,
+  teamScope,
+  staffId,
+  fictional,
+  definitions
+}) {
   const roster = (owners || []).filter(
     (o) => teamScope || String(o._id) === staffId
   );
@@ -176,6 +184,16 @@ function OverviewLower({ data, owners, teamScope, staffId, fictional }) {
         : 'Find the customer to review their plan and collection tickets.'
     }
   ];
+  const cards = links.map(({ title, path, description, Icon }) => (
+    <Link key={title} to={workspaceRoot + path} className="scenario-link">
+      <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
+      <div>
+        <strong>{title}</strong>
+        <p>{description}</p>
+      </div>
+      <ChevronRight size={16} strokeWidth={1.6} aria-hidden="true" />
+    </Link>
+  ));
   return (
     <div className="overview-lower">
       <section aria-labelledby="workload-title">
@@ -197,17 +215,20 @@ function OverviewLower({ data, owners, teamScope, staffId, fictional }) {
         {!rows.length && <p>No open tickets.</p>}
       </section>
       <section aria-labelledby="workflows-title">
-        <h2 id="workflows-title">Try a complete workflow</h2>
-        {links.map(({ title, path, description, Icon }) => (
-          <Link key={title} to={workspaceRoot + path} className="scenario-link">
-            <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
-            <div>
-              <strong>{title}</strong>
-              <p>{description}</p>
-            </div>
-            <ChevronRight size={16} strokeWidth={1.6} aria-hidden="true" />
-          </Link>
-        ))}
+        {fictional ? (
+          <PreviewWorkflows
+            key={staffId}
+            staffId={staffId}
+            definitions={definitions}
+          >
+            {cards}
+          </PreviewWorkflows>
+        ) : (
+          <>
+            <h2 id="workflows-title">Try a complete workflow</h2>
+            {cards}
+          </>
+        )}
       </section>
     </div>
   );
@@ -381,6 +402,7 @@ export default function Tickets({
       )}
       {overview && state.data && (
         <OverviewLower
+          definitions={definitions}
           data={state.data}
           owners={owners}
           teamScope={teamScope}
