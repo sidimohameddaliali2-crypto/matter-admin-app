@@ -26,14 +26,7 @@ const endpoint = handler => async (req, res) => {
   }
 };
 const actor = req => ({ actor: req.user, profile: req.serviceProfile });
-export function workspaceEnabled(req, env = process.env) {
-  if (req.app.get('supportWorkspaceFixture') === true) return true;
 
-  const configured = env.CUSTOMER_SERVICE_SUPPORT_WORKSPACE;
-  if (configured) return configured === 'true';
-
-  return env.NODE_ENV === 'production';
-}
 const workspaceOnly = (req,res,next) => workspaceEnabled(req)?next():res.status(404).json({success:false,message:'Support workspace is disabled.'});
 const workspaceCommand = (req,res,next) => ['priority','link_operation'].includes(req.body?.operation) || req.body?.priority !== undefined || req.body?.user_id !== undefined ? workspaceOnly(req,res,next) : next();
 const fields = (req, keys) => Object.fromEntries(keys.filter(key => req.body?.[key] !== undefined).map(key => [key, req.body[key]]));
@@ -87,3 +80,12 @@ router.post('/issues/:id/actions', endpoint(async req => ({ action: await create
 router.patch('/actions/:id', endpoint(async req => ({ action: await updateServiceAction({ ...fields(req, ['version', 'status', 'ownerId', 'reason', 'note', 'dueAt', 'nextCheckAt', 'evidence', 'requestId']), id: req.params.id, actor: req.user }) })));
 router.post('/allocate', endpoint(req => allocateServiceReviews({ actor: req.user, requestId: req.body?.requestId })));
 export default router;
+
+export function workspaceEnabled(req, env = process.env) {
+  if (req.app.get('supportWorkspaceFixture') === true) return true;
+
+  const configured = env.CUSTOMER_SERVICE_SUPPORT_WORKSPACE;
+  if (configured) return configured === 'true';
+
+  return env.NODE_ENV === 'production';
+}
