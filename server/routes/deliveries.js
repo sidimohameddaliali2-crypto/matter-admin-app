@@ -262,6 +262,13 @@ async function checkAndApplyPendingChanges(delivery) {
   return applied;
 }
 
+// Vary: * also prevents older driver workers from storing an authenticated history read.
+router.use('/:id/history', (_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  res.set('Vary', '*');
+  next();
+});
+
 // All routes are protected
 router.use(protect);
 router.use(protectMatterRevenueInput);

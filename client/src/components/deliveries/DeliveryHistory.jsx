@@ -151,14 +151,18 @@ export default function DeliveryHistory({ history, serviceTime = null, variant =
   const { status, events, coverage, pageInfo, reload, loadMore } = history;
   const compact = variant === 'compact';
   const incomplete = Object.values(coverage || {}).includes('error');
+  const missingTimeline = coverage?.timeline === 'unavailable';
   const className = compact ? 'delivery-history-body' : 'space-y-4 text-sm text-gray-700';
   const linkClass = compact ? 'delivery-text-button' : 'text-blue-600 font-medium underline';
   const groups = historyDays(events, compact ? serviceTime : null);
-  const empty = status === 'ready' && !incomplete && events.length === 0;
+  const empty = status === 'ready' && !incomplete && !missingTimeline && events.length === 0;
 
   return <div className={className}>
     {status === 'loading' && <p role="status">Loading history…</p>}
     {status === 'error' && <p role="status">History could not be retrieved. <button type="button" className={linkClass} onClick={reload}>Retry</button></p>}
+    {status === 'unavailable' && <p role="status">History unavailable for this delivery. <button type="button" className={linkClass} onClick={reload}>Retry</button></p>}
+    {status === 'worker-unavailable' && <p role="status">History is waiting for this tab’s service worker to update. <button type="button" className={linkClass} onClick={reload}>Retry</button></p>}
+    {missingTimeline && <p role="status">No saved delivery timeline is available.</p>}
     {incomplete && <p role="status">Some history could not be retrieved. <button type="button" className={linkClass} onClick={reload}>Retry</button></p>}
     {empty && (compact ? <p>No history recorded.</p> : <div className={`text-center text-gray-400 ${variant === 'mobile' ? 'py-6' : 'py-8'}`}>
       <span className="material-symbols-outlined text-[32px] mb-1 block" aria-hidden="true">timeline</span>

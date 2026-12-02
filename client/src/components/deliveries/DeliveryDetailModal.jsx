@@ -23,7 +23,7 @@ const trackerStates = {
   uploaded_photo: 'File upload has no verified capture time',
   incomplete_events: 'Tracker evidence incomplete or conflicting',
   gps_visit_observed: 'GPS visit estimated around photo capture',
-  gps_window_review: 'Photo outside estimated GPS visit',
+  gps_window_review: 'Sampled GPS visit needs review',
   tracker_error: 'Tracker data unavailable',
   verification_error: 'Tracker check failed',
 };
@@ -121,13 +121,18 @@ function addressArea(delivery) {
   return area ? { area, label: 'Address city: ' } : null;
 }
 
-function Address({ delivery, phone }) {
+const metres = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
+function formatMetres(value) {
+  return value > 0 && value < .1 ? '<0.1 m' : metres.format(value) + ' m';
+}
+
+function Address({ delivery, phone, phoneGpsFix }) {
   const savedArea = delivery.zone?.trim();
   const address = addressArea(delivery);
   const conflict = savedArea && address && savedArea.toLowerCase() !== address.area.toLowerCase() &&
     emirates.some(area => area.toLowerCase() === savedArea.toLowerCase());
   const pin = getDeliveryLatLng(delivery) || getDeliveryLatLng({ gpsLocation: delivery.addressDetails?.coordinates });
-  const distance = pin && phone ? Math.round(1000 * haversineKm(pin.lat, pin.lng, phone.lat, phone.lng)) : null;
+  const distance = pin && phone ? 1000 * haversineKm(pin.lat, pin.lng, phone.lat, phone.lng) : null;
   const driver = delivery.driver;
   const name = [driver?.profile?.firstName || driver?.firstName, driver?.profile?.lastName || driver?.lastName]
     .filter(Boolean).join(' ') || driver?.name || driver?.email;
@@ -135,7 +140,8 @@ function Address({ delivery, phone }) {
     <dl className="delivery-fields">
       <dt>Driver</dt><dd>{name || (driver ? 'Assigned driver name unavailable' : 'Unassigned')}</dd>
       <dt>Address</dt><dd>{delivery.address || 'Not recorded'}</dd>
-      <dt>Phone GPS</dt><dd>{phone ? <>{distance !== null ? distance + ' m from address pin' : 'Address pin unavailable'}
+      <dt>Phone GPS</dt><dd>{phone ? <>{distance !== null ? formatMetres(distance) + ' from address pin' : 'Address pin unavailable'}
+        {' · '}{phoneGpsFix ? 'Reported accuracy ' + formatMetres(phoneGpsFix.accuracyMetres) : 'Accuracy unavailable'}
         {' '}<a href={`https://www.google.com/maps?q=${phone.lat},${phone.lng}`} target="_blank" rel="noreferrer">View map</a></> : 'Not recorded'}</dd>
       {delivery.notes && <><dt>Notes</dt><dd className="delivery-note">{delivery.notes}</dd></>}
     </dl>
@@ -163,7 +169,7 @@ function Timing({ delivery, timing }) {
   </section>;
 }
 
-function Details({ delivery, timing, proof, trackerVisit, phone }) {
+function Details({ delivery, timing, proof, trackerVisit, phone, phoneGpsFix }) {
   const visit = trackerVisit || {};
   const tracking = !delivery.type || delivery.type === 'Delivery';
   const { start, end, completion, alternatives } = timing;
@@ -184,6 +190,7 @@ function Details({ delivery, timing, proof, trackerVisit, phone }) {
       <dt>Saved area</dt><dd>{delivery.zone || 'Not recorded'}</dd>
       {delivery.addressDetails?.city && <><dt>Address city</dt><dd>{delivery.addressDetails.city}</dd></>}
       {phone && proof?.location?.address && <><dt>Phone GPS address</dt><dd>{proof.location.address}</dd></>}
+      {phone && <><dt>Phone GPS fix time</dt><dd>{fullEvidenceTime(phoneGpsFix?.observedAt)}</dd></>}
       <dt>{photoCaptureLabel}</dt><dd>{fullEvidenceTime(proof?.photoCapturedAt)}</dd>
       <dt>Server receipt</dt><dd>{fullEvidenceTime(proof?.receivedAt)}</dd>
       <dt>Photo source</dt><dd>{photoSource || 'Not recorded'}</dd>
@@ -192,6 +199,7 @@ function Details({ delivery, timing, proof, trackerVisit, phone }) {
         <dt>Tracker arrival</dt><dd>{fullEvidenceTime(visit.arrivedAt)}</dd>
         <dt>Tracker departure</dt><dd>{fullEvidenceTime(visit.departedAt)}</dd>
         <dt>Last tracker check</dt><dd>{fullEvidenceTime(visit.checkedAt)}</dd>
+        {visit.status !== 'no_tracker' && visit.vehicleNo && <><dt>Vehicle</dt><dd>{visit.vehicleNo}</dd></>}
         {trackerSource && <><dt>Tracker source</dt><dd>{trackerSource}</dd></>}
         {visit.evidenceSource === 'truckoom_gps_samples' &&
           <><dt>GPS time meaning</dt><dd>Visit times are estimates from sampled vehicle positions.</dd></>}
@@ -204,28 +212,41 @@ function Details({ delivery, timing, proof, trackerVisit, phone }) {
   </details>;
 }
 
-function Tracker({ visit, status, hasPhoto }) {
+function VehicleVisitTimes({ visit, serviceDate }) {
+  const source = visit?.evidenceSource;
+  const sampled = visit?.status === 'gps_visit_observed' && (!source || source === 'truckoom_gps_samples');
+  const alerts = (!source || source === 'truckoom_alerts') && ['inside_window', 'outside_window', 'pending_exit'].includes(visit?.status);
+  if (!sampled && !alerts) return null;
+  const arrived = parseDeliveryInstant(visit.arrivedAt);
+  const departed = visit.status === 'pending_exit' ? null : parseDeliveryInstant(visit.departedAt);
+  if ((arrived === null && departed === null) || (arrived !== null && departed !== null && departed <= arrived)) return null;
+  const crossesMidnight = arrived !== null && departed !== null && deliveryDay(arrived) !== deliveryDay(departed);
+  const reference = crossesMidnight ? null : serviceDate;
+  return <dl className="delivery-visit-times">
+    {arrived !== null && <div><dt>{sampled ? 'Estimated arrival' : 'Arrival'}</dt><dd>{visibleEvidenceTime(arrived, reference)}</dd></div>}
+    {departed !== null && <div><dt>{sampled ? 'Estimated departure' : 'Departure'}</dt><dd>{visibleEvidenceTime(departed, reference)}</dd></div>}
+  </dl>;
+}
+
+function Tracker({ visit, status, hasPhoto, serviceDate }) {
   const qualityIssues = visit?.gpsQualityReasons?.length;
   const noTrackerLabel = visit?.assignmentEvidence === 'dated_untracked' ? 'Vehicle confirmed without a tracker' : 'Tracker not linked to this delivery';
   const label = visit?.status === 'no_tracker' ? noTrackerLabel
     : visit?.status === 'incomplete_events' && qualityIssues ? 'GPS data incomplete or conflicting'
+      : visit?.status === 'gps_window_review' && visit.gpsMethod === 'gps-observations-v2' ? 'Vehicle outside the saved radius at photo capture'
       : trackerStates[visit?.status] || (!hasPhoto && !finalStatuses.includes(status) ? 'Waiting for delivery photo' : 'Tracker evidence not recorded');
-  const source = trackerSources[visit?.evidenceSource];
-  const vehicle = visit?.status !== 'no_tracker' && visit?.vehicleNo;
-  return <div className="delivery-tracker" aria-label="Tracker evidence">
+  return <section className="delivery-tracker" aria-label="Vehicle GPS">
     <MapPin size={19} aria-hidden="true" />
-    <div><p className={visit?.needsReview ? 'delivery-conflict' : undefined}>{label}</p>
-      {(vehicle || source) && <p className="delivery-muted">{[
-        vehicle && 'Tracker ' + vehicle,
-        source,
-      ].filter(Boolean).join(' · ')}</p>}
+    <div><h3>Vehicle GPS</h3>
+      <VehicleVisitTimes visit={visit} serviceDate={serviceDate} />
+      <p className={visit?.needsReview ? 'delivery-conflict' : undefined}>{label}</p>
     </div>
-  </div>;
+  </section>;
 }
 
 function DeliveryPopup({ row, onClose }) {
   const history = useDeliveryHistory(row, { watchEvidence: true });
-  const { currentDelivery: delivery, proof, trackerVisit, evidenceStale } = history;
+  const { currentDelivery: delivery, proof, trackerVisit, phoneGpsFix, evidenceStale } = history;
   const timing = deliveryWindow(delivery);
   const proofUrls = deliveryPhotoUrls(proof).map(resolveDeliveryPhotoUrl).filter(Boolean);
   const [primaryPhoto] = deliveryPhotoUrls({ photoUrl: proof?.photoUrl || proof?.images?.[0] });
@@ -255,10 +276,10 @@ function DeliveryPopup({ row, onClose }) {
       <Timing delivery={delivery} timing={timing} />
       <div className="delivery-columns">
         <div className="delivery-main-facts">
-          <Address delivery={delivery} phone={phone} />
+          <Address delivery={delivery} phone={phone} phoneGpsFix={phoneGpsFix} />
           <div className="delivery-tracker-row">
-            {(!delivery.type || delivery.type === 'Delivery') && <Tracker visit={trackerVisit} status={delivery.status} hasPhoto={photoUrls.length > 0} />}
-            <Details delivery={delivery} timing={timing} proof={proof} trackerVisit={trackerVisit} phone={phone} />
+            {(!delivery.type || delivery.type === 'Delivery') && <Tracker visit={trackerVisit} status={delivery.status} hasPhoto={photoUrls.length > 0} serviceDate={timing.end} />}
+            <Details delivery={delivery} timing={timing} proof={proof} trackerVisit={trackerVisit} phone={phone} phoneGpsFix={phoneGpsFix} />
           </div>
           {evidenceStale && <p role="status" className="delivery-muted">Showing last saved evidence. <button type="button" className="delivery-text-button" onClick={history.reload}>Retry refresh</button></p>}
         </div>

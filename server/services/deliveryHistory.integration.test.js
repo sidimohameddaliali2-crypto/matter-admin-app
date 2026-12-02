@@ -14,6 +14,7 @@ import User from '../models/User.js';
 import deliveryRoutes from '../routes/deliveries.js';
 import deliveryChangeRoutes from '../routes/deliveryChanges.js';
 import { applyStoredDeliveryChange } from './applyDeliveryChange.js';
+import { captureFleetProofReceipt } from './fleetProofReceipt.js';
 import { inspectReportingMongoTopology, readReportingWatermark } from './reportingOutbox.js';
 
 const uri = process.env.REPORTING_TEST_MONGO_URI;
@@ -45,10 +46,16 @@ test('delivery history through authorized routes on a disposable replica databas
   const admin = id();
   const driverA = id();
   const driverB = id();
+  const deniedStaff = id();
+  const viewer = id();
+  const adminWithoutAudit = id();
   const users = [
     { _id: admin, role: 'admin', profile: { firstName: 'Fixture Operator' } },
     { _id: driverA, role: 'driver', profile: { firstName: 'Fixture Driver A' } },
     { _id: driverB, role: 'driver', profile: { firstName: 'Fixture Driver B' } },
+    { _id: deniedStaff, role: 'admin', permissionsConfigured: true, permissions: { deliveries: false, delivery_changes: true } },
+    { _id: viewer, role: 'viewer', permissionsConfigured: true, permissions: { deliveries: true, delivery_changes: true } },
+    { _id: adminWithoutAudit, role: 'admin', permissionsConfigured: true, permissions: { deliveries: true, delivery_changes: false } },
   ];
   await User.collection.insertMany(users.map(user => ({ ...user, isActive: true })));
 
@@ -86,6 +93,10 @@ test('delivery history through authorized routes on a disposable replica databas
     if (body && !multipart) headers['content-type'] = 'application/json';
     if (key) headers['idempotency-key'] = key;
     const response = await existingFetch(base + path, { method, headers, body: multipart ? body : body && JSON.stringify(body) });
+    if (path.split('?')[0].endsWith('/history')) {
+      assert.equal(response.headers.get('cache-control'), 'private, no-store');
+      assert.equal(response.headers.get('vary'), '*');
+    }
     return { status: response.status, json: await response.json() };
   };
   const route = row => `/deliveries/${row._id}`;
@@ -119,6 +130,14 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.equal(anon.status, 401);
     const other = await request(`${route(row)}/history`, { subject: driverB });
     assert.equal(other.status, 403);
+    const forbidden = await request(`${route(row)}/history`, { subject: deniedStaff });
+    assert.equal(forbidden.status, 403);
+    assert.equal(forbidden.json.data, undefined);
+    for (const subject of [viewer, adminWithoutAudit]) {
+      const limited = await readHistory(row, '', { subject });
+      assert.deepEqual(limited.coverage, { timeline: 'complete' });
+      assert.ok(!JSON.stringify(limited).includes('Explicit hidden link'));
+    }
     const owned = await readHistory(row, '', { subject: driverA });
     assert.deepEqual(owned.coverage, { timeline: 'complete' });
     assert.equal(owned.events.length, 3);
@@ -139,6 +158,86 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.equal(first.currentEvidence.proof.images[0], 'https://example.invalid/current.jpg');
     assert.equal((await Delivery.findById(row._id).lean()).proof.location.address, undefined);
     assert.deepEqual(providerCalls, []);
+  });
+
+  await t.test('distinguishes absent, empty and unreadable saved timelines without repairing legacy records', async () => {
+    const fixtures = [
+      { fields: {}, coverage: 'unavailable', total: null },
+      { fields: { timeline: null }, coverage: 'unavailable', total: null },
+      { fields: { timeline: [] }, coverage: 'complete', total: 0 },
+      { fields: { timeline: 'unreadable' }, coverage: 'error', total: null },
+    ];
+    for (const { fields, coverage, total } of fixtures) {
+      const row = { _id: id(), driver: driverA, notes: 'Original fixture note', ...fields };
+      await Delivery.collection.insertOne(row);
+      const data = await readHistory(row, '', { subject: driverA });
+      assert.deepEqual(data.coverage, { timeline: coverage });
+      assert.deepEqual(data.events, []);
+      assert.deepEqual(data.pageInfo, { total, nextCursor: null });
+      assert.deepEqual(await Delivery.collection.findOne({ _id: row._id }), row);
+    }
+  });
+
+  await t.test('returns only the observed time and accuracy bound to this delivery, camera proof and handset position', async () => {
+    const observedAt = '2026-10-18T20:03:08.000Z';
+    const cameraAt = '2026-10-18T20:03:05.000Z';
+    const submittedAt = '2026-10-18T20:03:21.000Z';
+    const deliveredTime = new Date('2026-10-18T20:05:00.000Z');
+    const receivedAt = new Date('2026-10-18T20:07:00.000Z');
+    const accuracyMetres = 18.5;
+    function cameraDelivery() {
+      const _id = id();
+      const actorId = String(driverA);
+      const incoming = {
+        photoUrl: 'https://example.invalid/camera.jpg', photoSource: 'camera', photoCapturedAt: cameraAt,
+        timestamp: submittedAt, location: { lat: 25, lng: 55 },
+        cameraBinding: { orderId: String(_id), actorId, capturedAt: cameraAt },
+        handsetFix: { version: 1, observedAt, accuracyMetres },
+      };
+      const row = {
+        _id, driver: driverA, deliveredTime, timeline: [], notes: 'Unrelated saved note',
+        proof: { ...incoming, photoCapturedAt: new Date(cameraAt), timestamp: new Date(submittedAt), receivedAt },
+      };
+      row.fleetProofReceipt = captureFleetProofReceipt(row, incoming, actorId, {
+        actor: { _id: driverA, role: 'driver' }, handsetLocation: incoming.location,
+      });
+      assert.ok(row.fleetProofReceipt?.handsetFix);
+      row.fleetProofReceipt.handsetFix.observedAt = new Date(observedAt);
+      return row;
+    }
+    const valid = cameraDelivery();
+    const wrongOrder = { ...valid, _id: id() };
+    const replacedPhoto = cameraDelivery();
+    replacedPhoto.proof.photoUrl = 'https://example.invalid/replacement.jpg';
+    const movedPhone = cameraDelivery();
+    movedPhone.proof.location.lng = 54;
+    const alteredFix = cameraDelivery();
+    alteredFix.fleetProofReceipt.handsetFix.accuracyMetres = 1;
+    const legacy = cameraDelivery();
+    delete legacy.fleetProofReceipt;
+    const rows = [valid, wrongOrder, replacedPhoto, movedPhone, alteredFix, legacy];
+    await Delivery.collection.insertMany(rows);
+    const readSavedRows = () => Delivery.collection.find({ _id: { $in: rows.map(row => row._id) } }).sort({ _id: 1 }).toArray();
+    const before = await readSavedRows();
+    for (const row of rows) {
+      const data = await readHistory(row, '', { subject: driverA });
+      assert.deepEqual(data.currentEvidence.phoneGpsFix, row === valid ? { observedAt, accuracyMetres } : null);
+      assert.equal(data.currentEvidence.delivery.deliveredTime, deliveredTime.toISOString());
+      assert.deepEqual(data.currentEvidence.proof, {
+        photoUrl: row.proof.photoUrl, photoSource: 'camera', photoCapturedAt: cameraAt,
+        timestamp: submittedAt, receivedAt: receivedAt.toISOString(), location: row.proof.location,
+      });
+      assert.deepEqual(data.events, []);
+      const body = JSON.stringify(data);
+      assert.doesNotMatch(body, /"(?:fleetProofReceipt|handsetFix|cameraBinding|sha256|photoCaptureSha256|handsetSha256|cameraReceiptBound|completionDriverId|handsetLocationBound)"/);
+      const receipt = row.fleetProofReceipt;
+      if (receipt) {
+        for (const hash of [receipt.photoCaptureSha256, receipt.handsetSha256, receipt.handsetFix.sha256]) {
+          assert.ok(!body.includes(hash));
+        }
+      }
+    }
+    assert.deepEqual(await readSavedRows(), before);
   });
 
   await t.test('records ordinary assignments, reassignments, optimizer saves and unassignments once', async () => {

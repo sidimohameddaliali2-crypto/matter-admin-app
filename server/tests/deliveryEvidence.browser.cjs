@@ -6,7 +6,11 @@ const os = require('node:os');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const root = path.resolve(__dirname, '../../client/build');
 let screenshots;
-const ids = { main: '100000000000000000000001', empty: '100000000000000000000002', error: '100000000000000000000003' };
+const ids = {
+  main: '100000000000000000000001', empty: '100000000000000000000002',
+  error: '100000000000000000000003',
+  estimated: '100000000000000000000005', outside: '100000000000000000000006',
+};
 const driver = { _id: '200000000000000000000001', profile: { firstName: 'Example', lastName: 'Driver' } };
 const proof = {
   photoUrl: '/fixture-proof/first.svg',
@@ -14,7 +18,7 @@ const proof = {
   photoCapturedAt: '2026-11-30T20:28:37.000Z',
   receivedAt: '2026-11-30T20:28:40.000Z',
   photoSource: 'camera',
-  location: { lat: 25.10089, lng: 55.3, address: 'Fixture residence, Dubai', accuracy: 8 },
+  location: { lat: 25.100892, lng: 55.3, address: 'Fixture residence, Dubai' },
 };
 const base = {
   company: 'Matter', type: 'Delivery', address: 'Fixture Building, Unit 101, Dubai South, Dubai',
@@ -24,10 +28,35 @@ const base = {
   updatedAt: proof.receivedAt, coordinates: { lat: 25.1, lng: 55.3 },
   trackerVisit: { status: 'no_tracker', checkedAt: '2026-11-30T20:30:08.000Z', radiusMetres: 100 },
 };
-const sample = { ...base, _id: ids.main, customerName: 'Sample Delivery', customerId: 'FIX-0124179', proof };
+const sample = {
+  ...base, _id: ids.main, customerName: 'Sample Delivery', customerId: 'FIX-0124179', proof,
+  trackerVisit: {
+    ...base.trackerVisit, status: 'inside_window', evidenceSource: 'truckoom_alerts',
+    arrivedAt: '2026-11-30T20:24:09.000Z', departedAt: '2026-11-30T20:32:11.000Z',
+    checkedAt: '2026-11-30T20:33:08.000Z', vehicleNo: 'QA-VAN-01',
+  },
+};
 const empty = { ...base, _id: ids.empty, customerName: 'Sample Empty', customerId: 'FIX-0124180', status: 'pending', completedAt: null, deliveredTime: null, proof: null };
 const broken = { ...empty, _id: ids.error, customerName: 'Sample Unavailable', customerId: 'FIX-0124181' };
-const rows = [sample, empty, broken, ...Array.from({ length: 24 }, (_, index) => ({
+const estimated = {
+  ...sample, _id: ids.estimated, customerName: 'Sample Estimated', customerId: 'FIX-0124183',
+  proof: { ...proof, location: { ...proof.location, ...base.coordinates } },
+  trackerVisit: {
+    ...sample.trackerVisit, status: 'gps_visit_observed', evidenceSource: 'truckoom_gps_samples',
+    arrivedAt: '2026-11-30T19:58:19.000Z', departedAt: '2026-11-30T20:31:44.000Z',
+    gpsMethod: 'gps-observations-v2', gpsSampleCount: 14,
+  },
+};
+const outside = {
+  ...estimated, _id: ids.outside, customerName: 'Sample Outside', customerId: 'FIX-0124184',
+  trackerVisit: { ...estimated.trackerVisit, status: 'gps_window_review', needsReview: true, arrivedAt: null, departedAt: null },
+};
+// Handset fixes arrive separately from photo coordinates, capture time and server receipt.
+const reportedFixes = new Map([
+  [ids.main, { observedAt: '2026-11-30T20:28:31.271Z', accuracyMetres: 8.5 }],
+  [ids.estimated, { observedAt: '2026-11-30T20:28:34.500Z', accuracyMetres: 0.08 }],
+]);
+const rows = [sample, empty, broken, estimated, outside, ...Array.from({ length: 24 }, (_, index) => ({
   ...empty, _id: (10 + index).toString(16).padStart(24, '0'), customerName: 'Fixture Stop ' + String(index + 1).padStart(2, '0'),
   customerId: 'FIX-' + (1000 + index),
 }))];
@@ -122,6 +151,9 @@ async function intercept(context, origin) {
     if (pathname === '/api/auth/profile') return ok(route, staff);
     if (/^\/api\/(customers\/[^/]+\/location|matter\/import[^/]*|notifications(?:\/.*)?)$/.test(pathname)) return ok(route, []);
     const matched = pathname.match(/^\/api\/deliveries\/([a-f0-9]{24})(\/history)?$/);
+    if (matched && req.headers().authorization !== 'Bearer anonymous-qa-fixture') {
+      return json(route, { success: false, message: 'Staff fixture required' }, 401);
+    }
     if (matched?.[2]) {
       historyCalls++;
       const [, id] = matched;
@@ -132,7 +164,10 @@ async function intercept(context, origin) {
       if (id === ids.empty) await new Promise(resolve => setTimeout(resolve, 240));
       return ok(route, {
         deliveryId: id, revision: 'fixture-revision', events: list.slice(start, start === 0 ? 3 : undefined),
-        currentEvidence: { delivery: row, proof: row.proof, trackerVisit: row.trackerVisit, updatedAt: row.updatedAt },
+        currentEvidence: {
+          delivery: row, proof: row.proof, trackerVisit: row.trackerVisit, updatedAt: row.updatedAt,
+          phoneGpsFix: reportedFixes.get(id) || null,
+        },
         coverage: { timeline: 'complete', deliveryChanges: 'complete' },
         pageInfo: { total: list.length, nextCursor: list.length > 3 && !start ? 'fixture-page-two' : null },
       });
@@ -164,6 +199,21 @@ async function assertContained(page, dialog, label) {
   const photos = await dialog.getByRole('region', { name: 'Photo evidence' }).boundingBox();
   if (width <= 680) assert.ok(photos.y >= facts.y + facts.height - 1, 'mobile proof follows the address');
   else assert.ok(photos.x >= facts.x + facts.width - 1, 'desktop proof sits beside the address');
+}
+
+async function expectCompactGps(dialog, { arrival, departure, estimated = false, phoneDistance, accuracy }) {
+  const summary = dialog.getByRole('region', { name: 'Vehicle GPS' });
+  await summary.getByRole('heading', { name: 'Vehicle GPS' }).waitFor();
+  const arrivalLabel = estimated ? 'Estimated arrival' : 'Arrival';
+  const departureLabel = estimated ? 'Estimated departure' : 'Departure';
+  assert.equal(await summary.getByText(arrivalLabel, { exact: true }).locator('+ dd').innerText(), arrival);
+  assert.equal(await summary.getByText(departureLabel, { exact: true }).locator('+ dd').innerText(), departure);
+  assert.doesNotMatch(await dialog.innerText(), /Truckoom|QA-VAN-01/i, 'provider and vehicle identifier appear only after opening Details');
+  const phoneRow = dialog.getByText('Phone GPS', { exact: true }).locator('+ dd');
+  await phoneRow.filter({ hasText: 'Reported accuracy ' + accuracy + ' m' }).waitFor();
+  const phoneText = (await phoneRow.innerText()).replace(/\s+/g, ' ');
+  assert.ok(phoneText.includes(phoneDistance + ' m from address pin'), 'phone distance next to reported accuracy: ' + phoneText);
+  await phoneRow.getByRole('link', { name: 'View map' }).waitFor();
 }
 
 (async () => {
@@ -208,7 +258,7 @@ async function assertContained(page, dialog, label) {
         await dialog.getByText('03:00–06:00', { exact: true }).waitFor();
         await dialog.getByText('00:28', { exact: true }).first().waitFor();
         await dialog.getByText('2 h 31 min', { exact: true }).waitFor();
-        await dialog.getByText(/Tracker not linked/).waitFor();
+        await expectCompactGps(dialog, { arrival: '00:24:09', departure: '00:32:11', phoneDistance: 99.2, accuracy: 8.5 });
         await dialog.getByText('Saved area: Abu Dhabi · Address says Dubai', { exact: true }).waitFor();
         await dialog.getByRole('img').first().waitFor();
         const detailView = dialog.getByText('Details', {exact: true}).filter({visible:true}).first();
@@ -216,11 +266,24 @@ async function assertContained(page, dialog, label) {
         await dialog.getByText('Camera capture', {exact:true}).waitFor();
         await dialog.getByText('Server receipt', {exact:true}).waitFor();
         await dialog.getByText('Last tracker check', {exact:true}).waitFor();
+        await dialog.getByText('Truckoom alerts', {exact:true}).waitFor();
+        await dialog.getByText('QA-VAN-01', {exact:true}).waitFor();
+        const fixTime = dialog.getByText('Phone GPS fix time', {exact:true}).locator('+ dd');
+        assert.equal(await fixTime.innerText(), '1 Dec 2026 · 00:28:31.271', 'handset fix uses its own clock');
         await detailView.click();
         await page.waitForFunction(() => [...document.querySelectorAll('dialog img,[role=dialog] img')].some(image => image.complete && image.naturalWidth > 0));
         assert.equal(await dialog.getByText(/Status updated to delivered|Dubai time \(UTC/i).count(), 0);
         await assertContained(page, dialog, label);
         await page.screenshot({ path: path.join(screenshots, 'delivery-' + label + '.png') });
+        if (zoom || enlargedText) {
+          const vehicle = dialog.getByRole('region', { name: 'Vehicle GPS' });
+          await vehicle.scrollIntoViewIfNeeded();
+          const gpsBounds = await vehicle.boundingBox();
+          const panelBounds = await dialog.locator('.delivery-scroll').boundingBox();
+          assert.ok(gpsBounds.y >= panelBounds.y - 1 && gpsBounds.y + gpsBounds.height <= panelBounds.y + panelBounds.height + 1,
+            'enlarged vehicle GPS and both clocks can be brought fully into view');
+          await page.screenshot({ path: path.join(screenshots, 'vehicle-' + label + '.png') });
+        }
 
         const count = dialog.getByText(/8 events|8 recorded|History \(8\)/i).first();
         await count.waitFor();
@@ -261,7 +324,7 @@ async function assertContained(page, dialog, label) {
         const map = dialog.getByRole('link', { name: /view (map|location)/i });
         const [mapTab] = await Promise.all([context.waitForEvent('page'), map.click()]);
         await mapTab.waitForLoadState();
-        assert.equal(new URL(mapTab.url()).searchParams.get('q'), '25.10089,55.3');
+        assert.equal(new URL(mapTab.url()).searchParams.get('q'), '25.100892,55.3');
         await mapTab.close();
 
         const openFull = dialog.getByRole('link', { name: 'Open full page' });
@@ -299,10 +362,33 @@ async function assertContained(page, dialog, label) {
         await dialog.waitFor({ state: 'hidden' });
         assert.equal(await button.evaluate(el => el === document.activeElement), true, 'dialog restored opener focus');
         assert.equal(await search.inputValue(), savedSearch);
+        if (!enlargedText && (width === 1440 || width === 390)) {
+          const sampleVisit = await open(page, 'Sample Estimated');
+          await expectCompactGps(sampleVisit.dialog, {
+            arrival: '30 Nov 2026 · 23:58:19', departure: '1 Dec 2026 · 00:31:44',
+            estimated: true, phoneDistance: 0, accuracy: '<0.1',
+          });
+          await assertContained(page, sampleVisit.dialog, label);
+          await page.screenshot({ path: path.join(screenshots, 'estimated-' + label + '.png') });
+          await sampleVisit.dialog.getByText('Details', {exact:true}).click();
+          await sampleVisit.dialog.getByText('Truckoom GPS samples', {exact:true}).waitFor();
+          assert.equal(await sampleVisit.dialog.getByText('Phone GPS fix time', {exact:true}).locator('+ dd').innerText(),
+            '1 Dec 2026 · 00:28:34.500');
+          await page.keyboard.press('Escape');
+        }
         if (!enlargedText && width === 1440) {
+          const outsideVisit = await open(page, 'Sample Outside');
+          const outsideSummary = outsideVisit.dialog.getByRole('region', {name: 'Vehicle GPS'});
+          await outsideSummary.getByText(/outside.*radius|outside.*area/i).waitFor();
+          assert.doesNotMatch(await outsideSummary.innerText(), /arrival|departure/i, 'outside-position fix cannot establish a visit interval');
+          assert.doesNotMatch(await outsideVisit.dialog.innerText(), /Truckoom/i);
+          await outsideVisit.dialog.getByText('Phone GPS', {exact:true}).locator('+ dd').filter({hasText: 'Accuracy unavailable'}).waitFor();
+          await page.keyboard.press('Escape');
+
           const emptyPopup = await open(page, 'Sample Empty');
           assert.equal(await emptyPopup.dialog.getByText('Record created for the evening route').count(), 0, 'no stale history during switch');
           await emptyPopup.dialog.getByText('No history recorded.', {exact: true}).waitFor();
+          await emptyPopup.dialog.getByText(/Tracker not linked/).waitFor();
           await page.keyboard.press('Escape');
           const failedPopup = await open(page, 'Sample Unavailable');
           await failedPopup.dialog.getByText(/History .*unavailable|History could not be retrieved|could not load .*history|Unable to load .*history/i).first().waitFor();
@@ -328,7 +414,7 @@ async function assertContained(page, dialog, label) {
           assert.equal(await listPanel.evaluate(el => el.scrollTop), listScroll);
           assert.equal(await lowerButton.evaluate(el => el === document.activeElement), true);
         }
-        console.log('PASS', label, 'window and exception, proof URLs and focus, map link, all history pages, dialog bounds, opener focus', zoom ? '(effective CSS viewport 720 × 450)' : '');
+        console.log('PASS', label, 'vehicle GPS and independent phone fix, window and exception, proof URLs and focus, map link, all history pages, dialog bounds, opener focus', zoom ? '(effective CSS viewport 720 × 450)' : '');
       } catch (error) {
         viewportFailures.push(label + ' ' + error.message);
         console.error('FAIL', label, error);
