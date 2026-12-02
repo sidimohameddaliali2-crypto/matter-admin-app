@@ -587,3 +587,15 @@
   .matter-support .metrics-row > a:nth-child(odd) { padding-left: 0; }
   .matter-support .metrics-row > a:nth-child(2) { border-right: 0; }
 }
+
+.matter-support .workflow-heading { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 16px; }
+.matter-support .workflow-heading h2, .matter-support .workflow-form h2 { margin-bottom: 0; }
+.matter-support .workflow-heading button { display: inline-flex; align-items: center; gap: 4px; color: var(--matter-dark); font-size: 13px; font-weight: 500; padding: 4px 6px; border-radius: 5px; }
+.matter-support .workflow-heading button:hover { background: var(--matter-selected); }
+.matter-support .workflow-form { max-height: 85vh; overflow-y: auto; padding: 20px; }
+.matter-support .workflow-form small, .matter-support .workflow-form p { color: var(--matter-muted); font-size: 13px; }
+.matter-support .workflow-form p[role="alert"] { color: #983630; }
+.matter-support .workflow-form ol { list-style: decimal; padding-inline-start: 1.5em; }
+.matter-support .workflow-form li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.matter-support .workflow-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; font-size: 14px; }
+.matter-support .workflow-actions a.primary { color: white; }
