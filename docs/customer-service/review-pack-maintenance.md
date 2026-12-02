@@ -52,6 +52,13 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Runtime-asset package impact check (2 December 2026): carry the exact route
+catalogue and tracked SQL assets referenced by the existing guarded migration
+helper. This changes packaging, not registry, permissions, staff/provider flows
+or canonical storage. The regression reads these assets but executes no SQL or
+application startup. Shared business material remains valid; existing live/staff
+release acceptance is still pending and no verdict is promoted by this check.
+
 API archive completeness impact check (2 December 2026): shipping the existing
 shared kitchen/menu constants fixes an import-time startup failure. No Customer
 Service UI, registry, permissions, canonical data or provider behavior changes;

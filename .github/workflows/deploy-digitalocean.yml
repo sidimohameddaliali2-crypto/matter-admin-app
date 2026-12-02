@@ -249,6 +249,7 @@ jobs:
           REACT_APP_GOOGLE_GEOCODING_API_KEY: ${{ vars.REACT_APP_GOOGLE_GEOCODING_API_KEY }}
         run: |
           set -euo pipefail
+          npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
           node --test .github/scripts/website-release.test.mjs .github/scripts/api-handoff.test.mjs
           node --test .github/scripts/api-source.test.mjs
           release_id="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -258,7 +259,7 @@ jobs:
           cd ..
           node .github/scripts/website-release.mjs seal client/build "$release_id"
           tar -czf website-build.tar.gz -C client/build .
-          git archive --format=tar HEAD server .github/scripts client/package.json client/src/constants | gzip > api-source.tar.gz
+          git archive --format=tar HEAD server .github/scripts client/package.json client/src/constants docs/traceability/routes.json supabase/migrations | gzip > api-source.tar.gz
           echo "api_sha256=$(sha256sum api-source.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "release_id=$release_id" >> "$GITHUB_OUTPUT"
           echo "sha256=$(sha256sum website-build.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"

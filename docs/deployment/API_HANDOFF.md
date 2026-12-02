@@ -82,6 +82,18 @@ the candidate workflow stops rather than falling back to delete/start deployment
 
 ## Manual release behavior
 
+The source package must also carry `docs/traceability/routes.json`: both the route
+catalogue and traceability router read it during module initialization. It is a
+runtime input even though it lives under `docs/`. Preserve it from the exact API
+commit; never substitute a live checkout's catalogue or regenerate one in a running
+release. Include the tracked `supabase/migrations/` assets referenced by the guarded
+Customer Service migration helper as well; packaging them does not run a migration.
+The archive regression now reproduces the catalogue `ENOENT`, imports the actual
+catalogue and checks literal module-relative external assets declared by runtime
+routes/services/configuration/middleware. Its server dependencies are installed
+from the lockfile on the GitHub runner before the check, without application startup
+or install scripts. Secrets, jobs and provider/database connections remain unused.
+
 The isolated API archive includes `server/`, `.github/scripts/`, the original
 `client/package.json` module scope and `client/src/constants/`. Kitchen snack,
 exclusion and menu-selection services import those shared constants directly;
