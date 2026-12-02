@@ -18,6 +18,11 @@ workflow are unchanged. Deploy this entrypoint only on `matterapp-staging`
   only `matter_staging` as `matter_staging_app`. Cloud connections require the
   exact approved hostname, port 25060 and verified CA/TLS. Admin migrations use
   `doadmin` interactively; its password is never saved by the scripts.
+  Each new staging runtime/migration connection explicitly requests
+  `synchronous_commit=on`, including when the server or role default is `off`.
+  This is session-only; no shared-cluster, role or database default is changed.
+  Startup still refuses asynchronous commits or disabled `fsync`, and the schema
+  migration also requests synchronous commits within its own transaction.
 - New tables have the `driver_staging_` prefix. Users, deliveries and bags use
   relational identities, foreign keys, indexes and JSONB business documents.
   Actions, reviews, original capture events and original JPEG evidence have
@@ -88,6 +93,7 @@ All data below came from disposable local fixtures, not the DigitalOcean cluster
 | --- | --- |
 | Windows Node 22.20.0, PostgreSQL 18.7 | 54 passed, 0 failed, 0 skipped; 12.19 s |
 | Linux Node 24.23.0, PostgreSQL 18.7 | 54 passed, 0 failed, 0 skipped; 7.14 s test execution |
+| Session durability fix, Linux Node 24.23.0/PostgreSQL 18.7 | 56 passed, 0 failed, 0 skipped; 7.73 s; asynchronous-default reproduction included |
 | Real `main.js` startup and HTTP health | Passed |
 | Authenticated Socket.IO and invalid-token rejection | Passed |
 | API/pool restart and queued evidence replay | Passed |
@@ -183,6 +189,13 @@ refuses a nonempty unexpected `public` schema, runs one guarded transaction and 
 version 1 with a normalized schema checksum. It creates only staging-prefixed objects
 inside `matter_staging`. Repeating the identical migration verifies it without resetting
 data. The app itself cannot create schema objects or run this migration.
+
+If an older build reports `Durable commits are required`, update the staging branch
+to include the session durability fix before retrying. A role/database/server default
+of `off` is overridden only on this API's own connections, using PostgreSQL
+[connection options](https://www.postgresql.org/docs/18/libpq-connect.html#LIBPQ-CONNECT-OPTIONS).
+Do not change shared cluster, database or role defaults, or remove the durability checks.
+That error is raised before the migration's table-creation transaction begins.
 
 ```sh
 npm run db:seed

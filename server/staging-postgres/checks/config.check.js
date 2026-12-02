@@ -7,6 +7,12 @@ for(const [name,change] of Object.entries({production:{APP_ENV:'production'},wro
   test('reject '+name,()=>assert.throws(()=>stagingConfig({...base,...change})));
 }
 test('migration role cannot be used by the runtime',()=>assert.equal(stagingConfig({...base,PGUSER:'doadmin'},{migration:true}).pg.user,'doadmin'));
+test('runtime and migration request durable commits in their own sessions',()=>{
+  for(const migration of [false,true]) {
+    const config=stagingConfig({...base,PGUSER:migration?'doadmin':'matter_staging_app'},{migration});
+    assert.match(config.pg.options,/(?:^| )-c synchronous_commit=on(?: |$)/);
+  }
+});
 test('base64 configuration preserves special password characters',()=>{
   const password='test#"\'\\$`😀password';
   const env={...base,PGPASSWORD:undefined,STAGING_PG_PASSWORD_BASE64:Buffer.from(password).toString('base64')};

@@ -25,6 +25,7 @@ export async function migrate(pool) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    await client.query("SET LOCAL synchronous_commit='on'");
     await client.query('SET LOCAL search_path=public,pg_catalog');
     await client.query('SELECT pg_advisory_xact_lock(71842,1)');
     const existing = await client.query("SELECT to_regclass('public.driver_staging_schema') AS name");

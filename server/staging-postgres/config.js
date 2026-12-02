@@ -25,7 +25,8 @@ export function stagingConfig(env = process.env, { migration = false } = {}) {
     captureEnabled: env.ENABLE_DRIVER_CAPTURE_INGESTION === '1', pg: {
       host: env.PGHOST, port: pgPort, database: env.PGDATABASE, user: env.PGUSER, password,
       ssl, max: 5, connectionTimeoutMillis: 5000, statement_timeout: 15000, query_timeout: 20000,
-      options:'-c search_path=pg_catalog,public -c lock_timeout=5000 -c idle_in_transaction_session_timeout=15000',
+      // Session-only: do not inherit asynchronous defaults from the shared cluster/role.
+      options:'-c synchronous_commit=on -c search_path=pg_catalog,public -c lock_timeout=5000 -c idle_in_transaction_session_timeout=15000',
       application_name: 'matter-driver-staging', allowExitOnIdle: true,
     } };
 }
