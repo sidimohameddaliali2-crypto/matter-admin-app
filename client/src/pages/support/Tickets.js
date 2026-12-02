@@ -1,5 +1,6 @@
 // Staff list adapted from Frappe Helpdesk v16.2.2 SetupPreviewDesk.vue (AGPL-3.0).
 import React from 'react';
+import { CalendarDays, ChevronRight, ShoppingBag } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   formatDubai,
@@ -132,7 +133,94 @@ export function TicketTable({ rows, owners, asOf }) {
   );
 }
 
-export default function Tickets({ owners, definitions, overview = false }) {
+function OverviewLower({ data, owners, teamScope, staffId, fictional }) {
+  const roster = (owners || []).filter(
+    (o) => teamScope || String(o._id) === staffId
+  );
+  const loads = new Map(data.workload.map((w) => [w.ownerId, w.open]));
+  const known = new Set(roster.map((o) => String(o._id)));
+  const rows = roster.map((o) => ({
+    id: String(o._id),
+    name: o.displayName,
+    role: o.supportMode,
+    open: loads.get(String(o._id)) || 0
+  }));
+  for (const w of data.workload) {
+    if (!known.has(w.ownerId))
+      rows.push({
+        id: w.ownerId || 'unassigned',
+        name: w.ownerId ? 'Recorded owner' : 'Unassigned',
+        open: w.open
+      });
+  }
+  const sample = fictional ? data.workflowExamples : null;
+  const links = [
+    {
+      title: 'Move a delivery',
+      Icon: CalendarDays,
+      path: sample?.moveRequestId
+        ? '/tickets/' + encodeURIComponent(sample.moveRequestId)
+        : '/inbox',
+      description: sample?.moveRequestId
+        ? 'Review the requested date and dispatch handoff.'
+        : 'Choose a captured date-change request in Inbox.'
+    },
+    {
+      title: 'Collect bags after expiry',
+      Icon: ShoppingBag,
+      path: sample?.bagUserId
+        ? '/users/' + encodeURIComponent(sample.bagUserId)
+        : '/users',
+      description: sample?.bagUserId
+        ? 'Review the expired plan and its collection request.'
+        : 'Find the customer to review their plan and collection tickets.'
+    }
+  ];
+  return (
+    <div className="overview-lower">
+      <section aria-labelledby="workload-title">
+        <h2 id="workload-title">
+          {teamScope ? 'Team workload' : 'My workload'}
+        </h2>
+        {rows.map((row) => (
+          <div className="team-workload" key={row.id}>
+            <span className="workload-avatar" aria-hidden="true">
+              {row.name?.charAt(0)}
+            </span>
+            <div>
+              <strong>{row.name}</strong>
+              {row.role && <span>{row.role}</span>}
+            </div>
+            <span>{row.open} open</span>
+          </div>
+        ))}
+        {!rows.length && <p>No open tickets.</p>}
+      </section>
+      <section aria-labelledby="workflows-title">
+        <h2 id="workflows-title">Try a complete workflow</h2>
+        {links.map(({ title, path, description, Icon }) => (
+          <Link key={title} to={workspaceRoot + path} className="scenario-link">
+            <Icon size={20} strokeWidth={1.6} aria-hidden="true" />
+            <div>
+              <strong>{title}</strong>
+              <p>{description}</p>
+            </div>
+            <ChevronRight size={16} strokeWidth={1.6} aria-hidden="true" />
+          </Link>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+export default function Tickets({
+  owners,
+  definitions,
+  overview = false,
+  teamScope,
+  staffId,
+  fictional
+}) {
   const [params, setParams] = useSearchParams();
   const view = params.get('view') || 'open',
     sort = params.get('sort') || (overview ? 'due' : 'newest');
@@ -291,17 +379,14 @@ export default function Tickets({ owners, definitions, overview = false }) {
           )}
         </>
       )}
-      {overview && (
-        <section className="overview-section">
-          <h2>Team workload</h2>
-          {state.data?.workload.map((w) => (
-            <p key={w.ownerId || 'unassigned'}>
-              {owners?.find((o) => String(o._id) === w.ownerId)?.displayName ||
-                (w.ownerId ? 'Recorded owner' : 'Unassigned')}{' '}
-              · {w.open} open
-            </p>
-          ))}
-        </section>
+      {overview && state.data && (
+        <OverviewLower
+          data={state.data}
+          owners={owners}
+          teamScope={teamScope}
+          staffId={staffId}
+          fictional={fictional}
+        />
       )}
       {overview && (
         <section className="overview-section">

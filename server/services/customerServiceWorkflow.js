@@ -410,12 +410,20 @@ export async function getServiceTeam({ actor, profile }) {
 export async function getServiceOwners() {
   if(cloudWorkflowEnabled()){
     const staff=await sourceStaffDirectory();
-    if(staff.length){const enabled=new Set((await Staff.find({enabled:true}).select('userId').lean()).map(p=>serviceId(p.userId)));const actions=await Action.find({status:{$ne:'completed'}}).select('ownerId').lean();return staff.filter(p=>p.loginLinked&&enabled.has(p.userId)).map(p=>({...p,_id:p.userId,openActions:actions.filter(a=>serviceId(a.ownerId)===p.userId).length}));}
+    if (staff.length) {
+      const profiles = await Staff.find({enabled:true}).select('userId mode').lean();
+      const modes = new Map(profiles.map(p => [serviceId(p.userId), p.mode]));
+      const actions = await Action.find({status:{$ne:'completed'}}).select('ownerId').lean();
+      return staff.filter(p => p.loginLinked && modes.has(p.userId)).map(p => ({
+        ...p, _id: p.userId, supportMode: modes.get(p.userId),
+        openActions: actions.filter(a => serviceId(a.ownerId) === p.userId).length
+      }));
+    }
   }
   const profiles = await Staff.find({ enabled: true }).populate('userId', '_id isActive role profile.firstName profile.lastName').lean();
   const counts = await Action.aggregate([{ $match: { status: { $ne: 'completed' }, ownerId: { $ne: null } } }, { $group: { _id: '$ownerId', count: { $sum: 1 } } }]);
   const workloads = new Map(counts.map(c => [serviceId(c._id), c.count]));
-  return profiles.filter(p => p.userId?.isActive && SERVICE_STAFF_ROLES.includes(p.userId.role)).map(p => ({ _id: p.userId._id, userId: p.userId._id, displayName: p.displayName || name(p.userId), name: p.displayName || name(p.userId), availableMinutes: p.availableMinutes, openActions: workloads.get(serviceId(p.userId)) || 0 }));
+  return profiles.filter(p => p.userId?.isActive && SERVICE_STAFF_ROLES.includes(p.userId.role)).map(p => ({ _id: p.userId._id, userId: p.userId._id, displayName: p.displayName || name(p.userId), name: p.displayName || name(p.userId), availableMinutes: p.availableMinutes, supportMode: p.mode, openActions: workloads.get(serviceId(p.userId)) || 0 }));
 }
 
 const blindIssue = issue => issue ? { ...issue, summary: '', categoryIds: [], outcome: 'unknown', independentCalibration: true } : null;

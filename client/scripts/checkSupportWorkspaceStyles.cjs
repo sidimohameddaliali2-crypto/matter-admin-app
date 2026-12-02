@@ -43,7 +43,15 @@ const pairs = [
   ['.chat-message', 'max-width'],
   ['.detail-tabs', 'gap'],
   ['.inbox-layout', 'grid-template-columns'],
-  ['.ticket-views', 'gap']
+  ['.ticket-views', 'gap'],
+  ['.overview-lower', 'grid-template-columns'],
+  ['.overview-lower', 'gap'],
+  ['.overview-lower', 'padding'],
+  ['.overview-lower h2', 'font-size'],
+  ['.team-workload', 'padding'],
+  ['.team-workload strong', 'font-weight'],
+  ['.scenario-link', 'padding'],
+  ['.scenario-link strong', 'font-size']
 ];
 for (const width of [1440, 390])
   for (const [selector, prop] of pairs) {
@@ -62,5 +70,5 @@ assert.equal(
   '82px'
 );
 console.log(
-  'PASS 18 desktop/narrow CSS property comparisons and 82 px ticket row density from approved Vue source'
+  'PASS ' + pairs.length * 2 + ' desktop/narrow CSS comparisons and 82 px ticket row density from approved Vue source'
 );
