@@ -247,6 +247,8 @@ jobs:
           REACT_APP_MENU_SELECTION_V2_TOKENS: ${{ vars.REACT_APP_MENU_SELECTION_V2_TOKENS }}
           REACT_APP_GOOGLE_MAPS_API_KEY: ${{ vars.REACT_APP_GOOGLE_MAPS_API_KEY }}
           REACT_APP_GOOGLE_GEOCODING_API_KEY: ${{ vars.REACT_APP_GOOGLE_GEOCODING_API_KEY }}
+          REACT_APP_SUPPORT_WORKSPACE: ${{ vars.REACT_APP_SUPPORT_WORKSPACE || 'false' }}
+          REACT_APP_SUPPORT_SOURCE_URL: ${{ vars.REACT_APP_SUPPORT_SOURCE_URL }}
         run: |
           set -euo pipefail
           node --test .github/scripts/website-release.test.mjs .github/scripts/api-handoff.test.mjs

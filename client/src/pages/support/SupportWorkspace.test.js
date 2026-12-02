@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import SupportWorkspace from './SupportWorkspace';
+import Inbox from './Inbox';
 import { useCommand } from './common';
 import { workspaceSection } from './navigation';
 import api from '../../utils/api';
@@ -18,7 +19,9 @@ jest.mock(
     Routes: ({ children }) => children,
     Route: () => null,
     Navigate: () => null,
-    Link: () => null
+    Link: () => null,
+    useSearchParams: () => [new URLSearchParams(), jest.fn()],
+    useNavigate: () => jest.fn()
   }),
   { virtual: true }
 );
@@ -86,6 +89,44 @@ test.each([
     }
   }
 );
+test('a failed account lookup still permits an evidence-only ticket', async () => {
+  const conversation = {
+    _id: 'fixture-conversation',
+    customerId: 'matter:0007',
+    customerName: 'Fixture customer',
+    sourceAccountMatched: true
+  };
+  const message = {
+    _id: 'fixture-message',
+    conversationId: conversation._id,
+    authorType: 'customer',
+    text: 'Please check my delivery.'
+  };
+  const prefix = '/customer-service';
+  const payloads = {
+    '/conversations': { conversations: [conversation] },
+    '/conversations/fixture-conversation': { conversation, messages: [message] },
+    '/workspace/conversations/fixture-conversation/account': { user_id: '0007' },
+    '/requests': { requests: [] }
+  };
+  api.get.mockImplementation(async (url) => {
+    const path = url.slice(prefix.length);
+    if (path === '/customers/matter%3A0007/context')
+      throw Error('Account context is unavailable.');
+    return { data: { data: payloads[path] } };
+  });
+
+  await act(async () => root.render(
+    <Inbox caps={{ assignRequests: true }} definitions={{ topics: [] }} owners={[]} />
+  ));
+  expect(container.textContent).toContain('Account context is unavailable.');
+  expect(container.textContent).not.toContain('Verified account link');
+  await act(async () => container.querySelector('[data-create-ticket]').click());
+  expect(container.querySelector('form').textContent).toContain(
+    'This ticket will retain the source message without an account link.'
+  );
+  expect(api.post).not.toHaveBeenCalled();
+});
 test('retrying an unconfirmed command reuses its ID until the response confirms it', async () => {
   const saved = jest.fn();
   function Button() {

@@ -266,8 +266,6 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
   const canCreate =
     !account.loading &&
     !confirmed.loading &&
-    !account.error &&
-    !confirmed.error &&
     caps.assignRequests &&
     definitions &&
     owners;

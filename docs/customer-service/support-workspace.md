@@ -18,6 +18,8 @@ Use the existing fictional action fixture and existing-login preview. A disposab
 
 For a separately authorized staging environment the client switch is `REACT_APP_SUPPORT_WORKSPACE=true` and the server switch is `CUSTOMER_SERVICE_SUPPORT_WORKSPACE=true`. Both default off. Keep the fixture requirement for fictional builds. Before hosting the adaptation, set `REACT_APP_SUPPORT_SOURCE_URL` to the corresponding source revision available to staff and verify the link from Settings.
 
+The DigitalOcean website build reads `REACT_APP_SUPPORT_WORKSPACE` and `REACT_APP_SUPPORT_SOURCE_URL` from GitHub Actions variables. The web API reads `CUSTOMER_SERVICE_SUPPORT_WORKSPACE` from its existing shared server configuration. Apply these settings only for the approved rollout. The Customer Service PR checks exercise isolated ticket actions and compile the enabled workspace without live credentials.
+
 ## Routes and contracts
 
 All workspace pages share the existing staff layout and login. Browser paths below are relative to `/customer-service/workspace`. API paths are relative to `/api/customer-service`.
