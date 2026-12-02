@@ -1,0 +1,55 @@
+# Support workspace review
+
+**Change prepared, 2 December 2026, Asia/Dubai.** Staff can rehearse starting an evidence-linked ticket from a captured customer message, assign a next action, save progress and reopen the exact ticket. Staff acceptance, production deployment and measured benefit are pending.
+
+The base matches the supplied audit and the checked upstream main commit, `3e7be59127582f40554e1f0fdb3e74c88dfe74d2`. The visual reference is the staff source download from the [approved prototype](https://matter-helpdesk-frappe-prototype.jjt0491.chatgpt.site/), supplied revision `37578ff5f68d6bf5b55e7aea5747ac5da924b112`. Downloaded ZIP SHA-256 is `594ac7f9eae2bacfc0c594768716f718cc5be207647ef158904b71b2a9c4505f`. The React translation includes the upstream Frappe Helpdesk and Frappe UI notices under `client/public/licenses/support`.
+
+## Review the isolated path
+
+Use the existing fictional action fixture and existing-login preview. A disposable local PostgreSQL instance on 65436 and MongoDB on 60999 are prerequisites for the full HTTP rehearsal. The server integration test below uses an in-memory PostgreSQL instance and requires no listener.
+
+1. Install the locked client and server dependencies. In `client`, run `REACT_APP_SUPPORT_WORKSPACE=true REACT_APP_SUPPORT_FIXTURE=true npm run build`. The fixture client checks the server's fictional marker. Failed API calls display an error and a retry control.
+2. On the existing isolated fixture environment, start the action fixture with `CUSTOMER_SERVICE_TEST_ISOLATED=true CUSTOMER_SERVICE_ACTION_PREVIEW=true node server/scripts/customerServicePreview.js` if its fictional source manifest does not exist. Stop the fixture before starting the existing-login preview so its database can be copied.
+3. From the repo root run `CUSTOMER_SERVICE_TEST_ISOLATED=true CUSTOMER_SERVICE_APP_LOGIN_PREVIEW=true node server/scripts/customerServicePreview.js`. It verifies the preserved fictional database copy, adds a synthetic account with two subscriptions and source messages, and binds to loopback. Use the existing preview staff login in its private manifest.
+4. In **Customers → Support workspace → Inbox**, open **Fictional workspace account**, select a customer message and choose **Create ticket**. Pick a kind, topic, issue detail, owner and next action with a Dubai due time. Save progress and reload the ticket URL. Check Activity, the sibling request and the original chat status. Repeat with a non-supervisor to check permissions.
+5. In Settings, add a type under an existing topic, create a ticket with it, then rename and archive the type. The ticket keeps the name and reviewed template recorded when staff classified it. Archived types remain available for historical filtering.
+
+For a separately authorized staging environment the client switch is `REACT_APP_SUPPORT_WORKSPACE=true` and the server switch is `CUSTOMER_SERVICE_SUPPORT_WORKSPACE=true`. Both default off. Keep the fixture requirement for fictional builds. Before hosting the adaptation, set `REACT_APP_SUPPORT_SOURCE_URL` to the corresponding source revision available to staff and verify the link from Settings.
+
+## Routes and contracts
+
+All workspace pages share the existing staff layout and login. Browser paths below are relative to `/customer-service/workspace`. API paths are relative to `/api/customer-service`.
+
+| Browser path | Reads | Writes or handoff |
+| --- | --- | --- |
+| Root, `tickets` | Root redirects to Tickets. `GET /workspace/tickets` returns filtered, authorized counts and rows. `GET /owners` and `/requests/definitions` supply names and options. | New ticket opens Inbox. Customer ID, search, view, type, priority, sort and pagination travel in the URL. |
+| `overview` | Ticket aggregates, `GET /request-follow-ups` and `GET /request-report`. Open work, staff-entered due times, workload and outcomes are permission scoped. | Count links open ticket views. An overdue next action and an active policy warning are separate values. |
+| `inbox` | `GET /conversations`, `/conversations/:id`, `/requests?queue=conversation`, `/workspace/conversations/:id/account`, `/customers/:customerId/context`. | `POST /requests` uses the selected captured message. Unresolved contacts can have message-linked tickets without a customer join. Split issues and Spam / Vendor use the original workflow. Replies and provider status remain in Gallabox. |
+| `tickets/:requestId` | `GET /requests/:id`, `/requests/:id/insights`, permitted source history and account context. | `POST /requests/:id/commands` handles progress, priority and classification decisions. Resolution, reopening and workflow-specific actions deep-link to that request in the existing staff flow. |
+| `users`, `users/:user_id` | `GET /customers`, `/customers/:customerId/context` and scoped ticket queries. The profile retains every returned subscription and exact related operational profile. | Staff select a source-linked ticket before accessing operational records. |
+| `operations` | `GET /workspace/tickets/:id/operations` with kind and a pagination cursor. The server checks the original app permission, permitted ticket and current verified account. | The versioned `link_operation` command persists a typed reference, source message, user, actor and time in support history. The adapter reads MongoDB. |
+| `knowledge` | Searchable, explicitly preview-only staff instructions bundled with the client. | Approved operating articles need publication and an owner. |
+| `settings` | `GET /requests/definitions` returns active form options, the full historical catalog, reviewed template mappings and policy activation states. | Supervisor-only `PUT /requests/definitions/ticket-types` uses a version and stable command ID. Reuse a reviewed template within the selected group. |
+
+Supabase remains the support system of record. The catalog uses the existing canonical rules and command storage. The customer key remains an opaque string, including leading zeros. Gallabox contact IDs, conversation IDs, canonical customer IDs, Mongo IDs, staff subjects and subscription IDs retain their original meanings. Operational reads require a current matched contact plus a reconciled upstream user. Navigation overrides, unresolved contacts and conflicting evidence cannot establish that authority. Delivery and collection reads accept the exact upstream ID or a verified local customer reference when the operational row lacks an upstream ID. Bags require exact local customer IDs and recorded customer custody.
+
+## Changed code
+
+| Area | Files |
+| --- | --- |
+| Shell, routes, screens and scoped styling | `client/src/App.js`, `client/src/components/Layout.js`, `client/src/pages/support/` |
+| Historical classification rendering and notices | `client/src/components/customerService/requestTopics.js`, `client/public/licenses/support/` |
+| API, persistence and permissions | `server/routes/customerService.js`, `server/routes/customerServiceCustomers.js`, `server/models/ServiceRequest.js`, `server/config/customerServiceTopicTags.js`, `server/services/customerServiceRequests.js`, `customerServiceTicketTypes.js`, `customerServiceWorkspaceReads.js`, `customerServiceStaffAuth.js`, `customerServiceCloudDirectory.js`, `customerServiceCloudInbox.js` |
+| Isolated fixture, tests and test-only dependency | `server/scripts/customerServiceAppLoginPreview.js`, `server/scripts/supportWorkspacePreviewRecords.js`, `server/services/customerServiceWorkspace.test.js`, `client/src/pages/support/SupportWorkspace.test.js`, `client/scripts/checkSupportWorkspaceStyles.cjs`, server package and lock files |
+| Route inventory and handoff | `docs/traceability/ROUTES.md`, `docs/traceability/routes.json`, this document |
+
+## Verification and remaining connections
+
+- The isolated PostgreSQL test exercises signed staff-token verification, permitted and denied reads, opaque user IDs, distinct subscriptions, saved evidence, sibling preservation, duplicate retries, version conflicts, historical types and unset priorities. The Mongo test boundary checks exact model filters, a wrong target, wrong-message rejection, a denied role and one saved link after a retry. Run `node --test server/services/customerServiceWorkspace.test.js` from the repository root after installing server dev dependencies.
+- Across all 294 Customer Service server tests, 285 passed and nine returned the sandbox's loopback listener error. Every failing test returned `listen EPERM` for 127.0.0.1. The generated route inventory also passed its consistency check.
+- An in-process React shell rehearsal exercised the real Express support routes and canonical PostgreSQL command transaction. All nine new view URLs mounted. The stable entry, Back, active navigation, mobile navigation dialog, Add type, ticket creation, saved progress and re-opening Activity passed. The six original Customer Service routes opened their original views. The rehearsal used synthetic staff and cached React/router packages, a DOM environment and an in-process transport. The rehearsal used React 19.2.6 and React Router DOM 7.18.0. A deployed session, browser layout engine and physical devices remain separate acceptance checks.
+- Source comparisons at 1440 and 390 px checked 18 layout properties, including panel widths, chat padding, table spacing, detail tabs and responsive layout. The ticket row uses the approved 82 px density. Reproduce the checks with `node client/scripts/checkSupportWorkspaceStyles.cjs /path/to/extracted/prototype`. A side-by-side pixel review of both widths is outstanding. The local browser rejected the file URL, the sandbox denied loopback listeners, and several locked npm archives were unavailable. The production CRA build, HTTP refresh, native keyboard and touch review remain open.
+- Run the client regression suite and `npm --prefix client run build` with the exact locked dependencies. Repeat the preview using a real staged staff login, a denied staff account and a permitted source/Mongo pair. Check current source freshness, the recorded join, the exact operational ID and actual legacy handoff. The existing deployment pause remains in effect.
+- Provider sends, delivery receipts, tag writes and provider automations have no new adapter. Operational mutations require an approved endpoint, existing staff grant, retry contract and verifiable source result. A collection request records intent. Verified physical receipt, bag custody and cross-day rescheduling need their own evidence.
+- Historical tickets without a verified stored upstream ID are excluded from the account ticket filter. Any backfill requires separate reconciliation. Reviewed contact links with narrower proof stay in the existing review flow. Staff need approved articles before using the knowledge base as policy.
+- The next acceptance step is for the repository maintainer to run the locked build and isolated browser review. Staff acceptance and updates to the existing staff review pack follow that review. This branch records engineering evidence only.

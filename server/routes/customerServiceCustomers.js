@@ -91,7 +91,7 @@ router.get('/conversations/:id/customer-link',protect,requireServiceAccess,wrap(
 router.post('/contacts/:id/link',protect,requireServiceAccess,wrap(async(req,res)=>res.json({success:true,data:await commandContactLink({...req.body,actor:req.user,contactId:req.params.id})})));
 router.get('/customers',protect,requireServiceAccess,wrap(async(req,res)=>{
  const {view,page,pageSize,q,filters}=query(req);
- if(cloudInbox())return res.json({success:true,data:await cloudCustomerDirectory({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,view,page,pageSize,q,filters})});
+ if(cloudInbox())return res.json({success:true,data:await cloudCustomerDirectory({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,view,page,pageSize,q,filters,subscriptionStatus:req.query.subscriptionStatus})});
  const snapshot=await sourceSnapshot();
  const {issues}=await scoped(req,filters,{referencesOnly:true});
  const linkedIds=[...new Set(issues.map(i=>i.customerId).filter(Boolean))];

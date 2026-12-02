@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import express from 'express';
 import pg from 'pg';
 import mongoose from 'mongoose';
+import {seedSupportWorkspacePreview} from './supportWorkspacePreviewRecords.js';
 import User from '../models/User.js';
 import authRoutes from '../routes/auth.js';
 import service from '../routes/customerService.js';
@@ -66,7 +67,14 @@ export async function startAppLoginPreview(root){
   await save('servicemessages',{...base,_id:new mongoose.Types.ObjectId(),externalMessageId:key+'-answer',authorType:'staff',authorId:manifest.users.staff,externalAuthorId:'staff',authorName:'Mariolle — demo',text:answer,sentAt:new Date(+start+120000)});
   if(followup)await save('servicemessages',{...base,_id:new mongoose.Types.ObjectId(),externalMessageId:key+'-confirmation',authorType:'customer',text:followup,sentAt:new Date(+start+180000)});
  }
- const app=express();app.use(express.json());
+ const connection=await pool.connect();
+ try{
+  await connection.query('BEGIN');
+  await connection.query("SELECT pg_advisory_xact_lock(hashtext('fictional-workspace-seed'))");
+  await seedSupportWorkspacePreview(connection);
+  await connection.query('COMMIT');
+ }catch(error){await connection.query('ROLLBACK');throw error;}finally{connection.release();}
+ const app=express();app.set('supportWorkspaceFixture',true);app.use(express.json());
  const store=createCloudStore({transport:createCloudTransportFromPool(async()=>pool)});
  const runtime=await startCustomerServiceDestination({app,env:{CUSTOMER_SERVICE_STORAGE:'supabase'},store});
  app.use('/api/auth',authRoutes);
