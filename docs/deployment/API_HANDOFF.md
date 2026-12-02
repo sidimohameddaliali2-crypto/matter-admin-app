@@ -82,6 +82,18 @@ the candidate workflow stops rather than falling back to delete/start deployment
 
 ## Manual release behavior
 
+The isolated API archive includes `server/`, `.github/scripts/`, the original
+`client/package.json` module scope and `client/src/constants/`. Kitchen snack,
+exclusion and menu-selection services import those shared constants directly;
+archiving only the server produces `ERR_MODULE_NOT_FOUND` before API startup.
+Keep these files from the same tracked commit as the server, including transitive
+constant imports. They require no client dependency install or live-checkout
+symlink. A regression extracts the workflow's actual archive selection, reproduces
+the old missing-module failure and imports the fixed kitchen/menu modules without
+starting an API, job, database or provider connection. Run it before uploading a
+candidate. Private environments, uploads and installed dependencies stay outside
+the source artifact. This packaging check is separate from live feature readiness.
+
 The manual workflow creates checksummed website and tracked API-source artifacts
 for one commit/run/attempt. On the Droplet, source and `npm ci --omit=dev` are staged
 in `.api/releases/COMMIT-RUN-ATTEMPT`, never in the running owner's directory.

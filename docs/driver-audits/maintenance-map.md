@@ -18,6 +18,13 @@ The worker can retain quality observations separately. Vehicle GPS by itself ide
 
 ## Components and source ownership
 
+API artifact completeness is checked by `.github/scripts/api-source.test.mjs`:
+the release carries the shared client constants imported by kitchen/menu server
+modules, so those imports cannot abort startup before report readiness is reached.
+This packaging-only change does not replace a private source/builder export,
+select a reporting store or restart GPS/import/report workers. Keep original
+release/evidence identities and the existing live acceptance gates unchanged.
+
 The proposed [API handoff](../deployment/API_HANDOFF.md) adds an isolated web
 release and a separately pinned local gateway. Its manual workflow never resets
 the running job-owner checkout, pauses the report source/builder, or restarts

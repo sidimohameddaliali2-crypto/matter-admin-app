@@ -52,6 +52,14 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+API archive completeness impact check (2 December 2026): shipping the existing
+shared kitchen/menu constants fixes an import-time startup failure. No Customer
+Service UI, registry, permissions, canonical data or provider behavior changes;
+existing shared workflow and presentation definitions remain valid. The isolated
+archive regression starts no application or provider connection and does not
+promote staff/live acceptance. Existing connection readiness and authorized live
+release checks still apply.
+
 Prepared API-handoff impact check: no Customer Service screen, registry, identity,
 permission, command, reporting definition or canonical storage/provider behavior
 changes. Existing shared presentation and workflow/data definitions remain valid;
