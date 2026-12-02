@@ -7,15 +7,24 @@ still needed to attribute any individual production incident to that condition.
 
 ## Default deployment: keep the existing Nginx configuration
 
-The candidate workflow is **manual-only**: no push trigger is present. The pause
-change is also proposed separately in PR #230; leaving that PR open does not
-apply a pause to the live workflow. Do not describe production as paused without
-checking its actual Actions configuration. This branch has not been deployed.
+The owner requested automatic deployment resumption on 2 December 2026 after
+successful manual deployment #238. The proposed workflow runs on pushes to `main`
+and retains manual controls. Merging that workflow change activates automation
+and triggers its first deployment; an unmerged PR does not. Current readiness
+was reported for `e9cc838`; verify the exact release after each later deployment.
 
-Every manual application deployment builds and seals the website in GitHub Actions,
+Every automatic or manual application deployment first verifies package contents,
+real-Nginx handoff/rollback and runtime-role fixtures on the GitHub runner. It then
+builds and seals the website in GitHub Actions,
 uploads a checksummed artifact, and verifies it before changing application code.
 The Droplet never runs CRA in the live directory. No Nginx edit, bootstrap command
 or feature-variable activation is required for the existing `client/build` root.
+
+The active website/API stay in place during those checks and build. A failed
+preflight uploads nothing. Deployments are serialized without cancelling an
+active handoff, and privileged report/source operations remain manual. Use the
+[API handoff guide](deployment/API_HANDOFF.md) for readiness, recovery, limitations
+and how to pause only automatic deployment again.
 
 Before merging, mirror the previous client `.env*` build settings into production
 GitHub environment **variables**. The supported `REACT_APP_*` names are listed in

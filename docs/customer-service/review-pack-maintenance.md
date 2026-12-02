@@ -52,6 +52,15 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Automatic deployment impact check (2 December 2026): owner-requested resumption
+changes release entry points and adds runner handoff/rollback checks, preserving
+the same Customer Service connection readiness, routes, staff identities,
+permissions, registries and canonical storage/provider behavior. Shared business
+presentation and workflow definitions remain applicable. Manual run #238 and its
+matching ready public health are readiness evidence only; existing staff/provider
+acceptance remains separate. Record the first automatic release identity and
+affected live acceptance in the existing shared readiness files during rollout.
+
 Runtime-asset package impact check (2 December 2026): carry the exact route
 catalogue and tracked SQL assets referenced by the existing guarded migration
 helper. This changes packaging, not registry, permissions, staff/provider flows
