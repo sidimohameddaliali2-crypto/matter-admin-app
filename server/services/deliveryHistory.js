@@ -5,6 +5,7 @@ import Delivery from '../models/Delivery.js';
 import DeliveryChange from '../models/DeliveryChange.js';
 import User, { effectivePermissions } from '../models/User.js';
 import { buildChangeNote, CHANGE_TRACKED_FIELDS } from './deliveryChangeFlag.js';
+import { fleetProofForReporting } from './fleetProofReceipt.js';
 import { recordReportingDeliveryChanges, reportingCaptureEnabled, withReportingEvents } from './reportingOutbox.js';
 
 const editableFields = new Set([
@@ -311,6 +312,8 @@ export function canReadDeliveryChangeHistory(user) {
 }
 
 export async function readDeliveryHistory(id, user, query = {}, now = new Date()) {
+  const permissions = effectivePermissions(user);
+  if (!permissions.deliveries) throw deliveryHistoryError(403, 'Access denied');
   const deliveryId = deliveryRelationId(id);
   if (!deliveryId) throw deliveryHistoryError(400, 'Invalid delivery ID');
   const limit = query.limit == null ? 20 : Number(query.limit);
@@ -321,15 +324,16 @@ export async function readDeliveryHistory(id, user, query = {}, now = new Date()
   const cursor = pageCursor(query.cursor, deliveryId);
   const through = cursor?.through || now.toISOString();
   const delivery = await Delivery.findById(deliveryId)
-    .select('driver timeline updatedAt customerId customerName scheduledTime deliveredTime completedAt status type taskType company otherCompany address zone addressDetails gpsLocation notes collectionDetails.collectedAt collectionDetails.collectedPhotoUrl proof.images proof.photoUrl proof.photoCapturedAt proof.receivedAt proof.photoSource proof.location proof.timestamp proof.notes proof.deliveryMethod proof.verified trackerVisit')
+    .select('driver timeline updatedAt customerId customerName scheduledTime deliveredTime completedAt status type taskType company otherCompany address zone addressDetails gpsLocation notes collectionDetails.collectedAt collectionDetails.collectedPhotoUrl proof.images proof.photoUrl proof.photoCapturedAt proof.receivedAt proof.photoSource proof.location proof.timestamp proof.notes proof.deliveryMethod proof.verified trackerVisit +fleetProofReceipt')
     .populate('driver', 'profile.firstName profile.lastName').lean();
   if (!delivery) throw deliveryHistoryError(404, 'Delivery not found');
   if (user?.role === 'driver' && (!deliveryRelationId(user) || deliveryRelationId(user) !== deliveryRelationId(delivery.driver))) {
     throw deliveryHistoryError(403, 'Access denied');
   }
-  const coverage = { timeline: delivery.timeline == null || Array.isArray(delivery.timeline) ? 'complete' : 'error' };
+  const coverage = { timeline: delivery.timeline == null ? 'unavailable' : Array.isArray(delivery.timeline) ? 'complete' : 'error' };
   let changes = [];
-  if (canReadDeliveryChangeHistory(user)) {
+  // Match the admin role gate on the change log and the configured page permission.
+  if (['admin', 'super_admin'].includes(user.role) && permissions.delivery_changes) {
     try {
       changes = await DeliveryChange.find({
         status: 'applied', $or: [{ appliedToDelivery: deliveryId }, { appliedOrderIds: deliveryId }],
@@ -346,7 +350,8 @@ export async function readDeliveryHistory(id, user, query = {}, now = new Date()
   if (cursor && (cursor.revision !== revision || cursor.offset >= events.length)) {
     throw deliveryHistoryError(409, 'Delivery history changed. Reload to continue.');
   }
-  const { timeline, proof, trackerVisit, updatedAt, ...currentDelivery } = delivery;
+  const { timeline, proof, fleetProofReceipt, trackerVisit, updatedAt, ...currentDelivery } = delivery;
+  const handsetFix = fleetProofForReporting(fleetProofReceipt, proof, deliveryId)?.handsetFix;
   const offset = cursor?.offset || 0;
   const nextOffset = offset + limit;
   return {
@@ -354,6 +359,7 @@ export async function readDeliveryHistory(id, user, query = {}, now = new Date()
     events: events.slice(offset, nextOffset),
     currentEvidence: {
       updatedAt: iso(updatedAt), delivery: currentDelivery, proof: proof || null, trackerVisit: trackerVisit || null,
+      phoneGpsFix: handsetFix ? { observedAt: handsetFix.observedAt, accuracyMetres: handsetFix.accuracyMetres } : null,
     },
     coverage,
     pageInfo: {

@@ -136,6 +136,10 @@ body:has(.delivery-detail[open]) { overflow: hidden; }
 }
 .delivery-detail .delivery-tracker { display: flex; align-items: flex-start; gap: .625rem; padding-right: 4rem; }
 .delivery-detail .delivery-tracker svg { margin-top: .15rem; color: #515e70; flex: none; }
+.delivery-detail .delivery-tracker h3 { margin: 0; font-size: inherit; font-weight: 700; }
+.delivery-detail .delivery-visit-times { display: flex; flex-wrap: wrap; gap: .1rem 1rem; margin: .15rem 0; }
+.delivery-detail .delivery-visit-times dt, .delivery-detail .delivery-visit-times dd { display: inline; }
+.delivery-detail .delivery-visit-times dd { margin: 0 0 0 .35em; font-weight: 650; font-variant-numeric: tabular-nums; }
 .delivery-detail .delivery-tracker .delivery-conflict { margin-top: 0; }
 .delivery-detail .delivery-details summary {
   position: absolute;

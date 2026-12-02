@@ -67,6 +67,7 @@ on:
       - 'client/src/components/deliveries/DeliveryDetailModal*'
       - 'client/src/components/deliveries/DeliveryHistory*'
       - 'client/src/components/deliveries/useDeliveryHistory.js'
+      - 'client/src/components/deliveries/popupHistoryWorker.js'
       - 'client/src/components/deliveries/deliveryEvidenceFormatting.js'
       - 'client/src/utils/deliveryWindow*'
       - 'client/src/utils/saveDeliveryAssignment*'
