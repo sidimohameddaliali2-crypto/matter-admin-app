@@ -60,6 +60,7 @@ import Layout from './components/Layout';
 import { SocketProvider } from './contexts/SocketContext';
 
 const AdminMealSelectionV2 = React.lazy(() => import('./pages/adminMealSelectionV2/AdminMealSelectionV2'));
+const SupportWorkspace = React.lazy(() => import('./pages/support/SupportWorkspace'));
 const CustomerService = React.lazy(() => import('./pages/customerService/CustomerService'));
 
 
@@ -434,6 +435,11 @@ function App() {
               </ProtectedRoute>
             } />
 
+            <Route path="/customer-service/workspace/*" element={
+              <ProtectedRoute allowDispatchers allowStoreKeepers allowKitchen>
+                <PermissionBasedRoute permission="customer_service"><Layout><React.Suspense fallback={<div role="status" className="p-6">Loading customer service…</div>}><SupportWorkspace /></React.Suspense></Layout></PermissionBasedRoute>
+              </ProtectedRoute>
+            } />
             <Route path="/customer-service/*" element={
               <ProtectedRoute allowDispatchers allowStoreKeepers allowKitchen>
                 <PermissionBasedRoute permission="customer_service"><Layout><React.Suspense fallback={<div role="status" className="p-6">Loading customer service…</div>}><CustomerService /></React.Suspense></Layout></PermissionBasedRoute>
