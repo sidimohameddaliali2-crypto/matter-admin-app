@@ -1,10 +1,26 @@
 # API handoff without stopping the serving API
 
-This is a prepared, manual-only deployment path. It has not been activated on
-production. The owner requested that pause-only PR #230 remain open. Its proposed
-trigger removal has therefore not established a live pause. Do not merge, enable
-automation or run any of the activation commands below without a separate live
-qualification and the owner's authorization.
+The owner requested automatic deployment resumption on 2 December 2026 after
+manual deployment #238 succeeded and public API health reported the matching
+`e9cc838` release ready. This change enables pushes to `main` through that same
+website/API handoff. Merging the trigger change starts the first automatic run;
+an unmerged PR does not activate it. Health readiness does not establish every
+staff workflow or fresh GPS/report evidence flow.
+
+Main pushes and manual `deploy` operations run the package, real-Nginx handoff,
+rollback and runtime-role checks on the GitHub runner before build/upload. Failures
+stop that release while the current app stays selected. `production-deploy`
+concurrency never cancels an in-progress handoff; a build whose SHA is no longer
+main stops before applying its release. Privileged report/source/builder operations
+remain explicitly manual. GPS/import job code still requires a separate compatible
+worker release; web deployment never restarts that owner.
+
+To pause automation again, remove only the `push` trigger through a reviewed
+workflow change, retaining `workflow_dispatch`. Disabling the entire workflow
+also blocks manual operations. Preserve private release records and investigate
+failed/pending handoffs rather than deleting locks, retrying old commits or
+restarting the gateway/job owner. The handoff protects ordinary deployment
+availability; it does not make incompatible data changes or server failures safe.
 
 ## Runtime ownership
 
@@ -30,8 +46,9 @@ and readers. No destructive migration or worker-code replacement is performed.
 
 ## One-time qualification and setup, not performed by this change
 
-1. Keep the current app serving and automation paused. Confirm its actual Actions
-   state; this repository's local manual-only workflow is not proof of live state.
+1. For a new installation, keep the current app serving and automation paused
+   until qualification is complete. Confirm actual Actions and serving state;
+   merging a workflow change alone is not proof that its release is healthy.
 2. Qualify a job-owner baseline containing the readiness fields in this change.
    Require exactly one online `matter-delivery-api` on port 5000, connected MongoDB,
    enabled background jobs, healthy Redis fan-out and ready configured Customer

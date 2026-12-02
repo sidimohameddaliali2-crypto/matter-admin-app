@@ -5,6 +5,7 @@ on:
       - '.github/scripts/website-release*'
       - '.github/scripts/website-nginx*'
       - '.github/scripts/api-*'
+      - '.github/scripts/deployment-workflow.test.mjs'
       - '.github/scripts/private-socket.mjs'
       - 'server/services/apiRuntime*'
       - 'server/loadEnv.js'
@@ -35,7 +36,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y nginx
       - run: npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Verify imports from the actual isolated API source package
-        run: node --test .github/scripts/api-source.test.mjs
+        run: node --test .github/scripts/deployment-workflow.test.mjs .github/scripts/api-source.test.mjs
       - run: node --test .github/scripts/website-release.test.mjs .github/scripts/website-nginx.test.mjs .github/scripts/api-handoff.test.mjs .github/scripts/api-gateway.test.mjs .github/scripts/api-nginx.test.mjs server/services/apiRuntime.test.js server/services/apiRuntimeEnv.test.js
         env:
           NGINX_BIN: /usr/sbin/nginx

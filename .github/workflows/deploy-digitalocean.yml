@@ -1,6 +1,9 @@
 name: Deploy to DigitalOcean
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       operation:
@@ -94,7 +97,7 @@ on:
       sync_min_free_disk_bytes:
         description: Minimum free disk from the reviewed isolated sync replay
         type: string
-  # Automatic production deployment is paused. Only manual operations run.
+  # Main pushes deploy the web/API release; privileged operations stay manual.
 
 concurrency:
   group: production-deploy
@@ -105,7 +108,7 @@ permissions:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main' && !startsWith(inputs.operation || '', 'reporting-')
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !startsWith(inputs.operation || '', 'reporting-')))
     environment: production
     runs-on: ubuntu-latest
 
@@ -226,16 +229,27 @@ jobs:
           fi
 
       - name: Set up website build runtime
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy')
         uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: client/package-lock.json
 
+      - name: Verify website and API handoff before deployment
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy')
+        shell: bash
+        env:
+          NGINX_BIN: /usr/sbin/nginx
+        run: |
+          set -euo pipefail
+          sudo apt-get update && sudo apt-get install -y nginx
+          npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
+          node --test .github/scripts/deployment-workflow.test.mjs .github/scripts/api-source.test.mjs .github/scripts/website-release.test.mjs .github/scripts/website-nginx.test.mjs .github/scripts/api-handoff.test.mjs .github/scripts/api-gateway.test.mjs .github/scripts/api-nginx.test.mjs server/services/apiRuntime.test.js server/services/apiRuntimeEnv.test.js
+
       - name: Build and seal website away from the live server
         id: website
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy')
         shell: bash
         env:
           REACT_APP_2GIS_API_KEY: ${{ vars.REACT_APP_2GIS_API_KEY }}
@@ -249,9 +263,6 @@ jobs:
           REACT_APP_GOOGLE_GEOCODING_API_KEY: ${{ vars.REACT_APP_GOOGLE_GEOCODING_API_KEY }}
         run: |
           set -euo pipefail
-          npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
-          node --test .github/scripts/website-release.test.mjs .github/scripts/api-handoff.test.mjs
-          node --test .github/scripts/api-source.test.mjs
           release_id="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           cd client
           npm ci
@@ -265,7 +276,7 @@ jobs:
           echo "sha256=$(sha256sum website-build.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload immutable website candidate
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy')
         uses: appleboy/scp-action@v1
         with:
           host: ${{ secrets.DO_HOST }}
@@ -276,7 +287,7 @@ jobs:
           target: ${{ secrets.DO_APP_PATH }}/.website/incoming/${{ steps.website.outputs.release_id }}
 
       - name: Hand off the isolated API and publish the verified website
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy'
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.operation == 'deploy')
         uses: appleboy/ssh-action@v1.2.0
         env:
           DO_APP_PATH: ${{ secrets.DO_APP_PATH }}

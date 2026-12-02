@@ -18,6 +18,14 @@ The worker can retain quality observations separately. Vehicle GPS by itself ide
 
 ## Components and source ownership
 
+Owner-requested automatic main deployment resumption (2 December 2026) uses the
+existing isolated web handoff after runner package/real-Nginx/rollback checks.
+Automatic runs do not invoke source/builder, reader-only or reporting-preview
+operations and never restart the retained GPS/import owner. Workflow routing is
+covered by `.github/scripts/deployment-workflow.test.mjs`. A ready public health
+response from manual run #238 is an observed readiness result, not proof of fresh
+worker publication, original GPS/photo evidence or staff review acceptance.
+
 The isolated API archive must include the startup route catalogue under
 `docs/traceability/routes.json`. The package test loads the real catalogue and
 checks declared external runtime assets before upload. This engineering check
