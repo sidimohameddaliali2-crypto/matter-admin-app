@@ -93,6 +93,8 @@ function StaffWorkspace() {
           path="inbox"
           element={
             <Inbox
+              fictional={me.data.fictionalWorkspace}
+              staffId={me.data.profile?.userId}
               caps={caps}
               definitions={definitions.data}
               owners={owners.data?.owners}

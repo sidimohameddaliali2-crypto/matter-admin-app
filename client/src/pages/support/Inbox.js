@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { Fragment, useEffect, useRef, useState } from 'react';
+import { Link2, Link2Off, Plus, Search } from 'lucide-react';
+import './inbox.css';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  formatDubai,
   fromDubaiInput,
   useServiceResource
 } from '../../components/customerService/serviceUtils';
@@ -142,9 +143,83 @@ function CreateTicket({ userId, message, definitions, owners, cancel }) {
   );
 }
 
-function Conversation({ id, caps, definitions, owners }) {
+const clock = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Asia/Dubai'
+});
+const calendarDay = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'Asia/Dubai'
+});
+
+function timestamp(value, formatter) {
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? formatter.format(ms) : '';
+}
+
+const previewDrafts = new Map();
+
+function DemoReply({ storageKey }) {
+  const [draft, setDraft] = useState(() => {
+    if (previewDrafts.has(storageKey)) return previewDrafts.get(storageKey);
+    try {
+      return sessionStorage.getItem(storageKey) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [feedback, setFeedback] = useState('');
+  function save(event) {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    try {
+      sessionStorage.setItem(storageKey, draft);
+      previewDrafts.delete(storageKey);
+      setFeedback('Unsent draft saved in this tab.');
+    } catch {
+      previewDrafts.set(storageKey, draft);
+      setFeedback('Unsent draft kept until the preview reloads.');
+    }
+  }
+  return (
+    <form className="chat-composer" onSubmit={save}>
+      <textarea
+        aria-label="Write a demo reply draft"
+        placeholder="Write a reply…"
+        rows={2}
+        maxLength={5000}
+        value={draft}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setFeedback('');
+        }}
+      />
+      <div>
+        <span role="status">
+          {feedback || 'Demo draft only. Chat status is managed in Gallabox.'}
+        </span>
+        <button type="submit" className="primary" disabled={!draft.trim()}>
+          Save demo draft
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function conversationSummary(c) {
+  if (c.identityConflict || !c.customerId) return 'Account needs review';
+  const time = timestamp(c.lastMessage?.sentAt || c.lastMessageAt, clock);
+  return time ? time + ' · Dubai time' : 'Time unavailable';
+}
+
+function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
   const [cursor, setCursor] = useState('');
   const [source, setSource] = useState(null);
+  const transcript = useRef(null);
   const detail = useServiceResource(
     '/conversations/' + encodeURIComponent(id),
     cursor ? { cursor } : {}
@@ -175,28 +250,74 @@ function Conversation({ id, caps, definitions, owners }) {
     offset
   });
   const name = c?.customerName || 'Captured conversation';
-  const profile = customer && (
-    <Link
-      className="text-link"
-      to={workspaceRoot + '/users/' + encodeURIComponent(customer.user_id)}
-    >
-      View {customer.name} · {customer.user_id}
-    </Link>
+  const profilePath =
+    customer &&
+    workspaceRoot + '/users/' + encodeURIComponent(customer.user_id);
+  const legacyChat =
+    '/customer-service/chats?period=all&conversation=' + encodeURIComponent(id);
+  const linked = tickets.data?.requests.filter(
+    (r) => String(r.conversationId) === id
   );
+  const messages = detail.data?.messages || [];
+  const channel = c?.source?.startsWith('gallabox')
+    ? 'WhatsApp'
+    : c?.source || 'Captured chat';
+  const providerStatus = c?.providerInbox?.status;
+  const canCreate =
+    !account.loading &&
+    !confirmed.loading &&
+    !account.error &&
+    !confirmed.error &&
+    caps.assignRequests &&
+    definitions &&
+    owners;
+  const isEligible = (m) =>
+    m.authorType === 'customer' &&
+    !m.internalNote &&
+    String(m.conversationId) === id;
+
+  useEffect(() => {
+    if (transcript.current && !cursor && detail.data?.messages?.length) {
+      transcript.current.scrollTop = transcript.current.scrollHeight;
+    }
+  }, [cursor, detail.data?.messages]);
+
   return (
     <>
-      <section className="chat-panel">
-        <div className="chat-header">
+      <section className="chat-panel" aria-label="Captured conversation">
+        <header className="chat-header">
           <div>
-            <strong>{name}</strong>
-            <p>WhatsApp · {c?.providerInbox?.status || 'Unknown'}</p>
-            {profile}
+            {profilePath ? (
+              <Link className="account-name" to={profilePath}>
+                {name}
+              </Link>
+            ) : (
+              <strong>{name}</strong>
+            )}
+            <p>
+              {channel} · {providerStatus || 'Status unavailable'}
+            </p>
           </div>
-        </div>
+          <button
+            type="button"
+            className="inbox-secondary"
+            disabled
+            title="Chat status is managed in Gallabox."
+          >
+            {providerStatus === 'resolved' ? 'Reopen chat' : 'Close chat'}
+          </button>
+        </header>
         <Load state={detail} />
         <Load state={account} />
         <Load state={confirmed} />
-        <div className="chat-messages">
+        {c && !customer && !account.loading && !confirmed.loading && (
+          <div className="unlinked-notice">
+            <Link2Off size={15} aria-hidden="true" />
+            <span>This contact needs an account check.</span>
+            <Link to={legacyChat}>Review link</Link>
+          </div>
+        )}
+        <div ref={transcript} className="chat-messages">
           {detail.data?.hasMore && (
             <button onClick={() => setCursor(detail.data.nextCursor)}>
               Earlier messages
@@ -205,57 +326,72 @@ function Conversation({ id, caps, definitions, owners }) {
           {cursor && (
             <button onClick={() => setCursor('')}>Latest messages</button>
           )}
-          {detail.data?.messages.map((m) => (
-            <article
-              key={m._id}
-              className={
-                'chat-message ' +
-                (m.internalNote
-                  ? 'internal'
-                  : m.authorType === 'staff'
-                    ? 'outgoing'
-                    : '')
-              }
-            >
-              <div className="chat-author">
-                {m.authorName ||
-                  (m.authorType === 'customer' ? name : m.authorType)}{' '}
-                {m.internalNote && '· Internal note'}
-              </div>
-              <p>{m.text || m.display?.label || m.type}</p>
-              <div className="chat-message-meta">
-                {!account.loading &&
-                  !confirmed.loading &&
-                  !account.error &&
-                  !confirmed.error &&
-                  caps.assignRequests &&
-                  m.authorType === 'customer' &&
-                  !m.internalNote &&
-                  String(m.conversationId) === id && (
-                    <button
-                      disabled={!definitions || !owners}
-                      onClick={() => setSource(m)}
-                    >
-                      Create ticket
-                    </button>
-                  )}
-                {m.authorType === 'customer' &&
-                  !m.internalNote &&
-                  String(m.conversationId) !== id && (
-                    <Link
-                      to={
-                        workspaceRoot +
-                        '/inbox?conversation=' +
-                        encodeURIComponent(m.conversationId)
-                      }
-                    >
-                      Open original thread
-                    </Link>
-                  )}
-                <time>{formatDubai(m.sentAt)}</time>
-              </div>
-            </article>
-          ))}
+          {messages.map((m, index) => {
+            const day = timestamp(m.sentAt, calendarDay);
+            const outgoing =
+              ['outgoing', 'outbound'].includes(m.display?.direction) ||
+              m.authorType === 'staff' ||
+              m.authorType === 'bot';
+            return (
+              <Fragment key={m._id}>
+                {(index === 0 ||
+                  day !==
+                    timestamp(messages[index - 1].sentAt, calendarDay)) && (
+                  <div className="chat-date">
+                    {day ? day + ' · Dubai time' : 'Date unavailable'}
+                  </div>
+                )}
+                <article
+                  className={
+                    'chat-message ' +
+                    (m.internalNote ? 'internal' : outgoing ? 'outgoing' : '')
+                  }
+                >
+                  <div className="chat-author">
+                    {m.authorName ||
+                      (m.authorType === 'customer'
+                        ? name
+                        : m.authorType === 'staff'
+                          ? 'Matter support'
+                          : m.authorType)}{' '}
+                    {m.internalNote && (
+                      <span className="internal-message-label">
+                        Internal note · Staff only
+                      </span>
+                    )}
+                  </div>
+                  <p>{m.text || m.display?.label || m.type}</p>
+                  <div className="chat-message-meta">
+                    {canCreate && isEligible(m) && (
+                      <button
+                        type="button"
+                        data-create-ticket
+                        onClick={() => setSource(m)}
+                      >
+                        Create ticket
+                      </button>
+                    )}
+                    {m.authorType === 'customer' &&
+                      !m.internalNote &&
+                      String(m.conversationId) !== id && (
+                        <Link
+                          to={
+                            workspaceRoot +
+                            '/inbox?conversation=' +
+                            encodeURIComponent(m.conversationId)
+                          }
+                        >
+                          Open original thread
+                        </Link>
+                      )}
+                    <time dateTime={m.sentAt || undefined}>
+                      {timestamp(m.sentAt, clock) || 'Time unavailable'}
+                    </time>
+                  </div>
+                </article>
+              </Fragment>
+            );
+          })}
           {source && (
             <CreateTicket
               userId={customer?.user_id}
@@ -267,45 +403,113 @@ function Conversation({ id, caps, definitions, owners }) {
             />
           )}
         </div>
-        <div className="chat-composer">
-          Send replies and manage chat status in Gallabox.{' '}
-          <Link
-            to={
-              '/customer-service/chats?period=all&conversation=' +
-              encodeURIComponent(id)
-            }
-          >
-            Split issues or classify spam and vendors
-          </Link>
-        </div>
+        {fictional && staffId && c && !detail.error ? (
+          <DemoReply
+            storageKey={JSON.stringify([
+              'matter-helpdesk:preview-draft:v1',
+              staffId,
+              c.source,
+              c.scope,
+              id
+            ])}
+          />
+        ) : (
+          <div className="chat-composer">
+            <textarea
+              disabled
+              aria-label="Write a conversation reply"
+              placeholder="Write a reply in Gallabox…"
+              rows={2}
+            />
+            <div>
+              <span>Replies and chat status are managed in Gallabox.</span>
+              <button type="button" className="inbox-secondary" disabled>
+                Send reply
+              </button>
+            </div>
+          </div>
+        )}
       </section>
-      <aside className="inbox-context">
-        <h2>{customer?.name || 'Account needs review'}</h2>
-        {profile}
-        {customer && (
+      <aside className="inbox-context" aria-label="Account and linked tickets">
+        {customer ? (
           <>
-            <p className="verified-link">Verified account link</p>
-            {account.data.subscriptions.map((s) => (
-              <p key={s.subscriptionId}>
-                {s.planName || s.subscriptionId} · {s.status}
-              </p>
-            ))}
+            <span className="avatar context-avatar" aria-hidden="true">
+              {customer.name?.[0]}
+            </span>
+            <h2>{customer.name}</h2>
+            <p className="mono">user_id {customer.user_id}</p>
+            <p className="verified-link">
+              <Link2 size={14} aria-hidden="true" /> Verified account link
+            </p>
+            <section className="sidebar-section">
+              <h3>Account</h3>
+              {account.data.subscriptions.map((s) => (
+                <div className="property-row" key={s.subscriptionId}>
+                  <span>{s.planName || s.subscriptionId}</span>
+                  <strong>{s.status || 'Status unavailable'}</strong>
+                </div>
+              ))}
+              {!account.data.subscriptions.length && (
+                <p className="muted">No recorded subscriptions.</p>
+              )}
+              <div className="property-row">
+                <span>Area</span>
+                <strong>Unavailable</strong>
+              </div>
+              <div className="property-row">
+                <span>Bags with user</span>
+                <strong>Unavailable</strong>
+              </div>
+              <Link className="inbox-secondary view-user" to={profilePath}>
+                View user
+              </Link>
+            </section>
+          </>
+        ) : (
+          <>
+            <h2>
+              {account.loading || confirmed.loading || detail.loading
+                ? 'Checking account'
+                : 'Account not linked'}
+            </h2>
+            <p className="muted">
+              A shared contact can belong to more than one user.
+            </p>
           </>
         )}
-        <h3>Linked tickets</h3>
-        <Load state={tickets} />
-        {tickets.data?.requests
-          .filter((r) => String(r.conversationId) === id)
-          .map((r) => (
-            <Link
-              className="linked-ticket"
-              key={r._id}
-              to={workspaceRoot + '/tickets/' + r._id}
+        <div className="inbox-ticket-heading">
+          <h3>Linked tickets</h3>
+          {canCreate && messages.some(isEligible) && (
+            <button
+              type="button"
+              className="inbox-secondary"
+              title="Choose the customer message first"
+              aria-label="Add a ticket from a customer message"
+              onClick={() =>
+                transcript.current
+                  ?.querySelector('[data-create-ticket]')
+                  ?.focus()
+              }
             >
-              <strong>{r.title || r.excerpt}</strong>
-              <span>{r.status}</span>
-            </Link>
-          ))}
+              <Plus size={14} aria-hidden="true" /> Add
+            </button>
+          )}
+        </div>
+        <Load state={tickets} />
+        {linked?.map((r) => (
+          <Link
+            className="linked-ticket"
+            key={r._id}
+            to={workspaceRoot + '/tickets/' + r._id}
+          >
+            <span className="mono">{r._id}</span>
+            <strong>{r.title || r.excerpt}</strong>
+            <span className="inbox-ticket-status">{r.status}</span>
+          </Link>
+        ))}
+        {linked?.length === 0 && !tickets.error && (
+          <p className="muted">No linked tickets on this page.</p>
+        )}
         {offset > 0 && (
           <button onClick={() => setOffset(offset - 50)}>
             Previous tickets
@@ -316,6 +520,12 @@ function Conversation({ id, caps, definitions, owners }) {
             Next tickets
           </button>
         )}
+        <p className="context-footnote">
+          Chat status and ticket status are tracked separately.
+        </p>
+        <Link className="inbox-handoff" to={legacyChat}>
+          Split issues or classify spam and vendors
+        </Link>
       </aside>
     </>
   );
@@ -323,9 +533,11 @@ function Conversation({ id, caps, definitions, owners }) {
 
 export default function Inbox(props) {
   const [params, setParams] = useSearchParams();
-  const id = params.get('conversation');
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('open');
+  const requested = params.get('conversation');
+  const search = params.get('q') || '';
+  const status = ['unlinked', 'resolved'].includes(params.get('view'))
+    ? params.get('view')
+    : 'open';
   const [cursor, setCursor] = useState('');
   const list = useServiceResource('/conversations', {
     q: search,
@@ -334,17 +546,40 @@ export default function Inbox(props) {
     assignment: 'all',
     ...(cursor ? { cursor } : {})
   });
+  const id = requested || list.data?.conversations[0]?._id;
+  function changeQueue(key, value) {
+    const next = new URLSearchParams(params);
+    next.delete('conversation');
+    if (value && !(key === 'view' && value === 'open')) next.set(key, value);
+    else next.delete(key);
+    setCursor('');
+    // File previews can use hash navigation when the History API rejects file URLs.
+    setParams(next, {
+      replace: key === 'q' && !requested && window.location.protocol !== 'file:'
+    });
+  }
+  function selectConversation(id) {
+    const next = new URLSearchParams(params);
+    next.set('conversation', id);
+    setParams(next);
+  }
+  function changePage(page) {
+    const next = new URLSearchParams(params);
+    next.delete('conversation');
+    setCursor(page);
+    if (requested) setParams(next);
+  }
   return (
-    <div className="inbox-layout">
+    <div className="inbox-layout captured-inbox">
       <aside className="conversation-list">
         <div className="inbox-search">
+          <Search size={16} aria-hidden="true" />
           <input
             aria-label="Search conversations"
             placeholder="Search conversations"
             value={search}
             onChange={(e) => {
-              setSearch(e.target.value);
-              setCursor('');
+              changeQueue('q', e.target.value);
             }}
           />
         </div>
@@ -359,8 +594,7 @@ export default function Inbox(props) {
               className={status === key ? 'active' : ''}
               key={key}
               onClick={() => {
-                setStatus(key);
-                setCursor('');
+                changeQueue('view', key);
               }}
             >
               {label}
@@ -375,18 +609,39 @@ export default function Inbox(props) {
               className={
                 'conversation-item ' + (id === c._id ? 'selected' : '')
               }
-              onClick={() => setParams({ conversation: c._id })}
+              aria-pressed={id === c._id}
+              onClick={() => selectConversation(c._id)}
             >
               <span className="avatar">{(c.customerName || '?')[0]}</span>
               <span className="conversation-preview">
                 <strong>{c.customerName || 'Unlinked contact'}</strong>
-                <span>{c.lastMessage?.text || 'Captured conversation'}</span>
+                <span>
+                  {c.lastMessage?.text ||
+                    c.lastMessage?.type ||
+                    'No captured message'}
+                </span>
+                <small>{conversationSummary(c)}</small>
               </span>
             </button>
           ))}
-          {cursor && <button onClick={() => setCursor('')}>First page</button>}
+          {list.data?.conversations.length === 0 && (
+            <p className="empty-inline">No conversations match this view.</p>
+          )}
+          {cursor && (
+            <button
+              onClick={() => {
+                changePage('');
+              }}
+            >
+              First page
+            </button>
+          )}
           {list.data?.hasMore && (
-            <button onClick={() => setCursor(list.data.nextCursor)}>
+            <button
+              onClick={() => {
+                changePage(list.data.nextCursor);
+              }}
+            >
               Next conversations
             </button>
           )}
@@ -395,7 +650,7 @@ export default function Inbox(props) {
       {id ? (
         <Conversation key={id} id={id} {...props} />
       ) : (
-        <p className="empty-inline">Select a captured conversation.</p>
+        <div className="empty-inline" />
       )}
     </div>
   );
