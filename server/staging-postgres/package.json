@@ -1,0 +1,26 @@
+{
+  "name": "matter-driver-postgres-staging",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node main.js",
+    "test": "node --test --test-concurrency=1 checks/*.check.js",
+    "db:migrate": "node migrate.js",
+    "db:seed": "node seed.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.2",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.6",
+    "socket.io": "^4.8.1"
+  }
+}
