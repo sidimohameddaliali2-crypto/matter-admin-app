@@ -599,3 +599,14 @@
 .matter-support .workflow-form li { margin-bottom: 6px; overflow-wrap: anywhere; }
 .matter-support .workflow-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 12px; font-size: 14px; }
 .matter-support .workflow-actions a.primary { color: white; }
+
+.matter-support .workflow-dialog { color-scheme: light; color: var(--matter-ink); background: white; border: 1px solid var(--matter-border); }
+.matter-support .workflow-dialog[open] { display: flex; flex-direction: column; max-height: min(85dvh, 100%); }
+.matter-support .workflow-dialog-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 0 20px; }
+.matter-support .workflow-dialog-header h2 { margin: 0; overflow-wrap: anywhere; }
+.matter-support .workflow-dismiss { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 6px; color: var(--matter-dark); background: var(--matter-bg); }
+.matter-support .workflow-dismiss:hover, .matter-support .workflow-dismiss:focus-visible { background: var(--matter-selected); }
+.matter-support .workflow-dialog .workflow-form { min-height: 0; border: 0; padding-top: 8px; }
+.matter-support .workflow-dialog :is(input, select, textarea) { color: var(--matter-ink); background-color: white; }
+.matter-support .workflow-dialog .workflow-actions button:not(.primary) { color: var(--matter-dark); background: var(--matter-bg); padding: 7px 12px; border-radius: 6px; }
+.matter-support .workflow-dialog :is(input, textarea)::placeholder { color: var(--matter-muted); opacity: 1; }
