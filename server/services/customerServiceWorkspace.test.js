@@ -28,7 +28,23 @@ import {
   verifiedWorkspaceAccount
 } from './customerServiceWorkspaceReads.js';
 import { requestWorkflowTopic } from '../config/customerServiceTopicTags.js';
+import { workspaceEnabled } from '../routes/customerService.js';
 const { ObjectId } = mongoose.Types;
+
+test('staff workspace defaults on in production and honors explicit settings', () => {
+  const req = { app: { get: () => false } };
+  assert.equal(workspaceEnabled(req, { NODE_ENV: 'production' }), true);
+  assert.equal(workspaceEnabled(req, {
+    NODE_ENV: 'production',
+    CUSTOMER_SERVICE_SUPPORT_WORKSPACE: 'false'
+  }), false);
+  assert.equal(workspaceEnabled(req, { NODE_ENV: 'test' }), false);
+  assert.equal(workspaceEnabled(req, {
+    NODE_ENV: 'test',
+    CUSTOMER_SERVICE_SUPPORT_WORKSPACE: 'true'
+  }), true);
+  assert.equal(workspaceEnabled({ app: { get: () => true } }, {}), true);
+});
 
 test('isolated staff workspace with canonical PostgreSQL records', async (t) => {
   const db = new PGlite();
