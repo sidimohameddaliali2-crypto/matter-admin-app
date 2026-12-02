@@ -67,6 +67,9 @@ function StaffWorkspace() {
           element={
             <Tickets
               overview
+              teamScope={caps.supervise || caps.assignRequests}
+              staffId={me.data.profile?.userId}
+              fictional={me.data.fictionalWorkspace}
               definitions={definitions.data}
               owners={owners.data?.owners}
             />
