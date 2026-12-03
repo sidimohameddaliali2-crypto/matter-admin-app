@@ -279,9 +279,12 @@ try {
   await page.setViewportSize({width:1440,height:1000});
   const reportResponse = page.waitForResponse(res => new URL(res.url()).pathname === '/api/customer-service/request-report', {timeout:15000});
   await page.goto(preview.url + '/customer-service/reporting?period=all');
+  let openRequests;
   try {
     const response = await reportResponse;
     assert.equal(response.status(),200,'Report response: '+response.status());
+    openRequests = (await response.json()).data.outcomeCounts.pending;
+    assert.ok(Number(openRequests) > 0);
     await page.getByRole('navigation',{name:'Outcome drilldowns'}).waitFor();
   } catch (error) {
     const headings = await page.getByRole('heading').allTextContents();
@@ -289,7 +292,9 @@ try {
     throw Error('Reporting failed on '+new URL(page.url()).pathname+'; headings '+JSON.stringify(headings)+'; alerts '+JSON.stringify(alerts)+'; browser errors '+JSON.stringify(pageErrors),{cause:error});
   }
   const drilldowns = page.getByRole('navigation',{name:'Outcome drilldowns'});
-  await drilldowns.getByRole('button',{name:'Still open',exact:true}).click();
+  const filteredReport = page.waitForResponse(res => new URL(res.url()).searchParams.get('outcomeGroup') === 'pending' && new URL(res.url()).pathname === '/api/customer-service/request-report');
+  await drilldowns.getByRole('button',{name:'Still open ' + openRequests,exact:true}).click();
+  assert.equal((await filteredReport).status(),200);
   const reportRow = page.getByRole('row').filter({hasText:'Fictional cancellation request'});
   const sourceLink = reportRow.getByRole('link',{name:'Open request',exact:true});
   await sourceLink.waitFor();
