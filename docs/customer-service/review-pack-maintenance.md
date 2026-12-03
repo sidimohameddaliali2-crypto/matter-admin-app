@@ -52,6 +52,15 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Gallabox lookup impact check (3 December 2026): adds an authenticated, read-only
+phone-to-current-subscription integration; no staff screen, vocabulary, saved
+command, conversation or report is changed. The existing presentation remains
+applicable. Workflows/Data capture and a separate release gate record the new
+identity checks, narrow key, failure paths and unresolved links. The readiness
+note records local fixtures separately from pending provider/staff acceptance.
+See `docs/MATTER_API_INTEGRATION.md` for the contract. No production configuration,
+deployment, customer send or GPS/job restart is part of this change.
+
 Automatic deployment impact check (2 December 2026): owner-requested resumption
 changes release entry points and adds runner handoff/rollback checks, preserving
 the same Customer Service connection readiness, routes, staff identities,

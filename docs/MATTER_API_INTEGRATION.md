@@ -1,5 +1,72 @@
 # Matter API integration
 
+## Gallabox phone-to-current-subscription lookup
+
+`POST /api/integrations/gallabox/subscription-lookup` is a read-only machine lookup.
+It uses a dedicated server-only `GALLABOX_SUBSCRIPTION_LOOKUP_KEY` (32–256
+characters), supplied in `X-API-Key`. No staff JWT, upstream MATTER token, delivery
+API key or query-string key is accepted. Without configuration it returns 503.
+Generate a new random 32-byte key privately, save it in the server's shared
+environment and Gallabox's private header configuration, and do not commit or
+share it. Configure it before the reviewed web release; a normal managed handoff
+loads the shared environment without restarting the GPS/import job owner.
+
+Gallabox API Call configuration:
+
+```text
+Method: POST
+URL: https://matterapp.online/api/integrations/gallabox/subscription-lookup
+Header: Content-Type: application/json
+Header: X-API-Key: <dedicated private lookup key>
+Body: {"phone":"{{recipient.phone}}"}
+```
+
+Synthetic success example (not a live lookup result):
+
+```json
+{"success":true,"data":{"customer_id":"42","subscription_id":"20","subscription_status":"active"},"source":"matter","checked_at":"2026-12-03T08:00:00.000Z"}
+```
+
+After a successful test, map `data.subscription_id` to Gallabox's subscription-ID
+variable and `data.customer_id` to its customer-ID variable. Confirm the selector
+syntax against the actual Gallabox response UI. Only continue on HTTP 200 with
+`success:true`; clear any previously saved ID on failure. Route not-found results
+and conflicts to staff review, never default to the first subscription.
+
+The phone is matched in the delivery-system `Customer` directory using exact full
+international/UAE-local variants, not a last-nine-digits suffix. This does not
+scan the entire MATTER roster and cannot discover a customer absent from that
+directory. Duplicate local records return 409 even if names agree. A saved
+permanent MATTER ID takes precedence; otherwise a saved subscription can establish
+the owner. A stale subscription 404 can fall back to the saved exact email for
+discovery. Email is not proof by itself: the fresh current MATTER detail must
+belong to the same permanent ID and contain the exact requested phone. No customer
+link is written or changed. An unlinked record with no upstream email result
+remains unresolved; this endpoint cannot invent its subscription ID.
+
+“Current” means exactly one standalone `active` or `paused` subscription whose
+verified `starting_date` through `cycle_end_date` includes today in the shared
+business timezone. Embedded upcoming plans, future/expired plans, cancelled-only
+records and missing dates are not silently selected. This is not an entitlement
+or delivery-eligibility decision: cancelled plans can still be owed deliveries.
+
+All subscription pages must reconcile (maximum three pages / 300 summary records)
+and at most five plausible details are read. Ignored upstream filters, duplicate
+IDs, changing totals, partial metadata and mismatched identity fail closed. The
+request has a 10-second deadline; outstanding work retains its concurrency slot
+until it actually settles. Limits are 60 authenticated calls/minute and two
+concurrent reads per web process; overlapping handoff processes have independent
+budgets. No cache substitutes for fresh subscription detail. Results are no-store
+and expose only permanent ID, subscription ID/status, source and check time—no
+addresses, macros, staff tokens or raw provider errors.
+
+HTTP outcomes: 400 invalid input; 401 wrong/missing key; 404 customer/link/current
+subscription unavailable; 409 ambiguous/unverifiable identity or dates; 429 rate
+limit; 502 invalid upstream response; 503 unconfigured/unavailable/bounded-limit;
+504 deadline. Staff/provider/live Gallabox acceptance remains pending until the
+key is configured and the reviewed release is deployed. Fixture tests send no
+WhatsApp messages, mutate no customer/delivery records and start no background job.
+
 ## Customer profile allergens (24 November 2026)
 
 Website Customer Management displays the subscription detail's `allergens[].name` as red badges with white text in the macro/dietary profile card. Allergens have their own labelled section; `exclusions[].title` stays in Dietary Restrictions. No allergen names are inferred from exclusions or internal preferences. Missing or empty allergen arrays produce no badges and do not imply a verified allergy-free profile.

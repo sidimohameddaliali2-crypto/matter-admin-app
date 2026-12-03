@@ -35,6 +35,8 @@ jobs:
           node-version: '22'
       - run: sudo apt-get update && sudo apt-get install -y nginx
       - run: npm ci --prefix server --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Verify Gallabox lookup identity, authentication and read limits
+        run: node --test server/services/gallaboxSubscriptionLookup.test.js server/routes/gallaboxSubscriptionLookup.test.js server/services/matterReadRetry.test.js server/services/matterApiService.test.js
       - name: Verify imports from the actual isolated API source package
         run: node --test .github/scripts/deployment-workflow.test.mjs .github/scripts/api-source.test.mjs
       - run: node --test .github/scripts/website-release.test.mjs .github/scripts/website-nginx.test.mjs .github/scripts/api-handoff.test.mjs .github/scripts/api-gateway.test.mjs .github/scripts/api-nginx.test.mjs server/services/apiRuntime.test.js server/services/apiRuntimeEnv.test.js
