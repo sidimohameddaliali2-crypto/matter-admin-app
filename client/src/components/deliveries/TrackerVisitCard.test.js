@@ -25,7 +25,7 @@ test('shows all three times and flags an outside-window photo', async () => {
 });
 
 test('refreshes the verdict from the server and handles missing departure', async () => {
-  api.get.mockResolvedValue({ data: { data: { delivery: { trackerVisit: { status: 'pending_exit' } } } } });
+  api.get.mockResolvedValue({ data: { data: { delivery: { _id: 'd1', trackerVisit: { status: 'pending_exit' } } } } });
   await act(async () => root.render(<TrackerVisitCard delivery={{ _id: 'd1' }} />));
   expect(container.textContent).toContain('Waiting for tracker departure');
   expect(container.textContent).toContain('Tracker departure: Not recorded');
@@ -77,4 +77,27 @@ test('an unresolved dated vehicle assignment leaves tracker arrival unverified',
   }} />));
   expect(container.textContent).toContain('Unverified: vehicle assignment at camera capture could not be confirmed');
   expect(container.textContent).toContain('Tracker arrival: Not recorded');
+});
+
+
+test('refresh replaces withdrawn evidence and rejects a different customer record', async () => {
+  const row = { _id: 'withdrawn', status: 'delivered', trackerVisit: { status: 'inside_window' } };
+  api.get.mockResolvedValueOnce({ data: { data: { delivery: { _id: row._id, status: 'delivered' } } } });
+  await act(async () => root.render(<TrackerVisitCard delivery={row} />));
+  expect(container.textContent).toContain('Waiting for tracker verification');
+  expect(container.textContent).not.toContain('Photo within tracker visit');
+
+  api.get.mockResolvedValueOnce({ data: { data: { delivery: row } } });
+  await act(async () => root.render(<TrackerVisitCard delivery={{ _id: 'another', status: 'delivered' }} />));
+  expect(container.textContent).toContain('Refresh unavailable');
+  expect(container.textContent).not.toContain('Photo within tracker visit');
+});
+
+test('a newer list snapshot takes precedence over an older detail response', async () => {
+  const row = { _id: 'updated', status: 'delivered', updatedAt: '2026-12-01T09:01:00Z' };
+  api.get.mockResolvedValueOnce({ data: { data: { delivery: { ...row, updatedAt: '2026-12-01T09:00:00Z',
+    trackerVisit: { status: 'inside_window' } } } } });
+  await act(async () => root.render(<TrackerVisitCard delivery={row} />));
+  expect(container.textContent).toContain('Waiting for tracker verification');
+  expect(container.textContent).not.toContain('Photo within tracker visit');
 });

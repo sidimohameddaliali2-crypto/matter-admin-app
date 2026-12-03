@@ -188,12 +188,12 @@ test.each([
   } finally {await act(async()=>root.unmount());node.remove();jest.clearAllMocks();}
 });
 
-test('Menu Management Kitchen Paper marks only automatically assigned meals in the downloaded PDF', async () => {
+test('Menu Management Kitchen Paper shows automatic assignments and saved exclusion acknowledgements in the PDF', async () => {
   const date = '2026-11-06';
   const email = 'fixture@example.invalid';
   const selectedMeals = [
     { date, mealType: 'main', mealName: 'Fixture Bowl', isAutoAssigned: true },
-    { date, mealType: 'main', mealName: 'Manual Bowl', isAutoAssigned: false },
+    { date, mealType: 'main', mealName: 'Manual Bowl', carbVegAction: 'kept', carbConflict: ['Capsicum'] },
   ];
   const customer = { _id: 'person', matterCustomerId: 'person', firstName: 'Fixture', email, selectedMeals };
   const nutrition = { customer_id: 'person', customer_name: 'Fixture Customer', customer_email: email, subscription_id: 'sub',
@@ -227,8 +227,9 @@ test('Menu Management Kitchen Paper marks only automatically assigned meals in t
     expect(pdf.save).toHaveBeenCalledWith(expect.stringMatching(/^Fixture_Customer_Kitchen_Paper_.*\.pdf$/));
     const bytes = pdf.output();
     expect(bytes).toContain('Fixture Bowl \\(main\\) [AUTO]');
-    expect(bytes).toContain('Manual Bowl \\(main\\)');
+    expect(bytes).toContain('Manual Bowl \\(main\\) [Exclusion acknowledged]');
     expect(bytes.match(/\[AUTO\]/g)).toHaveLength(1);
+    expect(bytes.match(/\[Exclusion acknowledged\]/g)).toHaveLength(1);
     expect(bytes.indexOf('Allergies: Shellfish')).toBeGreaterThan(bytes.indexOf('Meal exclusion: Capsicum'));
   } finally { await act(async () => root.unmount()); node.remove(); jest.clearAllMocks(); }
 });

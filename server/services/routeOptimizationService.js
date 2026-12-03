@@ -1,4 +1,8 @@
-import { bulkWriteReportingDeliveries } from './reportingOutbox.js';
+import {
+  assignmentHistoryEvent, deliveryHistoryError, deliveryHistoryEvent, deliveryOperationId, deliveryRelationId,
+  recordDeliveryHistoryReporting,
+} from './deliveryHistory.js';
+import { withAssignmentReceipt } from './deliveryAssignmentOperation.js';
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -544,94 +548,117 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
  * @param {Array} [handoffs] as returned by optimizeRoutes
  * @param {{createdBy?: string}} [meta]
  */
-export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [], { createdBy } = {}) {
-  const optimizedAt = new Date();
-  const bulkOps = [];
-  routes.forEach(({ driverId, stops }) => {
-    stops.forEach(({ deliveryId, routeOrder }) => {
-      bulkOps.push({
-        updateOne: {
-          filter: { _id: deliveryId },
-          // Every delivery in the plan starts with no handoff; the ones that
-          // are a bike's second trip get theirs set below.
-          update: { $set: { driver: driverId, routeOrder, routeOptimizedAt: optimizedAt, handoff: null } }
-        }
-      });
-    });
-  });
-
-  if (bulkOps.length === 0) return { modifiedCount: 0, handoffsCreated: 0 };
-  const result = await bulkWriteReportingDeliveries(Delivery, bulkOps);
-
-  // This is the main day-to-day path deliveries actually get assigned to
-  // drivers through, and it previously sent no signal to the driver at all
-  // — a route only ever showed up once the driver happened to reopen the
-  // app and it re-fetched. One push per driver (not per stop), fire-and-
-  // forget so a slow/failed push never delays the API response.
-  const pushJobs = routes
-    .filter(({ stops }) => Array.isArray(stops) && stops.length > 0)
-    .map(({ driverId, stops }) => sendRouteAssignedPushToDriver({ driverId, stopCount: stops.length }));
-  Promise.allSettled(pushJobs).catch(() => {});
-
-  let handoffsCreated = 0;
-  const vanHandoffs = Array.isArray(handoffs) ? handoffs : [];
-  const kitchenReturnList = Array.isArray(kitchenReturns) ? kitchenReturns : [];
-  if (vanHandoffs.length > 0 || kitchenReturnList.length > 0) {
-    const allDeliveryIds = [...vanHandoffs, ...kitchenReturnList].flatMap((h) => h.deliveryIds || []);
-    const sample = await Delivery.findOne({ _id: { $in: allDeliveryIds } }).select('scheduledTime').lean();
-    const date = businessDateOf(sample?.scheduledTime || optimizedAt);
-
-    // Supersede any still-"planned" record (either type) for every bike/van
-    // touched by this new plan, so re-running Optimize Routes for the same
-    // day never leaves a stale handoff or kitchen return lying around.
-    const driverIds = [...new Set([
-      ...vanHandoffs.flatMap((h) => [h.bikeDriverId, h.vanDriverId]),
-      ...kitchenReturnList.map((k) => k.bikeDriverId)
-    ])];
-    await Handoff.updateMany(
-      { date, status: 'planned', $or: [{ bike: { $in: driverIds } }, { van: { $in: driverIds } }] },
-      { $set: { status: 'cancelled' } }
-    );
-
-    const docs = await Handoff.insertMany([
-      ...vanHandoffs.map((h) => ({
-        type: 'van_handoff',
-        van: h.vanDriverId,
-        bike: h.bikeDriverId,
-        date,
-        meetingPoint: h.meetingPoint,
-        plannedVanArrivalSeconds: h.plannedVanArrivalSeconds,
-        plannedBikeArrivalSeconds: h.plannedBikeArrivalSeconds,
-        expectedWaitSeconds: h.expectedWaitSeconds,
-        vanAfterRouteOrder: h.vanAfterRouteOrder,
-        bikeAfterRouteOrder: h.bikeAfterRouteOrder,
-        deliveryIds: h.deliveryIds,
-        status: 'planned',
-        createdBy: createdBy || undefined
-      })),
-      ...kitchenReturnList.map((k) => ({
-        type: 'kitchen_return',
-        bike: k.bikeDriverId,
-        date,
-        meetingPoint: { ...DEPOT, name: DEPOT.label, poiType: 'kitchen' },
-        plannedBikeDepartSeconds: k.plannedDepartSeconds,
-        detourSeconds: k.detourSeconds,
-        vanReason: k.vanReason,
-        bikeAfterRouteOrder: k.afterRouteOrder,
-        deliveryIds: k.deliveryIds,
-        status: 'planned',
-        createdBy: createdBy || undefined
-      }))
-    ]);
-    handoffsCreated = docs.length;
-
-    await bulkWriteReportingDeliveries(Delivery, docs.map((doc) => ({
-      updateMany: {
-        filter: { _id: { $in: doc.deliveryIds } },
-        update: { $set: { handoff: doc._id } }
-      }
-    })));
+export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [], { createdBy, actor = createdBy, key } = {}) {
+  const operationId = deliveryOperationId(actor, 'optimizer', key);
+  const stops = new Map();
+  for (const route of routes) {
+    for (const stop of route.stops) {
+      const id = deliveryRelationId(stop.deliveryId);
+      if (stops.has(id)) throw deliveryHistoryError(400, 'A delivery appears more than once in this route plan');
+      stops.set(id, { ...stop, driverId: route.driverId });
+    }
   }
 
-  return { modifiedCount: result.modifiedCount, handoffsCreated };
+  const optimizedAt = new Date();
+
+  const result = await withAssignmentReceipt(operationId, key ? { routes, handoffs, kitchenReturns } : null, async (session, enqueue) => {
+    if (!stops.size) return { modifiedCount: 0, handoffsCreated: 0 };
+    const vanHandoffs = Array.isArray(handoffs) ? handoffs : [];
+    const kitchenReturnList = Array.isArray(kitchenReturns) ? kitchenReturns : [];
+    const plannedHandoffs = [...vanHandoffs, ...kitchenReturnList];
+    const ids = [...new Set([...stops.keys(), ...plannedHandoffs.flatMap(h => (h.deliveryIds || []).map(deliveryRelationId))])];
+    const deliveries = await Delivery.find({ _id: { $in: ids } })
+      .select('driver scheduledTime routeOrder handoff timeline.operationId +routePlanNoOpIds').sort({ _id: 1 }).session(session).lean();
+    if (deliveries.length !== ids.length) throw deliveryHistoryError(409, 'A delivery in this route plan no longer exists');
+    if (deliveries.some(delivery => delivery.routePlanNoOpIds?.includes(operationId)
+      || delivery.timeline?.some(entry => entry.operationId === operationId))) {
+      throw deliveryHistoryError(409, 'This older route save has no complete operation receipt. Refresh before choosing a new action.');
+    }
+    const driverIds = [...new Set([
+      ...deliveries.map(delivery => deliveryRelationId(delivery.driver)).filter(Boolean),
+      ...routes.map(route => route.driverId),
+    ])];
+    const drivers = await User.find({ _id: { $in: driverIds } }).select('profile.firstName profile.lastName').session(session).lean();
+    const driverById = new Map(drivers.map(driver => [deliveryRelationId(driver), driver]));
+
+    const handoffByDelivery = new Map();
+    let handoffsCreated = 0;
+    if (plannedHandoffs.length) {
+      const handoffDeliveryIds = new Set(plannedHandoffs.flatMap(h => (h.deliveryIds || []).map(String)));
+      const sample = deliveries.find(delivery => handoffDeliveryIds.has(String(delivery._id)));
+      const date = businessDateOf(sample?.scheduledTime || optimizedAt);
+      const handoffDriverIds = [...new Set([
+        ...vanHandoffs.flatMap(h => [h.bikeDriverId, h.vanDriverId]),
+        ...kitchenReturnList.map(h => h.bikeDriverId),
+      ])];
+      await Handoff.updateMany(
+        { date, status: 'planned', $or: [{ bike: { $in: handoffDriverIds } }, { van: { $in: handoffDriverIds } }] },
+        { $set: { status: 'cancelled' } },
+        { session },
+      );
+      const docs = await Handoff.insertMany([
+        ...vanHandoffs.map(h => ({
+          type: 'van_handoff', van: h.vanDriverId, bike: h.bikeDriverId, date,
+          meetingPoint: h.meetingPoint, plannedVanArrivalSeconds: h.plannedVanArrivalSeconds,
+          plannedBikeArrivalSeconds: h.plannedBikeArrivalSeconds, expectedWaitSeconds: h.expectedWaitSeconds,
+          vanAfterRouteOrder: h.vanAfterRouteOrder, bikeAfterRouteOrder: h.bikeAfterRouteOrder,
+          deliveryIds: h.deliveryIds, status: 'planned', createdBy: createdBy || undefined,
+        })),
+        ...kitchenReturnList.map(h => ({
+          type: 'kitchen_return', bike: h.bikeDriverId, date,
+          meetingPoint: { ...DEPOT, name: DEPOT.label, poiType: 'kitchen' },
+          plannedBikeDepartSeconds: h.plannedDepartSeconds, detourSeconds: h.detourSeconds,
+          vanReason: h.vanReason, bikeAfterRouteOrder: h.afterRouteOrder,
+          deliveryIds: h.deliveryIds, status: 'planned', createdBy: createdBy || undefined,
+        })),
+      ], { session });
+      handoffsCreated = docs.length;
+      for (const doc of docs) {
+        for (const deliveryId of doc.deliveryIds) handoffByDelivery.set(String(deliveryId), doc._id);
+      }
+    }
+
+    const writes = [];
+    for (const delivery of deliveries) {
+      const id = String(delivery._id);
+      const stop = stops.get(id);
+      const handoff = handoffByDelivery.get(id) || null;
+      const update = { $set: { handoff } };
+      const meta = { at: optimizedAt, actor, operationId };
+      let event;
+      if (stop) {
+        update.$set = { ...update.$set, driver: stop.driverId, routeOrder: stop.routeOrder, routeOptimizedAt: optimizedAt };
+        const previous = driverById.get(deliveryRelationId(delivery.driver)) || delivery.driver;
+        const next = driverById.get(deliveryRelationId(stop.driverId)) || stop.driverId;
+        event = assignmentHistoryEvent(previous, next, meta);
+      }
+      const changedOrder = stop && (delivery.routeOrder ?? null) !== Number(stop.routeOrder);
+      const changedHandoff = deliveryRelationId(delivery.handoff) !== deliveryRelationId(handoff);
+      if (!event && (changedOrder || changedHandoff)) {
+        event = deliveryHistoryEvent('route_optimized', {
+          ...meta,
+          oldValues: { routeOrder: delivery.routeOrder ?? null, handoff: deliveryRelationId(delivery.handoff) },
+          newValues: { routeOrder: stop ? Number(stop.routeOrder) : delivery.routeOrder ?? null, handoff: deliveryRelationId(handoff) },
+        });
+      }
+      if (!event) continue;
+      update.$push = { timeline: event };
+      writes.push({ updateOne: { filter: { _id: delivery._id }, update } });
+    }
+
+    const { modifiedCount } = writes.length ? await Delivery.bulkWrite(writes, { session }) : { modifiedCount: 0 };
+    if (writes.length) {
+      await recordDeliveryHistoryReporting(session, enqueue, writes.map(write => write.updateOne.filter._id));
+    }
+    return { modifiedCount, handoffsCreated };
+  }, ({ modifiedCount, handoffsCreated }) => ({ modifiedCount, handoffsCreated }));
+
+  // Push once per driver after the entire route and its handoffs commit.
+  if (!result.replayed && (result.modifiedCount || result.handoffsCreated)) {
+    const pushJobs = routes
+      .filter(({ stops }) => Array.isArray(stops) && stops.length > 0)
+      .map(({ driverId, stops }) => sendRouteAssignedPushToDriver({ driverId, stopCount: stops.length }));
+    Promise.allSettled(pushJobs).catch(() => {});
+  }
+  return result;
 }

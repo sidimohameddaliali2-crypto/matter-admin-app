@@ -199,6 +199,30 @@ export const getPendingSyncQueue = async () => {
   }
 };
 
+// Keep the provider URL and its original together before sending a delivery
+// update. A lost HTTP response must replay the same file after reopening.
+export async function saveQueuedPhotoUpload(queueId, photoId, uploadedPhotoUrl) {
+  const db = await initDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([QUEUE_STORE], 'readwrite');
+    const store = transaction.objectStore(QUEUE_STORE);
+    const request = store.get(queueId);
+    let savedUrl;
+    request.onsuccess = () => {
+      const item = request.result;
+      if (!item || (item.photoId != null && item.photoId !== photoId)) {
+        transaction.abort();
+        return;
+      }
+      savedUrl = item.uploadedPhotoUrl || uploadedPhotoUrl;
+      store.put({ ...item, photoId, uploadedPhotoUrl: savedUrl });
+    };
+    transaction.oncomplete = () => resolve(savedUrl);
+    transaction.onabort = () => reject(transaction.error || new Error('Could not save the original queued photo.'));
+    transaction.onerror = () => reject(transaction.error);
+  });
+}
+
 /**
  * Mark photo as synced
  * @param {number} photoId - Photo ID

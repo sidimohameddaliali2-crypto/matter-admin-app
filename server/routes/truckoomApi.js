@@ -7,7 +7,10 @@ import { protect, checkPermission } from '../middleware/auth.js';
 import { addressForDriver } from '../services/reverseGeocode.js';
 import { mapWithLimit } from '../utils/concurrency.js';
 import { isPlausibleCoordinate } from '../services/geocoding.js';
-import { driverSourceId, fleetRoster, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
+import { driverSourceId, fleetChanged, fleetError, fleetRoster, isFleetSourceId, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
+import { saveReviewedFleetEdit } from '../services/fleetDispatchAdapter.js';
+import { saveTrackerAssignment } from '../services/fleetAssignmentGuard.js';
+import { trackerAliasFilter, trackerField } from '../services/fleetDispatchStore.js';
 
 // Live vehicle GPS (owner, 2026-09-24) — gated by the existing "live_map"
 // permission (already on for admin/manager/dispatcher by default, see
@@ -107,60 +110,84 @@ router.get('/vehicles', async (req, res) => {
   }
 });
 
-// @desc    Assign (or clear) which driver a tracked vehicle belongs to —
-//          lets a dispatcher reassign a tracker directly from Live Tracking
-//          instead of going through the driver's own profile edit form.
-//          Clears the mapping from whichever driver currently holds this
-//          vehicleNo first, so a vehicle never ends up pointing at two
-//          drivers at once.
-// @route   PUT /api/truckoom/vehicles/:vehicleNo/driver
-// @body    { driverId: string | null }
+const DRIVER_MAPPING_FIELDS = 'profile.firstName profile.lastName profile.colorCode email';
+const publicMapping = driver => driver
+  ? { id: String(driver._id), name: nameOf(driver), colorCode: driver.profile?.colorCode || null } : null;
+
+// @route PUT /api/truckoom/vehicles/:vehicleNo/driver
+// Managed aliases require a reviewed Dispatch operation. Legacy callers can
+// explicitly release a mapping or send a keyed transfer naming both holders.
 router.put('/vehicles/:vehicleNo/driver', async (req, res) => {
   try {
-    const { vehicleNo } = req.params;
-    const { driverId } = req.body || {};
+    const alias = trackerAlias(req.params.vehicleNo);
+    const { driverId: submittedId } = req.body || {};
+    const driverId = typeof submittedId === 'string' ? driverSourceId(submittedId) : null;
+    if ((submittedId !== null && !isFleetSourceId(driverId)) || !alias) {
+      throw fleetError(400, 'Invalid vehicle or driver assignment.');
+    }
 
-    if (driverId && (typeof driverId !== 'string' || !/^[a-f\d]{24}$/i.test(driverId))) {
-      return res.status(400).json({ success: false, message: 'Invalid driverId' });
+    if (Object.hasOwn(req.body, 'fleetAssignment')) {
+      const fleetAssignment = await saveReviewedFleetEdit(req, { alias, driverId });
+      const holders = await User.find({ role: 'driver', ...trackerAliasFilter([alias]) })
+        .select(DRIVER_MAPPING_FIELDS).limit(2).lean();
+      const driver = holders.length === 1 ? holders[0] : null;
+      return res.json({ success: true, data: { driver: publicMapping(driver) }, fleetAssignment });
     }
 
     const roster = fleetRoster();
-    if (roster) {
-      if (roster.trackerAliases.has(trackerAlias(vehicleNo)) || roster.driverIds.has(driverSourceId(driverId))) {
-        throw legacyFleetConflict();
-      }
-      const destination = driverId && await User.findOne({ _id: driverId, role: 'driver' })
-        .select('profile.truckoomVehicleNo').lean();
-      if (roster.trackerAliases.has(trackerAlias(destination?.profile?.truckoomVehicleNo))
-          || await User.exists({
-            _id: { $in: [...roster.driverIds] }, role: 'driver', 'profile.truckoomVehicleNo': vehicleNo,
-          })) throw legacyFleetConflict();
+    if (roster && (roster.trackerAliases.has(alias) || roster.driverIds.has(driverId))) throw legacyFleetConflict();
+
+    const { expectedDriverId, releaseDriverId, operationId } = req.body;
+    if (expectedDriverId != null && !isFleetSourceId(expectedDriverId)) {
+      throw fleetError(400, 'Invalid current tracker holder.');
     }
+    if (releaseDriverId !== undefined && (!isFleetSourceId(releaseDriverId) || releaseDriverId !== expectedDriverId
+        || releaseDriverId === driverId || !driverId || !operationId)) {
+      throw fleetError(400, 'A tracker transfer must name the current and next driver.');
+    }
+    const { result: driver, replayed } = await saveTrackerAssignment({
+      operationId,
+      actorId: String(req.user._id),
+      input: [alias, driverId, Object.hasOwn(req.body, 'expectedDriverId'), expectedDriverId, releaseDriverId],
+    }, async session => {
+      const destination = driverId && await User.findOne({ _id: driverId, role: 'driver' }).select(trackerField).session(session).lean();
+      if (driverId && !destination) throw fleetError(404, 'Driver not found');
+      if (roster?.trackerAliases.has(trackerAlias(destination?.profile?.truckoomVehicleNo))) throw legacyFleetConflict();
 
-    await User.updateMany(
-      {
-        role: 'driver',
-        'profile.truckoomVehicleNo': vehicleNo,
-        ...(driverId ? { _id: { $ne: driverId } } : {}),
-      },
-      { $set: { 'profile.truckoomVehicleNo': null } }
-    );
+      const holders = await User.find(trackerAliasFilter([alias])).select('role ' + trackerField).limit(2).session(session).lean();
+      if (roster && holders.some(holder => roster.driverIds.has(driverSourceId(holder)))) throw legacyFleetConflict();
+      if (expectedDriverId !== undefined && (holders.length > 1
+          || (driverSourceId(holders[0]?._id) ?? null) !== expectedDriverId)) throw fleetChanged();
+      if (driverId && holders.some(holder => driverSourceId(holder) !== driverId)) {
+        const holder = holders[0];
+        if (holders.length !== 1 || holder.role !== 'driver' || driverSourceId(holder) !== releaseDriverId) {
+          throw fleetError(409, 'This tracker is linked to another account. Release the existing link first.');
+        }
+        const released = await User.updateOne(
+          { _id: holder._id, role: 'driver', ...trackerAliasFilter([alias]) },
+          { $set: { [trackerField]: null } }, { session }
+        );
+        if (released.matchedCount !== 1) throw fleetChanged();
+      }
+      if (!driverId && (holders.length > 1 || (holders[0] && holders[0].role !== 'driver'))) {
+        throw fleetError(409, 'This tracker has conflicting links. Review the affected accounts.');
+      }
 
-    if (driverId) {
+      const driverToUpdate = destination || holders[0];
+      if (!driverToUpdate) return null;
+
+      const previous = trackerAlias(driverToUpdate.profile?.truckoomVehicleNo);
       const driver = await User.findOneAndUpdate(
-        { _id: driverId, role: 'driver' },
-        { $set: { 'profile.truckoomVehicleNo': vehicleNo } },
-        { new: true }
-      ).select('profile.firstName profile.lastName profile.colorCode email');
-      if (!driver) {
-        return res.status(404).json({ success: false, message: 'Driver not found' });
-      }
-      return res.json({ success: true, data: { driver: { id: String(driver._id), name: nameOf(driver), colorCode: driver.profile?.colorCode || null } } });
-    }
-
-    res.json({ success: true, data: { driver: null } });
+        { _id: driverToUpdate._id, role: 'driver', ...trackerAliasFilter([previous ?? '']) },
+        { $set: { [trackerField]: driverId ? alias : null } },
+        { new: true, runValidators: true, session }
+      ).select(DRIVER_MAPPING_FIELDS);
+      if (!driver) throw fleetChanged();
+      return driverId ? publicMapping(driver) : null;
+    });
+    return res.json({ success: true, data: { driver }, ...(replayed && { replayed }) });
   } catch (error) {
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
+    if ([400, 403, 404, 409, 422, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Truckoom vehicle driver assignment error:', error.message);
     res.status(500).json({ success: false, message: 'Failed to update vehicle driver assignment' });
   }

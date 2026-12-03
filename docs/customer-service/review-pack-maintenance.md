@@ -52,6 +52,41 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Automatic deployment impact check (2 December 2026): owner-requested resumption
+changes release entry points and adds runner handoff/rollback checks, preserving
+the same Customer Service connection readiness, routes, staff identities,
+permissions, registries and canonical storage/provider behavior. Shared business
+presentation and workflow definitions remain applicable. Manual run #238 and its
+matching ready public health are readiness evidence only; existing staff/provider
+acceptance remains separate. Record the first automatic release identity and
+affected live acceptance in the existing shared readiness files during rollout.
+
+Runtime-asset package impact check (2 December 2026): carry the exact route
+catalogue and tracked SQL assets referenced by the existing guarded migration
+helper. This changes packaging, not registry, permissions, staff/provider flows
+or canonical storage. The regression reads these assets but executes no SQL or
+application startup. Shared business material remains valid; existing live/staff
+release acceptance is still pending and no verdict is promoted by this check.
+
+API archive completeness impact check (2 December 2026): shipping the existing
+shared kitchen/menu constants fixes an import-time startup failure. No Customer
+Service UI, registry, permissions, canonical data or provider behavior changes;
+existing shared workflow and presentation definitions remain valid. The isolated
+archive regression starts no application or provider connection and does not
+promote staff/live acceptance. Existing connection readiness and authorized live
+release checks still apply.
+
+Prepared API-handoff impact check: no Customer Service screen, registry, identity,
+permission, command, reporting definition or canonical storage/provider behavior
+changes. Existing shared presentation and workflow/data definitions remain valid;
+no staff verdict is promoted by the local deployment fixtures. The candidate
+awaits the existing connection-ready promise before cutover and preserves private
+configuration. Activation remains pending. Before any live rollout, update the
+existing readiness record and release gates with the actual web/gateway identities
+and retest authenticated reads, a saved command, history/media and rollback in the
+existing shared files. Keep those live/provider/staff verdicts separate from
+engineering HTTP fixtures; no shared acceptance has been changed by this draft.
+
 - [ ] Affected flows, registry rows and documents reconciled with the tested app version; unchanged material assessed.
 - [ ] New screenshots and instructions match the current UI where required.
 - [ ] Staff answers, audit history, source authority and evidence preserved; affected verdicts marked for retest.

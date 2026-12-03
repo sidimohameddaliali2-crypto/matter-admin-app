@@ -69,7 +69,10 @@ export function rewriteDuplicateBoards(boards, aliases) {
     const result = groups.map(() => []), seen = new Map();
     groups.forEach((entries, slot) => entries.forEach(entry => {
       const mealId = byId.get(entry.mealId) || entry.mealId, previous = seen.get(mealId);
-      if (previous) previous.isMatterCore ||= entry.isMatterCore;
+      if (previous) {
+        previous.isMatterCore ||= entry.isMatterCore;
+        if (entry.recipeVariantConfirmed === true) previous.recipeVariantConfirmed = true;
+      }
       else { const next = { ...entry, mealId }; seen.set(mealId, next); result[slot].push(next); }
     }));
     return result;

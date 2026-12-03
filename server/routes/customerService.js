@@ -1,5 +1,7 @@
+import {manageTicketType} from '../services/customerServiceTicketTypes.js';
+import {workspaceOperations,workspaceTickets,verifiedWorkspaceAccount} from '../services/customerServiceWorkspaceReads.js';
 import {readCaptureHealth} from '../services/customerServiceCaptureHealth.js';
-import {getRequestInsights,listRequestReport,metricsCalendar,configureMetricsCalendar,listRequestFollowups,requestDefinitions,listRequests,commandRequest,configureRequestRule,configureRequestGrants} from '../services/customerServiceRequests.js';
+import {workspaceTicket,getRequestInsights,listRequestReport,metricsCalendar,configureMetricsCalendar,listRequestFollowups,requestDefinitions,listRequests,commandRequest,configureRequestRule,configureRequestGrants} from '../services/customerServiceRequests.js';
 import {cloudInbox} from '../services/customerServiceCloudStore.js';
 import {cloudFollowups,cloudIssueOptions} from '../services/customerServiceCloudLists.js';
 import express from 'express';
@@ -24,10 +26,13 @@ const endpoint = handler => async (req, res) => {
   }
 };
 const actor = req => ({ actor: req.user, profile: req.serviceProfile });
+
+const workspaceOnly = (req,res,next) => workspaceEnabled(req)?next():res.status(404).json({success:false,message:'Support workspace is disabled.'});
+const workspaceCommand = (req,res,next) => ['priority','link_operation'].includes(req.body?.operation) || req.body?.priority !== undefined || req.body?.user_id !== undefined ? workspaceOnly(req,res,next) : next();
 const fields = (req, keys) => Object.fromEntries(keys.filter(key => req.body?.[key] !== undefined).map(key => [key, req.body[key]]));
 const staffFields = ['userId', 'mode', 'enabled', 'availableMinutes', 'displayName', 'externalAuthorIds', 'availabilityDate', 'reason', 'requestId'];
 router.use(protect, loadServiceAccess);
-router.get('/me', endpoint(req => ({ capabilities: req.serviceCapabilities, profile: req.serviceProfile })));
+router.get('/me', endpoint(req => ({ capabilities: req.serviceCapabilities, profile: req.serviceProfile, ...(workspaceEnabled(req)?{supportWorkspace:true}:{}), ...(req.app.get('supportWorkspaceFixture') === true ? {fictionalWorkspace:true} : {}) })));
 // Initial setup exposes a minimal existing-account selector, never the staff
 // administration document, password fields or arbitrary customer records.
 router.get('/team', endpoint(req => getServiceTeam(actor(req))));
@@ -41,12 +46,17 @@ router.get('/request-follow-ups',endpoint(req=>listRequestFollowups({...actor(re
 router.get('/request-report',endpoint(req=>listRequestReport({...actor(req),filters:req.query})));
 router.get('/request-calendar',endpoint(()=>metricsCalendar()));
 router.put('/request-calendar',endpoint(req=>configureMetricsCalendar({...req.body,actor:req.user})));
+router.get('/workspace/tickets',workspaceOnly,endpoint(req=>workspaceTickets({...actor(req),filters:req.query})));
+router.get('/workspace/conversations/:id/account',workspaceOnly,endpoint(req=>verifiedWorkspaceAccount({...actor(req),conversationId:req.params.id})));
+router.get('/workspace/tickets/:id/operations',workspaceOnly,endpoint(async req=>workspaceOperations({...actor(req),ticket:await workspaceTicket({...actor(req),requestId:req.params.id}),kind:req.query.kind,before:req.query.before})));
+router.put('/requests/definitions/ticket-types',workspaceOnly,endpoint(req=>manageTicketType({...fields(req,['version','type','requestId']),actor:req.user})));
 router.get('/requests/:id/insights',endpoint(req=>getRequestInsights({...actor(req),requestId:req.params.id})));
 router.get('/requests/definitions',endpoint(()=>requestDefinitions()));
+router.get('/requests/:id',workspaceOnly,endpoint(req=>workspaceTicket({...actor(req),requestId:req.params.id})));
 router.get('/requests',endpoint(req=>listRequests({...actor(req),filters:req.query})));
-router.post('/work-items',endpoint(req=>commandRequest({...req.body,operation:'work',actor:req.user})));
-router.post('/requests',endpoint(req=>commandRequest({...req.body,operation:'create',actor:req.user})));
-router.post('/requests/:id/commands',endpoint(req=>commandRequest({...req.body,id:req.params.id,actor:req.user})));
+router.post('/work-items',workspaceCommand,endpoint(req=>commandRequest({...req.body,operation:'work',actor:req.user})));
+router.post('/requests',workspaceCommand,endpoint(req=>commandRequest({...req.body,operation:'create',actor:req.user})));
+router.post('/requests/:id/commands',workspaceCommand,endpoint(req=>commandRequest({...req.body,id:req.params.id,actor:req.user})));
 router.put('/request-rules',endpoint(req=>configureRequestRule({...req.body,actor:req.user})));
 router.put('/request-grants',endpoint(req=>configureRequestGrants({...req.body,actor:req.user})));
 router.get('/categories', endpoint(() => SERVICE_CATEGORIES));
@@ -70,3 +80,12 @@ router.post('/issues/:id/actions', endpoint(async req => ({ action: await create
 router.patch('/actions/:id', endpoint(async req => ({ action: await updateServiceAction({ ...fields(req, ['version', 'status', 'ownerId', 'reason', 'note', 'dueAt', 'nextCheckAt', 'evidence', 'requestId']), id: req.params.id, actor: req.user }) })));
 router.post('/allocate', endpoint(req => allocateServiceReviews({ actor: req.user, requestId: req.body?.requestId })));
 export default router;
+
+export function workspaceEnabled(req, env = process.env) {
+  if (req.app.get('supportWorkspaceFixture') === true) return true;
+
+  const configured = env.CUSTOMER_SERVICE_SUPPORT_WORKSPACE;
+  if (configured) return configured === 'true';
+
+  return env.NODE_ENV === 'production';
+}

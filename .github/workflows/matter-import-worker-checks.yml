@@ -1,0 +1,37 @@
+name: Matter import worker checks
+on:
+  pull_request:
+    paths:
+      - 'server/services/matterImportJobService*.js'
+      - 'server/jobs/processMatterImports.js'
+      - 'server/models/MatterImportJob*.js'
+      - 'server/models/TrackerSyncLease.js'
+      - 'server/package*.json'
+      - '.github/workflows/matter-import-worker-checks.yml'
+permissions:
+  contents: read
+jobs:
+  import-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mongo:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+        working-directory: server
+      - run: node --test services/matterImportJobService.test.js models/MatterImportJob.indexes.test.js
+        working-directory: server
+        env:
+          MATTER_IMPORT_TEST_MONGO_URI: mongodb://127.0.0.1:27017/matter_import_index_test_ci

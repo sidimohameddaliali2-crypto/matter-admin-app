@@ -8,7 +8,7 @@ Guidance for working in this repo. MATTER is a meal-subscription business in Dub
 server/   Express + Mongoose API (ES modules, "type": "module"), Socket.IO, background jobs
 client/   React 19 SPA (Create React App / react-scripts), Redux Toolkit, Tailwind + MUI
 docs/     Current integration docs (external delivery API, Matter API, Postgres migration plan)
-.github/workflows/deploy-digitalocean.yml   Deploys on every push to main
+.github/workflows/deploy-digitalocean.yml   Manual production deployment and operations
 ```
 
 The root-level `*.md` files (OFFLINE_SYNC_*, PERFORMANCE_*, etc.) are historical feature write-ups from past work sessions. They are often stale: trust the code over them, and don't add more of them.
@@ -69,6 +69,8 @@ The route optimizer needs Python with `ortools` (`server/optimizer/requirements.
 - The partner and member portals use the MATTER dark/lime brand styling.
 
 ## Driver Reports maintenance
+
+For delivery assignment, proof, bag completion, history or popup changes, follow the [delivery evidence maintenance and regression map](docs/driver-audits/maintenance-map.md#delivery-evidence-from-assignment-through-completion).
 
 Before changing Driver Reports staff routes/UI, collection/grading/GPS, reviews/storage, or worker/release controls, read [the maintenance map](docs/driver-audits/maintenance-map.md) for component ownership, routes, configuration, tests and live acceptance. Follow [the source-worker guide](docs/driver-audits/source-worker.md) for native handoff and source controls, and [the builder guide](docs/driver-audits/builder-transition.md) before replacing the builder. The tracked serving adapter and private source/builder/renderer exports have separate release identities; verify the documented source owner before rebuilding them. Update the affected map and acceptance checks with an authorized change. Startup and fixture parity do not establish live data flow.
 

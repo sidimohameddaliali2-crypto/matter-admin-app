@@ -1,0 +1,34 @@
+.matter-support .captured-inbox .conversation-list,
+.matter-support .captured-inbox .inbox-context { background: white; color: var(--matter-ink); min-width: 0; }
+.matter-support .captured-inbox .chat-panel { overflow: hidden; }
+.matter-support .captured-inbox .chat-header { min-width: 0; gap: 12px; }
+.matter-support .captured-inbox .chat-header > div { min-width: 0; }
+.matter-support .captured-inbox .chat-header .account-name { font-size: 16px; font-weight: 600; color: var(--matter-dark); }
+.matter-support .captured-inbox .chat-header p,
+.matter-support .captured-inbox .inbox-ticket-status,
+.matter-support .captured-inbox .property-row strong { text-transform: capitalize; }
+.matter-support .captured-inbox .chat-author { overflow-wrap: anywhere; }
+.matter-support .captured-inbox .chat-message p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.matter-support .captured-inbox .chat-message-meta button { color: #4d6145; }
+.matter-support .captured-inbox .chat-composer textarea,
+.matter-support .captured-inbox .inbox-search input { color-scheme: light; color: var(--matter-ink); }
+.matter-support .captured-inbox .chat-composer textarea { background: var(--matter-bg); }
+.matter-support .captured-inbox .chat-composer span,
+.matter-support .captured-inbox .chat-message time,
+.matter-support .captured-inbox .conversation-preview small,
+.matter-support .captured-inbox .chat-date { color: var(--matter-muted); }
+.matter-support .captured-inbox .inbox-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 5px 10px; border: 1px solid var(--matter-border); border-radius: 6px; color: var(--matter-ink); background: white; font-size: 13px; text-decoration: none; flex-shrink: 0; }
+.matter-support .captured-inbox .inbox-secondary:disabled { color: var(--matter-muted); background: var(--matter-bg); }
+.matter-support .captured-inbox .inbox-handoff { display: inline-block; margin-top: 8px; color: var(--matter-muted); font-size: 12px; text-decoration: underline; }
+.matter-support .captured-inbox .context-avatar { width: 42px; height: 42px; font-size: 20px; }
+.matter-support .captured-inbox .view-user { margin-top: 12px; width: 100%; }
+.matter-support .captured-inbox .inbox-ticket-status { border-radius: 999px; padding: 2px 8px; color: var(--matter-muted); background: var(--matter-bg); font-size: 12px; }
+.matter-support .captured-inbox .linked-ticket .mono { overflow-wrap: anywhere; }
+.matter-support .captured-inbox .unlinked-notice a { margin-left: auto; text-decoration: underline; }
+@media (max-width:760px) {
+  .matter-support .captured-inbox .inbox-views { position: static; display: flex; margin: 0 14px 6px; }
+  .matter-support .captured-inbox .conversation-list { max-height: 210px; }
+  .matter-support .captured-inbox .chat-header { height: auto; min-height: 70px; }
+}
+.matter-support .captured-inbox .chat-composer textarea:enabled { background: white; }
+.matter-support .captured-inbox .chat-composer button:disabled { opacity: .72; }

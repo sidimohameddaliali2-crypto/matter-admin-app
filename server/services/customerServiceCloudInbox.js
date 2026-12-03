@@ -18,6 +18,11 @@ export function createCloudInboxReader(store){return {
  async list({actor,profile,filters={}}){
   access(actor,profile);const limit=size(filters.limit,50,100),source=filters.source||'native';if(!['native','history','all'].includes(source))throw serviceError('Invalid source.',400);
   const inbox=inboxFilters(filters),conditions=[];
+  if(filters.identity !== undefined){
+    if(filters.identity!=='unlinked')throw serviceError('Unknown contact filter.',400);
+    conditions.push(`(nullif(b->>'customerId','') IS NULL OR b->>'groupIdentityConflict'='true' OR
+      (SELECT count(DISTINCT key) FROM jsonb_array_elements_text(b->'groupCustomerIds') AS keys(key) WHERE key<>'')>1)`);
+  }
   if(inbox.status!=='all')conditions.push(`COALESCE(b#>>'{providerInbox,status}','unknown')=${lit(inbox.status)}`);
   if(inbox.assignment==='mine')conditions.push(`EXISTS(SELECT 1 FROM gallabox_private.staff_directory d WHERE d.id=${lit(serviceId(actor._id))} AND d.active AND d.account_id=split_part(b->>'scope',':',1) AND d.provider_id=b#>>'{providerInbox,assigneeId}' AND lower(COALESCE(b#>>'{providerInbox,assigneeType}',''))='user')`);
   else if(inbox.assignment!=='all')conditions.push(`COALESCE(b#>>'{providerInbox,assignment}','unknown')=${lit(inbox.assignment)}`);
@@ -48,6 +53,6 @@ if(filters.q){if(typeof filters.q!=='string'||filters.q.length>200)throw service
   const navigation=await conversationNavigationLink(store,result.anchor);
   const historyIssues=await withConversationHistory(result.issues,{store});
   const sessions=await conversationSessions(result.threads,historyIssues,{store});
-  return {sessions,conversation:{...navigation,historyRecovery:recovery,...publicConversation({...result.anchor,providerInbox:currentProviderInbox(result.threads),groupCustomerIds:result.threads.map(t=>t.customerId),groupIdentityConflict:result.threads.some(t=>t.sourceMetadata?.captureIdentityConflict)}),threadCount:result.threads.length,historyAnchorId:result.threads[0]._id},messages:page.reverse().map(publicMessage),issues:historyIssues.map(i=>({...blind?{_id:i._id,conversationId:i.conversationId,customerId:i.customerId,customerName:i.customerName,sourceRevision:i.sourceRevision,version:i.version,summary:'',categoryIds:[],outcome:'unknown',independentCalibration:true}:Object.fromEntries(Object.entries(i).filter(([k])=>k!=='sourceMetadata')),conversationHistory:i.conversationHistory,canCreateAction:!blind&&(caps.supervise||owned.has(i._id))})),actions,independentCalibration:blind,hasMore,nextCursor:hasMore?encode(`messages:${conversationId}`,page[0],'sentAt'):null,storage:'supabase'};
+  return {sessions,conversation:{...navigation,sourceAccountMatched:result.anchor.source==='gallabox' && result.anchor.sourceMetadata?.identityMatch?.kind==='current_contact' && result.anchor.sourceMetadata.identityMatch.state!=='needs_revalidation',historyRecovery:recovery,...publicConversation({...result.anchor,providerInbox:currentProviderInbox(result.threads),groupCustomerIds:result.threads.map(t=>t.customerId),groupIdentityConflict:result.threads.some(t=>t.sourceMetadata?.captureIdentityConflict)}),threadCount:result.threads.length,historyAnchorId:result.threads[0]._id},messages:page.reverse().map(publicMessage),issues:historyIssues.map(i=>({...blind?{_id:i._id,conversationId:i.conversationId,customerId:i.customerId,customerName:i.customerName,sourceRevision:i.sourceRevision,version:i.version,summary:'',categoryIds:[],outcome:'unknown',independentCalibration:true}:Object.fromEntries(Object.entries(i).filter(([k])=>k!=='sourceMetadata')),conversationHistory:i.conversationHistory,canCreateAction:!blind&&(caps.supervise||owned.has(i._id))})),actions,independentCalibration:blind,hasMore,nextCursor:hasMore?encode(`messages:${conversationId}`,page[0],'sentAt'):null,storage:'supabase'};
  }
 };}

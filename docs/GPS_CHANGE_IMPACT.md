@@ -1,5 +1,7 @@
 # GPS reliability change impact and verification
 
+For the delivery completion transaction, proof clocks, history reader and regression commands, use the [delivery evidence maintenance map](driver-audits/maintenance-map.md#delivery-evidence-from-assignment-through-completion).
+
 This document helps maintainers review GPS collection changes without altering unrelated delivery, ordering, kitchen, or reporting behavior. It maps the repository's major areas, identifies the paths that use GPS evidence, and defines the checks required before deployment.
 
 The initial inventory used base commit `73b8f2915c15eee08aa5aa6677a2bd4092552c7e`. It covers the tracked server and client module inventory, mounted routes, background jobs, models, tests, and deployment workflow. GPS-dependent paths received a detailed source trace. Other areas received dependency and boundary inspection, not a line-by-line correctness, security, or production audit.

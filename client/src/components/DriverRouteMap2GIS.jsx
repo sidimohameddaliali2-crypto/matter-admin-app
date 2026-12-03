@@ -4,6 +4,8 @@ import { load } from '@2gis/mapgl';
 import TrackerVisitCard from './deliveries/TrackerVisitCard';
 import { X, Route, MapPin, Clock, AlertTriangle, Loader2, Repeat, Pencil, CheckCircle2, FlaskConical, ArrowLeft, ChevronDown, ChevronUp, Search as SearchIcon, UserPlus, ListOrdered } from 'lucide-react';
 import api from '../utils/api';
+import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
+import saveRoutePlan from '../utils/saveRoutePlan';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 import { getDeliveryLatLng, haversineKm, MAX_PLAUSIBLE_DISTANCE_KM } from '../utils/deliveryCoords';
 import { formatBusinessTime, formatClockFromSecondsSinceMidnight, toBusinessComponents } from '../utils/businessTime';
@@ -439,6 +441,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   const [reorderMode, setReorderMode] = useState(false);
   const [reorderIds, setReorderIds] = useState([]); // delivery ids, in the order being edited
   const latestOrder = useRef(reorderIds);
+  const pendingRoutePlan = useRef(null);
   latestOrder.current = reorderIds;
   const [savingOrder, setSavingOrder] = useState(false);
   const [reorderMsg, setReorderMsg] = useState(null); // { text, error }
@@ -827,7 +830,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     setAssigning(true);
     setAssignMsg(null);
     try {
-      await api.patch('/deliveries/assign-driver', { deliveryIds: selectedStopIds, driverId: assignDriverId });
+      await saveDeliveryAssignment('assign', { deliveryIds: selectedStopIds, driverId: assignDriverId });
       const driver = drivers.find((d) => String(d._id) === assignDriverId);
       setAssignMsg({
         text: `Assigned ${selectedStopIds.length} ${selectedStopIds.length === 1 ? 'delivery' : 'deliveries'} to ${driverDisplayName(driver)}.`,
@@ -899,7 +902,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     setSavingOrder(true);
     setReorderMsg(null);
     try {
-      await api.post('/deliveries/optimize-routes/apply', {
+      await saveRoutePlan(pendingRoutePlan, {
         routes: [{
           driverId: listGroup.id,
           stops: reorderIds.map((deliveryId, i) => ({ deliveryId, routeOrder: i }))

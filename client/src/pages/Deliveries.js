@@ -10,6 +10,7 @@ import DeliveryDetailModal from '../components/deliveries/DeliveryDetailModal';
 import { toBusinessComponents, businessComponentsToUtcDate, formatBusinessDateInput } from '../utils/businessTime';
 import { useSocket } from '../contexts/SocketContext';
 import { recordActivityChange } from '../utils/activityCapture';
+import { deliveryPhotoUrls, deliveryWindow, getActualDeliveryTime, timingDuration } from '../utils/deliveryWindow';
 import { driverVehicleLabel } from '../utils/driverVehicle';
 
 const COMPLETED_STATUSES = ['delivered', 'completed', 'collected'];
@@ -33,8 +34,6 @@ const TYPE_STYLES = {
   Collection: 'bg-amber-50 text-amber-700',
 };
 
-const EARLY_THRESHOLD_MINUTES = 180;
-
 // Matter's own `emirate` field (addressDetails.city, populated by the
 // Matter delivery import) sometimes carries a sub-area suffix ("Abu Dhabi -
 // Al Dana", "Abu Dhabi - Khalifa City") and inconsistent casing ("DUBAI" vs
@@ -46,32 +45,12 @@ const normalizeEmirateLabel = (city) => {
   return base.replace(/\w\S*/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
 };
 
-const formatDuration = (minutes = 0) => {
-  const value = Math.abs(Math.round(minutes));
-  if (value < 60) return `${value}min`;
-  const hours = Math.floor(value / 60);
-  const mins = value % 60;
-  return `${hours}h:${mins.toString().padStart(2, '0')}m`;
-};
-
-const getTimingInfo = (delivery) => {
-  if (delivery.lateMinutes && delivery.lateMinutes > 0) {
-    return { text: `+${formatDuration(delivery.lateMinutes)}`, cls: 'text-red-600 font-semibold' };
-  }
-  if (delivery.earlyMinutes && delivery.earlyMinutes > 0) {
-    return { text: `-${formatDuration(delivery.earlyMinutes)}`, cls: 'text-yellow-600 font-semibold' };
-  }
-  if (delivery.status === 'delivered' || delivery.status === 'completed' || delivery.status === 'collected') {
-    return { text: 'check', cls: 'text-emerald-500', isIcon: true };
-  }
-  return { text: '—', cls: 'text-gray-300' };
-};
-
-const getTimingBandColor = (delivery) => {
-  if (delivery.lateMinutes && delivery.lateMinutes > 0) return 'bg-red-500';
-  if (delivery.earlyMinutes && delivery.earlyMinutes > 0) return 'bg-yellow-500';
-  if (delivery.status === 'delivered' || delivery.status === 'completed' || delivery.status === 'collected') return 'bg-emerald-500';
-  return 'bg-gray-300';
+const getTimingInfo = delivery => {
+  const { status, difference } = deliveryWindow(delivery);
+  if (status === 'early') return { text: '-' + timingDuration(difference), cls: 'text-yellow-600 font-semibold', band: 'bg-yellow-500' };
+  if (status === 'late') return { text: '+' + timingDuration(difference), cls: 'text-red-600 font-semibold', band: 'bg-red-500' };
+  if (status === 'on-time') return { text: 'On time', cls: 'text-emerald-500', band: 'bg-emerald-500', isIcon: true };
+  return { text: '—', cls: 'text-gray-300', band: 'bg-gray-300' };
 };
 
 // scheduledTime is a business-local (Dubai) instant — render it via the
@@ -79,7 +58,7 @@ const getTimingBandColor = (delivery) => {
 // otherwise makes the displayed time drift depending on where the viewer's
 // machine is set.
 const formatDate = (dateString) => {
-  if (!dateString) return 'Date not set';
+  if (dateString == null || dateString === '') return { date: 'Date not set', time: '' };
   const c = toBusinessComponents(dateString);
   if (!c) return { date: 'Invalid date', time: '' };
   const month = String(c.month + 1).padStart(2, '0');
@@ -90,13 +69,6 @@ const formatDate = (dateString) => {
   hours = hours % 12 || 12;
   return { date: `${month}/${day}/${c.year}`, time: `${String(hours).padStart(2, '0')}:${minutes} ${ampm}` };
 };
-
-// The actual moment a driver completed the stop — distinct from
-// scheduledTime (when it was due). Collections set collectionDetails.collectedAt
-// rather than completedAt/deliveredTime, so all three are checked.
-const getActualDeliveryTime = (delivery) => (
-  delivery.completedAt || delivery.deliveredTime || delivery.collectionDetails?.collectedAt || null
-);
 
 const getDriverDisplayName = (driver) => {
   if (!driver) return 'Unnamed driver';
@@ -362,8 +334,8 @@ const Deliveries = () => {
     if (areaFilter !== 'all') filtered = filtered.filter((d) => d.zone?.trim() === areaFilter);
     if (emirateFilter !== 'all') filtered = filtered.filter((d) => normalizeEmirateLabel(d.addressDetails?.city) === emirateFilter);
     if (driverFilter !== 'all') filtered = filtered.filter((d) => String(d.driver?._id || d.driver || '') === driverFilter);
-    if (timingFilter === 'late') filtered = filtered.filter((d) => d.lateMinutes > 0);
-    else if (timingFilter === 'early') filtered = filtered.filter((d) => d.earlyMinutes > 0);
+    if (timingFilter === 'late') filtered = filtered.filter((d) => deliveryWindow(d).status === 'late');
+    else if (timingFilter === 'early') filtered = filtered.filter((d) => deliveryWindow(d).status === 'early');
 
     // Owner (2026-10-10): always arrange by the driver's ACTUAL delivery
     // time (earliest to latest) — with or without a driver filter applied —
@@ -373,9 +345,9 @@ const Deliveries = () => {
     filtered = [...filtered].sort((a, b) => {
       const at = getActualDeliveryTime(a);
       const bt = getActualDeliveryTime(b);
-      if (at && bt) return new Date(at) - new Date(bt);
-      if (at) return -1;
-      if (bt) return 1;
+      if (at !== null && bt !== null) return new Date(at) - new Date(bt);
+      if (at !== null) return -1;
+      if (bt !== null) return 1;
       return new Date(a.scheduledTime || 0) - new Date(b.scheduledTime || 0);
     });
 
@@ -386,8 +358,8 @@ const Deliveries = () => {
     total: deliveries.length,
     completed: deliveries.filter((d) => COMPLETED_STATUSES.includes(d.status)).length,
     pending: deliveries.filter((d) => PENDING_STATUSES.includes(d.status)).length,
-    late: deliveries.filter((d) => d.lateMinutes > 0).length,
-    early: deliveries.filter((d) => d.earlyMinutes > 0).length,
+    late: deliveries.filter((d) => deliveryWindow(d).status === 'late').length,
+    early: deliveries.filter((d) => deliveryWindow(d).status === 'early').length,
   }), [deliveries]);
 
   const activeDelivery = useMemo(
@@ -715,7 +687,7 @@ const Deliveries = () => {
               onClick={() => setActiveDeliveryId(delivery._id)}
               className={`relative overflow-hidden bg-white border border-gray-200 rounded-xl p-4 pl-5 flex flex-col gap-3 text-left w-full ${delivery.status === 'delivered' || delivery.status === 'completed' || delivery.status === 'collected' ? 'opacity-75' : ''}`}
             >
-              <div className={`absolute top-0 left-0 w-1 h-full ${getTimingBandColor(delivery)}`} />
+              <div className={`absolute top-0 left-0 w-1 h-full ${timing.band}`} />
               <div className="flex justify-between items-start">
                 <div className="min-w-0">
                   <h3 className="font-semibold text-gray-900 leading-tight truncate">
@@ -755,7 +727,7 @@ const Deliveries = () => {
                   <span className="material-symbols-outlined text-[18px]">schedule</span>
                   <span>{scheduled.date} · {scheduled.time}</span>
                 </div>
-                {getActualDeliveryTime(delivery) && (
+                {getActualDeliveryTime(delivery) !== null && (
                   <div className="flex items-center gap-2 text-emerald-600 text-sm">
                     <span className="material-symbols-outlined text-[18px]">local_shipping</span>
                     <span>Delivered {formatDate(getActualDeliveryTime(delivery)).time}</span>
@@ -845,12 +817,15 @@ const Deliveries = () => {
                 const timing = getTimingInfo(delivery);
                 const scheduled = formatDate(delivery.scheduledTime);
                 const actualTimeRaw = getActualDeliveryTime(delivery);
-                const actualTime = actualTimeRaw ? formatDate(actualTimeRaw) : null;
+                const actualTime = actualTimeRaw !== null ? formatDate(actualTimeRaw) : null;
                 const statusStyle = STATUS_STYLES[delivery.status] || { label: delivery.status || 'Unknown', dot: 'bg-gray-400', cls: 'bg-gray-100 text-gray-700' };
                 return (
                   <tr
                     key={delivery._id}
-                    onClick={() => setActiveDeliveryId(delivery._id)}
+                    onClick={event => {
+                      event.currentTarget.querySelector('button[data-open-delivery]')?.focus({ preventScroll: true });
+                      setActiveDeliveryId(delivery._id);
+                    }}
                     className="hover:bg-gray-50 transition-colors cursor-pointer"
                   >
                     <td className="p-3" onClick={(e) => e.stopPropagation()}>
@@ -863,7 +838,9 @@ const Deliveries = () => {
                     </td>
                     <td className="p-3">
                       <div className="font-medium text-gray-900">
-                        {delivery.customerName}
+                        <button type="button" data-open-delivery aria-haspopup="dialog" className="text-left">
+                          {delivery.customerName}
+                        </button>
                         {delivery.combinedSunday && (
                           <span
                             title="Sunday's delivery is included — no separate Sunday trip needed for this customer."
@@ -914,7 +891,7 @@ const Deliveries = () => {
                         : <span className={timing.cls}>{timing.text}</span>}
                     </td>
                     <td className="p-3 text-center">
-                      {delivery.proof?.images?.length > 0
+                      {deliveryPhotoUrls(delivery.proof).length > 0
                         ? <span className="material-symbols-outlined text-emerald-500 text-[18px]">check_circle</span>
                         : <span className="text-gray-300">—</span>}
                     </td>

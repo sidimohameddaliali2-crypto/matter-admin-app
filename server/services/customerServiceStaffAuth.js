@@ -3,6 +3,8 @@ import {SERVICE_STAFF_ROLES} from './customerServicePolicy.js';
 import {protect,authenticateStaffToken} from '../middleware/auth.js';
 import {effectivePermissions} from '../models/User.js';
 const verified=new WeakSet();
+const operationalReads=new WeakMap();
+export const supportOperationalReads=actor=>operationalReads.get(actor)||{};
 const fail=statusCode=>Object.assign(Error(statusCode===403?'No linked customer-service access':'Staff sign-in required'),{statusCode});
 export const isVerifiedServiceActor=user=>verified.has(user);
 // The destination app already authenticates its users. Resolve its verified
@@ -16,6 +18,8 @@ export function createExistingAppStaffAuth({resolve,authenticate=authenticateSta
   if(effectivePermissions(account).customer_service!==true)throw fail(403);
   const user=await resolve('matter',String(account._id));
   if(!user?.isActive)throw fail(403);
+  const permissions=effectivePermissions(account);
+  operationalReads.set(user,{delivery:permissions.deliveries===true,collection:permissions.deliveries===true&&['super_admin','admin','manager','dispatcher'].includes(account.role),bag:permissions.bags===true});
   verified.add(user);return {user,activityActor:activityActor({user:account})};
  }};
 }

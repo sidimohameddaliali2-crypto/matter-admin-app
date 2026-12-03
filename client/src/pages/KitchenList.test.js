@@ -438,14 +438,14 @@ test('PDF and Excel buttons generate files after Matter verification', async () 
   expect(mockExcelSave.mock.calls[0][1]).toBe(`kitchen-paper-${thursday}.xlsx`);
 });
 
-test('kitchen papers mark auto-assigned portions without marking saved choices of the same dish', async () => {
+test('kitchen papers distinguish customer exclusion acknowledgements from automatic portions and other conflicts', async () => {
   const originalGet = api.get.getMockImplementation();
   const allergyProfile = { allergiesAvailable: true, allergies: ['Peanuts'] };
   const selectedMeals = [
-    { date: friday, mealType: 'main', mealName: 'Bowl & rice', isAutoAssigned: false },
-    { date: friday, mealType: 'main', mealName: 'Bowl & rice', isAutoAssigned: true, quantity: 2, remark: 'veg & garnish' },
+    { date: friday, mealType: 'main', mealName: 'Bowl & rice', isAutoAssigned: false, keptCarbConflict: ['Cabbage'] },
+    { date: friday, mealType: 'main', mealName: 'Bowl & rice', isAutoAssigned: true, quantity: 2, remark: 'veg & garnish', preferenceConflict: ['Cabbage'] },
     { date: friday, mealType: 'breakfast', mealName: 'Oats & berries', isAutoAssigned: true },
-    { date: friday, mealType: 'snack', mealName: 'Manual snack' },
+    { date: friday, mealType: 'snack', mealName: 'Manual snack', exclusionConflict: ['Cabbage'] },
   ];
   api.get.mockImplementation(async (path, options) => {
     if (path.endsWith('/selections')) return { data: { success: true, data: [{ email, matterCustomerId: 'permanent', selectedMeals }] } };
@@ -468,6 +468,9 @@ test('kitchen papers mark auto-assigned portions without marking saved choices o
   expect(reopened['!autofilter'].ref).toBe(reopened['!ref']);
   const rows = xlsx.utils.sheet_to_json(reopened);
   expect(rows.filter(row => row.Meal === 'Bowl & rice').map(row => row['Auto Assigned']).sort()).toEqual(['', 'Auto', 'Auto']);
+  expect(rows.filter(row => row.Meal === 'Bowl & rice' && row['Auto Assigned'] === ''))
+    .toEqual([expect.objectContaining({ 'Exclusion acknowledged': 'Yes' })]);
+  expect(rows.filter(row => row['Exclusion acknowledged'] !== '').map(row => row.Meal)).toEqual(['Bowl & rice']);
   expect(rows.find(row => row.Meal === 'Oats & berries')['Auto Assigned']).toBe('Auto');
   expect(rows.find(row => row.Meal === 'Manual snack')['Auto Assigned']).toBe('');
   expect(rows[0]).toMatchObject({ Exclusions: 'Cabbage', Allergies: 'Peanuts' });
@@ -481,13 +484,14 @@ test('kitchen papers mark auto-assigned portions without marking saved choices o
     expect(mockPdfTable.mock.calls.slice(tableIndex)).toHaveLength(1);
     const names = mockPdfTable.mock.calls[tableIndex][0].body.map(row => row[1]);
     expect(names.filter(name => name.startsWith('Bowl & rice')).sort())
-      .toEqual(['Bowl & rice', 'Bowl & rice   [AUTO]\nChange veg & garnish', 'Bowl & rice   [AUTO]\nChange veg & garnish']);
+      .toEqual(['Bowl & rice   [AUTO]\nChange veg & garnish', 'Bowl & rice   [AUTO]\nChange veg & garnish', 'Bowl & rice   [Exclusion acknowledged]']);
     expect(names).toContain('Oats & berries   [LARGE]   [AUTO]');
-    expect(names).toContain('Manual snack');
+    expect(names).toContain('Manual snack\nExcluded: Cabbage; replace before preparation');
     expect(mockPdfBytes.mock.calls.slice(bytesIndex)).toHaveLength(1);
     const [pdf] = mockPdfBytes.mock.calls[bytesIndex];
     expect(pdf.startsWith('%PDF')).toBe(true);
     expect(pdf.match(/\[AUTO\]/g)).toHaveLength(3);
+    expect(pdf.match(/\[Exclusion acknowledged\]/g)).toHaveLength(1);
     expect(pdf.indexOf('Allergies: Peanuts')).toBeGreaterThan(pdf.indexOf('Exclusions: Cabbage'));
  };
   const originalCreateUrl = URL.createObjectURL;
@@ -511,9 +515,10 @@ test('kitchen papers mark auto-assigned portions without marking saved choices o
     expect(paper.body.textContent).toMatch(/Exclusions: Cabbage\s+Allergies: Peanuts/);
     const mealCells = [...paper.querySelectorAll('tr > td:nth-child(2)')];
     const tags = (cell) => [...cell.querySelectorAll('span')].map(tag => tag.textContent.trim());
-    expect(mealCells.filter(cell => cell.textContent.startsWith('Bowl & rice')).map(cell => tags(cell).join()).sort()).toEqual(['', 'AUTO', 'AUTO']);
+    expect(mealCells.filter(cell => cell.textContent.startsWith('Bowl & rice')).map(cell => tags(cell).join()).sort())
+      .toEqual(['AUTO', 'AUTO', 'Exclusion acknowledged']);
     expect(tags(mealCells.find(cell => cell.textContent.startsWith('Oats & berries')))).toEqual(['LARGE', 'AUTO']);
-    expect(tags(mealCells.find(cell => cell.textContent === 'Manual snack'))).toEqual([]);
+    expect(tags(mealCells.find(cell => cell.textContent.startsWith('Manual snack')))).toEqual([]);
     expect(mealCells.some(cell => cell.querySelector('b')?.textContent === 'Change veg & garnish')).toBe(true);
   };
   try {
@@ -678,7 +683,9 @@ test.each([false, true])('independent partner papers outside all menus support e
   await act(async () => downloadButton('Download Day Excel').click());
   expect(mockExcelSave).toHaveBeenCalledWith(expect.anything(), `kitchen-paper-${outside}.xlsx`);
   expect(mockExcelRows.mock.calls.at(-1)[0]).toHaveLength(1);
-  expect(mockExcelRows.mock.calls.at(-1)[0][0]).toMatchObject({Section: 'Partner', Meal: 'Outside-menu bowl', 'Auto Assigned': '', Quantity: 4});
+  expect(mockExcelRows.mock.calls.at(-1)[0][0]).toMatchObject({
+    Section: 'Partner', Meal: 'Outside-menu bowl', 'Auto Assigned': '', 'Exclusion acknowledged': '', Quantity: 4,
+  });
   await act(async () => downloadButton('Download Day PDF').click());
   expect(mockPdfSave).toHaveBeenCalledWith(`kitchen-paper-${outside}.pdf`);
   expect(mockPdfTable.mock.calls.at(-1)[0].body[0]).toContain('Outside-menu bowl');

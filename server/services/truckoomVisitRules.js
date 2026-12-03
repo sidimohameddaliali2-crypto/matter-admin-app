@@ -102,6 +102,10 @@ export function recordProofReceipt(delivery, incoming, now = new Date(), complet
   )) delivery.trackerVisit = undefined;
   // Keep the destination/vehicle snapshot, but invalidate the previous verdict.
   if (delivery.trackerVisit) {
+    if (delivery.trackerVisit.status === 'no_tracker' && !delivery.trackerVisit.vehicleNo) {
+      delivery.trackerVisit.vehicleNo = null;
+    }
+    delivery.trackerVisit.assignmentEvidence = undefined;
     delivery.trackerVisit.status = 'awaiting_events';
     delivery.trackerVisit.needsReview = false;
     delivery.trackerVisit.arrivedAt = undefined;

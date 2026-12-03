@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, ChevronUp, ChevronDown, Loader2, ListOrdered } from 'lucide-react';
-import api from '../utils/api';
+import saveRoutePlan from '../utils/saveRoutePlan';
 import { recordActivityChange } from '../utils/activityCapture';
 
 // Owner (2026-10-09): "create an option to choose the number of delivery —
@@ -35,6 +35,7 @@ export default function ManualOrderModal({ open, onClose, deliveries, drivers, d
   const [driverId, setDriverId] = useState('');
   const [order, setOrder] = useState([]); // delivery ids, in edited order
   const latestOrder = useRef(order);
+  const pendingRoutePlan = useRef(null);
   latestOrder.current = order;
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState(null); // { text, error }
@@ -114,7 +115,7 @@ export default function ManualOrderModal({ open, onClose, deliveries, drivers, d
     setSaving(true);
     setMsg(null);
     try {
-      await api.post('/deliveries/optimize-routes/apply', {
+      await saveRoutePlan(pendingRoutePlan, {
         routes: [{
           driverId,
           stops: order.map((deliveryId, i) => ({ deliveryId, routeOrder: i }))

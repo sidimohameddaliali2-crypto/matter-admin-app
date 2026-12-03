@@ -1,0 +1,61 @@
+name: Customer Service support checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/customer-service-support-checks.yml'
+      - '.github/workflows/deploy-digitalocean.yml'
+      - 'client/src/pages/support/**'
+      - 'client/src/components/customerService/**'
+      - 'client/src/components/Layout.js'
+      - 'client/src/App.js'
+      - 'client/package*.json'
+      - 'server/routes/customerService*.js'
+      - 'server/services/customerService*.js'
+      - 'server/models/Service*.js'
+      - 'server/config/customerService*.js'
+      - 'server/package*.json'
+
+permissions:
+  contents: read
+
+jobs:
+  support-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+      - name: Verify staff access, account linkage and ticket actions in isolated storage
+        run: node --test server/services/customerServiceWorkspace.test.js
+
+  support-client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Verify workspace permissions, unlinked tickets and command retries
+        env:
+          CI: 'true'
+        run: npm test -- --watchAll=false --runInBand --runTestsByPath src/pages/support/SupportWorkspace.test.js
+      - name: Build with the workspace enabled
+        env:
+          CI: 'false'
+          REACT_APP_SUPPORT_WORKSPACE: 'true'
+          REACT_APP_API_URL: /api
+          REACT_APP_SOCKET_URL: /
+        run: npm run build

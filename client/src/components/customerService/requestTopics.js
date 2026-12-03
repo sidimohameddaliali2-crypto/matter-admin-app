@@ -5,7 +5,8 @@ const detailFor=(classification,definitions)=>topicFor(classification,definition
 // A current tag's explicitly selected include chooses its trusted action family.
 export function workflowTopic(classification,definitions) {
  if(!classification)return '';
- return detailFor(classification,definitions)?.workflowTopic||classification.topic||'';
+ const original = definitions?.ticketTypes?.types?.find(t => t.id === (classification.typeSnapshot?.template || classification.subtopic));
+ return detailFor(classification,definitions)?.workflowTopic||original?.workflowTopic||classification.topic||'';
 }
 
 export function topicName(classification,definitions) {
@@ -15,5 +16,5 @@ export function topicName(classification,definitions) {
 
 export function topicDetailName(classification,definitions) {
  if(!classification)return '';
- return detailFor(classification,definitions)?.label||'';
+ return classification.typeSnapshot?.name||definitions?.ticketTypes?.types?.find(t=>t.id===classification.subtopic)?.originalName||detailFor(classification,definitions)?.label||'';
 }

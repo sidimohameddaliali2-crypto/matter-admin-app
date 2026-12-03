@@ -17,16 +17,32 @@ async function withDeliveryStubs(find, fn) {
   const orig = {
     find: Delivery.find,
     update: Delivery.findByIdAndUpdate,
+    append: Delivery.updateOne,
+    transaction: mongoose.connection.transaction,
     save: DeliveryChange.prototype.save,
     populate: DeliveryChange.prototype.populate,
     log: console.log,
   };
   const updates = [];
   console.log = () => {};
-  Delivery.find = find;
+  const originals = new Map();
+  mongoose.connection.transaction = async callback => callback({ fixtureSession: true });
+  Delivery.find = query => ({
+    sort() { return this; },
+    async session() {
+      const rows = (await find(query)).map(row => new Delivery(row));
+      rows.forEach(row => originals.set(String(row._id), row));
+      return rows;
+    },
+  });
   Delivery.findByIdAndUpdate = async (id, update) => {
     updates.push({ id, update });
-    return { _id: id, ...update.$set, toObject() { return this; } };
+    return new Delivery({ ...originals.get(String(id)).toObject(), ...update.$set });
+  };
+  Delivery.updateOne = async ({ _id }, update, options) => {
+    assert.ok(options.session.fixtureSession);
+    updates.push({ id: _id, update });
+    return { matchedCount: 1 };
   };
   DeliveryChange.prototype.save = async function () { return this; };
   DeliveryChange.prototype.populate = async function () { return this; };
@@ -35,6 +51,8 @@ async function withDeliveryStubs(find, fn) {
   } finally {
     Delivery.find = orig.find;
     Delivery.findByIdAndUpdate = orig.update;
+    Delivery.updateOne = orig.append;
+    mongoose.connection.transaction = orig.transaction;
     DeliveryChange.prototype.save = orig.save;
     DeliveryChange.prototype.populate = orig.populate;
     console.log = orig.log;

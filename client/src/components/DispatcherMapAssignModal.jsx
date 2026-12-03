@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { GoogleMap, Marker, Circle, Polygon, DrawingManager, useLoadScript, StandaloneSearchBox, InfoWindow } from '@react-google-maps/api';
 import api from '../utils/api';
+import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import { recordActivityChange } from '../utils/activityCapture';
 
 // Google Maps API Key - stored server-side to avoid exposure
@@ -388,7 +389,7 @@ function DispatcherMapAssignModal({ open, onClose, deliveries = [], drivers = []
     if (!selectedDeliveryIds.length) return alert('No deliveries selected');
     try {
       setAssigning(true);
-      await api.patch('/api/deliveries/assign-driver', {
+      await saveDeliveryAssignment('assign', {
         deliveryIds: selectedDeliveryIds,
         driverId: selectedDriver
       });

@@ -70,7 +70,7 @@ function VehicleFormModal({ initial, drivers, onClose, onSaved }) {
     try {
       const payload = {
         vehicleId: form.vehicleId.trim(),
-        type: form.type,
+        ...((!isEdit || form.type !== initial.type) && { type: form.type }),
         plateNumber: form.plateNumber.trim(),
         ...((!isEdit || form.assignedDriver !== initialDriver) && { assignedDriver: form.assignedDriver || null }),
         status: form.status,

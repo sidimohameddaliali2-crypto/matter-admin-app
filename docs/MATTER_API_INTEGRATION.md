@@ -201,6 +201,29 @@ count of deliveries created. Results retain failures, skipped destinations,
 missing delivery windows and review comparisons; finishing does not resolve
 those cases or establish dispatch readiness.
 
+The import worker checks MongoDB every five seconds. It first reads
+`matterimportjobs` for either a queued job or a running job whose lease has
+expired. When neither exists, the tick ends before taking the worker lease.
+An idle tick makes zero job or lease writes and creates no audit entries.
+This matters because the activity logger records attempted updates even when
+they match no job. A job queued just after the read is eligible on the next
+poll. Eligible jobs still go through the shared lease and conditional writes.
+
+**Regression check.** Run `node --test server/services/matterImportJobService.test.js`
+from the repository root. The test counts attempted writes during repeated idle
+polls, then enqueues a job and verifies that the same worker completes it. The
+Matter import worker PR check runs this suite alongside the index tests below
+against a disposable MongoDB 7 instance.
+
+**Production verification.** After rollout, confirm every import worker is
+running the release containing this change. Observe a quiet period spanning
+several five-second polls with no queued or expired job. In
+`activity_audit_events`, filter that time window by `occurredAt` (UTC ISO
+strings) and `record.type = MatterImportJob`. Expect zero new
+`record_change_started` / `record_not_changed` pairs from idle polls.
+Then follow the next staff-requested import by job ID and confirm its progress
+and final status remain visible. Existing audit rows still occupy storage.
+
 The model declares `{ status: 1, createdAt: 1 }` for oldest-queued claims and
 `{ status: 1, leaseUntil: 1 }` for expired-running recovery. These use the
 existing Mongoose schema/index initialization mechanism (`Job.init()` on the

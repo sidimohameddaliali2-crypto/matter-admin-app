@@ -18,6 +18,7 @@ export const partnerPaperRows = data => data.orders.flatMap(order => order.lines
   Allergies: '',
   Type: PARTNER_MEAL_LABELS[item.mealType] || item.mealType, Meal: item.name,
   'Auto Assigned': '',
+  'Exclusion acknowledged': '',
   Quantity: item.quantity, Order: order.reference, Note: order.notes || ''
 })));
 

@@ -5,6 +5,7 @@ import Dialog from '@mui/material/Dialog';
 import { DayPicker } from 'react-day-picker';
 import 'react-day-picker/dist/style.css';
 import api from '../utils/api';
+import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import { parseCollectionAddress } from '../utils/collectionAddress';
 import CollectionRefundTracker from '../components/bags/CollectionRefundTracker';
 import CollectionHistoricalResult from '../components/bags/CollectionHistoricalResult';
@@ -107,7 +108,7 @@ export default function Collections() {
     event.preventDefault(); if (assignmentSaving.current) return;
     assignmentSaving.current = true; setAssignmentBusy(true); setAssignmentError('');
     try {
-      await api.patch('/deliveries/assign-driver', { deliveryIds: [assigning._id], driverId: assignmentDriver, expectedUpdatedAt: assigning.updatedAt });
+      await saveDeliveryAssignment('assign', { deliveryIds: [assigning._id], driverId: assignmentDriver, expectedUpdatedAt: assigning.updatedAt });
       setAssigning(null); setNotice('Collection driver assigned.'); await load(); await refreshSummary();
     } catch (err) { setAssignmentError(err.response?.data?.message || 'Could not assign this collection.'); }
     finally { assignmentSaving.current = false; setAssignmentBusy(false); }

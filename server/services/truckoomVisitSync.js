@@ -11,7 +11,7 @@ import { getBusinessDayBounds, toBusinessDateKey } from '../utils/businessDate.j
 import { archiveTrackerEvents, archivedTrackerEvents, removeExpiredCustomerGeofences } from './truckoomGeofenceLifecycle.js';
 import { CUSTOMER_RADIUS_METRES, alertDateKeys, parseTruckoomAlertTime, evaluateTrackerVisit } from './truckoomVisitRules.js';
 import { normalizeAlertData } from './truckoomAlertData.js';
-import { fleetRoster, isFleetSourceId } from './fleetDispatch.js';
+import { fleetRoster, isFleetSourceId, trackerAlias } from './fleetDispatch.js';
 import { firstFleetReceiptTime, readFleetTrackerBinding } from './fleetDispatchStore.js';
 import { fleetProofForReporting } from './fleetProofReceipt.js';
 
@@ -95,7 +95,9 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
       let managedProof = false;
       let stage = 'resolve_pin';
       try {
-        let vehicleNo = proof?.receivedAt && previous.geofenceId ? previous.vehicleNo : delivery.driver?.profile?.truckoomVehicleNo;
+        const frozenAssociation = proof?.receivedAt && (previous.geofenceId
+          || Object.hasOwn(previous, 'vehicleNo') || previous.status === 'no_tracker');
+        let vehicleNo = trackerAlias(frozenAssociation ? previous.vehicleNo : delivery.driver?.profile?.truckoomVehicleNo);
         let binding;
         if (roster && isFleetSourceId(pilotDriver) && receivedAt) {
           stage = 'fleet_assignment';
@@ -109,7 +111,7 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
         if (managedProof) {
           // An open visit may still name the vehicle from before a handover.
           // Keep the frozen destination but qualify the vehicle independently.
-          visit = { ...visit, vehicleNo: null, driverId, status: 'assignment_unverified',
+          visit = { ...visit, vehicleNo: null, driverId, status: 'assignment_unverified', assignmentEvidence: 'dated_unconfirmed',
             arrivedAt: null, departedAt: null, photoCapturedAt: null, visitCount: 0, evidenceSource: null, gpsSampleCount: 0 };
           stage = 'fleet_assignment';
           const receipt = fleetProofForReporting(delivery.fleetProofReceipt, proof);
@@ -118,13 +120,24 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
             binding = await readFleetTrackerBinding(driverId, capturedAt, receivedAt);
           }
           if (!binding || binding.trackerAlias === null) {
-            if (binding) visit.status = 'no_tracker';
+            if (binding) {
+              visit.status = 'no_tracker';
+              visit.assignmentEvidence = 'dated_untracked';
+            }
             await saveVisit(delivery, visit, io, true);
             checked++;
             continue;
           }
           vehicleNo = binding.trackerAlias;
           visit.vehicleNo = vehicleNo;
+          visit.assignmentEvidence = 'dated_tracked';
+        } else if (frozenAssociation && !vehicleNo && !previous.geofenceId) {
+          // A completed legacy visit with a saved missing link has no tracker
+          // to query. A later driver-profile edit cannot supply one.
+          visit.status = 'no_tracker';
+          await saveVisit(delivery, visit, io, false);
+          checked++;
+          continue;
         }
 
         stage = 'resolve_pin';
@@ -166,9 +179,11 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
             }
             fenceId = fence.truckoomId;
             visit = { geofenceId: fenceId, geofenceName: fence.name, businessDate: fence.businessDate,
-              vehicleNo, driverId,
+              vehicleNo: vehicleNo ?? undefined,
+              driverId: frozenAssociation && !managedProof ? previous.driverId : driverId,
               lat: fence.lat, lng: fence.lng, radiusMetres: fence.radiusMetres,
-              checkedAt: now, needsReview: false };
+              checkedAt: now, needsReview: false,
+              ...(managedProof && { assignmentEvidence: visit.assignmentEvidence }) };
           }
           const anchor = visit.businessDate || delivery.scheduledTime;
           const { startOfDay: dayStart, endOfDayExclusive: dayEnd } = getBusinessDayBounds(anchor);
@@ -188,18 +203,18 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
               alertErrorCode = error.response?.status ? `HTTP_${error.response.status}` : (['ECONNABORTED','ETIMEDOUT','ECONNRESET','ENOTFOUND','TRUCKOOM_INVALID_RESPONSE','ARCHIVE_WRITE_FAILED'].includes(error.code) ? error.code : 'ALERT_READ_FAILED');
             }
           }
-          const matched = events.filter(e => e.vehicleNo === String(visit.vehicleNo) && e.name === visit.geofenceName
+          const matched = events.filter(e => e.vehicleNo === vehicleNo && e.name === visit.geofenceName
             && (!binding || (+e.at >= +start && +e.at < +end)));
           visit.evidenceSource = 'truckoom_alerts';
           visit.gpsSampleCount = 0;
           let gpsEvaluation = null;
-          if (!matched.length && visit.vehicleNo) {
+          if (!matched.length && vehicleNo) {
             stage = 'gps_history';
-            const pathKey = `${visit.vehicleNo}:${+dayStart}`;
+            const pathKey = `${vehicleNo}:${+dayStart}`;
             // Mongoose queries execute once. Cache their promise, not the query
             // itself, because many customer stops share a vehicle/day.
             if (!gpsPaths.has(pathKey)) gpsPaths.set(pathKey, Promise.resolve(VehicleLocationHistory.find({
-              vehicleNo: visit.vehicleNo, recordedAt: { $gte: dayStart, $lt: dayEnd },
+              vehicleNo, recordedAt: { $gte: dayStart, $lt: dayEnd },
             }).select('latitude longitude gpsTime recordedAt sourceReceipt driver driverCandidates driverMappingState qualityFlags').lean()));
             const expectedDriver = String(visit.driverId || driverId);
             const path = (await gpsPaths.get(pathKey)).filter(p => {
@@ -218,7 +233,7 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
             // Truckoom logs identify the vehicle, so use the delivery's frozen vehicle
             // snapshot; do not rewrite local points or invent a driver association.
             if (!historicalPaths.has(pathKey)) historicalPaths.set(pathKey,
-              truckoomHistory.getPoints(visit.vehicleNo, dayStart, dayEnd, now).catch(() => []));
+              truckoomHistory.getPoints(vehicleNo, dayStart, dayEnd, now).catch(() => []));
             const historical = await historicalPaths.get(pathKey);
             // Cached history may end before a recent stop. Keep fresh local
             // samples too, but evaluate observations separately from real geofence events.

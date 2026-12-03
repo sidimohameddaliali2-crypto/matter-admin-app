@@ -18,6 +18,7 @@ import { calculateKitchenListEntry, breakfastNameHasMacros, snackNameHasMacros, 
 import { toSentenceCase } from '../utils/textFormat';
 import { downloadCustomerPaperPdf, downloadCustomerPaperWord, isLargeBreakfast, kitchenPaperAutoLabel,
   kitchenPaperMealPdfText, kitchenPaperMealWordHtml, kitchenPaperAllergies, kitchenPaperAllergyLine, kitchenPaperExclusions } from '../utils/kitchenPaperCustomer';
+import { selectionAcknowledgedExclusion } from '../utils/selectionComponentDetails';
 import {
   emptyBreakfast,
   normalizeBreakfastKey,
@@ -1781,6 +1782,7 @@ const KitchenList = () => {
           Type: label.mealType,
           Meal: label.mealName,
           'Auto Assigned': kitchenPaperAutoLabel(meal),
+          'Exclusion acknowledged': selectionAcknowledgedExclusion(meal) ? 'Yes' : '',
           Changes: kitchenMealChanges(meal),
           'P (g)': Number(meal.proteinWeight) || 0,
           'C (g)': Number(meal.carbWeight) || 0,
@@ -1795,7 +1797,7 @@ const KitchenList = () => {
     rows.push(...partnerPaperRows(partnerData));
     const worksheet = XLSX.utils.json_to_sheet(rows);
     // Readable out of the box: sensible column widths and a filter on the header row.
-    const widths = { Section: 24, 'Delivery time': 14, Customer: 28, Plan: 16, 'Meals/day': 9, 'Snacks/day': 10, 'Breakfast included': 11, Exclusions: 34, Allergies: 29, Address: 48, Type: 10, Meal: 44, 'Auto Assigned': 17, 'P (g)': 7, 'C (g)': 7, 'V (g)': 7, 'Total C': 8, 'Total P': 8, 'Total F': 8, Note: 30 };
+    const widths = { Section: 24, 'Delivery time': 14, Customer: 28, Plan: 16, 'Meals/day': 9, 'Snacks/day': 10, 'Breakfast included': 11, Exclusions: 34, Allergies: 29, Address: 48, Type: 10, Meal: 44, 'Auto Assigned': 17, 'Exclusion acknowledged': 25, 'P (g)': 7, 'C (g)': 7, 'V (g)': 7, 'Total C': 8, 'Total P': 8, 'Total F': 8, Note: 30 };
     const headers = [...new Set(rows.flatMap(row => Object.keys(row)))];
     worksheet['!cols'] = headers.map((h) => ({ wch: widths[h] || 12 }));
     worksheet['!autofilter'] = { ref: worksheet['!ref'] };

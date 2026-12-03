@@ -4,14 +4,14 @@ import {uploadPhoto} from './fileUpload';
 import * as storage from './offlineStorage';
 jest.mock('./api',()=>({__esModule:true,default:{post:jest.fn(),patch:jest.fn()}}));
 jest.mock('./fileUpload',()=>({uploadPhoto:jest.fn()}));
-jest.mock('./offlineStorage',()=>({getPendingPhotos:jest.fn(),getPendingSyncQueue:jest.fn(),markPhotoSynced:jest.fn(),markQueueItemSynced:jest.fn(),cleanupOldPhotos:jest.fn(),cleanupOldQueueItems:jest.fn(),updateQueueItemSyncStatus:jest.fn(),getQueueItemsByStatus:jest.fn()}));
-beforeEach(()=>{Object.values(storage).filter(jest.isMockFunction).forEach(fn=>fn.mockReset());api.post.mockReset();api.patch.mockReset();uploadPhoto.mockReset();storage.getPendingPhotos.mockResolvedValue([]);storage.getPendingSyncQueue.mockResolvedValue([]);storage.getQueueItemsByStatus.mockResolvedValue([]);Object.defineProperty(navigator,'onLine',{configurable:true,value:true});jest.spyOn(console,'log').mockImplementation(()=>{});jest.spyOn(console,'error').mockImplementation(()=>{});});
+jest.mock('./offlineStorage',()=>({getPendingPhotos:jest.fn(),getPendingSyncQueue:jest.fn(),markPhotoSynced:jest.fn(),saveQueuedPhotoUpload:jest.fn(),markQueueItemSynced:jest.fn(),cleanupOldPhotos:jest.fn(),cleanupOldQueueItems:jest.fn(),updateQueueItemSyncStatus:jest.fn(),getQueueItemsByStatus:jest.fn()}));
+beforeEach(()=>{Object.values(storage).filter(jest.isMockFunction).forEach(fn=>fn.mockReset());api.post.mockReset();api.patch.mockReset();uploadPhoto.mockReset();storage.saveQueuedPhotoUpload.mockImplementation(async (_id,_photoId,url)=>url);storage.getPendingPhotos.mockResolvedValue([]);storage.getPendingSyncQueue.mockResolvedValue([]);storage.getQueueItemsByStatus.mockResolvedValue([]);Object.defineProperty(navigator,'onLine',{configurable:true,value:true});jest.spyOn(console,'log').mockImplementation(()=>{});jest.spyOn(console,'error').mockImplementation(()=>{});});
 afterEach(()=>jest.restoreAllMocks());
 test('offline collection keeps its typed proof and sends no reassignment or warehouse return',async()=>{
   storage.getPendingSyncQueue.mockResolvedValue([{id:1,deliveryId:'d1',status:'completed',bagIds:['BAG-0001'],proof:{type:'bag_collection',scannedBags:['BAG-0001']}}]);
   api.patch.mockResolvedValue({data:{success:true,delivery:{_id:'d1',status:'completed'}}});await syncOfflineData();
   expect(api.patch).toHaveBeenCalledTimes(1);
-  expect(api.patch).toHaveBeenCalledWith('/deliveries/d1/status',expect.objectContaining({bagIds:['BAG-0001'],bagId:undefined,proof:expect.objectContaining({type:'bag_collection'})}));
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/d1/status',expect.objectContaining({bagIds:['BAG-0001'],bagId:undefined,operationId:'web-offline:1:',proof:expect.objectContaining({type:'bag_collection'})}));
   expect(storage.markQueueItemSynced).toHaveBeenCalledWith(1);
 });
 test('failed bag movements are left failed and not marked synced',async()=>{
@@ -105,4 +105,58 @@ test('a queued shutter with a missing original cannot borrow another draft photo
  await syncOfflineData();
  expect(api.patch).not.toHaveBeenCalled();
  expect(storage.markQueueItemSynced).not.toHaveBeenCalled();
+});
+
+test('a lost status response replays the saved provider URL after reopening', async () => {
+  const item = {id:41,deliveryId:'offline-order',photoId:51,status:'delivered',proof:{photoSource:'upload'}};
+  const photo = {id:51,deliveryId:item.deliveryId,photoDataUrl:'original'};
+  storage.getPendingSyncQueue.mockImplementation(async () => [{ ...item }]);
+  storage.getPendingPhotos.mockResolvedValue([photo]);
+  storage.saveQueuedPhotoUpload.mockImplementation(async (_id, _photoId, url) => {
+    item.uploadedPhotoUrl = url;
+    return url;
+  });
+  uploadPhoto.mockResolvedValue('/first-upload.jpg');
+  api.patch.mockRejectedValueOnce(new Error('Response lost')).mockResolvedValueOnce({
+    data:{success:true,delivery:{_id:item.deliveryId,status:'delivered'}}
+  });
+  expect((await syncOfflineData()).failed).toBe(1);
+  expect(storage.markPhotoSynced).not.toHaveBeenCalled();
+  await syncOfflineData();
+  expect(uploadPhoto).toHaveBeenCalledTimes(1);
+  expect(api.patch.mock.calls[1][1]).toEqual(api.patch.mock.calls[0][1]);
+  expect(storage.markPhotoSynced).toHaveBeenCalledWith(photo.id);
+});
+
+test('legacy update cannot consume the original reserved by a failed delivery submission', async () => {
+  const order = 'same-order';
+  storage.getPendingPhotos.mockResolvedValue([{id:60,deliveryId:order,photoDataUrl:'reserved'},
+    {id:61,deliveryId:order,photoDataUrl:'legacy'}]);
+  storage.getQueueItemsByStatus.mockImplementation(async status => status === 'failed'
+    ? [{id:1,deliveryId:order,photoId:60,status:'delivered'}] : []);
+  storage.getPendingSyncQueue.mockResolvedValue([{id:2,deliveryId:order,status:'delivered',proof:{}}]);
+  api.patch.mockResolvedValue({data:{success:true,delivery:{_id:order,status:'delivered'}}});
+  uploadPhoto.mockResolvedValue('/legacy.jpg');
+  await syncOfflineData();
+  expect(uploadPhoto.mock.calls).toEqual([['legacy']]);
+  expect(storage.markPhotoSynced.mock.calls).toEqual([[61]]);
+});
+
+test('unlinked legacy updates sharing distinguishable photos retain both originals for reconciliation', async () => {
+  const order = 'ambiguous-order';
+  storage.getPendingPhotos.mockResolvedValue([{id:70,deliveryId:order,photoDataUrl:'first'},
+    {id:71,deliveryId:order,photoDataUrl:'second'}]);
+  storage.getPendingSyncQueue.mockResolvedValue([7,8].map(id=>({id,deliveryId:order,status:'delivered',proof:{}})));
+  expect((await syncOfflineData()).failed).toBe(2);
+  expect(uploadPhoto).not.toHaveBeenCalled();
+  expect(api.patch).not.toHaveBeenCalled();
+  expect(storage.markPhotoSynced).not.toHaveBeenCalled();
+});
+
+test('legacy photo-only completion with a missing original waits for evidence', async () => {
+  storage.getPendingSyncQueue.mockResolvedValue([{id:72,deliveryId:'missing-original',status:'delivered',
+    proof:{type:'photo_only',photoSource:'camera',photoUrl:'',images:[]}}]);
+  expect((await syncOfflineData()).failed).toBe(1);
+  expect(api.patch).not.toHaveBeenCalled();
+  expect(storage.updateQueueItemSyncStatus).toHaveBeenCalledWith(72,'failed',expect.stringContaining('unavailable'));
 });

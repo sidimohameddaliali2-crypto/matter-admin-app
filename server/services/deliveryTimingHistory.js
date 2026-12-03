@@ -8,13 +8,13 @@
 // not delivered yet have no timing ("unknown") and are kept out of the rate.
 import mongoose from 'mongoose';
 import Delivery from '../models/Delivery.js';
+import { EARLY_THRESHOLD_MINUTES } from '../utils/businessDate.js';
 
 const TZ_OFFSET_MINUTES = Number.parseInt(
   process.env.LOCAL_TIMEZONE_OFFSET_MINUTES || process.env.BUSINESS_TZ_OFFSET_MINUTES || '240',
   10
 );
 const TZ_OFFSET_MS = TZ_OFFSET_MINUTES * 60 * 1000;
-const EARLY_THRESHOLD_MINUTES = 180;
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const MISSING = '__missing__';
 
@@ -66,8 +66,8 @@ const timingLabel = {
       $switch: {
         branches: [
           { case: { $eq: ['$varianceMinutes', null] }, then: 'unknown' },
-          { case: { $lt: ['$varianceMinutes', -EARLY_THRESHOLD_MINUTES] }, then: 'early' },
-          { case: { $gt: ['$varianceMinutes', 0] }, then: 'late' },
+          { case: { $lt: ['$deliveredTime', { $subtract: ['$scheduledTime', EARLY_THRESHOLD_MINUTES * 60000] }] }, then: 'early' },
+          { case: { $gt: ['$deliveredTime', '$scheduledTime'] }, then: 'late' },
         ],
         default: 'on',
       },

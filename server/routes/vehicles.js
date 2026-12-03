@@ -1,8 +1,18 @@
 import express from 'express';
 import Vehicle from '../models/Vehicle.js';
+import User from '../models/User.js';
 import FuelLog from '../models/FuelLog.js';
 import { protect, admin } from '../middleware/auth.js';
-import { driverSourceId, fleetRoster, legacyFleetConflict } from '../services/fleetDispatch.js';
+import { driverSourceId, fleetError, fleetRoster, isFleetSourceId, legacyFleetConflict } from '../services/fleetDispatch.js';
+import { saveReviewedFleetEdit } from '../services/fleetDispatchAdapter.js';
+import { withFleetAssignmentWrite } from '../services/fleetAssignmentGuard.js';
+
+async function verifyFleetDriver(driver, session) {
+  const id = driverSourceId(driver);
+  if (!isFleetSourceId(id) || !await User.exists({ _id: id, role: 'driver' }).session(session)) {
+    throw fleetError(400, 'Choose an existing driver.');
+  }
+}
 
 const router = express.Router();
 
@@ -91,17 +101,15 @@ router.post('/', protect, admin, async (req, res) => {
       return res.status(400).json({ success: false, message: 'vehicleId, type, and plateNumber are required' });
     }
 
-    if (assignedDriver && fleetRoster()?.driverIds.has(driverSourceId(assignedDriver))) throw legacyFleetConflict();
-
-    const vehicle = await Vehicle.create({
-      vehicleId,
-      type,
-      plateNumber,
-      assignedDriver: assignedDriver || null,
-      status,
-      fuelLevel,
-      notes
-    });
+    const fields = { vehicleId, type, plateNumber, assignedDriver: assignedDriver || null, status, fuelLevel, notes };
+    const vehicle = assignedDriver ? await withFleetAssignmentWrite(async session => {
+      if (fleetRoster()?.driverIds.has(driverSourceId(assignedDriver))) throw legacyFleetConflict();
+      await verifyFleetDriver(assignedDriver, session);
+      const stored = new Vehicle(fields);
+      await stored.save({ session });
+      stored.$session(null);
+      return stored;
+    }) : await Vehicle.create(fields);
 
     const populated = await vehicle.populate('assignedDriver', DRIVER_SELECT);
     res.status(201).json({ success: true, data: populated });
@@ -109,7 +117,7 @@ router.post('/', protect, admin, async (req, res) => {
     if (error.code === 11000) {
       return res.status(400).json({ success: false, message: 'A vehicle with this Vehicle ID already exists' });
     }
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
+    if ([400, 404, 409, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Create vehicle error:', error);
     res.status(500).json({ success: false, message: error.message || 'Failed to create vehicle' });
   }
@@ -119,6 +127,19 @@ router.post('/', protect, admin, async (req, res) => {
 router.put('/:id', protect, admin, async (req, res) => {
   try {
     const { vehicleId, type, plateNumber, assignedDriver, status, fuelLevel, notes } = req.body;
+    if (Object.hasOwn(req.body, 'fleetAssignment')) {
+      const driverId = typeof assignedDriver === 'string' ? driverSourceId(assignedDriver) : assignedDriver;
+      if (driverId !== null && !isFleetSourceId(driverId)) {
+        throw fleetError(400, 'Choose a driver or explicitly end the assignment.');
+      }
+      if (Object.keys(req.body).some(key => key !== 'assignedDriver' && key !== 'fleetAssignment')) {
+        throw fleetError(422, 'Save the vehicle assignment separately from other Fleet edits.');
+      }
+      const fleetAssignment = await saveReviewedFleetEdit(req, { sourceVehicleId: driverSourceId(req.params.id), driverId });
+      const vehicle = await Vehicle.findById(req.params.id).populate('assignedDriver', DRIVER_SELECT);
+      return res.json({ success: true, data: vehicle, fleetAssignment });
+    }
+
     const update = {};
     if (vehicleId !== undefined) update.vehicleId = vehicleId;
     if (type !== undefined) update.type = type;
@@ -128,37 +149,38 @@ router.put('/:id', protect, admin, async (req, res) => {
     if (fuelLevel !== undefined) update.fuelLevel = fuelLevel;
     if (notes !== undefined) update.notes = notes;
 
-    const roster = assignedDriver !== undefined || type !== undefined ? fleetRoster() : null;
-    if (roster) {
-      const current = await Vehicle.findById(req.params.id).select('type assignedDriver').lean();
-      if (!current) return res.status(404).json({ success: false, message: 'Vehicle not found' });
-      const managed = roster.assets.has(String(current._id));
-      const previousDriver = driverSourceId(current.assignedDriver);
-      const requestedDriver = driverSourceId(assignedDriver);
-      if (managed && type !== undefined) {
-        if (type !== current.type) throw legacyFleetConflict();
-        delete update.type;
+    const save = async session => {
+      const fields = { ...update };
+      if (assignedDriver !== undefined || type !== undefined) {
+        const current = await Vehicle.findById(req.params.id).select('type assignedDriver').session(session).lean();
+        if (!current) throw fleetError(404, 'Vehicle not found');
+        const roster = fleetRoster();
+        const managed = roster?.assets.has(String(current._id));
+        const previousDriver = driverSourceId(current.assignedDriver);
+        const requestedDriver = driverSourceId(assignedDriver);
+        if (managed && type !== undefined) {
+          if (type !== current.type) throw legacyFleetConflict();
+          delete fields.type;
+        }
+        if (assignedDriver !== undefined) {
+          if (requestedDriver === previousDriver) delete fields.assignedDriver;
+          else if (managed || roster?.driverIds.has(previousDriver) || roster?.driverIds.has(requestedDriver)) throw legacyFleetConflict();
+          else if (assignedDriver) await verifyFleetDriver(assignedDriver, session);
+        }
       }
-      if (assignedDriver !== undefined && (managed || roster.driverIds.has(previousDriver) || roster.driverIds.has(requestedDriver))) {
-        if (requestedDriver !== previousDriver) throw legacyFleetConflict();
-        // Generic Fleet edits also echo the driver field. Do not write it
-        // back when Dispatch might already have committed a later handover.
-        delete update.assignedDriver;
-      }
-    }
-
-    const vehicle = await Vehicle.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true })
-      .populate('assignedDriver', DRIVER_SELECT);
-
-    if (!vehicle) {
-      return res.status(404).json({ success: false, message: 'Vehicle not found' });
-    }
+      const stored = await Vehicle.findByIdAndUpdate(req.params.id, fields, { new: true, runValidators: true, session });
+      if (!stored) throw fleetError(404, 'Vehicle not found');
+      stored.$session(null);
+      return stored;
+    };
+    const vehicle = await (assignedDriver !== undefined || type !== undefined ? withFleetAssignmentWrite(save) : save(null));
+    await vehicle.populate('assignedDriver', DRIVER_SELECT);
     res.json({ success: true, data: vehicle });
   } catch (error) {
     if (error.code === 11000) {
       return res.status(400).json({ success: false, message: 'A vehicle with this Vehicle ID already exists' });
     }
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
+    if ([400, 403, 404, 409, 422, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Update vehicle error:', error);
     res.status(500).json({ success: false, message: error.message || 'Failed to update vehicle' });
   }
@@ -167,22 +189,19 @@ router.put('/:id', protect, admin, async (req, res) => {
 // DELETE /api/vehicles/:id
 router.delete('/:id', protect, admin, async (req, res) => {
   try {
-    const roster = fleetRoster();
-    if (roster) {
-      const current = await Vehicle.findById(req.params.id).select('assignedDriver').lean();
-      if (current && (roster.assets.has(String(current._id)) || roster.driverIds.has(driverSourceId(current.assignedDriver)))) {
+    await withFleetAssignmentWrite(async session => {
+      const roster = fleetRoster();
+      const current = await Vehicle.findById(req.params.id).select('assignedDriver').session(session).lean();
+      if (!current) throw fleetError(404, 'Vehicle not found');
+      if (roster && (roster.assets.has(String(current._id)) || roster.driverIds.has(driverSourceId(current.assignedDriver)))) {
         throw legacyFleetConflict();
       }
-    }
-    const vehicle = await Vehicle.findByIdAndDelete(req.params.id);
-    if (!vehicle) {
-      return res.status(404).json({ success: false, message: 'Vehicle not found' });
-    }
-    // Clean up this vehicle's fuel history too.
-    await FuelLog.deleteMany({ vehicle: req.params.id });
+      await Vehicle.findByIdAndDelete(req.params.id).session(session);
+      await FuelLog.deleteMany({ vehicle: req.params.id }).session(session);
+    });
     res.json({ success: true, message: 'Vehicle removed' });
   } catch (error) {
-    if ([409, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
+    if ([400, 404, 409, 503].includes(error.status)) return res.status(error.status).json({ success: false, message: error.message });
     console.error('Delete vehicle error:', error);
     res.status(500).json({ success: false, message: error.message || 'Failed to delete vehicle' });
   }

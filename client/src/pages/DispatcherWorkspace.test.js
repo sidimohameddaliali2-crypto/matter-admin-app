@@ -490,7 +490,8 @@ test('bulk assignment posts selected real IDs after confirmation', async () => {
   await click('Confirm assignment');
   expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', {
     deliveryIds: ['delivery-1'],
-    driverId: 'driver-2'
+    driverId: 'driver-2',
+    operationId: expect.any(String)
   });
 });
 test('failed assignment stays open for retry with an error', async () => {
@@ -514,7 +515,8 @@ test('unassign confirmation sends only selected assigned deliveries', async () =
   expect(api.patch).not.toHaveBeenCalled();
   await click('Confirm unassign');
   expect(api.patch).toHaveBeenCalledWith('/deliveries/unassign-driver', {
-    deliveryIds: ['delivery-2']
+    deliveryIds: ['delivery-2'],
+    operationId: expect.any(String)
   });
 });
 test('details show saved coordinates and never invent an absent pin', async () => {

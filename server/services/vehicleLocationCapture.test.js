@@ -75,3 +75,17 @@ test('captured tracker provenance survives immutable row casting and stays on th
   const { trackerIdentity: _omitted, ...legacyCapture } = versioned.capture;
   assert.deepEqual(serializeHistoryPoint(point), { ...versioned, capture: legacyCapture });
 });
+
+
+test('unmapped provider observations keep their normalized vehicle identity and independent clocks', () => {
+  const { rows: [row], summary } = buildVehicleLocationSamples({
+    fleet: [{ ...vehicle, vehicleNo: '\u00a0V1 ' }], drivers: [], recordedAt: at,
+  });
+  assert.equal(summary.storedRows, 1);
+  assert.equal(row.vehicleNo, 'V1');
+  assert.equal(row.driver, null);
+  assert.equal(row.driverMappingState, 'unmapped');
+  assert.equal(row.recordedAt.toISOString(), at);
+  assert.equal(row.gpsTime.toISOString(), vehicle.gpsTime);
+  assert.equal(row.trackerServerTime.toISOString(), vehicle.trackerServerTime);
+});
