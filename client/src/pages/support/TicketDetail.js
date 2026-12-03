@@ -1,23 +1,27 @@
 import React, { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   formatDubai,
-  fromDubaiInput,
-  toDubaiInput,
+  idOf,
   useServiceResource
 } from '../../components/customerService/serviceUtils';
 import { Load, useCommand } from './common';
 import { Classification } from './Inbox';
 import { topicDetailName } from '../../components/customerService/requestTopics';
 import RequestInsights from '../../components/customerService/RequestInsights';
+import { historySummary } from '../../components/customerService/requestHistory';
+import { MessageText } from '../../components/customerService/Conversation';
+import ServiceMedia from '../../components/customerService/ServiceMedia';
+import TicketActions, { TicketOwnership } from './TicketActions';
 import { workspaceRoot } from './navigation';
 
 // Message markup follows the approved Frappe PreviewMessage adaptation (AGPL-3.0).
-function SourceMessage({ message, customerName }) {
+function SourceMessage({ message, customerName, conversationId }) {
   const author =
     message.authorName ||
     (message.authorType === 'customer' ? customerName : message.authorType) ||
     'Unknown sender';
+  const content = message.display?.nativeContent;
   return (
     <article
       className="source-message"
@@ -41,7 +45,26 @@ function SourceMessage({ message, customerName }) {
           </span>
           <time>{formatDubai(message.sentAt)}</time>
         </header>
-        <p>{message.text || message.type}</p>
+        {message.display?.replyContext && (
+          <blockquote className="message-reply-context">
+            <small>Replying to</small>
+            <p><MessageText text={message.display.replyContext.text || message.display.replyContext.type || 'Source message'} /></p>
+          </blockquote>
+        )}
+        {content?.headerText && <strong>{content.headerText}</strong>}
+        <p><MessageText text={message.text || content?.text ||
+          (content?.kind === 'reaction' ? content.emoji || 'Reaction removed'
+            : message.display?.eventLabel || message.display?.label || (message.type === 'text' ? 'No text captured' : ''))} /></p>
+        {content?.contacts?.map((contact, index) => (
+          <div className="shared-message-contact" key={index}>
+            <strong>{contact.name || 'Shared contact'}</strong>
+            {contact.phones?.map((phone, i) => <div key={i}>{phone}</div>)}
+          </div>
+        ))}
+        {content?.buttons?.length > 0 && <div className="source-template-options">{content.buttons.map((label, index) => <span key={index}>{label}</span>)}</div>}
+        {(message.display?.mediaType || (message.type && message.type !== 'text')) && message.authorType !== 'system' && (
+          <ServiceMedia message={message} conversationId={idOf(message.conversationId) || conversationId} />
+        )}
         {message.internalNote && <small>Visible to the team only</small>}
       </div>
     </article>
@@ -52,19 +75,22 @@ function AccountPanel({ ticket }) {
   const confirmed = useServiceResource(
     '/workspace/conversations/' +
       encodeURIComponent(ticket.conversationId) +
-      '/account'
+      '/account', {}, ticket.version,
+    { revalidateOnFocus: true }
   );
   const account = confirmed.data;
   const current =
-    !confirmed.error &&
+    !confirmed.error && !confirmed.loading &&
     account?.user_id &&
     (!ticket.user_id || account.user_id === ticket.user_id);
   const context = useServiceResource(
     current
       ? '/customers/' + encodeURIComponent(account.customerId) + '/context'
-      : null
+      : null, {}, ticket.version,
+    { revalidateOnFocus: true }
   );
   const subscriptions =
+    !context.error && !context.loading && context.data?.sourceState === 'available' &&
     context.data?.customer?.user_id === account?.user_id
       ? context.data?.subscriptions
       : null;
@@ -103,6 +129,7 @@ function AccountPanel({ ticket }) {
         <section className="sidebar-section">
           <h2>Subscriptions</h2>
           <Load state={context} />
+          {!context.loading && !context.error && context.data?.sourceState !== 'available' && <p>Current subscription information is unavailable. Check Matter Admin before recording a change.</p>}
           {subscriptions?.map((sub) => (
             <p key={sub.subscriptionId} className="property-row">
               <span>{sub.planName || sub.subscriptionId}</span>
@@ -116,69 +143,21 @@ function AccountPanel({ ticket }) {
   );
 }
 
-function Progress({ ticket, saved }) {
-  const cmd = useCommand(saved);
-  const [version] = useState(ticket.version);
-  function submit(e) {
-    e.preventDefault();
-    const form = Object.fromEntries(new FormData(e.currentTarget));
-    cmd.save('/requests/' + ticket._id + '/commands', {
-      version,
-      operation: 'progress',
-      ...form,
-      dueAt: fromDubaiInput(form.dueAt)
-    });
-  }
-  return (
-    <form className="support-form" onSubmit={submit}>
-      <label>
-        Next action
-        <input
-          name="action"
-          defaultValue={ticket.nextAction?.action}
-          required
-        />
-      </label>
-      <label>
-        Due in Dubai
-        <input
-          name="dueAt"
-          type="datetime-local"
-          defaultValue={toDubaiInput(ticket.nextAction?.dueAt)}
-          required
-        />
-      </label>
-      <label>
-        Waiting on
-        <select name="waitingOn" defaultValue={ticket.waitingOn || ''}>
-          <option value="">No team</option>
-          {['Delivery', 'Kitchen', 'Finance', 'Technical Support'].map((t) => (
-            <option key={t}>{t}</option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Progress note
-        <textarea name="reason" required />
-      </label>
-      {cmd.error && <p role="alert">{cmd.error}</p>}
-      <button className="primary" disabled={cmd.pending}>
-        Save progress
-      </button>
-    </form>
-  );
-}
-
-function Decisions({ ticket, definitions, owners, saved }) {
+function Decisions({ ticket, definitions, owners, saved, accessPending, caps }) {
   const [selection, setSelection] = useState(null);
   const [classification, setClassification] = useState({
     kind: ticket.classification?.kind || '',
     topic: ticket.classification?.topic || '',
     subtopic: ticket.classification?.subtopic || ''
   });
-  const cmd = useCommand(saved);
+  const cmd = useCommand(result => { setSelection(null); saved(result); });
+  const priorityCmd = useCommand(saved);
   const editable =
-    ticket.canWork && ['open', 'waiting'].includes(ticket.status);
+    ticket.canWork && !caps.previewReadOnly && ['open', 'waiting'].includes(ticket.status);
+  function openDecision(choice) {
+    setClassification({ kind: ticket.classification?.kind || '', topic: ticket.classification?.topic || '', subtopic: ticket.classification?.subtopic || '' });
+    setSelection({ ...choice, requestVersion: ticket.version });
+  }
   function submit(event) {
     event.preventDefault();
     const reason = new FormData(event.currentTarget).get('reason');
@@ -194,7 +173,7 @@ function Decisions({ ticket, definitions, owners, saved }) {
         };
     cmd.save('/requests/' + ticket._id + '/commands', {
       ...payload,
-      version: ticket.version
+      version: selection.requestVersion
     });
   }
   return (
@@ -208,7 +187,7 @@ function Decisions({ ticket, definitions, owners, saved }) {
           ticket.classification?.subtopic}
       </p>
       {editable && definitions && (
-        <button onClick={() => setSelection({ manual: true })}>
+        <button disabled={accessPending} onClick={() => openDecision({ manual: true })}>
           Edit classification
         </button>
       )}
@@ -216,11 +195,12 @@ function Decisions({ ticket, definitions, owners, saved }) {
         request={ticket}
         owners={owners}
         onChoose={(s, decision, version) =>
-          setSelection({ s, decision, version })
+          openDecision({ s, decision, version })
         }
       />
       {editable && selection && definitions && (
-        <form className="support-form" onSubmit={submit}>
+        <form className="support-form" aria-label="Ticket classification" onSubmit={submit}>
+          <fieldset className="ticket-edit-guard" disabled={accessPending || cmd.pending}>
           {(selection.manual || selection.decision === 'correct') && (
             <Classification
               topics={definitions.topics}
@@ -235,17 +215,19 @@ function Decisions({ ticket, definitions, owners, saved }) {
             </label>
           )}
           <button disabled={cmd.pending}>Save classification decision</button>
+          </fieldset>
         </form>
       )}
       {cmd.error && <p role="alert">{cmd.error}</p>}
+      {priorityCmd.error && <p role="alert">{priorityCmd.error}</p>}
       <label>
         Priority{' '}
         <select
           aria-label="Request priority"
-          disabled={!editable || cmd.pending}
+          disabled={!editable || accessPending || priorityCmd.pending}
           value={ticket.priority || ''}
           onChange={(e) =>
-            cmd.save('/requests/' + ticket._id + '/commands', {
+            priorityCmd.save('/requests/' + ticket._id + '/commands', {
               operation: 'priority',
               priority: e.target.value || null,
               version: ticket.version
@@ -262,17 +244,26 @@ function Decisions({ ticket, definitions, owners, saved }) {
   );
 }
 
-export default function TicketDetail({ definitions, owners }) {
-  const { requestId } = useParams();
+function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staffId }) {
+  const navigate = useNavigate();
   const record = useServiceResource(
-    '/requests/' + encodeURIComponent(requestId)
+    '/requests/' + encodeURIComponent(requestId), {}, 0,
+    { revalidateOnFocus: true }
   );
-  const t = record.data;
+  const [savedTicket, setSavedTicket] = useState(null);
+  // A confirmed command is newer evidence than the preceding read. Keep its
+  // state visible if the follow-up refresh fails, until a current read arrives.
+  const t = record.data && savedTicket?.version > record.data.version
+    ? { ...record.data, ...savedTicket }
+    : record.data;
   const [tab, setTab] = useState('Conversation');
   const [cursor, setCursor] = useState('');
+  const [reopening, setReopening] = useState(false);
+  const [savedNotice, setSavedNotice] = useState('');
   const history = useServiceResource(
     t ? '/conversations/' + encodeURIComponent(t.conversationId) : null,
-    cursor ? { cursor } : {}
+    cursor ? { cursor } : {}, 0,
+    { revalidateOnFocus: true }
   );
   const messages = (history.data?.messages || []).filter(
     (m) =>
@@ -286,7 +277,21 @@ export default function TicketDetail({ definitions, owners }) {
       encodeURIComponent(t.conversationId) +
       '&request=' +
       encodeURIComponent(requestId);
-  if (record.error || !t) return <Load state={record} />;
+  function saved(result) {
+    if (idOf(result) === requestId && Number.isInteger(result.version)) setSavedTicket({
+      ...result,
+      canWork: Boolean(caps.assignRequests || (staffId && idOf(result.ownerId) === idOf(staffId)))
+    });
+    setSavedNotice(result?.status === 'resolved' ? 'Outcome saved. The ticket is resolved.' : 'Ticket update saved.');
+    setReopening(false);
+    record.refresh();
+    history.refresh();
+  }
+  function viewMessage(messageId) {
+    const message = (history.data?.messages || []).find(item => idOf(item) === idOf(messageId));
+    navigate(workspaceRoot + '/inbox?conversation=' + encodeURIComponent(idOf(message?.conversationId) || t.conversationId) + '&message=' + encodeURIComponent(messageId));
+  }
+  if (!t) return <Load state={record} />;
   return (
     <div className="ticket-workspace">
       <section className="ticket-main">
@@ -302,23 +307,21 @@ export default function TicketDetail({ definitions, owners }) {
           </div>
           <div className="ticket-status-actions">
             <span>{t.status}</span>
-            {t.canWork && (
-              <Link className="primary" to={legacy}>
-                {t.status === 'resolved'
-                  ? 'Review reopening'
-                  : 'Review resolution'}
-              </Link>
+            {(t.canWork || caps.assignRequests) && !caps.previewReadOnly && (
+              <button className="primary" disabled={Boolean(record.error)} onClick={() => { setTab('Actions'); setReopening(['resolved', 'non_customer'].includes(t.status)); }}>
+                {['resolved', 'non_customer'].includes(t.status)
+                  ? 'Reopen ticket'
+                  : 'Work on ticket'}
+              </button>
             )}
           </div>
         </div>
-        {(t.currentActionCode || t.operationLinks?.length > 0) && (
+        {savedNotice && <p role="status" className="ticket-saved-notice">{savedNotice}</p>}
+        {t.operationLinks?.length > 0 && (
           <section className="operational-panel">
             <div className="operation-copy">
               <div>
-                <strong>
-                  {t.currentActionCode?.replaceAll('_', ' ') ||
-                    'Linked operational records'}
-                </strong>
+                <strong>Linked operational records</strong>
                 <p>{t.operationLinks?.length || 0} source-linked records</p>
               </div>
             </div>
@@ -331,10 +334,11 @@ export default function TicketDetail({ definitions, owners }) {
           </section>
         )}
         <nav className="detail-tabs" aria-label="Ticket sections">
-          {['Conversation', 'Internal notes', 'Activity'].map((item) => (
+          {['Conversation', 'Actions', 'Internal notes', 'Activity'].map((item) => (
             <button
               key={item}
               className={tab === item ? 'active' : ''}
+              aria-pressed={tab === item}
               onClick={() => setTab(item)}
             >
               {item}
@@ -343,11 +347,33 @@ export default function TicketDetail({ definitions, owners }) {
         </nav>
         <div className="ticket-body">
           <Load state={record} />
-          {tab === 'Activity' ? (
-            (t.history || []).map((event, index) => (
+          {tab === 'Actions' ? (
+            <>
+              <Load state={history} />
+              <TicketActions
+                ticket={t}
+                definitions={definitions}
+                owners={owners}
+                staffId={staffId}
+                caps={caps}
+                messages={history.data?.messages || []}
+                reopening={reopening}
+                saved={saved}
+                viewMessage={viewMessage}
+                accessPending={Boolean(record.error)}
+              />
+              {history.data?.hasMore && <button type="button" className="text-link" onClick={() => setCursor(history.data.nextCursor)}>Load earlier evidence messages</button>}
+              {cursor && <button type="button" className="text-link" onClick={() => setCursor('')}>Load latest evidence messages</button>}
+            </>
+          ) : tab === 'Activity' ? (
+            (t.history || []).map((event, index) => {
+              const summary = historySummary(event);
+              const actor = owners.find(owner => idOf(owner.userId || owner) === idOf(event.actorId));
+              return (
               <article className="support-message" key={index}>
-                <strong>{event.event}</strong>
-                <time>{formatDubai(event.at)}</time>
+                <strong>{summary.label}</strong>
+                <time>{formatDubai(event.at)} · {actor?.displayName || actor?.name || 'Recorded staff'}</time>
+                {summary.changes.map(change => <p key={change}>{change}</p>)}
                 <p>
                   {event.reason ||
                     (event.event === 'priority'
@@ -355,7 +381,7 @@ export default function TicketDetail({ definitions, owners }) {
                       : '')}
                 </p>
               </article>
-            ))
+            );})
           ) : (
             <>
               <Load state={history} />
@@ -368,6 +394,7 @@ export default function TicketDetail({ definitions, owners }) {
                     key={m._id}
                     message={m}
                     customerName={t.customerName}
+                    conversationId={t.conversationId}
                   />
                 ))}
               {!messages.some(
@@ -402,27 +429,16 @@ export default function TicketDetail({ definitions, owners }) {
             </>
           )}
         </div>
-        <div className="reply-composer">
-          <div className="composer-tabs">Reply</div>
-          <textarea
-            disabled
-            aria-label="Reply in Gallabox"
-            placeholder="Send customer replies in Gallabox"
-          />
-          <div className="context-footnote">
-            Delivery status is tracked in Gallabox.
-          </div>
+        <div className="ticket-source-handoff">
+          <span>Customer replies are sent in Gallabox.</span>
+          <Link className="text-link" to={workspaceRoot + '/inbox?conversation=' + encodeURIComponent(t.conversationId)}>View conversation</Link>
         </div>
       </section>
       <aside className="ticket-sidebar">
         <AccountPanel ticket={t} />
         <section className="sidebar-section">
           <h2>Ticket details</h2>
-          <p>
-            Assigned to{' '}
-            {owners?.find((o) => String(o._id) === String(t.ownerId))
-              ?.displayName || (t.ownerId ? 'recorded staff' : 'no one')}
-          </p>
+          <TicketOwnership key={requestId + ':' + staffId} ticket={t} owners={owners} caps={caps} saved={saved} accessPending={Boolean(record.error)} />
           <p>Next action · {t.nextAction?.action || 'Unrecorded'}</p>
           <p>Due · {formatDubai(t.nextAction?.dueAt)}</p>
           {t.flags?.map((f) => (
@@ -434,24 +450,24 @@ export default function TicketDetail({ definitions, owners }) {
             View operational records
           </Link>
         </section>
-        {t.canWork && ['open', 'waiting'].includes(t.status) && (
-          <Progress
-            key={requestId + ':' + t.version}
-            ticket={t}
-            saved={record.refresh}
-          />
-        )}
         <Decisions
-          key={'decision:' + requestId + ':' + t.version}
+          key={'decision:' + requestId + ':' + staffId}
           ticket={t}
           definitions={definitions}
           owners={owners}
-          saved={record.refresh}
+          saved={saved}
+          accessPending={Boolean(record.error)}
+          caps={caps}
         />
         <Link className="text-link" to={legacy}>
-          Open existing request workflow
+          More request options
         </Link>
       </aside>
     </div>
   );
+}
+
+export default function TicketDetail(props) {
+  const { requestId } = useParams();
+  return <TicketDetailView key={requestId} requestId={requestId} {...props} />;
 }

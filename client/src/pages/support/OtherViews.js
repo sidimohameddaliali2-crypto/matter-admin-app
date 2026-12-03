@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   formatDubai,
   useServiceResource
@@ -32,14 +32,14 @@ export function Users() {
             aria-label="Search users"
             placeholder="Search name, email or user_id"
             value={q}
-            onChange={(e) => filter({ q: e.target.value })}
+            onChange={(e) => filter({ q: e.target.value, page: 1 })}
           />
         </div>
         <label className="status-control">
           Status{' '}
           <select
             value={status}
-            onChange={(e) => filter({ status: e.target.value })}
+            onChange={(e) => filter({ status: e.target.value, page: 1 })}
           >
             {['', 'active', 'paused', 'expired', 'cancelled'].map((k) => (
               <option key={k} value={k}>
@@ -106,170 +106,7 @@ export function Users() {
     </section>
   );
 }
-export function Profile() {
-  const { user_id } = useParams();
-  const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') || 'Account';
-  const state = useServiceResource(
-    '/customers/' + encodeURIComponent('matter:' + user_id) + '/context'
-  );
-  const c = state.data?.customer;
-  const tickets = useServiceResource(
-    c?.user_id === user_id ? '/workspace/tickets' : null,
-    { user_id, view: 'open' }
-  );
-  const detailTabs = [
-    'Account',
-    'Subscriptions',
-    'Deliveries',
-    'Bags',
-    'Requests'
-  ];
-  return (
-    <section className="user-directory">
-      <Link className="back-button" to={workspaceRoot + '/users'}>
-        ‹ All users
-      </Link>
-      <Load state={state} />
-      {c &&
-        (c.user_id === user_id ? (
-          <>
-            <div className="account-heading">
-              <div className="account-identity">
-                <span className="avatar">{c.name?.[0]}</span>
-                <div>
-                  <h1>{c.name}</h1>
-                  <p>
-                    user_id <strong>{c.user_id}</strong> · {c.email}
-                  </p>
-                </div>
-              </div>
-              <Link to={workspaceRoot + '/inbox'}>New request from Inbox</Link>
-            </div>
-            <nav className="account-tabs" aria-label="Account sections">
-              {detailTabs.map((t) => (
-                <button
-                  key={t}
-                  aria-pressed={t === tab}
-                  className={t === tab ? 'active' : ''}
-                  onClick={() => setParams({ tab: t })}
-                >
-                  {t}
-                </button>
-              ))}
-            </nav>
-            <div className="account-panel">
-              {tab === 'Account' && (
-                <div className="account-overview">
-                  <section className="profile-section">
-                    <h2>Contact details</h2>
-                    <dl className="profile-details">
-                      {[
-                        ['User ID', c.user_id],
-                        ['Email', c.email],
-                        ['Phone', c.phone],
-                        ['Observed', formatDubai(state.data.observedAt)]
-                      ].map(([label, value]) => (
-                        <div key={label}>
-                          <dt>{label}</dt>
-                          <dd>{value || 'Not recorded'}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
-                  <section className="profile-section">
-                    <h2>Operational profiles</h2>
-                    {state.data.operationalProfiles?.map((p, i) => (
-                      <p key={i}>
-                        {p.customerId} ·{' '}
-                        {p.subscriptionId || 'No subscription reference'}
-                      </p>
-                    ))}
-                    {!state.data.operationalProfiles?.length && (
-                      <p>No verified profile references returned.</p>
-                    )}
-                  </section>
-                </div>
-              )}
-              {tab === 'Subscriptions' && (
-                <section className="profile-section">
-                  <h2>Subscriptions</h2>
-                  <div className="table-scroll">
-                    <table className="account-table">
-                      <thead>
-                        <tr>
-                          <th>Subscription</th>
-                          <th>Plan</th>
-                          <th>Status</th>
-                          <th>Start</th>
-                          <th>End</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {state.data.subscriptions.map((s) => (
-                          <tr key={s.subscriptionId}>
-                            <td>{s.subscriptionId}</td>
-                            <td>{s.planName}</td>
-                            <td>{s.status}</td>
-                            <td>{s.startDate}</td>
-                            <td>{s.endDate}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </section>
-              )}
-              {['Requests', 'Bags', 'Deliveries'].includes(tab) && (
-                <section className="profile-section">
-                  <h2>{tab}</h2>
-                  <Load state={tickets} />
-                  {tab !== 'Requests' && (
-                    <p>
-                      Select a linked ticket to view its permitted operational
-                      records.
-                    </p>
-                  )}
-                  {tickets.data?.tickets.map((t) => (
-                    <p key={t.id}>
-                      <Link
-                        className="text-link"
-                        to={
-                          workspaceRoot +
-                          (tab === 'Requests'
-                            ? '/tickets/' + t.id
-                            : '/operations?ticket=' +
-                              t.id +
-                              '&kind=' +
-                              (tab === 'Bags' ? 'bag' : 'delivery'))
-                        }
-                      >
-                        {t.title}
-                      </Link>
-                    </p>
-                  ))}
-                  {tickets.data?.tickets.length === 0 && (
-                    <p>No open tickets with a saved upstream account link.</p>
-                  )}
-                  <Link
-                    to={
-                      workspaceRoot +
-                      '/tickets?user_id=' +
-                      encodeURIComponent(user_id)
-                    }
-                  >
-                    Browse linked tickets
-                  </Link>
-                </section>
-              )}
-            </div>
-          </>
-        ) : (
-          <p>Upstream account identity is unresolved.</p>
-        ))}
-    </section>
-  );
-}
+export { default as Profile } from './CustomerProfile';
 export function Operations() {
   const [params, setParams] = useSearchParams(),
     ticketId = params.get('ticket') || '',

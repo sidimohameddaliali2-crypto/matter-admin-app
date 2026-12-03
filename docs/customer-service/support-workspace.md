@@ -1,6 +1,58 @@
 # Support workspace review
 
-**Change prepared, 2 December 2026, Asia/Dubai.** Staff can rehearse starting an evidence-linked ticket from a captured customer message, assign a next action, save progress and reopen the exact ticket. Staff acceptance, production deployment and measured benefit are pending.
+**Change prepared, 3 December 2026, Asia/Dubai.** The repair candidate is on `codex/support-workspace-repair-20261203`, based on verified main `43b637647aefb543b343eb33f0387d26b61a96bc`. It repairs customer identity and connects the existing guided actions inside the approved workspace. The candidate is not deployed. Staff acceptance, live account reconciliation, operational execution adapters and measured benefit remain separate.
+
+The 3 December product requirement is a usable guided working standard. Existing staff adoption is not assumed. The owner-approved FAQ/rulebook remain the policy baseline; document approval does not establish implementation or adoption. The dated correction is F55 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). [MC-012](https://docs.google.com/document/d/1XDL9cxCQPqS0o0PHoa_nldj3mfpHu3rOH_nsW0ThLoc/edit) remains the end-to-end operating handoff; MC-014 requires observed staff use and benefit evidence.
+
+## Current repair
+
+| Broken relationship or workflow | Candidate behavior | Limit |
+| --- | --- | --- |
+| Older forms omitted `user_id`, leaving verified tickets out of the customer profile. | The server derives an exact opaque upstream ID from permitted verified source evidence. A submitted ID must agree; `7` cannot replace `0007`. | Unresolved or inaccessible accounts retain source-only cases. Existing historical records are not silently backfilled. |
+| An old grouped chat anchor could be blank even when its native contact had a verified newer thread. | One strict native-contact proof is reused by Inbox, ticket account checks, Users and Profile. Recovery enriches only already-permitted threads. | Conflicting/stale evidence, multiple contact rows and navigation overrides cannot establish operational identity. Unassigned siblings remain inaccessible. |
+| API subscription context could contradict the database owner. | Directory composition rejects that refresh and retains the previous snapshot. | This is a guard against a contradictory join, not a live-source accuracy certificate. |
+| Profile history omitted resolved tickets and provided imprecise conversation continuation. | Profile retains all returned subscriptions, all-status ticket pages and exact-account conversation pages, including older closed chats. | It shows captured permitted records, not complete provider history or reconciled legacy identities. |
+| The new ticket page left most guided work in the older screen. | Update, Follow up, Resolve, Reopen, ownership, follow-up completion and progress reuse existing validated commands directly inside the ticket. Source evidence and readable activity remain connected. | Saving an outcome is a staff record. Actual cancellation, refund, pause execution and customer sending remain separate integrations. |
+| Refreshes could lose drafts, show stale identity or retain protected data after denied access. | Visible-tab refresh, abort/version checks, identity revalidation and draft retention handle ordinary updates and outages. Explicit 401/403/404 clears protected cached content. | Background reads do not establish current provider delivery or business-system status. |
+
+Cancellation, refund and pause remain distinct. Cancellation-topic forms do not offer a refund completion as the cancellation outcome. The app explains that saving a cancellation or refund record does not execute it. The inspected repository and attached integration contract expose a pause endpoint, but do not establish a cancellation/refund/auto-renewal mutation contract. The existing pause call still needs action-level authority and a stable retry key before helpdesk execution. A cancelled subscription can still have remaining dated delivery entitlements.
+
+## Reproduce the current isolated rehearsal
+
+Install the locked client and server dependencies, then build the actual client with `REACT_APP_SUPPORT_WORKSPACE=true REACT_APP_SUPPORT_FIXTURE=true REACT_APP_API_URL=/api npm --prefix client run build`. Complete that build before starting the browser rehearsal; do not replace its assets while the browser is using them.
+
+`server/scripts/supportWorkspaceLocalPreview.js` provides a disposable in-memory PostgreSQL fixture using the real support routes, existing authentication and canonical commands. It requires `CUSTOMER_SERVICE_TEST_ISOLATED=true`, rejects an existing database runtime and binds only to loopback. It loads no production configuration or provider worker. Its operational reads and one attachment use labelled fictional records. The local fixture's `/__preview/session` supplies a short-lived synthetic session, never a production account.
+
+Run the browser journey from the repository root with an installed Playwright module and Chromium:
+
+```sh
+CUSTOMER_SERVICE_TEST_ISOLATED=true \
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright/index.js \
+PLAYWRIGHT_CHROMIUM_EXECUTABLE=/absolute/path/to/chromium \
+SUPPORT_SCREENSHOT_DIR=/tmp/matter-support-screenshots \
+node server/tests/supportWorkspace.browser.mjs
+```
+
+The browser test uses the compiled app, real loopback HTTP, a real in-memory PostgreSQL transaction store, and two independent staff sessions. It verifies opaque identity, old-anchor recovery, attachment decoding, separate subscriptions, ticket intake, progress, guided records, reload, resolved history, reassignment, denied access and reopening. The current app's bundled Inter font loads normally; unrelated external Google-font styles use system fallback in the offline fixture, and service workers are blocked. No real provider/customer messages or operational mutations are made. Screenshots are explicitly fictional. Physical device, live-provider and actual staff checks are not replaced by this rehearsal.
+
+The Customer Service PR workflow now runs the affected identity/directory/workspace tests, fixture isolation tests, guided client regressions and an enabled production build. The browser script is reproducible separately; it is not yet a CI browser gate.
+
+## Current engineering verification, 3 December
+
+- **77 server tests passed, no failures or skips:** identity, source directory composition/refresh, provider inbox, canonical PostgreSQL workspace and the local fixture's isolation/recovery checks.
+- **219 client tests passed across 28 suites:** all support and customer-service component suites, including exact identity, separate subscriptions, profile pagination, access revocation, drafts, retry identity, stale reads and guided actions.
+- **Optimized client build passed** using the locked dependencies, workspace enabled, local `/api` and the isolated fixture switch. The PR workflow additionally builds its release configuration.
+- **Actual Chromium journey passed at 1440 × 1000 and 390 × 844:** existing staff token verification, grouped-anchor identity, decoded private fixture image, two separate subscriptions, source-message intake, persisted progress, guided cancellation record, reload, resolved history, sibling preservation, ownership transfer, an independent reviewer session, denied access and reopening. The mobile page has no horizontal overflow and the action date input fits its panel. The test reads saved records through the real HTTP API after commands.
+- **External business actions remain absent:** the fixture's subscription stays active after a recorded cancellation outcome. All business POSTs are canonical support commands. The original app's unrelated local form-observer endpoint is unmounted; this rehearsal is not app-wide activity persistence evidence.
+- **Independent review found and fixed** reviewer access from old blank anchors, exact history continuation, stale protected caches, account-refresh races, retained classification versions, confirmed command state after a failed GET, and fixture startup cleanup. `git diff --check` passed.
+
+Fictional rendered evidence: [Inbox desktop](preview/20261203-repair/inbox-desktop.png), [guided cancellation record](preview/20261203-repair/cancellation-action-desktop.png), [customer history](preview/20261203-repair/customer-profile-desktop.png), [mobile action](preview/20261203-repair/cancellation-action-mobile.png) and [mobile Inbox](preview/20261203-repair/inbox-mobile.png). These images demonstrate the candidate implementation with synthetic data. They do not establish production or staff acceptance.
+
+The next execution dependency is the owning subscription backend/service contract. Connected repository adapters and existing private implementation traces were searched; no supported cancellation, auto-renewal-off or money-moving refund contract was found. A missing API row or a 404 cannot prove cancellation. Reuse [existing issue #12](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/issues/12) for downstream dated eligibility, prepared output, dispatch and driver acknowledgement; this workspace repair does not close that issue. Real account reconciliation, historical ticket repairs and a permitted live-provider check remain separate before rollout.
+
+## Earlier preparation reference
+
+The following source/prototype reference and earlier fixture notes describe the 2 December preparation. Their engineering limitations are superseded only where the dated current verification below supplies new evidence.
 
 The base matches the supplied audit and the checked upstream main commit, `3e7be59127582f40554e1f0fdb3e74c88dfe74d2`. The visual reference is the staff source download from the [approved prototype](https://matter-helpdesk-frappe-prototype.jjt0491.chatgpt.site/), supplied revision `37578ff5f68d6bf5b55e7aea5747ac5da924b112`. Downloaded ZIP SHA-256 is `594ac7f9eae2bacfc0c594768716f718cc5be207647ef158904b71b2a9c4505f`. The React translation includes the upstream Frappe Helpdesk and Frappe UI notices under `client/public/licenses/support`.
 
@@ -29,8 +81,8 @@ All workspace pages share the existing staff layout and login. Browser paths bel
 | Root, `tickets` | Root redirects to Tickets. `GET /workspace/tickets` returns filtered, authorized counts and rows. `GET /owners` and `/requests/definitions` supply names and options. | New ticket opens Inbox. Customer ID, search, view, type, priority, sort and pagination travel in the URL. |
 | `overview` | Ticket aggregates, `GET /request-follow-ups` and `GET /request-report`. Open work, staff-entered due times, workload and outcomes are permission scoped. | Count links open ticket views. The offline workflow examples open a source-linked date-change ticket and the bag customer’s profile. Staff using live data select their permitted conversation or customer. An overdue next action and an active policy warning are separate values. |
 | `inbox` | `GET /conversations`, `/conversations/:id`, `/requests?queue=conversation`, `/workspace/conversations/:id/account`, `/customers/:customerId/context`. | `POST /requests` uses the selected captured message. Unresolved contacts can have message-linked tickets without a customer join. Split issues and Spam / Vendor use the original workflow. Staff reply delivery and chat status are managed in Gallabox. The isolated composer saves unsent drafts per staff member and source conversation. |
-| `tickets/:requestId` | `GET /requests/:id`, `/requests/:id/insights`, permitted source history and account context. | `POST /requests/:id/commands` handles progress, priority and classification decisions. Resolution, reopening and workflow-specific actions deep-link to that request in the existing staff flow. |
-| `users`, `users/:user_id` | `GET /customers`, `/customers/:customerId/context` and scoped ticket queries. The profile retains every returned subscription and exact related operational profile. | Staff select a source-linked ticket before accessing operational records. |
+| `tickets/:requestId` | `GET /requests/:id`, `/requests/:id/insights`, permitted source history and revalidated account context. | Existing `POST /requests/:id/commands` handles the Actions tab, resolution, reopening, ownership, follow-ups, progress, priority and classification. Advanced request options retain their exact legacy handoff. |
+| `users`, `users/:user_id` | `GET /customers`, `/customers/:customerId/context?conversationOffset=...` and all-status scoped ticket queries. The profile retains separate subscriptions and exact related operational profiles. | Conversation pages remain exact-account and staff scoped. Staff select a source-linked ticket before accessing operational records. |
 | `operations` | `GET /workspace/tickets/:id/operations` with kind and a pagination cursor. The server checks the original app permission, permitted ticket and current verified account. | The versioned `link_operation` command persists a typed reference, source message, user, actor and time in support history. The adapter reads MongoDB. |
 | `knowledge` | Searchable, explicitly preview-only staff instructions bundled with the client. | Approved operating articles need publication and an owner. |
 | `settings` | `GET /requests/definitions` returns active form options, the full historical catalog, reviewed template mappings and policy activation states. | Supervisor-only `PUT /requests/definitions/ticket-types` uses a version and stable command ID. Reuse a reviewed template within the selected group. |
@@ -47,7 +99,7 @@ Supabase remains the support system of record. The catalog uses the existing can
 | Isolated fixture, tests and test-only dependency | `server/scripts/customerServiceAppLoginPreview.js`, `server/scripts/supportWorkspacePreviewRecords.js`, `server/services/customerServiceWorkspace.test.js`, `client/src/pages/support/SupportWorkspace.test.js`, `client/scripts/checkSupportWorkspaceStyles.cjs`, server package and lock files |
 | Route inventory and handoff | `docs/traceability/ROUTES.md`, `docs/traceability/routes.json`, this document |
 
-## Verification and remaining connections
+## Historical verification and remaining connections: 2 December
 
 - The isolated PostgreSQL test exercises signed staff-token verification, permitted and denied reads, opaque user IDs, distinct subscriptions, saved evidence, sibling preservation, duplicate retries, version conflicts, historical types and unset priorities. The Mongo test boundary checks exact model filters, a wrong target, wrong-message rejection, a denied role and one saved link after a retry. Run `node --test server/services/customerServiceWorkspace.test.js` from the repository root after installing server dev dependencies.
 - Across all 294 Customer Service server tests, 285 passed and nine returned the sandbox's loopback listener error. Every failing test returned `listen EPERM` for 127.0.0.1. The generated route inventory also passed its consistency check.

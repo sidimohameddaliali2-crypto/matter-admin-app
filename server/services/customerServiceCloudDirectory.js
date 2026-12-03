@@ -3,13 +3,15 @@ import {getServiceCapabilities,serviceId,serviceError} from './customerServicePo
 import {getScopedServiceIssues} from './customerServiceWorkflow.js';
 import {captureRange} from './customerServiceCaptureFormat.js';
 import {SERVICE_CATEGORY_IDS} from '../config/customerServiceCategories.js';
+import {verifiedSourceAccountRecords} from './customerServiceAccountIdentity.js';
 const table='gallabox_private.inbox_record';
 const subscriptions=rows=>(rows||[]).map(s=>({subscriptionId:s.id||s.subscriptionId||'',status:s.status||'',planName:s.plan?.name||s.planName||'',startDate:s.start||s.startDate||'',endDate:s.end||s.endDate||''}));
 // Only the reconciled MySQL users.id observation establishes the upstream user key.
 export function upstreamUserId(customer) {
  const value = customer.matterCustomerId;
  return typeof value === 'string' && value && customer.customerId === 'matter:' + value &&
-   customer.sourceStates?.nutritionDatabase?.state === 'available' ? value : null;
+   customer.eligibleForAutomaticMatching !== false && customer.sourceStates?.nutritionDatabase?.state === 'available' &&
+   customer.sourceStates.nutritionDatabase.eligibleForAutomaticMatching !== false ? value : null;
 }
 const fields=c=>({user_id:upstreamUserId(c),key:c.customerId,customerId:c.customerId,name:c.name||'Name not recorded',email:c.email||'',phone:c.phone||'',subscriptions:subscriptions(c.subscriptions),source:c.source,sourceObservedAt:c.sourceObservedAt});
 function scope(actor,profile,filters){
@@ -18,29 +20,104 @@ function scope(actor,profile,filters){
  if(!caps.supervise)conditions.push(`(EXISTS(SELECT 1 FROM ${table} i JOIN ${table} a ON a.kind IN ('servicereviews','serviceactions') AND a.body->>'issueId'=i.id WHERE i.kind='serviceissues' AND i.body->>'conversationId'=c.id AND (a.body->>'reviewerId'=${user} OR a.body->>'ownerId'=${user})) OR EXISTS(SELECT 1 FROM ${table} r WHERE r.kind='servicerequests' AND r.body->>'conversationId'=c.id AND r.body->>'ownerId'=${user}))`);
  if(filters.categoryId){if(!SERVICE_CATEGORY_IDS.includes(filters.categoryId))throw serviceError('Choose a known category.',400);conditions.push(`EXISTS(SELECT 1 FROM ${table} i WHERE i.kind='serviceissues' AND i.body->>'conversationId'=c.id AND i.body->'categoryIds' ? ${lit(filters.categoryId)})`);}
  if(filters.from||filters.to){const range=captureRange({from:filters.from||'1900-01-01',to:filters.to||'9999-12-31'});if(filters.from)conditions.push(`c.body->>'lastMessageAt'>=${lit(range.from.toISOString())}`);if(filters.to)conditions.push(`c.body->>'lastMessageAt'<${lit(range.to.toISOString())}`);}
- return {caps,cte:`WITH contacts AS MATERIALIZED(SELECT id,body FROM ${table} WHERE kind='servicesourcecontacts'), links AS(SELECT DISTINCT ON(body#>>'{result,contactId}') body->'result' decision FROM ${table} WHERE kind='servicecommands' AND body->>'kind'='contact.link' ORDER BY body#>>'{result,contactId}',(body#>>'{result,version}')::bigint DESC), scoped AS(SELECT c.id,c.body,CASE WHEN l.decision IS NOT NULL AND l.decision->>'operation'<>'revert' THEN l.decision->>'customerId' ELSE c.body->>'customerId' END customer_id FROM ${table} c LEFT JOIN links l ON l.decision->>'scope'=c.body->>'scope' AND l.decision->>'externalContactId'=c.body#>>'{sourceMetadata,externalContactId}' WHERE c.kind='serviceconversations' ${conditions.length?'AND '+conditions.join(' AND '):''})`};
+ return {caps,cte:`WITH contacts AS MATERIALIZED(SELECT id,body FROM ${table} WHERE kind='servicesourcecontacts'), links AS(SELECT DISTINCT ON(body#>>'{result,contactId}') body->'result' decision FROM ${table} WHERE kind='servicecommands' AND body->>'kind'='contact.link' ORDER BY body#>>'{result,contactId}',(body#>>'{result,version}')::bigint DESC), assigned AS(SELECT c.id,c.body,CASE WHEN l.decision IS NOT NULL AND l.decision->>'operation'<>'revert' THEN l.decision->>'customerId' ELSE c.body->>'customerId' END customer_id,(l.decision IS NOT NULL AND l.decision->>'operation'<>'revert') navigation_override FROM ${table} c LEFT JOIN links l ON l.decision->>'scope'=c.body->>'scope' AND l.decision->>'externalContactId'=c.body#>>'{sourceMetadata,externalContactId}' WHERE c.kind='serviceconversations' ${conditions.length?'AND '+conditions.join(' AND '):''})`};
 }
 async function snapshot(store){const manifest=await store.query(`SELECT body FROM ${table} WHERE kind='servicecustomerdirectorystates' AND body->>'key'='matter_customer_directory' LIMIT 1;`);return {generation:manifest?.activeGeneration||'__unavailable__',source:{state:manifest?.activeGeneration?(manifest.status==='ready'?'available':'stale'):'unavailable',message:'Saved canonical customer directory',coverage:manifest?.report?.coverage||'unknown',observedAt:manifest?.sourceObservedAt||manifest?.lastSuccessfulAt||null,automaticSupabaseSync:manifest?.report?.automaticRefresh?.supabase===true}};}
 async function unchanged(store,before){if((await snapshot(store)).generation!==before.generation)throw serviceError('Customer directory refreshed. Reload to see the current snapshot.',409);}
+async function resolvedScope(store,cte,customerId){
+ // Recover an older blank anchor only after the ordinary assignment scope has
+ // admitted that exact thread. A matching source contact narrows the candidates;
+ // the shared source proof still rejects ambiguous, stale or overridden groups.
+ const proofFields=alias=>`jsonb_build_object('_id',${alias}.id,'source',${alias}.body->'source','scope',${alias}.body->'scope','customerId',${alias}.body->'customerId',
+  'sourceMetadata',jsonb_build_object('externalContactId',${alias}.body#>'{sourceMetadata,externalContactId}',
+   'identityMatch',${alias}.body#>'{sourceMetadata,identityMatch}','captureIdentityConflict',${alias}.body#>'{sourceMetadata,captureIdentityConflict}'))`;
+ const evidence=await store.query(`SET LOCAL jit=off; ${cte}, candidates AS(
+  SELECT s.id,s.body FROM assigned s WHERE COALESCE(s.customer_id,'')='' AND NOT s.navigation_override AND s.body->>'source'='gallabox'
+  AND EXISTS(SELECT 1 FROM contacts c WHERE c.body->>'scope'=s.body->>'scope'
+   AND c.body->>'externalContactId'=s.body#>>'{sourceMetadata,externalContactId}'
+   AND c.body->>'matchState'='matched' ${customerId===undefined?'':`AND c.body->>'customerId'=${lit(customerId)}`})),
+ native_groups AS(SELECT DISTINCT body->>'scope' scope,body#>>'{sourceMetadata,externalContactId}' contact_id FROM candidates),
+ source_threads AS(SELECT c.id,c.body FROM ${table} c JOIN native_groups g ON g.scope=c.body->>'scope'
+  AND g.contact_id=c.body#>>'{sourceMetadata,externalContactId}' WHERE c.kind='serviceconversations' AND c.body->>'source'='gallabox'),
+ source_contacts AS(SELECT c.id,c.body FROM contacts c JOIN native_groups g ON g.scope=c.body->>'scope' AND g.contact_id=c.body->>'externalContactId')
+ SELECT jsonb_build_object('candidates',COALESCE((SELECT jsonb_agg(${proofFields('c')}) FROM candidates c),'[]'),
+  'threads',COALESCE((SELECT jsonb_agg(${proofFields('c')} ORDER BY c.id) FROM source_threads c),'[]'),
+  'contacts',COALESCE((SELECT jsonb_agg(jsonb_build_object('_id',id,'scope',body->'scope','externalContactId',body->'externalContactId','customerId',body->'customerId','matchState',body->'matchState')) FROM source_contacts),'[]'),
+  'decisions',COALESCE((SELECT jsonb_agg(decision) FROM links WHERE decision->>'contactId' IN(SELECT id FROM source_contacts)),'[]'));`);
+ const groupKey=(row,contact=false)=>JSON.stringify([row.scope,contact?row.externalContactId:row.sourceMetadata.externalContactId]);
+ const byGroup=(rows,contact=false)=>{const grouped=new Map();for(const row of rows){const key=groupKey(row,contact);if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(row);}return grouped;};
+ const threads=byGroup(evidence.threads),contacts=byGroup(evidence.contacts,true),decisions=new Map(evidence.decisions.map(d=>[d.contactId,d]));
+ const recovered=[],groups=new Map();
+ for(const conversation of evidence.candidates){
+  const key=groupKey(conversation);
+  if(!groups.has(key)){
+   const sourceContacts=contacts.get(key)||[],decision=sourceContacts.length===1?decisions.get(String(sourceContacts[0]._id)):null;
+   groups.set(key,verifiedSourceAccountRecords({conversation,threads:threads.get(key)||[],contacts:sourceContacts,navigation:{linkOverride:Boolean(decision&&decision.operation!=='revert')}}));
+  }
+  const identity=groups.get(key);
+  if(identity&&(customerId===undefined||identity.customerId===customerId))recovered.push({id:String(conversation._id),customerId:identity.customerId});
+ }
+ return `${cte}, recovered AS(SELECT item->>'id' id,item->>'customerId' customer_id FROM jsonb_array_elements(${lit(JSON.stringify(recovered))}::jsonb) item),
+  scoped AS(SELECT s.id,s.body,CASE WHEN COALESCE(s.customer_id,'')='' AND NOT s.navigation_override THEN COALESCE(r.customer_id,s.customer_id) ELSE s.customer_id END customer_id,
+   s.navigation_override FROM assigned s LEFT JOIN recovered r ON r.id=s.id)`;
+}
 export async function cloudCustomerDirectory({store,actor,profile,view='customers',page=1,pageSize=50,q='',filters={},subscriptionStatus=''}){
- const {caps,cte}=scope(actor,profile,filters),snap=await snapshot(store),search=lit(q.toLowerCase()),filtered=Boolean(filters.from||filters.to||filters.categoryId);
+ const {caps,cte:assigned}=scope(actor,profile,filters),snap=await snapshot(store),search=lit(q.toLowerCase()),filtered=Boolean(filters.from||filters.to||filters.categoryId);
+ const cte=await resolvedScope(store,assigned);
  const base=`kind='servicecustomers' AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} ${!caps.supervise||filtered?"AND body->>'customerId' =ANY(ARRAY(SELECT DISTINCT customer_id FROM scoped))":''}`;
  if(typeof subscriptionStatus!=='string'||subscriptionStatus.length>80)throw serviceError('Invalid subscription status.',400);
  const statusCondition=subscriptionStatus?` AND EXISTS(SELECT 1 FROM jsonb_array_elements(COALESCE(body->'subscriptions','[]')) s WHERE lower(s->>'status')=${lit(subscriptionStatus.toLowerCase())})`:'';
  const match=`(${search}='' OR position(${search} in lower(coalesce(body->>'name','')||' '||coalesce(body->>'email','')||' '||coalesce(body->>'phone','')||' '||coalesce(body->>'customerId','')))>0)`;
- const groups=`SELECT g.*,sc.id contact_id,sc.body contact FROM(SELECT concat(body->>'source',':',body->>'scope',':',coalesce(body#>>'{sourceMetadata,externalContactId}',id)) key,(array_agg(body))[1] conversation,array_agg(id) conversation_ids FROM scoped WHERE coalesce(customer_id,'')='' GROUP BY concat(body->>'source',':',body->>'scope',':',coalesce(body#>>'{sourceMetadata,externalContactId}',id)))g LEFT JOIN contacts sc ON sc.body->>'scope'=g.conversation->>'scope' AND sc.body->>'externalContactId'=g.conversation#>>'{sourceMetadata,externalContactId}'`;
+ const groups=`SELECT g.*,sc.contact_id,sc.contact,sc.contact_count FROM(SELECT concat(body->>'source',':',body->>'scope',':',coalesce(body#>>'{sourceMetadata,externalContactId}',id)) key,(array_agg(body))[1] conversation,array_agg(id) conversation_ids FROM scoped WHERE coalesce(customer_id,'')='' GROUP BY concat(body->>'source',':',body->>'scope',':',coalesce(body#>>'{sourceMetadata,externalContactId}',id)))g LEFT JOIN LATERAL(SELECT count(*) contact_count,CASE WHEN count(*)=1 THEN min(id) END contact_id,CASE WHEN count(*)=1 THEN (array_agg(body))[1] END contact FROM contacts sc WHERE sc.body->>'scope'=g.conversation->>'scope' AND sc.body->>'externalContactId'=g.conversation#>>'{sourceMetadata,externalContactId}')sc ON true`;
  const counts=await store.query(`SET LOCAL jit=off; ${cte} SELECT jsonb_build_object('directoryCustomers',(SELECT count(*) FROM ${table} WHERE ${base}),'linkedCustomers',(SELECT count(*) FROM ${table} WHERE ${base} AND body->>'customerId' =ANY(ARRAY(SELECT DISTINCT customer_id FROM scoped))),'unmatchedContacts',(SELECT count(DISTINCT concat(body->>'source',':',body->>'scope',':',coalesce(body#>>'{sourceMetadata,externalContactId}',id))) FROM scoped WHERE coalesce(customer_id,'')=''),'unmatchedConversations',(SELECT count(*) FROM scoped WHERE coalesce(customer_id,'')=''));`);
  const where=view==='unmatched'?`(${search}='' OR position(${search} in lower(coalesce(contact->>'name',conversation->>'customerName','')||' '||coalesce(contact->>'email','')||' '||coalesce(contact->>'phone','')))>0)`:match;
- const from=view==='unmatched'?`(${groups})g`:table,total=Number(await store.query(`SET LOCAL jit=off; ${cte} SELECT count(*) FROM ${from} WHERE ${view==='customers'?base+statusCondition+' AND ':''}${where};`)),actualPage=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
- const rows=await store.query(`SET LOCAL jit=off; ${cte} SELECT coalesce(jsonb_agg(x),'[]') FROM(SELECT ${view==='customers'?'body':'*'} FROM ${from} WHERE ${view==='customers'?base+statusCondition+' AND ':''}${where} ORDER BY ${view==='customers'?"body->>'name',body->>'customerId'":"coalesce(contact->>'name',conversation->>'customerName'),key"} LIMIT ${pageSize} OFFSET ${(actualPage-1)*pageSize})x;`);
+ const from=view==='unmatched'?`(${groups})g`:`${table} directory`,total=Number(await store.query(`SET LOCAL jit=off; ${cte} SELECT count(*) FROM ${from} WHERE ${view==='customers'?base+statusCondition+' AND ':''}${where};`)),actualPage=Math.min(page,Math.max(1,Math.ceil(total/pageSize)));
+ const rows=await store.query(`SET LOCAL jit=off; ${cte} SELECT coalesce(jsonb_agg(x),'[]') FROM(SELECT ${view==='customers'?"body,EXISTS(SELECT 1 FROM scoped s WHERE s.customer_id=directory.body->>'customerId') AS linked":'*'} FROM ${from} WHERE ${view==='customers'?base+statusCondition+' AND ':''}${where} ORDER BY ${view==='customers'?"body->>'name',body->>'customerId'":"coalesce(contact->>'name',conversation->>'customerName'),key"} LIMIT ${pageSize} OFFSET ${(actualPage-1)*pageSize})x;`);
  const pageReferences=view==='customers'?rows.map(r=>r.body.customerId):rows.flatMap(r=>r.conversation_ids);
  const issueIds=await store.query(`SELECT coalesce(json_agg(id),'[]') FROM ${table} WHERE kind='serviceissues' AND body->>${lit(view==='customers'?'customerId':'conversationId')} IN(SELECT jsonb_array_elements_text(${lit(JSON.stringify(pageReferences))}::jsonb));`);
  const details=await getScopedServiceIssues({actor,profile,filters,issueIds});
- const records=rows.map(row=>{if(view==='customers'){const c=row.body,related=details.filter(i=>i.customerId===c.customerId);return {...fields(c),issues:related,matchState:related.length?'linked_identity_unverified':'no_linked_conversations'};}return {key:row.key,sourceContactId:row.contact_id,customerId:'',name:row.contact?.name||row.conversation.customerName||'Name not recorded',email:row.contact?.email||'',phone:row.contact?.phone||'',subscriptions:[],source:row.conversation.source,matchState:row.contact?.matchState||'unmatched',issues:details.filter(i=>row.conversation_ids.includes(String(i.conversationId)))};});
+ const records=rows.map(row=>{if(view==='customers'){const c=row.body,related=details.filter(i=>i.customerId===c.customerId);return {...fields(c),issues:related,matchState:row.linked?'linked_identity_unverified':'no_linked_conversations'};}return {key:row.key,sourceContactId:row.contact_id,customerId:'',name:row.contact?.name||row.conversation.customerName||'Name not recorded',email:row.contact?.email||'',phone:row.contact?.phone||'',subscriptions:[],source:row.conversation.source,matchState:Number(row.contact_count)>1?'ambiguous':row.contact?.matchState==='matched'?'linked_identity_unverified':row.contact?.matchState||'unmatched',issues:details.filter(i=>row.conversation_ids.includes(String(i.conversationId)))};});
  await unchanged(store,snap);return {records,total,page:actualPage,pageSize,counts,source:snap.source};
 }
-export async function cloudCustomerContext({store,actor,profile,customerId,filters={}}){
- const {caps,cte}=scope(actor,profile,filters);if(!caps.supervise&&!await store.query(`SET LOCAL jit=off; ${cte} SELECT EXISTS(SELECT 1 FROM scoped WHERE customer_id=${lit(customerId)});`))throw serviceError('Only your assigned customer records are available.',403);
- const snap=await snapshot(store),customer=await store.query(`SELECT body FROM ${table} WHERE kind='servicecustomers' AND body->>'customerId'=${lit(customerId)} AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} LIMIT 1;`);if(!customer)throw serviceError('Customer not found in the current directory.',404);
- const related=await getScopedServiceIssues({actor,profile,filters,customerId});await unchanged(store,snap);return {customer:{user_id:upstreamUserId(customer),customerId,name:customer.name,email:customer.email,phone:customer.phone},subscriptions:subscriptions(customer.subscriptions),operationalProfiles:(customer.deliveryProfiles||[]).filter(p=>p.matterCustomerId===upstreamUserId(customer)&&p.matterCustomerId).map(p=>({customerId:p.customerId,subscriptionId:p.matterSubscriptionId||null})),issues:related,source:snap.source,sourceState:snap.source.state,observedAt:customer.sourceObservedAt||snap.source.observedAt,matchState:related.length?'linked_identity_unverified':'no_linked_conversations'};
+export async function cloudCustomerContext({store,actor,profile,customerId,filters={},conversationOffset=0}){
+ if(!['string','number'].includes(typeof conversationOffset)||
+  (typeof conversationOffset==='string'&&!/^\d+$/.test(conversationOffset))||
+  !Number.isSafeInteger(Number(conversationOffset))||Number(conversationOffset)<0||Number(conversationOffset)>1000000)
+  throw serviceError('Invalid conversation history page.',400);
+ const offset=Number(conversationOffset),{caps,cte:assigned}=scope(actor,profile,filters);
+ const scoped=await resolvedScope(store,assigned,customerId);
+ const cte=`${scoped}, customer_scoped AS(SELECT id,body,navigation_override FROM scoped WHERE customer_id=${lit(customerId)})`;
+ if(!caps.supervise&&!await store.query(`SET LOCAL jit=off; ${cte} SELECT EXISTS(SELECT 1 FROM customer_scoped);`))
+  throw serviceError('Only your assigned customer records are available.',403);
+ const snap=await snapshot(store);
+ const customer=await store.query(`SELECT body FROM ${table} WHERE kind='servicecustomers' AND body->>'customerId'=${lit(customerId)} AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} LIMIT 1;`);
+ if(!customer)throw serviceError('Customer not found in the current directory.',404);
+ const related=await getScopedServiceIssues({actor,profile,filters,customerId});
+ // Reuse the same staff-scoped customer relation. These are captured source
+ // observations; a navigation override never grants operational authority.
+ const history=await store.query(`${cte} SELECT jsonb_build_object('count',(SELECT count(*) FROM customer_scoped),
+  'records',COALESCE((SELECT jsonb_agg(row) FROM (
+   SELECT id,body->>'source' AS source,body->>'externalConversationId' AS "externalConversationId",
+    body->>'customerName' AS "customerName",body->>'lastMessageAt' AS "lastMessageAt",
+    COALESCE(body#>>'{sourceMetadata,providerInbox,status}','unknown') AS "providerStatus",
+    CASE WHEN navigation_override THEN 'navigation_override'
+     WHEN COALESCE(body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb) THEN 'conflict'
+     WHEN body#>>'{sourceMetadata,identityMatch,state}'='needs_revalidation' THEN 'needs_revalidation'
+     WHEN body#>>'{sourceMetadata,identityMatch,kind}'='current_contact' THEN 'current_contact_recorded'
+     ELSE 'unverified' END AS "identityState",
+    navigation_override AS "navigationOverride"
+   FROM customer_scoped ORDER BY body->>'lastMessageAt' DESC NULLS LAST,id DESC LIMIT 26 OFFSET ${offset}
+  ) row),'[]'::jsonb));`);
+ await unchanged(store,snap);
+ const user_id=upstreamUserId(customer);
+ return {
+  customer:{user_id,customerId,name:customer.name,email:customer.email,phone:customer.phone},
+  subscriptions:subscriptions(customer.subscriptions),
+  operationalProfiles:(customer.deliveryProfiles||[]).filter(p=>p.matterCustomerId===user_id&&p.matterCustomerId).map(p=>({customerId:p.customerId,subscriptionId:p.matterSubscriptionId||null})),
+  conversations:history.records.slice(0,25),conversationsHasMore:history.records.length>25,
+  conversationsNextOffset:history.records.length>25?offset+25:null,conversationOffset:offset,conversationCount:Number(history.count),
+  issues:related,source:snap.source,sourceState:snap.source.state,
+  observedAt:customer.sourceObservedAt||snap.source.observedAt,
+  matchState:Number(history.count)>0?'linked_identity_unverified':'no_linked_conversations'
+ };
 }

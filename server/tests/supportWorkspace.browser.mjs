@@ -1,0 +1,207 @@
+// Real compiled client, staff authentication and canonical PostgreSQL commands.
+// All accounts, provider media and operational records come from the disposable
+// fixture. No production environment, collector or external mutation is loaded.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { startSupportWorkspaceLocalPreview } from '../scripts/supportWorkspaceLocalPreview.js';
+
+assert.equal(process.env.CUSTOMER_SERVICE_TEST_ISOLATED, 'true');
+assert.ok(process.env.PLAYWRIGHT_MODULE, 'Set PLAYWRIGHT_MODULE to the installed Playwright module.');
+const imported = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href);
+const { chromium } = imported.default || imported;
+const screenshots = process.env.SUPPORT_SCREENSHOT_DIR;
+if (screenshots) await mkdir(screenshots, { recursive: true });
+const preview = await startSupportWorkspaceLocalPreview({ port: 0 });
+const root = preview.url + '/customer-service/workspace';
+let browser;
+try {
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } : {}),
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--no-zygote']
+  });
+  const session = await fetch(preview.url + '/__preview/session').then(r => r.json());
+  const sessionFor = role => fetch(preview.url + '/__preview/session?role=' + role).then(r => r.json());
+  async function staffContext(staff, viewport = { width: 1440, height: 1000 }) {
+    const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    // The workspace's Inter font is bundled and loaded unchanged. Unrelated
+    // app-wide Google-font CSS uses system fallback in this offline rehearsal.
+    await context.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin === preview.url) return route.continue();
+      if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
+      return route.abort();
+    });
+    await context.addInitScript(({ token, user }) => {
+      if (location.protocol === 'http:') {
+        localStorage.setItem('token', token);
+        localStorage.setItem('user', JSON.stringify(user));
+      }
+    }, staff);
+    return context;
+  }
+  const context = await staffContext(session);
+  const page = await context.newPage();
+  page.setDefaultTimeout(15000);
+  const pageErrors = [];
+  const mutations = [];
+  page.on('pageerror', error => pageErrors.push(error.message));
+  page.on('request', request => {
+    if (request.method() !== 'GET' && new URL(request.url()).pathname.startsWith('/api/')) mutations.push(new URL(request.url()).pathname);
+  });
+  const api = async (path, staff = session) => {
+    const response = await fetch(preview.url + '/api/customer-service' + path, { headers: { Authorization: 'Bearer ' + staff.token } });
+    return { status: response.status, body: await response.json() };
+  };
+  async function shot(name) {
+    if (screenshots) await page.screenshot({ path: resolve(screenshots, name + '.png'), fullPage: true });
+  }
+  async function saveAndRead(button, ticketId) {
+    const result = page.waitForResponse(response => response.request().method() === 'POST' && response.url().includes('/requests/' + ticketId + '/commands'));
+    await page.getByRole('button', { name: button, exact: true }).click();
+    const response = await result;
+    assert.equal(response.status(), 200, await response.text());
+    return (await api('/requests/' + ticketId)).body.data;
+  }
+
+  // The older grouped anchor has no raw customerId. It must still use the
+  // verified exact native contact, retain 0007 and show both subscriptions.
+  await page.goto(root + '/inbox?conversation=' + session.olderConversationId);
+  await page.getByText('Verified account link', { exact: true }).waitFor();
+  assert.match(await page.locator('.chat-header').innerText(), /user_id 0007/);
+  assert.equal(await page.locator('.subscription-summary').count(), 2);
+  await page.getByAltText('Captured message attachment').waitFor();
+  assert.ok(await page.getByAltText('Captured message attachment').evaluate(image => image.complete && image.naturalWidth > 0));
+  await shot('inbox-desktop');
+
+  // The source-only legacy creation fixture obtains its user_id on the server.
+  let ticket = (await api('/requests/' + session.ticketId)).body.data;
+  assert.equal(ticket.user_id, '0007');
+  await page.goto(root + '/tickets/' + session.ticketId);
+  await page.getByRole('button', { name: 'Work on ticket', exact: true }).click();
+  await page.getByRole('button', { name: 'Add progress note', exact: true }).click();
+  await page.getByLabel('Progress next action', { exact: true }).fill('Verify the exact delivery address with the recorded delivery');
+  await page.getByLabel('Progress note', { exact: true }).fill('Fictional rehearsal: checked source message and exact account 0007.');
+  ticket = await saveAndRead('Save progress', session.ticketId);
+  assert.equal(ticket.nextAction.action, 'Verify the exact delivery address with the recorded delivery');
+  await page.reload();
+  await page.getByRole('button', { name: 'Activity', exact: true }).click();
+  await page.getByText('Fictional rehearsal: checked source message and exact account 0007.', { exact: true }).waitFor();
+
+  // Start a cancellation case from its exact message, then use the existing
+  // guided action commands through the new ticket page and reload persistence.
+  await page.goto(root + '/inbox?conversation=' + session.conversationId + '&message=' + session.cancellationMessageId);
+  const message = page.locator('[data-message-id="' + session.cancellationMessageId + '"]');
+  await message.getByRole('button', { name: 'Create ticket', exact: true }).click();
+  const intake = page.locator('form.support-form');
+  await intake.getByLabel('Subject', { exact: true }).fill('Fictional cancellation request');
+  await intake.getByLabel(/^Kind/).selectOption('inquiry');
+  await intake.getByLabel(/^Topic/).selectOption('tag_plan');
+  await intake.getByLabel(/^Issue detail/).selectOption('cancellation');
+  await intake.getByLabel(/^Assigned to/).selectOption(session.user._id);
+  await intake.getByLabel('Next action', { exact: true }).fill('Check the requested cancellation and remaining entitlements');
+  const nextDay = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+  await intake.getByLabel('Due in Dubai', { exact: true }).fill(nextDay + 'T10:00');
+  const created = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/customer-service/requests');
+  await intake.getByRole('button', { name: 'Create ticket', exact: true }).click();
+  const creation = await created;
+  assert.equal(creation.status(), 200, await creation.text());
+  const cancellation = (await creation.json()).data;
+  assert.equal(cancellation.user_id, '0007');
+  assert.equal(cancellation.originMessageId, session.cancellationMessageId);
+  await page.getByRole('button', { name: 'Work on ticket', exact: true }).click();
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await page.getByLabel('Cancellation effective date', { exact: true }).fill(nextDay);
+  await page.getByLabel('What happens next?', { exact: true }).fill('Check remaining dated deliveries before confirming cancellation');
+  ticket = await saveAndRead('Save update', cancellation._id);
+  assert.equal(ticket.topicDetails.effectiveDate, nextDay);
+  await page.reload();
+  await page.getByRole('button', { name: 'Work on ticket', exact: true }).click();
+  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+  const outcomes = await page.getByLabel('What happened?', { exact: true }).locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(outcomes.includes('cancellation:cancelled'));
+  assert.ok(!outcomes.includes('refund:refund_processed'));
+  await page.getByLabel('What happened?', { exact: true }).selectOption('cancellation:cancelled');
+  await page.getByLabel('Cancellation effective date', { exact: true }).fill(nextDay);
+  await page.getByLabel('Customer informed', { exact: true }).check();
+  await page.getByLabel('Completion record / reference', { exact: true }).fill('FICTIONAL-ADMIN-CONFIRMATION-0007');
+  await page.getByText(/Saving this form does not cancel a plan or issue a refund/).waitFor();
+  await shot('cancellation-action-desktop');
+  ticket = await saveAndRead('Save outcome', cancellation._id);
+  assert.equal(ticket.status, 'resolved');
+  assert.equal(ticket.resolution.evidenceReference, 'FICTIONAL-ADMIN-CONFIRMATION-0007');
+  assert.equal((await api('/customers/matter%3A0007/context')).body.data.subscriptions.find(s => s.subscriptionId === 'fictional-sub-current').status, 'active', 'Recorded case outcome is distinct from a subscription mutation.');
+  await page.reload();
+  await page.getByRole('button', { name: 'Reopen ticket', exact: true }).waitFor();
+  assert.equal((await api('/requests/' + session.ticketId)).body.data.status, 'open', 'Sibling ticket remains open.');
+
+  await page.goto(root + '/users/0007?tab=Tickets');
+  await page.getByRole('link', { name: 'Fictional cancellation request', exact: true }).waitFor();
+  assert.match(await page.locator('.account-table').innerText(), /resolved/i);
+  await page.getByRole('button', { name: 'Subscriptions', exact: true }).click();
+  await page.locator('.account-table').getByText('fictional-sub-current', { exact: true }).waitFor();
+  assert.equal(await page.locator('.account-table tbody tr').count(), 2);
+  await page.getByRole('button', { name: 'Conversations', exact: true }).click();
+  await page.locator('.account-table').getByText('Recorded contact; rechecked on opening', { exact: true }).waitFor();
+  assert.match(await page.locator('.account-table').innerText(), /Recorded contact; rechecked on opening/);
+  await shot('customer-profile-desktop');
+
+  // A second authenticated staff session sees its own assignment after a real
+  // reassignment. The first session cannot grant the denied account any access.
+  const reviewer = await sessionFor('reviewer');
+  await page.goto(root + '/tickets/' + session.ticketId);
+  await page.getByRole('button', { name: 'Change owner', exact: true }).click();
+  await page.getByLabel('New ticket owner', { exact: true }).selectOption(reviewer.user._id);
+  await page.getByLabel('Ownership change reason', { exact: true }).fill('Fictional staff handoff for persistence verification');
+  await saveAndRead('Save owner', session.ticketId);
+  const reviewerContext = await staffContext(reviewer);
+  const reviewerPage = await reviewerContext.newPage();
+  await reviewerPage.goto(root + '/tickets/' + session.ticketId);
+  await reviewerPage.getByRole('button', { name: 'Work on ticket', exact: true }).waitFor();
+  await reviewerPage.getByText('Verified account link', { exact: true }).waitFor();
+  assert.ok([403, 404].includes((await api('/requests/' + cancellation._id, reviewer)).status), 'Unassigned ticket remains inaccessible.');
+  const denied = await sessionFor('denied');
+  assert.equal((await api('/workspace/tickets', denied)).status, 403);
+  assert.equal((await api('/customers/matter%3A0007/context', denied)).status, 403);
+
+  // Reopen requires the chosen customer message and persists the next step.
+  await page.goto(root + '/tickets/' + cancellation._id);
+  await page.getByRole('button', { name: 'Reopen ticket', exact: true }).click();
+  await page.getByLabel('Why reopen this issue?', { exact: true }).fill('Fictional customer requests an effective-date review');
+  await page.getByLabel('Related customer message', { exact: true }).selectOption(session.cancellationMessageId);
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await page.getByLabel('Cancellation effective date', { exact: true }).fill(nextDay);
+  await page.getByLabel('What happens next?', { exact: true }).fill('Recheck the recorded date without cancelling again');
+  await page.getByLabel('Check again · Dubai', { exact: true }).fill(nextDay + 'T10:00');
+  ticket = await saveAndRead('Save update', cancellation._id);
+  assert.equal(ticket.status, 'open');
+  await page.reload();
+  await page.getByRole('button', { name: 'Work on ticket', exact: true }).waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Work on ticket', exact: true }).click();
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await page.getByLabel('Cancellation effective date', { exact: true }).waitFor();
+  await page.getByLabel('Cancellation effective date', { exact: true }).scrollIntoViewIfNeeded();
+  const mobileDate = await page.getByLabel('Cancellation effective date', { exact: true }).boundingBox();
+  assert.ok(mobileDate.x >= 0 && mobileDate.x + mobileDate.width <= 390, 'Mobile action input fits the visible panel.');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No mobile page overflow.');
+  await shot('cancellation-action-mobile');
+  await page.goto(root + '/inbox?conversation=' + session.conversationId);
+  await page.locator('.chat-header').getByText(/user_id 0007/).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No mobile Inbox overflow.');
+  await shot('inbox-mobile');
+  assert.deepEqual(pageErrors, []);
+  // The existing app-wide form observer also tries its local capture endpoint.
+  // This fixture leaves that unrelated endpoint unmounted; it is not audit
+  // persistence evidence and cannot reach an external system.
+  const businessMutations = mutations.filter(path => path !== '/api/traceability/capture');
+  assert.ok(businessMutations.every(path => /^\/api\/customer-service\/requests(?:\/[^/]+\/commands)?$/.test(path)), 'Only support business commands were sent: ' + JSON.stringify([...new Set(businessMutations)]));
+  console.log('PASS: compiled desktop/mobile workspace, exact 0007 identity, old grouped anchor, media decode, two subscriptions, source-linked intake, persisted progress and guided cancellation records, reload, resolved history, sibling preservation, reassignment and independent staff session, denied access, reopen, and no provider/operational mutations.');
+  console.log('LIMITS: synthetic account and operational data; Google font CSS uses system fallback, service worker blocked. No live identity, cancellation execution, provider delivery, deployment, physical-device or staff acceptance is established.');
+} finally {
+  await browser?.close();
+  await preview.stop();
+}

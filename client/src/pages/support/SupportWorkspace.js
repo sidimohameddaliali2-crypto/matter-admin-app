@@ -107,6 +107,8 @@ function StaffWorkspace() {
             <TicketDetail
               definitions={definitions.data}
               owners={owners.data?.owners}
+              caps={caps}
+              staffId={me.data.profile?.userId}
             />
           }
         />

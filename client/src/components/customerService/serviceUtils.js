@@ -25,28 +25,84 @@ export const matchesIssue = (issue, filters = {}) => {
   return true;
 };
 
-// Each page keeps its last successful response visible on a failed refresh.
-export function useServiceResource(path, params = {}, epoch = 0) {
+// Keep the last response through transient failures, but discard it when access
+// is denied or the record no longer exists.
+// Revalidation is opt-in so older pages keep their existing refresh contract.
+export function useServiceResource(path, params = {}, epoch = 0, options = {}) {
   const paramsKey = JSON.stringify(params);
   const identity = `${path || ''}:${paramsKey}`;
-  const [state, setState] = useState({ identity, data: null, loading: Boolean(path), error: '' });
+  const interval = Number(options.refreshIntervalMs) >= 5000
+    ? Number(options.refreshIntervalMs) : 0;
+  const revalidateOnFocus = options.revalidateOnFocus === true;
+  const [state, setState] = useState({ identity, data: null, loading: Boolean(path), error: '', updatedAt: null });
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!path) return undefined;
     let live = true;
-    setState(previous => ({ identity, data: previous.identity === identity ? previous.data : null, loading: true, error: '' }));
-    api.get(`${servicePath}${path}`, { params: JSON.parse(paramsKey) }).then(response => {
-      if (live) setState({ identity, data: unpack(response), loading: false, error: '' });
-    }).catch(error => {
-      if (live) setState(previous => ({ identity, data: previous.identity === identity ? previous.data : null, loading: false, error: errorMessage(error) }));
-    });
-    return () => { live = false; };
-  }, [path, paramsKey, identity, epoch, revision]);
+    let request;
+    let inFlight = false;
+    let lastStartedAt = 0;
+    async function read() {
+      if (!live || inFlight) return;
+      inFlight = true;
+      lastStartedAt = Date.now();
+      request = new AbortController();
+      setState(previous => ({
+        identity,
+        data: previous.identity === identity ? previous.data : null,
+        updatedAt: previous.identity === identity ? previous.updatedAt : null,
+        loading: true,
+        error: previous.identity === identity ? previous.error : ''
+      }));
+      try {
+        const response = await api.get(`${servicePath}${path}`, {
+          params: JSON.parse(paramsKey), signal: request.signal
+        });
+        if (live) setState({ identity, data: unpack(response), loading: false, error: '', updatedAt: Date.now() });
+      } catch (error) {
+        const noLongerAvailable = [401, 403, 404].includes(error?.response?.status);
+        if (live && !request.signal.aborted) setState(previous => ({
+          identity,
+          data: !noLongerAvailable && previous.identity === identity ? previous.data : null,
+          updatedAt: !noLongerAvailable && previous.identity === identity ? previous.updatedAt : null,
+          loading: false,
+          error: errorMessage(error)
+        }));
+      } finally {
+        inFlight = false;
+      }
+    }
+    const revalidate = () => {
+      if (document.visibilityState !== 'hidden' && Date.now() - lastStartedAt >= 1000) read();
+    };
+    read();
+    const timer = interval ? window.setInterval(revalidate, interval) : null;
+    if (revalidateOnFocus) {
+      window.addEventListener('focus', revalidate);
+      document.addEventListener('visibilitychange', revalidate);
+    }
+    return () => {
+      live = false;
+      request?.abort();
+      if (timer !== null) window.clearInterval(timer);
+      if (revalidateOnFocus) {
+        window.removeEventListener('focus', revalidate);
+        document.removeEventListener('visibilitychange', revalidate);
+      }
+    };
+  }, [path, paramsKey, identity, epoch, revision, interval, revalidateOnFocus]);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
   // Effects run after render. Guard synchronously so a newly selected case can
   // never be paired with the previous customer's payload, even for one frame.
   const current = Boolean(path) && state.identity === identity;
-  return { data: current ? state.data : null, loading: Boolean(path) && (!current || state.loading), error: current ? state.error : '', refresh };
+  return {
+    data: current ? state.data : null,
+    loading: Boolean(path) && (!current || state.loading),
+    refreshing: current && state.loading && state.data != null,
+    error: current ? state.error : '',
+    updatedAt: current ? state.updatedAt : null,
+    refresh
+  };
 }
 
 export function ResourceState({ loading, error, children }) {

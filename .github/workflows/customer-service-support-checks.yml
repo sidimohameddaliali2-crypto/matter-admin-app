@@ -14,6 +14,9 @@ on:
       - 'server/services/customerService*.js'
       - 'server/models/Service*.js'
       - 'server/config/customerService*.js'
+      - 'server/scripts/supportWorkspaceLocalPreview.js'
+      - 'server/tests/supportWorkspace.browser.mjs'
+      - 'server/tests/supportWorkspaceLocalPreview.test.js'
       - 'server/package*.json'
 
 permissions:
@@ -32,7 +35,15 @@ jobs:
           node-version: '22'
       - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
       - name: Verify staff access, account linkage and ticket actions in isolated storage
-        run: node --test server/services/customerServiceWorkspace.test.js
+        run: >-
+          node --test server/services/customerServiceWorkspace.test.js
+          server/services/customerServiceIdentity.test.js
+          server/services/customerServiceMysqlDirectory.test.js
+          server/services/customerServiceMatterDirectory.test.js
+          server/services/customerServiceMatterDirectoryRefresh.test.js
+          server/services/customerServiceMysqlComposition.test.js
+          server/services/customerServiceProviderInbox.test.js
+          server/tests/supportWorkspaceLocalPreview.test.js
 
   support-client:
     runs-on: ubuntu-24.04
@@ -51,7 +62,17 @@ jobs:
       - name: Verify workspace permissions, unlinked tickets and command retries
         env:
           CI: 'true'
-        run: npm test -- --watchAll=false --runInBand --runTestsByPath src/pages/support/SupportWorkspace.test.js
+        run: >-
+          npm test -- --watchAll=false --runInBand --runTestsByPath
+          src/pages/support/SupportWorkspace.test.js
+          src/pages/support/Inbox.test.js
+          src/pages/support/TicketDetail.test.js
+          src/pages/support/CustomerProfile.test.js
+          src/components/customerService/serviceUtils.test.js
+          src/components/customerService/Conversation.test.js
+          src/components/customerService/ServiceMedia.test.js
+          src/components/customerService/RequestActionForm.test.js
+          src/components/customerService/RequestActionRegistry.test.js
       - name: Build with the workspace enabled
         env:
           CI: 'false'

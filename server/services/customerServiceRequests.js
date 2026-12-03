@@ -102,11 +102,17 @@ export async function commandRequest({actor,requestId,id:recordId,version,operat
    const conversation=await cloudInbox().store.record('serviceconversations',message.conversationId);
    r=new mongoose.models.ServiceRequest({conversationId:message.conversationId,customerName:conversation?.customerName||'',originMessageId:message._id,originIssueKey,splitParentRequestId:splitParent?._id||null,evidenceMessageIds:[message._id],excerpt:(message.text||`[${message.type||'attachment'}]`).slice(0,1000),receivedAt:message.sentAt});
    if(conversationContext){r.contextScope='conversation';r.conversationContext=conversationContext;r.title=classificationOnly?input.classification.kind==='spam'?'Spam':input.classification.kind==='vendor'?'Vendor':'Spam / Vendor':requiredText(input.title,'Issue summary',160);r.receivedAt=conversationContext.startedAt;r.evidenceMessageIds=contextMessages.filter(m=>['customer','staff'].includes(m.authorType)&&!m.internalNote&&m.sourceMetadata?.nativeEvent?.kind!=='internal_note'&&m.sourceMetadata?.nativeContent?.kind!=='reaction').map(m=>m._id);}
-   if(input.user_id !== undefined){
-    const verified = await verifiedWorkspaceAccount({actor,profile:ctx.profile,conversationId:String(message.conversationId)});
-    if (!verified || verified.user_id !== input.user_id) fail('Account linkage changed. Review the source conversation again.',409);
-    r.user_id=verified.user_id;
-   }
+    // The source proves identity; a browser field is an assertion, not the
+    // owner of the join. Existing staff forms may legitimately omit user_id.
+    let verifiedAccount;
+    try { verifiedAccount = await verifiedWorkspaceAccount({actor,profile:ctx.profile,conversationId:String(message.conversationId)}); }
+    catch(error) {
+     // Keep the existing ability to record a source-linked issue when this
+     // staff member cannot access its account. Never grant a customer join.
+     if(input.user_id !== undefined || ![403,404].includes(error.statusCode)) throw error;
+    }
+    if(input.user_id !== undefined && (!verifiedAccount || verifiedAccount.user_id !== input.user_id)) fail('Account linkage changed. Review the source conversation again.',409);
+    if(verifiedAccount) r.user_id=verifiedAccount.user_id;
    if(input.priority !== undefined) r.priority=validatedPriority(input.priority);
    if(input.title!==undefined&&!classificationOnly)r.title=requiredText(input.title,'Issue title',160);
    if(input.classification!==undefined)r.classification=await classifyFromCatalog(input.classification);

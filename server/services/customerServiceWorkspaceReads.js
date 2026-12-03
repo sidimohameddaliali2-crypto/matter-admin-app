@@ -10,7 +10,7 @@ import {
   serviceError,
   serviceId
 } from './customerServicePolicy.js';
-import { conversationNavigationLink } from './customerServiceContactLinks.js';
+import { verifiedSourceAccount } from './customerServiceAccountIdentity.js';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
 
@@ -35,46 +35,19 @@ export async function verifiedWorkspaceAccount({
   )
     throw serviceError('Invalid conversation reference.', 400);
   const c = await store.record('serviceconversations', conversationId);
-  if (
-    !c ||
-    c.source !== 'gallabox' ||
-    c.sourceMetadata?.captureIdentityConflict ||
-    !c.customerId ||
-    !c.sourceMetadata?.externalContactId ||
-    c.sourceMetadata?.identityMatch?.kind !== 'current_contact' ||
-    c.sourceMetadata.identityMatch.state === 'needs_revalidation'
-  )
-    return null;
-  const conflicting =
-    await store.query(`SELECT EXISTS(SELECT 1 FROM ${table} WHERE kind='serviceconversations'
-    AND body->>'source'='gallabox' AND body->>'scope'=${lit(c.scope)}
-    AND body#>>'{sourceMetadata,externalContactId}'=${lit(c.sourceMetadata.externalContactId)}
-    AND (COALESCE(body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb) OR
-         (nullif(body->>'customerId','') IS NOT NULL AND body->>'customerId'<>${lit(c.customerId)})))`);
-  if (conflicting) return null;
-  const nav = await conversationNavigationLink(store, c);
-  if (nav.linkOverride || nav.navigationCustomerId !== c.customerId)
-    return null;
-  const contacts =
-    await store.query(`SELECT coalesce(json_agg(body),'[]') FROM ${table} WHERE kind='servicesourcecontacts'
-    AND body->>'scope'=${lit(c.scope)} AND body->>'externalContactId'=${lit(c.sourceMetadata.externalContactId)}`);
-  if (
-    contacts.length !== 1 ||
-    contacts[0].customerId !== c.customerId ||
-    contacts[0].matchState !== 'matched'
-  )
-    return null;
+  const identity = await verifiedSourceAccount({ store, conversation: c });
+  if (!identity) return null;
   const data = await cloudCustomerContext({
     store,
     actor,
     profile,
-    customerId: c.customerId
+    customerId: identity.customerId
   });
   return data.sourceState === 'available' && data.customer.user_id
     ? data.customer
     : null;
 }
-const views = ['open', 'mine', 'unassigned', 'waiting', 'resolved', 'overdue'];
+const views = ['open', 'mine', 'unassigned', 'waiting', 'resolved', 'overdue', 'all'];
 export async function workspaceTickets({ actor, profile, filters = {} }) {
   const { store, caps } = runtime(actor, profile);
   const {
@@ -120,6 +93,7 @@ export async function workspaceTickets({ actor, profile, filters = {} }) {
   const due = "(body#>>'{nextAction,dueAt}')::timestamptz",
     open = "body->>'status' IN ('open','waiting')";
   const conditions = {
+    all: 'TRUE',
     open,
     mine: open + ' AND ' + self,
     unassigned: open + " AND body->>'ownerId' IS NULL",
@@ -131,12 +105,15 @@ export async function workspaceTickets({ actor, profile, filters = {} }) {
     (sort === 'due' ? due + ' ASC NULLS LAST,' : '') +
     "coalesce(body->>'updatedAt',body->>'receivedAt') DESC NULLS LAST,id";
   return store.query(`WITH population AS (SELECT id,body FROM ${table} WHERE ${where.join(' AND ')}),
-    page AS (SELECT id,body FROM population WHERE ${conditions[view]} ORDER BY ${ordering} LIMIT 50 OFFSET ${offset})
+    bounded AS (SELECT id,body FROM population WHERE ${conditions[view]} ORDER BY ${ordering} LIMIT 51 OFFSET ${offset}),
+    page AS (SELECT id,body FROM bounded ORDER BY ${ordering} LIMIT 50)
     SELECT jsonb_build_object('counts',jsonb_build_object(${views.map((v) => lit(v) + ',count(*) FILTER(WHERE ' + conditions[v] + ')').join(',')}),
     'tickets',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'title',coalesce(body->>'title',body->>'excerpt'),'customerName',body->>'customerName','user_id',body->>'user_id',
     'ownerId',body->>'ownerId','status',body->>'status','dueAt',body#>>'{nextAction,dueAt}','priority',body->>'priority','receivedAt',body->>'receivedAt') ORDER BY ${ordering}),'[]') FROM page),
     'workload',(SELECT coalesce(jsonb_agg(jsonb_build_object('ownerId',owner,'open',n) ORDER BY n DESC,owner),'[]') FROM
       (SELECT body->>'ownerId' owner,count(*) n FROM population WHERE ${open} GROUP BY 1) work),
+    'hasMore',(SELECT count(*)>50 FROM bounded),
+    'nextOffset',CASE WHEN (SELECT count(*)>50 FROM bounded) THEN ${offset + 50} ELSE NULL END,
     'asOf',now()) FROM population`);
 }
 

@@ -1,11 +1,14 @@
-import React, { Fragment, useEffect, useRef, useState } from 'react';
-import { Link2, Link2Off, Plus, Search } from 'lucide-react';
+import React, { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link2, Link2Off, Plus, RefreshCw, Search } from 'lucide-react';
 import './inbox.css';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  formatDubai,
   fromDubaiInput,
   useServiceResource
 } from '../../components/customerService/serviceUtils';
+import ServiceMedia from '../../components/customerService/ServiceMedia';
+import { MessageText } from '../../components/customerService/Conversation';
 import { Load, useCommand, verifiedContext } from './common';
 import { workspaceRoot } from './navigation';
 
@@ -62,6 +65,8 @@ export function Classification({ topics, value, change }) {
 }
 
 function CreateTicket({ userId, message, definitions, owners, cancel }) {
+  const [reviewedUserId] = useState(userId || null);
+  const accountChanged = (userId || null) !== reviewedUserId;
   const [classification, setClassification] = useState({
     kind: '',
     topic: '',
@@ -73,6 +78,7 @@ function CreateTicket({ userId, message, definitions, owners, cancel }) {
   );
   function submit(event) {
     event.preventDefault();
+    if (accountChanged) return;
     const fields = Object.fromEntries(new FormData(event.currentTarget));
     cmd.save('/requests', {
       ...fields,
@@ -92,6 +98,7 @@ function CreateTicket({ userId, message, definitions, owners, cancel }) {
           an account link.
         </p>
       )}
+      {accountChanged && <p role="alert">The account link changed while this form was open. Keep your notes and review the account before starting this ticket again.</p>}
       <blockquote>{message.text || message.type}</blockquote>
       <label>
         Subject
@@ -135,7 +142,7 @@ function CreateTicket({ userId, message, definitions, owners, cancel }) {
         <button type="button" disabled={cmd.pending} onClick={cancel}>
           Cancel
         </button>{' '}
-        <button className="primary" disabled={cmd.pending}>
+        <button className="primary" disabled={cmd.pending || accountChanged}>
           Create ticket
         </button>
       </div>
@@ -162,6 +169,8 @@ function timestamp(value, formatter) {
 }
 
 const previewDrafts = new Map();
+const inboxRefresh = { refreshIntervalMs: 15000, revalidateOnFocus: true };
+const accountRefresh = { refreshIntervalMs: 60000, revalidateOnFocus: true };
 
 function DemoReply({ storageKey }) {
   const [draft, setDraft] = useState(() => {
@@ -216,27 +225,35 @@ function conversationSummary(c) {
   return time ? time + ' · Dubai time' : 'Time unavailable';
 }
 
-function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
+function Conversation({ id, sourceMessageId, caps, definitions, owners, fictional, staffId }) {
   const [cursor, setCursor] = useState('');
   const [source, setSource] = useState(null);
   const transcript = useRef(null);
+  const atBottom = useRef(true);
+  const lastSeen = useRef({ cursor: null, message: null, target: null });
+  const [newMessages, setNewMessages] = useState(false);
   const detail = useServiceResource(
     '/conversations/' + encodeURIComponent(id),
-    cursor ? { cursor } : {}
+    cursor ? { cursor } : {}, 0, inboxRefresh
   );
   const c = detail.data?.conversation;
-  const account = useServiceResource(
-    c?.customerId && !c.identityConflict && !c.linkOverride
-      ? '/customers/' + encodeURIComponent(c.customerId) + '/context'
-      : null
-  );
+  // Resolve through the server first. A grouped chat's display anchor may not
+  // carry the verified link that is present on its current source contact.
   const confirmed = useServiceResource(
-    c?.sourceAccountMatched && !c.identityConflict && !c.linkOverride
+    c
       ? '/workspace/conversations/' + encodeURIComponent(id) + '/account'
-      : null
+      : null, {}, 0, accountRefresh
   );
-  const candidate = verifiedContext(c, account.data);
+  const accountId = confirmed.data?.user_id &&
+    (confirmed.data.customerId || c?.customerId);
+  const account = useServiceResource(
+    accountId && !confirmed.error
+      ? '/customers/' + encodeURIComponent(accountId) + '/context'
+      : null, {}, 0, accountRefresh
+  );
+  const candidate = confirmed.data && verifiedContext(c, account.data, confirmed.data);
   const customer =
+    !detail.error &&
     !account.error &&
     !confirmed.error &&
     candidate &&
@@ -248,14 +265,14 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
     queue: 'conversation',
     conversationId: id,
     offset
-  });
+  }, 0, inboxRefresh);
   const name = c?.customerName || 'Captured conversation';
   const profilePath =
     customer &&
     workspaceRoot + '/users/' + encodeURIComponent(customer.user_id);
   const legacyChat =
     '/customer-service/chats?period=all&conversation=' + encodeURIComponent(id);
-  const linked = tickets.data?.requests.filter(
+  const linked = tickets.data?.requests?.filter(
     (r) => String(r.conversationId) === id
   );
   const messages = detail.data?.messages || [];
@@ -263,22 +280,58 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
     ? 'WhatsApp'
     : c?.source || 'Captured chat';
   const providerStatus = c?.providerInbox?.status;
+  const identityLoading = (confirmed.loading && !confirmed.data) ||
+    (account.loading && !account.data);
+  const identityExplanation = c?.identityConflict
+    ? 'Conflicting account details need review.'
+    : c?.linkOverride || c?.groupingUnverified
+      ? 'This conversation does not have a verified account link.'
+      : confirmed.error || account.error
+        ? 'The account check could not be completed. Retry before using customer details.'
+        : confirmed.data && account.data && !candidate
+          ? 'The account records do not agree. Review the link before using customer details.'
+        : 'No verified Matter account is linked to this contact.';
   const canCreate =
-    !account.loading &&
-    !confirmed.loading &&
+    !identityLoading &&
+    !detail.error &&
     caps.assignRequests &&
     definitions &&
     owners;
   const isEligible = (m) =>
     m.authorType === 'customer' &&
     !m.internalNote &&
+    m.display?.nativeContent?.kind !== 'reaction' &&
     String(m.conversationId) === id;
 
-  useEffect(() => {
-    if (transcript.current && !cursor && detail.data?.messages?.length) {
-      transcript.current.scrollTop = transcript.current.scrollHeight;
+  useLayoutEffect(() => {
+    const panel = transcript.current;
+    const messages = detail.data?.messages;
+    if (!panel || !messages?.length) return;
+    const last = messages[messages.length - 1]._id;
+    const target = sourceMessageId && Array.from(panel.querySelectorAll('[data-message-id]'))
+      .find(node => node.dataset.messageId === sourceMessageId);
+    if (target && lastSeen.current.target !== sourceMessageId) {
+      target.scrollIntoView?.({ block: 'center' });
+      atBottom.current = false;
+      lastSeen.current.target = sourceMessageId;
+    } else if (lastSeen.current.cursor !== cursor) {
+      panel.scrollTop = cursor ? 0 : panel.scrollHeight;
+      atBottom.current = !cursor;
+      setNewMessages(false);
+    } else if (!cursor && lastSeen.current.message !== last) {
+      if (atBottom.current && !source) panel.scrollTop = panel.scrollHeight;
+      else setNewMessages(true);
     }
-  }, [cursor, detail.data?.messages]);
+    lastSeen.current.cursor = cursor;
+    lastSeen.current.message = last;
+  }, [cursor, detail.data?.messages, sourceMessageId, source]);
+
+  function refreshConversation() {
+    detail.refresh();
+    confirmed.refresh();
+    account.refresh();
+    tickets.refresh();
+  }
 
   return (
     <>
@@ -294,28 +347,42 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
             )}
             <p>
               {channel} · {providerStatus || 'Status unavailable'}
+              {customer && <span className="header-user-id"> · user_id {customer.user_id}</span>}
             </p>
           </div>
-          <button
-            type="button"
-            className="inbox-secondary"
-            disabled
-            title="Chat status is managed in Gallabox."
-          >
-            {providerStatus === 'resolved' ? 'Reopen chat' : 'Close chat'}
-          </button>
+          <div className="inbox-header-actions">
+            <button type="button" className="inbox-secondary"
+              aria-label="Refresh conversation and account" onClick={refreshConversation}
+              disabled={detail.loading || confirmed.loading || account.loading}>
+              <RefreshCw size={14} aria-hidden="true" /> Refresh
+            </button>
+          </div>
         </header>
+        <div className="inbox-freshness" role="status">
+          {detail.error ? 'Saved messages could not be refreshed.'
+            : detail.refreshing ? 'Checking saved messages…'
+              : detail.updatedAt ? 'Saved messages checked ' + timestamp(new Date(detail.updatedAt).toISOString(), clock) + ' Dubai'
+                : 'Loading saved messages…'}
+          {c?.providerInbox?.observedAt && <span> · Provider observed {formatDubai(c.providerInbox.observedAt)}</span>}
+        </div>
         <Load state={detail} />
         <Load state={account} />
         <Load state={confirmed} />
-        {c && !customer && !account.loading && !confirmed.loading && (
+        {c && !customer && !identityLoading && (
           <div className="unlinked-notice">
             <Link2Off size={15} aria-hidden="true" />
-            <span>This contact needs an account check.</span>
+            <span>{identityExplanation}</span>
             <Link to={legacyChat}>Review link</Link>
           </div>
         )}
-        <div ref={transcript} className="chat-messages">
+        <div ref={transcript} className="chat-messages" onScroll={event => {
+          const panel = event.currentTarget;
+          atBottom.current = panel.scrollHeight - panel.scrollTop - panel.clientHeight < 70;
+          if (atBottom.current) setNewMessages(false);
+        }}>
+          {sourceMessageId && messages.length > 0 && !messages.some(m => m._id === sourceMessageId) && (
+            <p className="source-page-notice">The linked source message is on another page or is unavailable. Its reference is {sourceMessageId}. Use Earlier messages to check the saved history.</p>
+          )}
           {detail.data?.hasMore && (
             <button onClick={() => setCursor(detail.data.nextCursor)}>
               Earlier messages
@@ -326,6 +393,11 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
           )}
           {messages.map((m, index) => {
             const day = timestamp(m.sentAt, calendarDay);
+            const content = m.display?.nativeContent;
+            const messageTickets = linked?.filter(ticket =>
+              String(ticket.originMessageId) === String(m._id) ||
+              ticket.evidenceMessageIds?.some(messageId => String(messageId) === String(m._id))
+            ) || [];
             const outgoing =
               ['outgoing', 'outbound'].includes(m.display?.direction) ||
               m.authorType === 'staff' ||
@@ -340,9 +412,11 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
                   </div>
                 )}
                 <article
+                  data-message-id={m._id}
                   className={
                     'chat-message ' +
-                    (m.internalNote ? 'internal' : outgoing ? 'outgoing' : '')
+                    (m.internalNote ? 'internal' : outgoing ? 'outgoing' : '') +
+                    (sourceMessageId === m._id ? ' source-message-selected' : '')
                   }
                 >
                   <div className="chat-author">
@@ -358,8 +432,35 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
                       </span>
                     )}
                   </div>
-                  <p>{m.text || m.display?.label || m.type}</p>
+                  {m.display?.replyContext && (
+                    <blockquote className="message-reply-context">
+                      <small>Replying to</small>
+                      <p><MessageText text={m.display.replyContext.text || m.display.replyContext.type || 'Source message'} /></p>
+                    </blockquote>
+                  )}
+                  {content?.headerText && <strong>{content.headerText}</strong>}
+                  <p><MessageText text={m.text || content?.text ||
+                    (content?.kind === 'reaction' ? content.emoji || 'Reaction removed'
+                      : m.display?.eventLabel || m.display?.label || (m.type === 'text' ? 'No text captured' : ''))} /></p>
+                  {content?.contacts?.map((contact, i) => (
+                    <div className="shared-message-contact" key={i}>
+                      <strong>{contact.name || 'Shared contact'}</strong>
+                      {contact.phones?.map((phone, j) => <div key={j}>{phone}</div>)}
+                    </div>
+                  ))}
+                  {content?.buttons?.length > 0 && (
+                    <div className="source-template-options">{content.buttons.map((label, i) => <span key={i}>{label}</span>)}</div>
+                  )}
+                  {(m.display?.mediaType || (m.type && m.type !== 'text')) && m.authorType !== 'system' && (
+                    <ServiceMedia message={m} conversationId={String(m.conversationId || id)} />
+                  )}
                   <div className="chat-message-meta">
+                    {messageTickets.map(ticket => (
+                      <Link key={ticket._id} className="message-ticket-link"
+                        to={workspaceRoot + '/tickets/' + encodeURIComponent(ticket._id)}>
+                        Open ticket: {ticket.title || ticket._id}
+                      </Link>
+                    ))}
                     {canCreate && isEligible(m) && (
                       <button
                         type="button"
@@ -376,7 +477,7 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
                           to={
                             workspaceRoot +
                             '/inbox?conversation=' +
-                            encodeURIComponent(m.conversationId)
+                            encodeURIComponent(m.conversationId) + '&message=' + encodeURIComponent(m._id)
                           }
                         >
                           Open original thread
@@ -386,6 +487,11 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
                       {timestamp(m.sentAt, clock) || 'Time unavailable'}
                     </time>
                   </div>
+                  <details className="message-source-reference">
+                    <summary>Source</summary>
+                    <span>Message {m.externalMessageId || m._id}</span>
+                    {m.externalConversationId && <span> · Conversation {m.externalConversationId}</span>}
+                  </details>
                 </article>
               </Fragment>
             );
@@ -401,7 +507,12 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
             />
           )}
         </div>
-        {fictional && staffId && c && !detail.error ? (
+        {newMessages && !cursor && <button type="button" className="new-message-notice" onClick={() => {
+          if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+          atBottom.current = true;
+          setNewMessages(false);
+        }}>New messages ↓</button>}
+        {fictional && staffId && c ? (
           <DemoReply
             storageKey={JSON.stringify([
               'matter-helpdesk:preview-draft:v1',
@@ -413,17 +524,9 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
           />
         ) : (
           <div className="chat-composer">
-            <textarea
-              disabled
-              aria-label="Write a conversation reply"
-              placeholder="Write a reply in Gallabox…"
-              rows={2}
-            />
             <div>
-              <span>Replies and chat status are managed in Gallabox.</span>
-              <button type="button" className="inbox-secondary" disabled>
-                Send reply
-              </button>
+              <span>Use Gallabox to reply or change the chat status. Ticket work is saved here.</span>
+              <Link className="inbox-secondary" to={legacyChat}>Open original conversation</Link>
             </div>
           </div>
         )}
@@ -441,23 +544,21 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
             </p>
             <section className="sidebar-section">
               <h3>Account</h3>
-              {account.data.subscriptions.map((s) => (
-                <div className="property-row" key={s.subscriptionId}>
-                  <span>{s.planName || s.subscriptionId}</span>
-                  <strong>{s.status || 'Status unavailable'}</strong>
+              {customer.phone && <p className="account-contact">{customer.phone}</p>}
+              {customer.email && <p className="account-contact">{customer.email}</p>}
+              <p className="context-footnote">Account observed {formatDubai(account.data.observedAt) || 'at an unrecorded time'}</p>
+              <h3>Subscriptions</h3>
+              {(account.data.subscriptions || []).map((s) => (
+                <div className="subscription-summary" key={s.subscriptionId}>
+                  <div className="property-row">
+                    <span>{s.planName || 'Recorded subscription'}</span>
+                    <strong>{s.status || 'Status unavailable'}</strong>
+                  </div>
+                  <small>Subscription {s.subscriptionId}</small>
+                  {(s.startDate || s.endDate) && <small>{s.startDate || 'Start not recorded'} to {s.endDate || 'End not recorded'}</small>}
                 </div>
               ))}
-              {!account.data.subscriptions.length && (
-                <p className="muted">No recorded subscriptions.</p>
-              )}
-              <div className="property-row">
-                <span>Area</span>
-                <strong>Unavailable</strong>
-              </div>
-              <div className="property-row">
-                <span>Bags with user</span>
-                <strong>Unavailable</strong>
-              </div>
+              {!account.data.subscriptions?.length && <p className="muted">No recorded subscriptions.</p>}
               <Link className="inbox-secondary view-user" to={profilePath}>
                 View user
               </Link>
@@ -466,12 +567,13 @@ function Conversation({ id, caps, definitions, owners, fictional, staffId }) {
         ) : (
           <>
             <h2>
-              {account.loading || confirmed.loading || detail.loading
+              {identityLoading || (detail.loading && !c)
                 ? 'Checking account'
                 : 'Account not linked'}
             </h2>
             <p className="muted">
-              A shared contact can belong to more than one user.
+              {identityLoading ? 'Checking the Matter account attached to this conversation.' : identityExplanation}
+              {!identityLoading && caps.assignRequests && ' You can still create a ticket from the customer’s message.'}
             </p>
           </>
         )}
@@ -537,17 +639,25 @@ export default function Inbox(props) {
     ? params.get('view')
     : 'open';
   const [cursor, setCursor] = useState('');
+  const [defaultSelection, setDefaultSelection] = useState({ queue: '', id: '' });
+  const queue = JSON.stringify([search, status, cursor]);
   const list = useServiceResource('/conversations', {
     q: search,
     status: status === 'unlinked' ? 'all' : status,
     ...(status === 'unlinked' ? { identity: 'unlinked' } : {}),
     assignment: 'all',
     ...(cursor ? { cursor } : {})
-  });
-  const id = requested || list.data?.conversations[0]?._id;
+  }, 0, inboxRefresh);
+  const defaultId = defaultSelection.queue === queue ? defaultSelection.id : '';
+  const id = requested || defaultId || list.data?.conversations[0]?._id;
+  useEffect(() => {
+    if (!requested && !defaultId && list.data?.conversations[0]?._id)
+      setDefaultSelection({ queue, id: list.data.conversations[0]._id });
+  }, [requested, defaultId, list.data, queue]);
   function changeQueue(key, value) {
     const next = new URLSearchParams(params);
     next.delete('conversation');
+    next.delete('message');
     if (value && !(key === 'view' && value === 'open')) next.set(key, value);
     else next.delete(key);
     setCursor('');
@@ -559,11 +669,13 @@ export default function Inbox(props) {
   function selectConversation(id) {
     const next = new URLSearchParams(params);
     next.set('conversation', id);
+    next.delete('message');
     setParams(next);
   }
   function changePage(page) {
     const next = new URLSearchParams(params);
     next.delete('conversation');
+    next.delete('message');
     setCursor(page);
     if (requested) setParams(next);
   }
@@ -598,6 +710,12 @@ export default function Inbox(props) {
               {label}
             </button>
           ))}
+        </div>
+        <div className="inbox-list-refresh">
+          <span>{list.error ? 'Updates unavailable' : list.refreshing ? 'Checking…' : 'Saved conversations'}</span>
+          <button type="button" aria-label="Refresh conversation list" onClick={list.refresh} disabled={list.loading}>
+            <RefreshCw size={14} aria-hidden="true" />
+          </button>
         </div>
         <div className="conversation-scroll">
           <Load state={list} />
@@ -646,7 +764,7 @@ export default function Inbox(props) {
         </div>
       </aside>
       {id ? (
-        <Conversation key={id} id={id} {...props} />
+        <Conversation key={id} id={id} sourceMessageId={params.get('message')} {...props} />
       ) : (
         <div className="empty-inline" />
       )}
