@@ -6,6 +6,8 @@ import mongoose from 'mongoose';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { createHostedNutritionRoster } from '../services/customerServiceHostedRoster.js';
+import { readNutritionCustomerDirectory } from '../services/customerServiceNutritionDirectory.js';
 import { startSupportWorkspaceLocalPreview } from '../scripts/supportWorkspaceLocalPreview.js';
 
 assert.equal(process.env.CUSTOMER_SERVICE_TEST_ISOLATED, 'true');
@@ -14,7 +16,25 @@ const imported = await import(pathToFileURL(resolve(process.env.PLAYWRIGHT_MODUL
 const { chromium } = imported.default || imported;
 const screenshots = process.env.SUPPORT_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });
-const preview = await startSupportWorkspaceLocalPreview({ port: 0 });
+const dense = process.env.SUPPORT_PREVIEW_SCENARIO === 'dense';
+const customerName = dense ? 'Amina Karim' : 'Fictional customer';
+let rosterTime = Date.now();
+const registrations = [];
+function registerFixture(id, fullName) {
+  registrations.push({id, fullName, accountStatus: 'active', deletedAt: null,
+    hasActiveSubscription: false, email: id + '@example.invalid'});
+  rosterTime += 60001;
+}
+registerFixture('0007', customerName);
+const nutritionRoster = createHostedNutritionRoster(() => readNutritionCustomerDirectory({
+  env: {CUSTOMER_SERVICE_NUTRITION_COOKIE: 'session=fictional', CUSTOMER_SERVICE_NUTRITION_ACTION: '0'.repeat(40)},
+  pageSize: 100, rosterEligibility: true, clock: () => new Date(rosterTime),
+  fetchImpl: async () => {
+    const payload = {data: registrations, currentPage: 1, lastPage: 1, perPage: 100, total: registrations.length};
+    return new Response('0:{"a":"$@1"}\n1:' + JSON.stringify(payload) + '\n', {headers: {'content-type': 'text/x-component'}});
+  }
+}), {clock: () => rosterTime});
+const preview = await startSupportWorkspaceLocalPreview({ port: 0, nutritionRoster });
 const root = preview.url + '/customer-service/workspace';
 let browser;
 try {
@@ -24,8 +44,6 @@ try {
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--no-zygote']
   });
   const session = await fetch(preview.url + '/__preview/session').then(r => r.json());
-  const dense = process.env.SUPPORT_PREVIEW_SCENARIO === 'dense';
-  const customerName = dense ? 'Amina Karim' : 'Fictional customer';
   const sessionFor = role => fetch(preview.url + '/__preview/session?role=' + role).then(r => r.json());
   async function staffContext(staff, viewport = { width: 1440, height: 1000 }) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
@@ -48,6 +66,7 @@ try {
   const context = await staffContext(session);
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
+  await page.clock.install();
   const pageErrors = [];
   const mutations = [];
   page.on('pageerror', error => pageErrors.push(error.message));
@@ -81,6 +100,10 @@ try {
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
     if (section === 'Users') {
       await page.getByLabel('Search users').fill('2577');
+      await page.getByText('0 accounts', {exact: true}).waitFor();
+      registerFixture('2577', 'Fictional roster-only account');
+      // The open search revalidates itself. Only the test clocks advance.
+      await page.clock.fastForward(60000);
       await page.getByRole('link', {name:'Fictional roster-only account'}).click();
       await page.getByRole('button', {name:'Subscriptions',exact:true}).click();
       await page.getByText('No subscriptions were returned by the customer source.').waitFor();
@@ -327,8 +350,7 @@ try {
   const customerId = 'matter:0042';
   const externalContactId = 'first-delegated-contact';
   const observed = new Date();
-  await preview.seed('servicecustomers', { customerId, matterCustomerId: '0042', name: freshCustomer,
-    active: true, generation: 'fictional', sourceObservedAt: observed, sourceStates: { nutritionDatabase: { state: 'available' } } });
+  registerFixture('0042', freshCustomer);
   await preview.seed('servicesourcecontacts', { ...scope, customerId, externalContactId, matchState: 'matched' });
   const freshConversation = new mongoose.Types.ObjectId();
   await preview.seed('serviceconversations', { _id: freshConversation, ...scope, customerId, customerName: freshCustomer,

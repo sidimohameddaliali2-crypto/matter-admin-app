@@ -27,7 +27,7 @@ import service from '../routes/customerService.js';
 import directory from '../routes/customerServiceCustomers.js';
 import { createServiceMediaRouter } from '../routes/customerServiceMedia.js';
 
-export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
+export async function startSupportWorkspaceLocalPreview({ port = 5097, nutritionRoster = null } = {}) {
   if (process.env.CUSTOMER_SERVICE_TEST_ISOLATED !== 'true') throw Error('Set CUSTOMER_SERVICE_TEST_ISOLATED=true for this fictional local rehearsal.');
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw Error('Invalid local port.');
   if (cloudInbox() || mongoose.connections.some(connection => connection.readyState !== 0)) throw Error('Start this rehearsal in a separate process with no existing database runtime.');
@@ -61,7 +61,7 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   let tail = Promise.resolve();
   const pool = { async connect() { let release; const previous = tail; tail = new Promise(done => { release = done; }); await previous; return { query: sql => db.exec(sql), release }; } };
   const store = createCloudStore({ transport: createCloudTransportFromPool(async () => pool) });
-  configureCloudInbox({ store, workflow: true, reader: createCloudInboxReader(store), hosted: true });
+  configureCloudInbox({ store, nutritionRoster, workflow: true, reader: createCloudInboxReader(store), hosted: true });
   cloudConfigured = true;
   const ObjectId = mongoose.Types.ObjectId;
   const leadId = String(new ObjectId()), reviewerId = String(new ObjectId()), deniedId = String(new ObjectId()), delegateId = String(new ObjectId());
@@ -107,7 +107,7 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   );
   await seed('servicecustomerdirectorystates', { key: 'matter_customer_directory', activeGeneration: 'fictional', status: 'ready', lastSuccessfulAt: now, sourceObservedAt: now });
   await seed('servicecustomers', { customerId: 'matter:0007', matterCustomerId: '0007', name: customerName, email: 'customer@example.invalid', phone: '+971500000007', active: true, generation: 'fictional', sourceObservedAt: now, sourceStates: { nutritionDatabase: { state: 'available' } }, subscriptions: [] });
-  await seed('servicecustomers', { customerId:'matter:2577', matterCustomerId:'2577', name:'Fictional roster-only account',
+  if (!nutritionRoster) await seed('servicecustomers', { customerId:'matter:2577', matterCustomerId:'2577', name:'Fictional roster-only account',
     active:true, generation:'fictional', sourceObservedAt:now, sourceStates:{nutritionDatabase:{state:'available'}}, subscriptions:[] });
   await seed('servicesourcecontacts', { ...source, customerId: 'matter:0007', externalContactId: 'contact-7', matchState: 'matched' });
   await seed('serviceconversations', { ...source, _id: oldCid, customerName, lastMessageAt: new Date(now - 86400000), externalConversationId: 'older-unlinked-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, providerInbox: { status: 'resolved' } } });

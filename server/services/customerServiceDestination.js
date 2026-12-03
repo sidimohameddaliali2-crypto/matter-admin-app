@@ -1,3 +1,4 @@
+import {configuredNutritionRoster} from './customerServiceHostedRoster.js';
 import {createCloudStore,configureCloudInbox,cloudInbox} from './customerServiceCloudStore.js';
 import {createCloudInboxReader} from './customerServiceCloudInbox.js';
 import {createExistingAppStaffAuth} from './customerServiceStaffAuth.js';
@@ -17,7 +18,7 @@ export async function startCustomerServiceDestination({app,env=process.env,store
   if(control?.writer_mode!=='cloud'||control?.workflow_mode!=='cloud')throw Error('Canonical capture and workflow writers must both be cloud-owned.');
   const ready=await issueKeyMigrationReady(store);
   if(!ready)throw Error('The reviewed issue-key migration must be verified before enabling the destination workflow.');
-  const runtime={store,hosted:true,workflow:true,reader:createCloudInboxReader(store)};
+  const runtime={store,nutritionRoster:configuredNutritionRoster(env),hosted:true,workflow:true,reader:createCloudInboxReader(store)};
   const auth=createExistingAppStaffAuth({resolve:resolveStaffLogin,authenticate});
   configureCloudInbox(runtime);app.set('customerServiceAuth',auth);
   return {...runtime,auth,async stop(){

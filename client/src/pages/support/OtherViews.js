@@ -7,6 +7,8 @@ import {
 import { Load, useCommand } from './common';
 import { workspaceRoot } from './navigation';
 
+const rosterFreshness = { refreshIntervalMs: 60000, revalidateOnFocus: true };
+
 export function Users() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') || '',
@@ -18,7 +20,8 @@ export function Users() {
     pageSize: 50,
     roster: 'users',
     subscriptionStatus: status
-  });
+  }, 0, rosterFreshness);
+  const directory = state.error ? null : state.data;
   function filter(next) {
     setParams({ q, status, ...next }, { replace: true });
   }
@@ -51,11 +54,11 @@ export function Users() {
           </select>
         </label>
         <span className="directory-count">
-          {state.data?.total ?? '…'} accounts
+          {directory?.total ?? '…'} accounts
         </span>
       </div>
       <Load state={state} />
-      {state.data?.subscriptionSource?.state === 'unavailable' && <p role="status">Live subscriptions are unavailable. Customer search is still available.</p>}
+      {directory?.subscriptionSource?.state === 'unavailable' && <p role="status">Live subscriptions are unavailable. Customer search is still available.</p>}
       <div className="table-scroll">
         <table className="account-table directory-table">
           <thead>
@@ -67,7 +70,7 @@ export function Users() {
             </tr>
           </thead>
           <tbody>
-            {state.data?.records.map((c) => (
+            {directory?.records.map((c) => (
               <tr key={c.key}>
                 <td>
                   {c.user_id ? (
@@ -103,7 +106,7 @@ export function Users() {
       {page > 1 && (
         <button onClick={() => filter({ page: page - 1 })}>Previous</button>
       )}{' '}
-      {page * 50 < state.data?.total && (
+      {page * 50 < directory?.total && (
         <button onClick={() => filter({ page: page + 1 })}>Next</button>
       )}
     </section>

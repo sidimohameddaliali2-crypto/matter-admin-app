@@ -12,11 +12,11 @@ const sourceId = value => {
 };
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-async function readPage({ page, pageSize, cookie, action, fetchImpl, maxPageBytes, timeoutMs }) {
+async function readPage({ page, pageSize, cookie, action, fetchImpl, maxPageBytes, timeoutMs, signal }) {
   const response = await fetchImpl(endpoint, {
-    method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(timeoutMs),
+    method: 'POST', redirect: 'error', cache: 'no-store', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     headers: { Cookie: cookie, 'next-action': action, Origin: 'https://admin.matternutrition.xyz', Accept: 'text/x-component', 'Content-Type': 'text/plain;charset=UTF-8' },
-    body: JSON.stringify([{ page, perPage: pageSize, search: '$undefined', hasActiveSubscription: '$undefined', status: '$undefined', sortBy: '$undefined', sortDir: 'asc', tagIds: '$undefined' }]),
+    body: JSON.stringify([{ page, perPage: pageSize, search: '$undefined', hasActiveSubscription: '$undefined', atRisk: '$undefined', sortBy: '$undefined', sortDir: 'asc', tagIds: '$undefined' }]),
   });
   if (!response.ok || response.redirected || (response.url && response.url !== endpoint) || !/^text\/x-component(?:;|$)/i.test(response.headers.get('content-type') || '')) throw new Error('Nutrition read rejected');
   const reader = response.body?.getReader();
@@ -43,7 +43,7 @@ async function readPage({ page, pageSize, cookie, action, fetchImpl, maxPageByte
   return { payload: records.get('1'), bytes };
 }
 
-export async function readNutritionCustomerDirectory({ env = process.env, fetchImpl = fetch, pageSize = 20, maxPages = 200, maxRecords = 10000, maxPageBytes = 5 * 1024 * 1024, timeoutMs = 15000, clock = () => new Date() } = {}) {
+export async function readNutritionCustomerDirectory({ env = process.env, fetchImpl = fetch, pageSize = 20, rosterEligibility = false, signal, maxPages = 200, maxRecords = 10000, maxPageBytes = 5 * 1024 * 1024, timeoutMs = 15000, clock = () => new Date() } = {}) {
   const cookie = env.CUSTOMER_SERVICE_NUTRITION_COOKIE;
   const action = env.CUSTOMER_SERVICE_NUTRITION_ACTION || defaultAction;
   if (typeof cookie !== 'string' || !cookie.trim() || cookie.length > 32768 || /[\r\n]/.test(cookie)) throw new Error('Nutrition cookie configuration is required');
@@ -57,7 +57,7 @@ export async function readNutritionCustomerDirectory({ env = process.env, fetchI
     // prove an atomic database snapshot because the source supplies no token.
     for (let pass = 0; pass < 2; pass++) {
       for (let page = 1; page <= (pass ? 1 : (pages ?? 1)); page++) {
-        const result = await readPage({ page, pageSize, cookie, action, fetchImpl, maxPageBytes, timeoutMs });
+        const result = await readPage({ page, pageSize, cookie, action, fetchImpl, maxPageBytes, timeoutMs, signal });
         bytes += result.bytes; requests++;
         if (bytes > 64 * 1024 * 1024) throw new Error('Nutrition capture memory budget');
         const p = result.payload;
@@ -77,9 +77,15 @@ export async function readNutritionCustomerDirectory({ env = process.env, fetchI
     const report = { source:'nutrition_admin_customers', observedAt, sourceCustomerTotal:total, uniqueCustomers:ids.size, pagesRead:pages, verificationPagesRead:1, requests, sourcePagesExhausted:true, fullCustomerDirectory:true, fullAdminCustomerDirectory:true, reconciled:true, atomicSnapshot:false, coverage:'nutrition_admin_customer_directory', limitations:['All customers returned by the unfiltered Nutrition admin directory are included.','Page totals and unique identities reconcile and the first page was unchanged on reread; other concurrent profile updates may go undetected and the source supplies no atomic snapshot token.'] };
     const customers = rows.map(row => {
       const matterCustomerId = sourceId(row.id);
+      // The hosted workspace needs explicit account lifecycle evidence. Missing
+      // fields indicate a source contract change, not an eligible account.
+      if (rosterEligibility && (!Object.hasOwn(row,'deletedAt') || typeof row.accountStatus !== 'string' ||
+          !['active','deleted','anonymized','inactive'].includes(row.accountStatus.toLowerCase()))) throw new Error('Unknown Nutrition account lifecycle');
+      const eligible = rosterEligibility && row.deletedAt === null && row.anonymizedAt == null &&
+        ['active','inactive'].includes(row.accountStatus.toLowerCase());
       const profile = { name:text(row.fullName,200) || [text(row.firstName,100),text(row.lastName,100)].filter(Boolean).join(' '), email:text(row.email,320), phone:text(row.telephone,80) || text(row.whatsappNumber,80) };
       const phones = [...new Set([text(row.telephone,80),text(row.whatsappNumber,80)].filter(Boolean))];
-      return { customerId:`matter:${matterCustomerId}`, matterCustomerId, ...profile, telephone:text(row.telephone,80), whatsappNumber:text(row.whatsappNumber,80), profileObservations:phones.length ? phones.map(phone=>({...profile,phone})) : [profile], subscriptions:[], identityNeedsReview:phones.length > 1, accountStatus:text(row.accountStatus,80), hasActiveSubscription:typeof row.hasActiveSubscription === 'boolean' ? row.hasActiveSubscription : null, source:'nutrition_admin_customers', sourceCoverage:report.coverage, sourceObservedAt:observedAt, sourceReport:report };
+      return { customerId:`matter:${matterCustomerId}`, matterCustomerId, ...(rosterEligibility ? {eligibleForAutomaticMatching:eligible} : {}), ...profile, telephone:text(row.telephone,80), whatsappNumber:text(row.whatsappNumber,80), profileObservations:phones.length ? phones.map(phone=>({...profile,phone})) : [profile], subscriptions:[], identityNeedsReview:phones.length > 1, accountStatus:text(row.accountStatus,80), hasActiveSubscription:typeof row.hasActiveSubscription === 'boolean' ? row.hasActiveSubscription : null, source:'nutrition_admin_customers', sourceCoverage:report.coverage, sourceObservedAt:observedAt, sourceReport:report };
     });
     report.customersWithPhone = customers.filter(c=>c.phone).length;
     return { customers, report };
