@@ -113,7 +113,7 @@ beforeEach(async () => {
     isActive: true
   }));
   for (const method of ['get', 'post', 'patch', 'put']) api[method].mockReset();
-  api.get.mockImplementation(async url => {
+  api.get.mockImplementation(async (url, config) => {
     if (url === '/dispatcher-location-reviews') return {data:{data:{count:0,rows:[],pages:0}}};
     if (url === '/deliveries') return {
       data: {
@@ -137,6 +137,9 @@ beforeEach(async () => {
           delivery: deliveries.find(d => url.endsWith(d._id))
         }
       }
+    };
+    if (url === '/dispatcher-handovers/scan' && config.params.bagId === 'BAG-00001') return {
+      data: { data: { _id: 'bag-1', bagId: 'BAG-00001', custodyVersion: 7 } }
     };
     if (url === '/dispatcher-handovers/stock') return {
       data: {
@@ -588,12 +591,36 @@ test('handover lists every active driver, exact scanned tags and explicit confir
     driverId: 'driver-6',
     bags: [{
       bagId: 'BAG-00001',
-      expectedVersion: 7
+      expectedVersion: 7,
+      physicalScan: true
     }],
     requestId: expect.stringMatching(/^[a-f0-9-]{36}$/i)
   }));
   expect(container.textContent).toContain('1 bags prepared');
   expect(container.textContent).toContain('remain in warehouse custody');
+});
+test('a physical tag absent from warehouse stock can be scanned and prepared for the selected driver', async () => {
+  const original = api.get.getMockImplementation();
+  let resolveScan;
+  api.get.mockImplementation((url, config) => url === '/dispatcher-handovers/scan' && config.params.bagId === 'BAG-A0251'
+    ? new Promise(resolve => { resolveScan = resolve; }) : original(url, config));
+  await click('Handover');
+  await pickFirst();
+  await click('Continue to bags');
+  await click('Start camera');
+  mockScan = 'BAG_A0251';
+  await click('Scan test bag');
+  expect(button('Review handover').disabled).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+  await act(async () => resolveScan({ data: { data: { _id: 'outside', bagId: 'BAG-A0251', custodyVersion: 12 } } }));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await click('Review handover');
+  await act(async () => container.querySelector('.dp-check input').click());
+  api.post.mockResolvedValueOnce({ data: { data: { id: 'receipt', successes: [{ bagId: 'BAG-A0251' }], failures: [] } } });
+  await click('Confirm physical handover');
+  expect(api.post).toHaveBeenCalledWith('/dispatcher-handovers', expect.objectContaining({
+    bags: [{ bagId: 'BAG-A0251', expectedVersion: 12, physicalScan: true }]
+  }));
 });
 test('uncertain handover retries its original request and never accepts on behalf of a driver', async () => {
   await reviewHandover();

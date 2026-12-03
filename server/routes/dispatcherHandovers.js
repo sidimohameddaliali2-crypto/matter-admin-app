@@ -35,6 +35,19 @@ router.get('/stock', async (req, res) => {
     res.status(500).json({ success: false, message: 'Unable to load warehouse stock. Please retry.' });
   }
 });
+router.get('/scan', async (req, res) => {
+  const code = typeof req.query.bagId === 'string' ? normalizeBagId(req.query.bagId) : '';
+  if (!code || code.length > 160) return res.status(400).json({ success: false, message: 'Scan the full printed bag tag.' });
+  try {
+    const bag = await findRegisteredBag(Bag.collection, code);
+    if (!bag) return res.status(404).json({ success: false, message: 'This bag tag is not registered. Check the printed label.' });
+    const blocked = dispatcherStockBlock(bag, true);
+    if (blocked) return res.status(409).json({ success: false, message: blocked });
+    res.json({ success: true, data: { _id: bag._id, bagId: bag.bagId, custodyVersion: bag.custodyVersion || 0 } });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.statusCode ? e.message : 'Unable to check this tag. Scan again.' });
+  }
+});
 router.get('/', async (req, res) => {
   try {
     // Limit complete receipts, never individual events: every included offer
@@ -126,6 +139,7 @@ router.post('/', async (req, res) => {
         const result = await moveBag(bag.bagId, {
           action: 'pack',
           dispatcherHandover: true,
+          physicalScan: item.physicalScan === true,
           eventId,
           driverId,
           note: note.trim() || 'Physical dispatcher handover prepared',

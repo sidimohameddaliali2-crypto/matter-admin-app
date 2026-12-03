@@ -124,6 +124,7 @@ export default function BagOperations({warehouse=false,onLogout}){
           <h3>{reasonLabels.used_before_ready}</h3>
           <p>{detail.conditionUseAudit.action==='accept'?'Driver accepted':'Driver scanned for delivery'} · {detail.conditionUseAudit.usedBy||'Driver name not recorded'} · {date(detail.conditionUseAudit.usedAt)}</p>
           <p>Recorded before use: {states[detail.conditionUseAudit.previousState]||'State not recorded'} · Condition: {detail.conditionUseAudit.condition||'Not recorded'}{detail.conditionUseAudit.wasFlagged?' · Flagged':''}</p>
+          {detail.conditionUseAudit.custodyCorrected&&<p>Dispatcher scan corrected a bag previously recorded with a {detail.conditionUseAudit.previousLocation}.</p>}
           {detail.conditionUseAudit.preparedBy&&<p>Prepared by {detail.conditionUseAudit.preparedBy}</p>}
         </section>}
         {detail.damageEvidence?.proofPhotoUrl&&<a href={detail.damageEvidence.proofPhotoUrl} target="_blank" rel="noreferrer">View damage evidence</a>}

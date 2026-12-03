@@ -60,3 +60,41 @@ test('dispatcher handover prepares damaged warehouse stock and returns the norma
    assert.deepEqual(Object.keys(res.body.data.successes[0]),['bagId','eventId','duplicate']);
  }finally{Bag.collection.findOne=originalLookup;Bag.collection.findOneAndUpdate=originalWrite;User.findById=originalDriver;}
 });
+
+test('an exact scan can override external custody without exposing the previous holder',async()=>{
+ const originalLookup=Bag.collection.findOne,originalWrite=Bag.collection.findOneAndUpdate,originalDriver=User.findById;
+ const tag='BAG-A0251';
+ const bag={_id:'b1',bagId:tag,lifecycleState:'with_customer',status:'in_use',location:'customer',custodyVersion:7,
+   assignedTo:{customer:{customerId:'previous'},driver:'333333333333333333333333'},currentDelivery:'previous-order',history:[]};
+ let saved;
+ Bag.collection.findOne=async ({bagId})=>bagId===tag?bag:null;
+ Bag.collection.findOneAndUpdate=async (filter,update)=>{
+   assert.equal(filter.custodyVersion,7);
+   saved=update;
+   return {value:{...bag,...update.$set}};
+ };
+ User.findById=()=>({select:async()=>({role:'driver',isActive:true})});
+ const call=async (method,path,request)=>{
+   const res={code:200,status(n){this.code=n;return this;},json(body){this.body=body;return this;}};
+   await router.stack.find(l=>l.route?.path===path&&l.route.methods[method]).route.stack.at(-1).handle(request,res);
+   return res;
+ };
+ try{
+   const scanned=await call('get','/scan',{query:{bagId:'bag_a0251'}});
+   assert.equal(scanned.code,200);
+   assert.deepEqual(scanned.body.data,{_id:'b1',bagId:tag,custodyVersion:7});
+   const item={bagId:tag,expectedVersion:7};
+   const req={user:{_id:staff,role:'dispatcher'},app:{get:()=>null},body:{driverId:driver,requestId:'11111111-1111-4111-8111-111111111111',
+     bags:[item],confirmed:true,note:''}};
+   const blocked=await call('post','/',req);
+   assert.equal(blocked.body.data.failures.length,1);
+   assert.equal(saved,undefined);
+   item.physicalScan=true;
+   const prepared=await call('post','/',req);
+   assert.deepEqual(prepared.body.data.failures,[]);
+   assert.equal(saved.$set.location,'warehouse');
+   assert.equal(String(saved.$set.pendingHandover.driver),driver);
+   assert.deepEqual(saved.$unset,{assignedTo:'',currentDelivery:''});
+   assert.equal(saved.$push.history.reassignment.fromDelivery,'previous-order');
+ }finally{Bag.collection.findOne=originalLookup;Bag.collection.findOneAndUpdate=originalWrite;User.findById=originalDriver;}
+});
