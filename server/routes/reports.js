@@ -484,7 +484,6 @@ router.get('/export/:format', protect, async (req, res) => {
     if (format === 'csv') {
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename=delivery-report.csv');
-      // TODO: Implement CSV generation
       return res.status(501).json({ 
         success: false,
         message: 'CSV export not implemented yet' 
@@ -492,7 +491,6 @@ router.get('/export/:format', protect, async (req, res) => {
     } else if (format === 'pdf') {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'attachment; filename=delivery-report.pdf');
-      // TODO: Implement PDF generation
       return res.status(501).json({ 
         success: false,
         message: 'PDF export not implemented yet' 
