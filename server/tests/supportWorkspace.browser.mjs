@@ -23,6 +23,8 @@ try {
     args: ['--no-sandbox', '--disable-dev-shm-usage', '--no-zygote']
   });
   const session = await fetch(preview.url + '/__preview/session').then(r => r.json());
+  const dense = process.env.SUPPORT_PREVIEW_SCENARIO === 'dense';
+  const customerName = dense ? 'Amina Karim' : 'Fictional customer';
   const sessionFor = role => fetch(preview.url + '/__preview/session?role=' + role).then(r => r.json());
   async function staffContext(staff, viewport = { width: 1440, height: 1000 }) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
@@ -75,6 +77,11 @@ try {
   for (const section of ['Tickets', 'Users', 'Operations', 'Knowledge base', 'Settings']) {
     await desktopMenu.getByRole('link', { name: section, exact: true }).click();
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
+    if (section === 'Knowledge base') {
+      await page.getByLabel('Search help articles').fill('account reference');
+      await page.getByRole('button', { name: /Read the account reference/ }).click();
+      await page.getByRole('heading', { name: 'Read the account reference' }).waitFor();
+    }
     if (section === 'Tickets') await page.getByRole('table').getByText('User ID 0007', { exact: true }).first().waitFor();
   }
   await desktopMenu.getByRole('link', { name: 'Inbox', exact: true }).click();
@@ -84,9 +91,15 @@ try {
   // The older grouped anchor has no raw customerId. It must still use the
   // verified exact native contact, retain 0007 and show both subscriptions.
   await page.goto(root + '/inbox?conversation=' + session.olderConversationId);
-  await page.getByLabel('Account and linked tickets').getByRole('link', {name:'Fictional customer', exact:true}).waitFor();
+  await page.getByLabel('Account and linked tickets').getByRole('link', {name:customerName, exact:true}).waitFor();
   assert.match(await page.locator('.chat-header').innerText(), /user_id 0007/);
   assert.equal(await page.locator('.desk-plans li').count(), 2);
+  if (dense) {
+    await page.getByRole('button', { name: 'View all 6 subscriptions' }).click();
+    assert.equal(await page.locator('.desk-plans li').count(), 6);
+    await page.getByRole('button', { name: 'Show fewer subscriptions' }).click();
+    assert.equal(await page.locator('.desk-plans li').count(), 2);
+  }
   await page.getByAltText('Captured message attachment').waitFor();
   assert.ok(await page.getByAltText('Captured message attachment').evaluate(image => image.complete && image.naturalWidth > 0));
   await shot('inbox-desktop');
@@ -156,7 +169,7 @@ try {
   assert.match(await page.locator('.account-table').innerText(), /resolved/i);
   await page.getByRole('button', { name: 'Subscriptions', exact: true }).click();
   await page.locator('.account-table').getByText('fictional-sub-current', { exact: true }).waitFor();
-  assert.equal(await page.locator('.account-table tbody tr').count(), 2);
+  assert.equal(await page.locator('.account-table tbody tr').count(), dense ? 6 : 2);
   await page.getByRole('button', { name: 'Conversations', exact: true }).click();
   await page.locator('.account-table').getByText('Recorded contact; rechecked on opening', { exact: true }).waitFor();
   assert.match(await page.locator('.account-table').innerText(), /Recorded contact; rechecked on opening/);
@@ -174,7 +187,7 @@ try {
   const reviewerPage = await reviewerContext.newPage();
   await reviewerPage.goto(root + '/tickets/' + session.ticketId);
   await reviewerPage.getByRole('button', { name: 'Work on ticket', exact: true }).waitFor();
-  await reviewerPage.getByLabel('Ticket information').getByRole('link', { name: 'Fictional customer', exact: true }).waitFor();
+  await reviewerPage.getByLabel('Ticket information').getByRole('link', { name: customerName, exact: true }).waitFor();
   assert.ok([403, 404].includes((await api('/requests/' + cancellation._id, reviewer)).status), 'Unassigned ticket remains inaccessible.');
   const denied = await sessionFor('denied');
   assert.equal((await api('/workspace/tickets', denied)).status, 403);
@@ -213,7 +226,7 @@ try {
   // persistence evidence and cannot reach an external system.
   const businessMutations = mutations.filter(path => path !== '/api/traceability/capture');
   assert.ok(businessMutations.every(path => /^\/api\/customer-service\/requests(?:\/[^/]+\/commands)?$/.test(path)), 'Only support business commands were sent: ' + JSON.stringify([...new Set(businessMutations)]));
-  console.log('PASS: compiled desktop/mobile workspace, exact 0007 identity, old grouped anchor, media decode, two subscriptions, source-linked intake, persisted progress and guided cancellation records, reload, resolved history, sibling preservation, reassignment and independent staff session, denied access, reopen, and no provider/operational mutations.');
+  console.log('PASS: compiled desktop/mobile workspace, exact 0007 identity, old grouped anchor, media decode, subscription history, source-linked intake, persisted progress and guided cancellation records, reload, resolved history, sibling preservation, reassignment and independent staff session, denied access, reopen, and no provider/operational mutations.');
   console.log('LIMITS: synthetic account and operational data; Google font CSS uses system fallback, service worker blocked. No live identity, cancellation execution, provider delivery, deployment, physical-device or staff acceptance is established.');
 } finally {
   await browser?.close();

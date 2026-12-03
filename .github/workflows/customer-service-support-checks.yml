@@ -102,7 +102,7 @@ jobs:
           export PLAYWRIGHT_MODULE="$RUNNER_TEMP/support-browser/node_modules/playwright-core/index.mjs"
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
           node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
-          node server/tests/supportWorkspace.browser.mjs
+          SUPPORT_PREVIEW_SCENARIO=dense node server/tests/supportWorkspace.browser.mjs
           node server/tests/customerService.browser.mjs
           node server/tests/customerServiceMedia.browser.mjs
           node server/tests/customerServiceCache.browser.mjs
