@@ -85,6 +85,131 @@ stable action IDs into every mobile queue before claiming exactly-once business 
 The mobile SQLite queue, upgrade/account recovery and full-shift performance still
 need their own staging APK tests.
 
+## Reliability corrections — candidate 2026-12-03
+
+The follow-up candidate addresses the three failures below. Production entrypoints,
+dependencies, workflows, data and deployed apps remain unchanged.
+
+- Mobile keeps an account-scoped, bounded saved route and shows when it is using
+  saved data. Pending actions are reapplied after cold start. A late response from
+  another session cannot overwrite the current route. Acknowledged statuses are
+  saved before queue/photo cleanup so an interrupted refresh cannot put completed
+  stops back into pending.
+- A single foreground replay worker reacts to connectivity, app foregrounding and
+  newly queued work. It serializes replay, backs off transient errors, stops timers
+  when offline/backgrounded/idle, and retains disputed or rejected actions. This
+  is not qualification of Android background scheduling or shift tracking.
+- The staging API stores missing capture time as `photoCapturedAt:null` with
+  `photoCaptureTimeStatus:"unavailable"`. Supplied clocks are labelled
+  `camera_reported` or `client_reported`; old clocks without a provenance marker
+  remain `legacy_unverified` in inspection. Receipt/submission timestamps remain
+  separate. A replacement image cannot inherit the previous image's clock or GPS.
+  Existing original photos, receipts and proof are not rewritten.
+
+The local isolated PostgreSQL regression suite passes **59 checks, zero failures,
+zero skipped**. APK construction and the live repeat are separate gates; do not
+count the original campaign below as a pass for this candidate.
+
+For a repeat on the same Dubai day, create a new synthetic campaign as `matter`
+on the staging Droplet after deploying the candidate:
+
+```sh
+cd /home/matter/matter-staging/server/staging-postgres
+npm run db:seed-today -- --campaign reliability-r1
+npm run --silent db:inspect-today -- --campaign reliability-r1
+```
+
+The campaign adds three distinct stops without resetting the earlier campaign,
+accounts, evidence or bag custody. Repeating the same named campaign preserves its
+state. Names contain `reliability-r1` for search in the staging app. No database
+migration or new server dependency is required for these corrections.
+
+## Android staging integration — 2026-12-03
+
+**Result: not ready for a driver pilot.** These are functional checks of the
+PR #2/#4 staging APK on Pixel_6 / Android 16, emulator-5580, against the
+replacement staging service. Production was not deployed or changed. App source
+was not changed during this test run.
+
+- Mobile source: `5a2ed50ad6d6890c36d597c70d670cce49a1f4bf`, containing PR #2
+  head `4e75417` and PR #4 head `efea826`.
+- Package `com.matterapp.online.staging.pr2pr4`, version code `1002004`.
+- APK SHA-256: `db005b9e9439917c72504af4f2df49f577f1703a5f122639c667b1b1c48e505d`.
+- Server fixture helper: `f5cb167`; synthetic driver
+  `driver.staging@matter.com`, ID `111111111111111111111111`.
+- Connectivity loss was verified with no active Android default network and
+  `Network is unreachable`. Only the emulator's networking was changed.
+
+| Check | Observed result |
+| --- | --- |
+| HTTPS health / PostgreSQL connection | PASS; staging environment, external jobs disabled |
+| Today's synthetic assignments | PASS; two food deliveries and one collection |
+| Photo capture with gallery/audio access declined | PASS for saving a synthetic JPEG; not camera-quality qualification |
+| Accepted photo draft through offline force-stop/relaunch | PASS after reconnecting and reloading the stop; no retake needed |
+| Delivery list after offline cold start | FAIL; empty list, zero counters and `Unable to load deliveries`, despite assigned stops |
+| Offline completion and queued photo through a second force-stop/relaunch | PASS for retained queue and subsequent upload through refresh |
+| Reconnect without refresh/focus change | FAIL for automatic recovery; pending warning remained while connected; refresh started replay |
+| Food completion after replay / second online completion | PASS; both server records delivered; one terminal timeline entry and one action receipt each |
+| Photo account and delivery association | PASS in supplied read-only staging inspection for all three uploads |
+| Downloaded synthetic JPEG integrity | PASS; all three downloaded SHA-256 values matched recomputed/stored server hashes |
+| Original handset JPEG versus upload | NOT PROVEN; no private device file/hash was extracted before cleanup |
+| Camera shutter time and bound handset fix | NOT QUALIFIED on this emulator path; all three cameraBinding, photoEvidence, location and handsetFix values were null |
+| Missing capture clock handled honestly | FAIL; staging `business.js` substitutes server receipt time into photoCapturedAt |
+| Disputed collection with typed unknown synthetic bag | PASS; server retained original photo and one review action, assigned status, zero terminal timeline entries |
+| Corrected physical QR collection | BLOCKED; emulator virtual scene/black-preview and Android input issues; collection intentionally left open |
+| Offline bag return | INCOMPLETE; Android input stalled before a successful save could be verified |
+| Duplicate effects under deliberate concurrent/repeated mutation | NOT RETESTED live; local API suite covers this; live count of one is not a concurrency proof |
+| Account switch, pending-evidence upgrade, real GPS, screen-off tracking, full shift performance and fleet compatibility | NOT QUALIFIED by this emulator run |
+
+The server output was supplied by the operator using the read-only
+`npm run --silent db:inspect-today` helper. It reported:
+
+| Synthetic stop | ID | Status | JPEG bytes | SHA-256 |
+| --- | --- | --- | ---: | --- |
+| OFFLINE PHOTO | `5cfd60322b3ac6c6091e9f7f` | delivered | 11701 | `bf4c083dd7194aa432e61ba6780ff4e18e52e92eb5ca7a6817e6bb3641b076ce` |
+| PHOTO CLOCK | `9e2b25df771c43516c502a35` | delivered | 11863 | `7a5e743febebc181622d7f845e0abe9a2c717055c053124e47be69306f85e4d2` |
+| COLLECTION REVIEW | `57095c02e7b73651be0188f9` | assigned | 11791 | `2fe68efccc47a54cf003d1dbee3a57c3f2c32600988d535ffe984b5e04f64cb5` |
+
+The stored JPEGs are black emulator test frames with a yellow device timestamp,
+not the room shown by the virtual camera preview. This is expected Expo simulator
+behavior: installed `expo-camera/android/src/main/java/expo/modules/camera/CameraViewModule.kt`
+calls `generateSimulatorPhoto(view.width, view.height)` when
+`EmulatorUtilities.isRunningOnEmulator()` is true. Its helper generates a black
+bitmap and draws the date in yellow. Downloads are 720 x 1600; the two inspected
+JPEGs have no EXIF. Do not classify these as a camera-rendering defect or a pass for
+physical GPS binding. The emulator exercises the missing-EXIF path, not the actual
+phone capture pipeline; a physical-camera retest is required.
+
+The offline JPEG displays `03.12.26 13:22:12`, while staging stores
+`photoCapturedAt = receivedAt = 2026-12-03T09:29:18.301Z` and the original
+submission timestamp `2026-12-03T09:26:41.300Z`. The server field therefore
+cannot substantiate capture time. Mobile `cameraProof.js` returns empty evidence
+when the original camera EXIF clock is unavailable; the staging completion code
+then uses `raw.photoCapturedAt || previous.photoCapturedAt || now`. Preserve
+unknown capture time explicitly instead of relabelling receipt time. Do not
+rewrite the existing test evidence to infer a shutter time from the watermark.
+
+Required follow-up before a pilot: account-scoped persistent delivery snapshots
+for offline cold starts; a bounded connectivity-triggered replay worker; honest
+unknown capture-time/GPS metadata; physical-camera/QR retest; and pending-evidence
+upgrade/reboot, account-isolation and full-shift tests on actual fleet phones.
+The PR #2/#4 APK does not by itself qualify the separate native shift-tracking
+implementation from the earlier Samsung test campaign.
+
+The emulator later stalled on Android input. A reboot followed by a cold start
+retained the package and launched its activity, but Android showed
+`System UI isn't responding` and a working online/review screen could not be
+verified. The emulator was stopped cleanly through its console; no app-data clear,
+uninstall, AVD wipe or staging reset was performed. Do not count reboot recovery,
+scanner correction or bag return as passed from that interrupted sequence. The
+unsaved bag-return form was never confirmed as submitted. Latest verified server
+state remains two delivered food stops and one assigned collection with saved
+review/photo evidence.
+
+Local observations and screenshots from this campaign are in the ignored
+`tmp/staging-emulator/` directory. Temporary QR tooling and emulator helper scripts
+are test tooling only; they are not runtime dependencies or production changes.
+
 ## Measured local checks — 2026-12-02
 
 All data below came from disposable local fixtures, not the DigitalOcean cluster.

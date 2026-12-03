@@ -81,6 +81,24 @@ test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',
       const a=await attempt(),b=await attempt();assert.equal(a.status,200);assert.equal(a.value.url,b.value.url);
     });
     const shutter=new Date(Date.now()-10000).toISOString(), submitted=new Date(Date.now()-1000).toISOString();
+    await t.test('missing or explicitly unknown camera clock remains unavailable across review retries',async()=>{
+      const id=await addDelivery('Collection'),url=await freshPhoto();
+      const input={photoUrl:url,proof:{timestamp:submitted,type:'bag_collection',bagId:'BAG-T99999991',scannedBags:['BAG-T99999991']}};
+      const first=await request('/api/deliveries/'+id+'/complete',{method:'POST',body:input});
+      assert.equal(first.status,409);const original=first.value.data.delivery.proof;
+      assert.equal(original.photoCapturedAt,null);assert.equal(original.photoCaptureTimeStatus,'unavailable');
+      assert.equal(original.timestamp,submitted);assert.ok(original.receivedAt);
+      const retry=await request('/api/deliveries/'+id+'/complete',{method:'POST',body:{...input,proof:{...input.proof,photoCapturedAt:null,timestamp:new Date().toISOString()}}});
+      assert.equal(retry.status,409);assert.equal(retry.value.data.delivery.proof.photoCapturedAt,null);
+      assert.equal(retry.value.data.delivery.proof.receivedAt,original.receivedAt);
+      assert.equal(retry.value.data.delivery.proof.photoCaptureTimeStatus,'unavailable');
+      const replacement=await freshPhoto();
+      const known=await request('/api/deliveries/'+id+'/complete',{method:'POST',body:{...input,photoUrl:replacement,proof:{...input.proof,photoCapturedAt:shutter}}});
+      assert.equal(known.status,409);assert.equal(known.value.data.delivery.proof.photoCapturedAt,shutter);
+      const unknown=await request('/api/deliveries/'+id+'/complete',{method:'POST',body:{...input,photoUrl:await freshPhoto()}});
+      assert.equal(unknown.status,409);assert.equal(unknown.value.data.delivery.proof.photoCapturedAt,null);
+      assert.equal(unknown.value.data.delivery.proof.photoCaptureTimeStatus,'unavailable');
+    });
     const proof={photoUrl:null,images:[],photoCapturedAt:shutter,photoSource:'camera',cameraBinding:{actorId:ids.driver,orderId:ids.food,capturedAt:shutter},timestamp:submitted,location:{lat:25,lng:55},handsetFix:{version:1,observedAt:shutter,accuracyMetres:8},qrSkipped:true,type:'photo_only'};
     let originalProof;
     await t.test('photo-only completion keeps shutter time and fresh handset receipt',async()=>{
@@ -116,7 +134,7 @@ test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',
       assert.equal(r.status,409,JSON.stringify(r.value));assert.equal(r.value.collectionOpen,true);assert.equal(r.value.bagExceptions.length,1);
       assert.equal(r.value.data.delivery.status,'assigned');assert.equal(r.value.data.delivery.proof.photoUrl,collectionPhoto);
       assert.equal((await request('/api/deliveries/'+ids.collection+'/complete',{method:'POST',body:input})).status,409);
-      assert.equal((await pool.query('SELECT count(*)::int AS n FROM driver_staging_reviews')).rows[0].n,1);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM driver_staging_reviews WHERE delivery_id=$1',[ids.collection])).rows[0].n,1);
     });
     await t.test('corrected camera scan completes collection using the original photo',async()=>{
       const bagId='BAG-T61202002';const scannedAt=new Date().toISOString();
@@ -178,7 +196,7 @@ test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',
       const row=(await pool.query('SELECT original_event FROM driver_staging_events WHERE event_id=$1',[event.eventId])).rows[0];assert.deepEqual(row.original_event,event);
       assert.deepEqual((await pool.query('SELECT bytes FROM driver_staging_photos')).rows[0].bytes,jpeg);
       assert.equal((await request('/api/deliveries/'+ids.food)).value.data.delivery.status,'delivered');
-      assert.equal((await pool.query('SELECT count(*)::int AS n FROM driver_staging_reviews')).rows[0].n,1);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM driver_staging_reviews WHERE delivery_id=$1',[ids.collection])).rows[0].n,1);
       assert.deepEqual(Buffer.from(await (await fetch(photo)).arrayBuffer()),jpeg);
       assert.equal((await request('/api/deliveries/'+ids.food+'/complete',{method:'POST',body:{photoUrl:photo,proof,location:proof.location}})).status,200);
       const retry=await request('/api/driver-events/photos/photo-1',{method:'PUT',binary:jpeg,headers:{'Content-Type':'image/jpeg','X-Capture-Event-Id':event.eventId,'X-Content-MD5':md5}});
@@ -328,6 +346,16 @@ test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',
       await pool.query('UPDATE driver_staging_users SET active=false WHERE id=$1',[ids.driver]);
       try {await assert.rejects(()=>prepareDailyFixtures(pool,now),/synthetic driver/);}
       finally{await pool.query('UPDATE driver_staging_users SET active=true WHERE id=$1',[ids.driver]);}
+    });
+    await t.test('a new synthetic campaign creates fresh stops without resetting previous evidence',async()=>{
+      const before=(await pool.query('SELECT document FROM driver_staging_deliveries WHERE id=$1',[ids.food])).rows[0].document;
+      const now=new Date(),campaign='reliability-r1';
+      const first=await prepareDailyFixtures(pool,now,campaign),again=await prepareDailyFixtures(pool,now,campaign);
+      assert.equal(first.deliveries.length,3);assert.ok(first.deliveries.every(d=>d.created));
+      assert.ok(again.deliveries.every(d=>!d.created));
+      assert.equal((await inspectDailyFixtures(pool,now,campaign)).deliveries.length,3);
+      assert.ok(first.deliveries.every(d=>d.name.includes(campaign)));
+      assert.deepEqual((await pool.query('SELECT document FROM driver_staging_deliveries WHERE id=$1',[ids.food])).rows[0].document,before);
     });
     await t.test('runtime cannot create schema objects and migration checksums fail closed',async()=>{
       await assert.rejects(()=>pool.query('CREATE TABLE public.forbidden_fixture(id int)'));

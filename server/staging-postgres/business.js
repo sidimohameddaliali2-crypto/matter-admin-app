@@ -61,7 +61,7 @@ export async function completeDelivery(store, actor, id, body, origin, key) {
     validatePhotoEvidence(raw.photoEvidence,id);
     if(raw.clientEventId!==undefined && (typeof raw.clientEventId!=='string' || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(raw.clientEventId))) throw fault(400,'Invalid client event identity.');
     const now=new Date().toISOString();
-    for(const field of ['timestamp','photoCapturedAt']) if(raw[field]!==undefined && (!date(raw[field]) || Date.parse(raw[field])>Date.now()+60000)) throw fault(400,'Invalid capture or submission timestamp.');
+    for(const field of ['timestamp','photoCapturedAt']) if(raw[field]!==undefined && !(field==='photoCapturedAt' && raw[field]===null) && (!date(raw[field]) || Date.parse(raw[field])>Date.now()+60000)) throw fault(400,'Invalid capture or submission timestamp.');
     if(body.location!==undefined && body.location!==null && !validPoint(body.location)) throw fault(400,'Invalid completion location.');
     if(raw.location!==undefined && !validPoint(raw.location)) throw fault(400,'Invalid proof location.');
     const photo=body.photoUrl || (typeof body.photo==='string'?body.photo:null) || raw.photoUrl || raw.images?.[0] || doc.proof?.photoUrl || doc.deliveryPhoto;
@@ -81,11 +81,18 @@ export async function completeDelivery(store, actor, id, body, origin, key) {
     const samePhoto=previous.photoUrl===photo;
     if(samePhoto && previous.photoCapturedAt && raw.photoCapturedAt && previous.photoCapturedAt!==raw.photoCapturedAt) throw fault(409,'The original photo capture time cannot change.');
     doc.proof={...previous,...cleanBagProof(selected,id),photoUrl:photo,images:[photo],receivedAt:samePhoto?(previous.receivedAt||now):now,
-      timestamp:raw.timestamp||previous.timestamp||now,
-      photoCapturedAt:raw.photoCapturedAt||previous.photoCapturedAt||now};
+      timestamp:raw.timestamp||(samePhoto && previous.timestamp)||now,
+      photoCapturedAt:raw.photoCapturedAt||(samePhoto && previous.photoCapturedAt)||null};
+    // A new image cannot inherit another photo's clock or handset evidence.
+    // Receipt/submission clocks never stand in for an unavailable shutter clock.
+    if(!samePhoto) for(const field of ['photoSource','cameraBinding','location','handsetFix','photoEvidence']) {
+      if(selected[field]===undefined) delete doc.proof[field];
+    }
+    doc.proof.photoCaptureTimeStatus=samePhoto && previous.photoCaptureTimeStatus ||
+      (doc.proof.photoCapturedAt ? (doc.proof.cameraBinding?'camera_reported':samePhoto && previous.photoCapturedAt?'legacy_unverified':'client_reported') : 'unavailable');
     if(body.location) doc.proof.location={lat:body.location.lat,lng:body.location.lng};
     if(samePhoto) {
-      for(const field of ['photoCapturedAt','photoSource','cameraBinding','location','handsetFix','photoEvidence','timestamp','receivedAt']) {
+      for(const field of ['photoCapturedAt','photoCaptureTimeStatus','photoSource','cameraBinding','location','handsetFix','photoEvidence','timestamp','receivedAt']) {
         if(previous[field]!==undefined) doc.proof[field]=previous[field];
       }
     }
