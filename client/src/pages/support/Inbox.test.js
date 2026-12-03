@@ -39,7 +39,7 @@ beforeEach(() => {
     '/conversations/chat-a': { conversation, messages: [sourceMessage] },
     '/workspace/conversations/chat-a/account': account,
     '/customers/matter%3A0007/context': {
-      sourceState: 'available', customer: account, observedAt: '2026-12-03T07:55:00Z',
+      sourceState: 'available', subscriptionSource: {state:'available', observedAt:'2026-12-03T07:55:00Z'}, customer: account, observedAt: '2026-12-03T07:55:00Z',
       subscriptions: [
         { subscriptionId: 'sub-a', planName: 'Plan one', status: 'active', startDate: '2026-12-01', endDate: '2026-12-15' },
         { subscriptionId: 'sub-b', planName: 'Plan two', status: 'paused', startDate: '2026-12-02', endDate: '2026-12-20' }
