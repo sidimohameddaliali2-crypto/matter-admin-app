@@ -42,6 +42,7 @@ beforeEach(() => {
   root = createRoot(el);
   api.get.mockImplementation(async path => {
     if (path === '/customer-service/requests/issue') return wrap(record);
+    if (path === '/customer-service/workspace/tickets') return wrap({ tickets: [] });
     if (path === '/customer-service/conversations/chat') return wrap({ messages, conversation: { _id: 'chat' } });
     if (path.endsWith('/account')) return wrap({ user_id: '0007', customerId: 'matter:0007', name: 'Fictional customer' });
     if (path.endsWith('/context')) return wrap({ sourceState: 'available', customer: { user_id: '0007' }, subscriptions: [] });
@@ -71,7 +72,7 @@ const submit = (selector = '[aria-label="Problem action"]') => act(async () => e
 test('ticket opens the real guided cancellation work and preserves a failed command across reload', async () => {
   await render();
   expect(el.textContent).toContain('Case owner');
-  expect(el.textContent).toContain('user_id 0007');
+  expect(el.textContent).toContain('Account ID0007');
   expect(el.querySelector('a.primary')).toBeNull();
   await click('Work on ticket');
   await click('Update');
@@ -248,7 +249,7 @@ test('focus rechecks the account link and removes subscriptions when verificatio
     ? Promise.resolve(wrap({ sourceState: 'available', customer: { user_id: '0007' }, subscriptions: [{ subscriptionId: 'plan-7', planName: 'Recorded plan', status: 'active' }] }))
     : read(path, config));
   await render();
-  expect(el.textContent).toContain('Verified account link');
+  expect(el.querySelector('.desk-customer-name a').getAttribute('href')).toContain('/users/0007');
   expect(el.textContent).toContain('Recorded plan');
   const firstRead = api.get.getMockImplementation();
   api.get.mockImplementation((path, config) => path.endsWith('/account')
@@ -256,8 +257,8 @@ test('focus rechecks the account link and removes subscriptions when verificatio
   const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 2000);
   try {
     await act(async () => window.dispatchEvent(new Event('focus')));
-    expect(el.textContent).toContain('Account needs review');
-    expect(el.textContent).not.toContain('Verified account link');
+    expect(el.textContent).toContain('Account not confirmed');
+    expect(el.querySelector('.desk-customer-name a')).toBeNull();
     expect(el.textContent).not.toContain('Recorded plan');
   } finally {
     clock.mockRestore();
@@ -270,7 +271,7 @@ test('saved subscription context is not shown as current while its source is una
     ? Promise.resolve(wrap({ sourceState: 'unavailable', customer: { user_id: '0007' }, subscriptions: [{ subscriptionId: 'plan-7', planName: 'Old saved plan', status: 'active' }] }))
     : read(path, config));
   await render();
-  expect(el.textContent).toContain('Current subscription information is unavailable');
+  expect(el.textContent).toContain('Unavailable · Retry');
   expect(el.textContent).not.toContain('Old saved plan');
 });
 

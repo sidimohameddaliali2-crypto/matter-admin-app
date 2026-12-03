@@ -19,6 +19,10 @@ Cancellation, refund and pause remain distinct. Cancellation-topic forms do not 
 
 ## Reproduce the current isolated rehearsal
 
+The workspace uses the Matter header and the Customers → Support workspace menu. Overview and Tickets show the upstream User ID under the subject and preserve leading zeros. Ticket and Inbox sidebars put the customer first. Subscription rows show active plans first, with a total and an expandable history. The ticket Activity tab orders linked messages and recorded staff events by time in Dubai.
+
+Customer Service CI builds the client, runs the component and server suites, and exercises browser journeys against isolated fixtures. Its database tests use a disposable PostgreSQL database and a MongoDB replica set. Passing these checks establishes engineering behavior on synthetic records. Production version, staff access and real provider outcomes require separate evidence.
+
 Install the locked client and server dependencies, then build the actual client with `REACT_APP_SUPPORT_WORKSPACE=true REACT_APP_SUPPORT_FIXTURE=true REACT_APP_API_URL=/api npm --prefix client run build`. Complete that build before starting the browser rehearsal; do not replace its assets while the browser is using them.
 
 `server/scripts/supportWorkspaceLocalPreview.js` provides a disposable in-memory PostgreSQL fixture using the real support routes, existing authentication and canonical commands. It requires `CUSTOMER_SERVICE_TEST_ISOLATED=true`, rejects an existing database runtime and binds only to loopback. It loads no production configuration or provider worker. Its operational reads and one attachment use labelled fictional records. The local fixture's `/__preview/session` supplies a short-lived synthetic session, never a production account.

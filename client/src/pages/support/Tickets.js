@@ -66,10 +66,7 @@ export function TicketTable({ rows, owners, asOf }) {
               <td title={t.id}>{t.id}</td>
               <td>
                 <Link to={workspaceRoot + '/tickets/' + t.id}>{t.title}</Link>
-                <small>
-                  {t.customerName}
-                  {t.user_id && ' · user_id ' + t.user_id}
-                </small>
+                <small>{t.user_id ? 'User ID ' + t.user_id : 'User ID unavailable'}</small>
                 <small className="mobile-ticket-ref">
                   {t.id} · {dueLabel}
                 </small>

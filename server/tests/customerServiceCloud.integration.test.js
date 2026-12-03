@@ -2,10 +2,10 @@ import test from 'node:test';import assert from 'node:assert/strict';import {exe
 import {createCloudStore,encodeCloudRecord,decodeCloudRecord} from '../services/customerServiceCloudStore.js';
 import {createCloudInboxReader} from '../services/customerServiceCloudInbox.js';
 const exec=promisify(execFile),enabled=process.env.CUSTOMER_SERVICE_CLOUD_TEST==='true',db='gallabox_fixture_'+Date.now(),base=['-X','-qAt','-v','ON_ERROR_STOP=1','-h','127.0.0.1','-p','65436','-U','gallabox_test'];
-const transport=({sql,readOnly})=>new Promise((resolve,reject)=>{const p=spawn('/opt/homebrew/bin/psql',[...base,'-d',db,'-f','-'],{env:{...process.env,...(readOnly!==undefined?{PGOPTIONS:'-c default_transaction_read_only=on'}:{})}});let out='',err='';p.stdout.on('data',b=>out+=b);p.stderr.on('data',b=>err+=b);p.on('close',code=>code?reject(Error(err)):resolve(out));p.stdin.end(sql);});
+const transport=({sql,readOnly})=>new Promise((resolve,reject)=>{const p=spawn('psql',[...base,'-d',db,'-f','-'],{env:{...process.env,...(readOnly!==undefined?{PGOPTIONS:'-c default_transaction_read_only=on'}:{})}});let out='',err='';p.stdout.on('data',b=>out+=b);p.stderr.on('data',b=>err+=b);p.on('close',code=>code?reject(Error(err)):resolve(out));p.stdin.end(sql);});
 let store,reader;
-test.before(async()=>{if(!enabled)return;await exec('/opt/homebrew/bin/psql',[...base,'-d','postgres','-c',`CREATE DATABASE ${db}`]);await transport({sql:await readFile(new URL('../migrations/20261107_gallabox_inbox.sql',import.meta.url),'utf8')});store=createCloudStore({env:{},transport});reader=createCloudInboxReader(store);});
-test.after(async()=>{if(enabled)await exec('/opt/homebrew/bin/psql',[...base,'-d','postgres','-c',`DROP DATABASE ${db}`]);});
+test.before(async()=>{if(!enabled)return;await exec('psql',[...base,'-d','postgres','-c',`CREATE DATABASE ${db}`]);await transport({sql:await readFile(new URL('../migrations/20261107_gallabox_inbox.sql',import.meta.url),'utf8')});store=createCloudStore({env:{},transport});reader=createCloudInboxReader(store);});
+test.after(async()=>{if(enabled)await exec('psql',[...base,'-d','postgres','-c',`DROP DATABASE ${db}`]);});
 const cid='aaaaaaaaaaaaaaaaaaaaaaaa',actor={_id:'bbbbbbbbbbbbbbbbbbbbbbbb',role:'admin',isActive:true},profile={userId:actor._id,enabled:true,mode:'supervisor'};
 const doc=(id,rest)=>({_id:id,...rest,updatedAt:new Date('2026-11-07T00:00:00Z')});
 test('atomic cloud migration, paging, review retention, idempotency and conflict rejection',{skip:!enabled},async()=>{

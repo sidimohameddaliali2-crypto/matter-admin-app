@@ -6,6 +6,7 @@ on:
       - '.github/workflows/customer-service-support-checks.yml'
       - '.github/workflows/deploy-digitalocean.yml'
       - 'client/src/pages/support/**'
+      - 'client/src/pages/customerService/**'
       - 'client/src/components/customerService/**'
       - 'client/src/components/Layout.js'
       - 'client/src/App.js'
@@ -17,6 +18,8 @@ on:
       - 'server/scripts/supportWorkspaceLocalPreview.js'
       - 'server/tests/supportWorkspace.browser.mjs'
       - 'server/tests/supportWorkspaceLocalPreview.test.js'
+      - 'server/tests/customerService*'
+      - 'server/scripts/customerService*.test.js'
       - 'server/package*.json'
 
 permissions:
@@ -34,20 +37,24 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
-      - name: Verify staff access, account linkage and ticket actions in isolated storage
+      - name: Check Customer Service server behavior and preview isolation
         run: >-
-          node --test server/services/customerServiceWorkspace.test.js
-          server/services/customerServiceIdentity.test.js
-          server/services/customerServiceMysqlDirectory.test.js
-          server/services/customerServiceMatterDirectory.test.js
-          server/services/customerServiceMatterDirectoryRefresh.test.js
-          server/services/customerServiceMysqlComposition.test.js
-          server/services/customerServiceProviderInbox.test.js
+          node --test --test-concurrency=2 server/services/customerService*.test.js
+          server/scripts/customerService*.test.js server/tests/customerServicePresentation.test.js
           server/tests/supportWorkspaceLocalPreview.test.js
 
   support-client:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        ports:
+          - 65436:5432
+        env:
+          POSTGRES_USER: gallabox_test
+          POSTGRES_PASSWORD: isolated-ci-only
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 15
     defaults:
       run:
         working-directory: client
@@ -59,20 +66,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Verify workspace permissions, unlinked tickets and command retries
+      - name: Check the Matter shell and all Customer Service client suites
         env:
           CI: 'true'
         run: >-
           npm test -- --watchAll=false --runInBand --runTestsByPath
-          src/pages/support/SupportWorkspace.test.js
-          src/pages/support/Inbox.test.js
-          src/pages/support/TicketDetail.test.js
-          src/pages/support/CustomerProfile.test.js
-          src/components/customerService/serviceUtils.test.js
-          src/components/customerService/Conversation.test.js
-          src/components/customerService/ServiceMedia.test.js
-          src/components/customerService/RequestActionForm.test.js
-          src/components/customerService/RequestActionRegistry.test.js
+          src/components/Layout.test.js src/pages/support/*.test.js
+          src/pages/customerService/*.test.js src/components/customerService/*.test.js
       - name: Build with the workspace enabled
         env:
           CI: 'false'
@@ -80,3 +80,29 @@ jobs:
           REACT_APP_API_URL: /api
           REACT_APP_SOCKET_URL: /
         run: npm run build
+      - name: Install the server and browser test dependencies
+        working-directory: .
+        run: |
+          npm ci --prefix server --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/support-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+      - name: Start an isolated MongoDB replica for transactional tests
+        run: |
+          docker run -d --name support-mongo -p 127.0.0.1:27017:27017 mongo:7 mongod --replSet support-ci --bind_ip_all
+          timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "db.adminCommand({ping:1}).ok" >/dev/null 2>&1; do sleep 2; done'
+          docker exec support-mongo mongosh --quiet --eval 'rs.initiate({_id:"support-ci",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 2; done'
+      - name: Run Customer Service database and compiled browser journeys
+        working-directory: .
+        env:
+          CUSTOMER_SERVICE_TEST_ISOLATED: 'true'
+          CUSTOMER_SERVICE_CLOUD_TEST: 'true'
+          CUSTOMER_SERVICE_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/matter_service_test?replicaSet=support-ci
+          PGPASSWORD: isolated-ci-only
+        run: |
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/support-browser/node_modules/playwright-core/index.mjs"
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
+          node server/tests/supportWorkspace.browser.mjs
+          node server/tests/customerService.browser.mjs
+          node server/tests/customerServiceMedia.browser.mjs
+          node server/tests/customerServiceCache.browser.mjs

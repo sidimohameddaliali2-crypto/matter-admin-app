@@ -46,7 +46,7 @@ export function TicketOwnership({ ticket, owners = [], caps = {}, saved, accessP
   }
   return (
     <fieldset className="ticket-ownership ticket-edit-guard" disabled={accessPending}>
-      <p>Assigned to <strong>{assigned?.displayName || assigned?.name || (ticket.ownerId ? 'Recorded staff' : 'No one')}</strong></p>
+      <div className="desk-field"><span>Owner</span><strong>{assigned?.displayName || assigned?.name || (ticket.ownerId ? 'Recorded staff' : 'No one')}</strong></div>
       {ticket.reassignment?.status === 'pending' && <p className="muted">Reassignment requested: {ticket.reassignment.reason}</p>}
       {canEdit && !editing && (
         <button type="button" className="text-link" onClick={() => { setVersion(ticket.version); setEditing(true); }}>
@@ -110,8 +110,8 @@ function Followup({ ticket, followup, saved }) {
   );
 }
 
-function ProgressNote({ ticket, saved }) {
-  const [editing, setEditing] = useState(false);
+function ProgressNote({ ticket, saved, initiallyOpen }) {
+  const [editing, setEditing] = useState(Boolean(initiallyOpen));
   const [version, setVersion] = useState(ticket.version);
   const cmd = useCommand(result => { setEditing(false); saved(result); });
   function submit(event) {
@@ -143,7 +143,7 @@ function ProgressNote({ ticket, saved }) {
   );
 }
 
-export default function TicketActions({ ticket, definitions, owners = [], staffId, caps = {}, messages = [], reopening, saved, viewMessage, accessPending = false }) {
+export default function TicketActions({ ticket, definitions, owners = [], staffId, caps = {}, messages = [], reopening, noteRequested = false, saved, viewMessage, accessPending = false }) {
   const choices = ticketActionDefinitions(ticket, definitions);
   const closed = ['resolved', 'non_customer'].includes(ticket.status);
   const canWork = (ticket.canWork || caps.assignRequests) && !caps.previewReadOnly;
@@ -191,7 +191,7 @@ export default function TicketActions({ ticket, definitions, owners = [], staffI
           <ul>{pending.map(followup => <Followup key={followup.id} ticket={ticket} followup={followup} saved={saved} />)}</ul>
         </section>
       )}
-      {canWork && !closed && <ProgressNote ticket={ticket} saved={saved} />}
+      {canWork && !closed && <ProgressNote ticket={ticket} saved={saved} initiallyOpen={noteRequested} />}
       </fieldset>
     </section>
   );

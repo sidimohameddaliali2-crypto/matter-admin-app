@@ -13,6 +13,8 @@ import { historySummary } from '../../components/customerService/requestHistory'
 import { MessageText } from '../../components/customerService/Conversation';
 import ServiceMedia from '../../components/customerService/ServiceMedia';
 import TicketActions, { TicketOwnership } from './TicketActions';
+import { Activity, MessageSquare, Zap, StickyNote, ExternalLink } from 'lucide-react';
+import TicketInspector, { LinkedOperations } from './TicketInspector';
 import { workspaceRoot } from './navigation';
 
 // Message markup follows the approved Frappe PreviewMessage adaptation (AGPL-3.0).
@@ -31,7 +33,7 @@ function SourceMessage({ message, customerName, conversationId }) {
       }
     >
       <span className="avatar" aria-hidden="true">
-        {author.charAt(0)}
+        {author.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0]).join('')}
       </span>
       <div
         className={
@@ -41,9 +43,9 @@ function SourceMessage({ message, customerName, conversationId }) {
         <header>
           <strong>{author}</strong>
           <span>
-            {message.internalNote ? 'Internal note' : message.authorType}
+            {message.internalNote ? 'Internal note' : message.authorType === 'customer' ? 'Customer message' : message.authorType}
           </span>
-          <time>{formatDubai(message.sentAt)}</time>
+          <time title={formatDubai(message.sentAt)}>{timeLabel(message.sentAt)}</time>
         </header>
         {message.display?.replyContext && (
           <blockquote className="message-reply-context">
@@ -71,76 +73,39 @@ function SourceMessage({ message, customerName, conversationId }) {
   );
 }
 
-function AccountPanel({ ticket }) {
-  const confirmed = useServiceResource(
-    '/workspace/conversations/' +
-      encodeURIComponent(ticket.conversationId) +
-      '/account', {}, ticket.version,
-    { revalidateOnFocus: true }
-  );
-  const account = confirmed.data;
-  const current =
-    !confirmed.error && !confirmed.loading &&
-    account?.user_id &&
-    (!ticket.user_id || account.user_id === ticket.user_id);
-  const context = useServiceResource(
-    current
-      ? '/customers/' + encodeURIComponent(account.customerId) + '/context'
-      : null, {}, ticket.version,
-    { revalidateOnFocus: true }
-  );
-  const subscriptions =
-    !context.error && !context.loading && context.data?.sourceState === 'available' &&
-    context.data?.customer?.user_id === account?.user_id
-      ? context.data?.subscriptions
-      : null;
-  return (
-    <>
-      <section className="sidebar-user">
-        <span className="avatar" aria-hidden="true">
-          {(ticket.customerName || '?').charAt(0)}
-        </span>
-        <div>
-          <Load state={confirmed} />
-          {current ? (
-            <>
-              <Link
-                className="account-name"
-                to={
-                  workspaceRoot +
-                  '/users/' +
-                  encodeURIComponent(account.user_id)
-                }
-              >
-                {account.name}
-              </Link>
-              <p className="mono">user_id {account.user_id}</p>
-              <p className="verified-link">Verified account link</p>
-            </>
-          ) : (
-            <p>
-              {ticket.customerName} ·{' '}
-              {confirmed.loading ? 'Checking account' : 'Account needs review'}
-            </p>
-          )}
-        </div>
-      </section>
-      {current && (
-        <section className="sidebar-section">
-          <h2>Subscriptions</h2>
-          <Load state={context} />
-          {!context.loading && !context.error && context.data?.sourceState !== 'available' && <p>Current subscription information is unavailable. Check Matter Admin before recording a change.</p>}
-          {subscriptions?.map((sub) => (
-            <p key={sub.subscriptionId} className="property-row">
-              <span>{sub.planName || sub.subscriptionId}</span>
-              <strong>{sub.status || 'Status unknown'}</strong>
-            </p>
-          ))}
-          {subscriptions?.length === 0 && <p>No recorded subscriptions.</p>}
-        </section>
-      )}
-    </>
-  );
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit' });
+const calendar = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'long', year: 'numeric' });
+const timeLabel = value => value && Number.isFinite(Date.parse(value)) ? clock.format(new Date(value)) : 'Time unavailable';
+const tabIcons = { Conversation: MessageSquare, Actions: Zap, 'Internal notes': StickyNote, Activity };
+
+function TicketFeed({ messages, events, owners, ticket }) {
+  const items = [
+    ...messages.map(message => ({ key: 'message-' + idOf(message), at: message.sentAt, message })),
+    ...events.map((event, index) => ({ key: 'event-' + index, at: event.at, event }))
+  ].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+  let priorDay;
+  return <div className="desk-feed">{items.map(item => {
+    const date = item.at && Number.isFinite(Date.parse(item.at)) ? calendar.format(new Date(item.at)) : 'Date unavailable';
+    const first = date !== priorDay;
+    priorDay = date;
+    const event = item.event;
+    const owner = event && owners.find(o => idOf(o.userId || o) === idOf(event.actorId));
+    const actor = owner?.displayName || owner?.name || 'Recorded staff';
+    const summary = event && historySummary(event);
+    return <React.Fragment key={item.key}>
+      {first && <div className="desk-day">{date}</div>}
+      {item.message ? <SourceMessage message={item.message} customerName={ticket.customerName} conversationId={ticket.conversationId} /> :
+        <article className={'desk-event' + (event.event === 'progress' ? ' desk-note' : '')}>
+          <span className="desk-avatar" aria-hidden="true">{actor.split(/\s+/).slice(0,2).map(part => part[0]).join('')}</span>
+          <div><header><strong>{actor}</strong><span>{event.event === 'progress' ? 'Progress note' : summary.label}</span>
+            <time title={formatDubai(item.at)}>{timeLabel(item.at)}</time></header>
+            {event.reason && <p>{event.reason}</p>}
+            {summary.changes.length > 0 && <p>{summary.changes.join(' · ')}</p>}
+            {event.event === 'priority' && <p>{event.after?.priority || 'Unset'}</p>}
+          </div>
+        </article>}
+    </React.Fragment>;
+  })}</div>;
 }
 
 function Decisions({ ticket, definitions, owners, saved, accessPending, caps }) {
@@ -256,7 +221,8 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
   const t = record.data && savedTicket?.version > record.data.version
     ? { ...record.data, ...savedTicket }
     : record.data;
-  const [tab, setTab] = useState('Conversation');
+  const [tab, setTab] = useState('Activity');
+  const [noteRequested, setNoteRequested] = useState(false);
   const [cursor, setCursor] = useState('');
   const [reopening, setReopening] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
@@ -293,55 +259,33 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
   }
   if (!t) return <Load state={record} />;
   return (
-    <div className="ticket-workspace">
-      <section className="ticket-main">
-        <div className="ticket-title-row">
-          <div>
-            <div className="ticket-ref">
-              <Link to={workspaceRoot + '/tickets'}>Tickets</Link> / {requestId}
-            </div>
-            <h1>{t.title || t.excerpt}</h1>
-            <p>
-              {t.customerName} · {t.classification?.group}
-            </p>
+    <div className="ticket-workspace dense-ticket">
+        <header className="ticket-title-row">
+          <div className="desk-title"><Link to={workspaceRoot + '/tickets'}>Tickets</Link><span aria-hidden="true">/</span>
+            <h1 title={t.title || t.excerpt}>{t.title || t.excerpt}</h1>
           </div>
           <div className="ticket-status-actions">
-            <span>{t.status}</span>
+            <span className="desk-status">{t.status}</span>
             {(t.canWork || caps.assignRequests) && !caps.previewReadOnly && (
-              <button className="primary" disabled={Boolean(record.error)} onClick={() => { setTab('Actions'); setReopening(['resolved', 'non_customer'].includes(t.status)); }}>
+              <button className="primary" disabled={Boolean(record.error)} onClick={() => { setNoteRequested(false); setTab('Actions'); setReopening(['resolved', 'non_customer'].includes(t.status)); }}>
                 {['resolved', 'non_customer'].includes(t.status)
                   ? 'Reopen ticket'
                   : 'Work on ticket'}
               </button>
             )}
           </div>
-        </div>
+        </header>
+      <section className="ticket-main">
         {savedNotice && <p role="status" className="ticket-saved-notice">{savedNotice}</p>}
-        {t.operationLinks?.length > 0 && (
-          <section className="operational-panel">
-            <div className="operation-copy">
-              <div>
-                <strong>Linked operational records</strong>
-                <p>{t.operationLinks?.length || 0} source-linked records</p>
-              </div>
-            </div>
-            <Link
-              className="text-link"
-              to={workspaceRoot + '/operations?ticket=' + requestId}
-            >
-              Review records
-            </Link>
-          </section>
-        )}
         <nav className="detail-tabs" aria-label="Ticket sections">
           {['Conversation', 'Actions', 'Internal notes', 'Activity'].map((item) => (
             <button
               key={item}
               className={tab === item ? 'active' : ''}
               aria-pressed={tab === item}
-              onClick={() => setTab(item)}
+              onClick={() => { setNoteRequested(false); setTab(item); }}
             >
-              {item}
+              {React.createElement(tabIcons[item], { size: 14, 'aria-hidden': true })}{item}
             </button>
           ))}
         </nav>
@@ -352,6 +296,7 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
               <Load state={history} />
               <TicketActions
                 ticket={t}
+                noteRequested={noteRequested}
                 definitions={definitions}
                 owners={owners}
                 staffId={staffId}
@@ -365,91 +310,38 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
               {history.data?.hasMore && <button type="button" className="text-link" onClick={() => setCursor(history.data.nextCursor)}>Load earlier evidence messages</button>}
               {cursor && <button type="button" className="text-link" onClick={() => setCursor('')}>Load latest evidence messages</button>}
             </>
-          ) : tab === 'Activity' ? (
-            (t.history || []).map((event, index) => {
-              const summary = historySummary(event);
-              const actor = owners.find(owner => idOf(owner.userId || owner) === idOf(event.actorId));
-              return (
-              <article className="support-message" key={index}>
-                <strong>{summary.label}</strong>
-                <time>{formatDubai(event.at)} · {actor?.displayName || actor?.name || 'Recorded staff'}</time>
-                {summary.changes.map(change => <p key={change}>{change}</p>)}
-                <p>
-                  {event.reason ||
-                    (event.event === 'priority'
-                      ? event.after?.priority || 'Unset'
-                      : '')}
-                </p>
-              </article>
-            );})
           ) : (
             <>
               <Load state={history} />
-              {messages
-                .filter(
-                  (m) => Boolean(m.internalNote) === (tab === 'Internal notes')
-                )
-                .map((m) => (
-                  <SourceMessage
-                    key={m._id}
-                    message={m}
-                    customerName={t.customerName}
-                    conversationId={t.conversationId}
-                  />
-                ))}
-              {!messages.some(
-                (m) => Boolean(m.internalNote) === (tab === 'Internal notes')
-              ) &&
-                !history.loading && (
-                  <p>
-                    No linked{' '}
-                    {tab === 'Internal notes' ? 'internal notes' : 'messages'}{' '}
-                    on this page.
-                  </p>
-                )}
-              {history.data?.hasMore && (
-                <button onClick={() => setCursor(history.data.nextCursor)}>
-                  Earlier messages
-                </button>
-              )}
-              {cursor && <button onClick={() => setCursor('')}>Latest</button>}
-              <Link
-                className="text-link"
-                to={
-                  workspaceRoot +
-                  '/inbox?conversation=' +
-                  encodeURIComponent(t.conversationId)
-                }
-              >
-                Open source conversation
-              </Link>
-              <p className="context-footnote">
-                Source message {String(t.originMessageId)}
-              </p>
+              <TicketFeed ticket={t} owners={owners}
+                messages={messages.filter(m => tab === 'Activity' || Boolean(m.internalNote) === (tab === 'Internal notes'))}
+                events={tab === 'Activity' ? t.history || [] : tab === 'Internal notes' ? (t.history || []).filter(e => e.event === 'progress') : []} />
+              {!history.loading && !history.error && tab !== 'Activity' &&
+                !messages.some(m => Boolean(m.internalNote) === (tab === 'Internal notes')) &&
+                !(tab === 'Internal notes' && t.history?.some(e => e.event === 'progress')) &&
+                <p>No linked {tab === 'Internal notes' ? 'internal notes' : 'messages'} on this page.</p>}
+              {history.data?.hasMore && <button className="desk-link" onClick={() => setCursor(history.data.nextCursor)}>Earlier messages</button>}
+              {cursor && <button className="desk-link" onClick={() => setCursor('')}>Latest messages</button>}
             </>
           )}
         </div>
-        <div className="ticket-source-handoff">
-          <span>Customer replies are sent in Gallabox.</span>
-          <Link className="text-link" to={workspaceRoot + '/inbox?conversation=' + encodeURIComponent(t.conversationId)}>View conversation</Link>
-        </div>
+        <footer className="ticket-source-handoff">
+          {tab !== 'Actions' && (t.canWork || caps.assignRequests) && !caps.previewReadOnly && ['open','waiting'].includes(t.status) &&
+            <button disabled={Boolean(record.error)} onClick={() => { setNoteRequested(true); setReopening(false); setTab('Actions'); }}><StickyNote size={14} />Add progress note</button>}
+          <Link title={'Source message ' + String(t.originMessageId)} to={workspaceRoot + '/inbox?conversation=' + encodeURIComponent(t.conversationId) + (t.originMessageId ? '&message=' + encodeURIComponent(t.originMessageId) : '')}>
+            <ExternalLink size={14} />Open source conversation</Link>
+        </footer>
       </section>
-      <aside className="ticket-sidebar">
-        <AccountPanel ticket={t} />
-        <section className="sidebar-section">
+      <TicketInspector ticket={t}>
+        <section className="desk-group desk-ticket-details">
           <h2>Ticket details</h2>
           <TicketOwnership key={requestId + ':' + staffId} ticket={t} owners={owners} caps={caps} saved={saved} accessPending={Boolean(record.error)} />
-          <p>Next action · {t.nextAction?.action || 'Unrecorded'}</p>
-          <p>Due · {formatDubai(t.nextAction?.dueAt)}</p>
-          {t.flags?.map((f) => (
-            <p key={f.id}>
-              {f.rule.replaceAll('_', ' ')} · {formatDubai(f.occurredAt)}
-            </p>
-          ))}
-          <Link to={workspaceRoot + '/operations?ticket=' + requestId}>
-            View operational records
-          </Link>
-        </section>
+          <div className="desk-field"><span>Due</span><span>{formatDubai(t.nextAction?.dueAt)}</span></div>
+          <div className="desk-field"><span>Next action</span><span>{t.nextAction?.action || 'Unrecorded'}</span></div>
+          <div className="desk-field"><span>Issue</span><span>{topicDetailName(t.classification, definitions) || t.classification?.group || 'Unclassified'}</span></div>
+          {t.flags?.map(f => <p key={f.id}>{f.rule.replaceAll('_', ' ')} · {formatDubai(f.occurredAt)}</p>)}
+          <LinkedOperations ticket={t} />
+          <details className="desk-more"><summary>More ticket options</summary>
         <Decisions
           key={'decision:' + requestId + ':' + staffId}
           ticket={t}
@@ -462,7 +354,9 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
         <Link className="text-link" to={legacy}>
           More request options
         </Link>
-      </aside>
+          </details>
+        </section>
+      </TicketInspector>
     </div>
   );
 }

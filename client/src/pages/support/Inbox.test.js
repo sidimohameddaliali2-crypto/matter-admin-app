@@ -67,10 +67,11 @@ test('resolves a grouped display anchor through the server and preserves exact u
   await act(async () => root.render(<Inbox {...fixtureProps} />));
   expect(api.get.mock.calls.map(([url]) => url)).toContain('/customer-service/workspace/conversations/chat-a/account');
   expect(container.textContent).toContain('user_id 0007');
-  expect(container.textContent).toContain('Verified account link');
+  expect(container.querySelector('.desk-customer-name a')?.getAttribute('href')).toContain('/users/0007');
   expect(container.textContent).toContain('fixture@example.test');
-  expect(container.textContent).toContain('Subscription sub-a');
-  expect(container.textContent).toContain('Subscription sub-b');
+  expect(container.querySelector('.desk-plans [title="sub-a"]').textContent).toBe('Plan one');
+  expect(container.querySelector('.desk-plans [title="sub-b"]').textContent).toBe('Plan two');
+  expect(container.querySelector('.desk-sub-toggle').textContent).toContain('1 active · 2 total');
   expect(container.querySelector('a[href="/customer-service/workspace/users/0007"]')).not.toBeNull();
   expect(Array.from(container.querySelectorAll('button[disabled]')).some(button => /Send|Close chat/.test(button.textContent))).toBe(false);
   expect(api.post).not.toHaveBeenCalled();
@@ -79,7 +80,7 @@ test('resolves a grouped display anchor through the server and preserves exact u
 test('a mismatched account never supplies a user_id to the ticket form', async () => {
   payloads['/customers/matter%3A0007/context'].customer = { ...account, user_id: '0008' };
   await act(async () => root.render(<Inbox {...fixtureProps} />));
-  expect(container.textContent).not.toContain('Verified account link');
+  expect(container.querySelector('.desk-customer-name a')).toBeNull();
   expect(container.textContent).not.toContain('user_id 0008');
   await act(async () => container.querySelector('[data-create-ticket]').click());
   expect(container.querySelector('form').textContent).toContain('without an account link');
@@ -109,13 +110,13 @@ test('an account change preserves the open ticket notes and blocks submitting th
 test('a fresher conversation identity cannot be paired with an older confirmed account between polling intervals', async () => {
   jest.useFakeTimers();
   await act(async () => root.render(<Inbox {...fixtureProps} />));
-  expect(container.textContent).toContain('Verified account link');
+  expect(container.querySelector('.desk-customer-name a')?.getAttribute('href')).toContain('/users/0007');
   payloads['/conversations/chat-a'] = {
     ...payloads['/conversations/chat-a'],
     conversation: { ...conversation, customerId: 'matter:0008', sourceAccountMatched: true }
   };
   await act(async () => jest.advanceTimersByTime(15000));
-  expect(container.textContent).not.toContain('Verified account link');
+  expect(container.querySelector('.desk-customer-name a')).toBeNull();
   expect(container.textContent).not.toContain('user_id 0007');
   expect(container.textContent).toContain('The account records do not agree');
   expect(api.get.mock.calls.filter(([url]) => url.endsWith('/account'))).toHaveLength(1);

@@ -120,7 +120,7 @@ test('a failed account lookup still permits an evidence-only ticket', async () =
     <Inbox caps={{ assignRequests: true }} definitions={{ topics: [] }} owners={[]} />
   ));
   expect(container.textContent).toContain('Account context is unavailable.');
-  expect(container.textContent).not.toContain('Verified account link');
+  expect(container.querySelector('.desk-customer-name a')).toBeNull();
   await act(async () => container.querySelector('[data-create-ticket]').click());
   expect(container.querySelector('form').textContent).toContain(
     'This ticket will retain the source message without an account link.'

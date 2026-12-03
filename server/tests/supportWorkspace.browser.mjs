@@ -66,12 +66,27 @@ try {
     return (await api('/requests/' + ticketId)).body.data;
   }
 
+  await page.goto(root + '/overview');
+  await page.getByRole('heading', { name: 'Today’s work' }).waitFor();
+  const desktopMenu = page.locator('#desktop-navigation');
+  if (await desktopMenu.getAttribute('inert') !== null) {
+    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
+  }
+  for (const section of ['Tickets', 'Users', 'Operations', 'Knowledge base', 'Settings']) {
+    await desktopMenu.getByRole('link', { name: section, exact: true }).click();
+    await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
+    if (section === 'Tickets') await page.getByRole('table').getByText('User ID 0007', { exact: true }).first().waitFor();
+  }
+  await desktopMenu.getByRole('link', { name: 'Inbox', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search conversations' }).waitFor();
+  await desktopMenu.getByRole('button', { name: 'Collapse menu' }).click();
+
   // The older grouped anchor has no raw customerId. It must still use the
   // verified exact native contact, retain 0007 and show both subscriptions.
   await page.goto(root + '/inbox?conversation=' + session.olderConversationId);
-  await page.getByText('Verified account link', { exact: true }).waitFor();
+  await page.getByLabel('Account and linked tickets').getByRole('link', {name:'Fictional customer', exact:true}).waitFor();
   assert.match(await page.locator('.chat-header').innerText(), /user_id 0007/);
-  assert.equal(await page.locator('.subscription-summary').count(), 2);
+  assert.equal(await page.locator('.desk-plans li').count(), 2);
   await page.getByAltText('Captured message attachment').waitFor();
   assert.ok(await page.getByAltText('Captured message attachment').evaluate(image => image.complete && image.naturalWidth > 0));
   await shot('inbox-desktop');
@@ -80,7 +95,6 @@ try {
   let ticket = (await api('/requests/' + session.ticketId)).body.data;
   assert.equal(ticket.user_id, '0007');
   await page.goto(root + '/tickets/' + session.ticketId);
-  await page.getByRole('button', { name: 'Work on ticket', exact: true }).click();
   await page.getByRole('button', { name: 'Add progress note', exact: true }).click();
   await page.getByLabel('Progress next action', { exact: true }).fill('Verify the exact delivery address with the recorded delivery');
   await page.getByLabel('Progress note', { exact: true }).fill('Fictional rehearsal: checked source message and exact account 0007.');
@@ -160,7 +174,7 @@ try {
   const reviewerPage = await reviewerContext.newPage();
   await reviewerPage.goto(root + '/tickets/' + session.ticketId);
   await reviewerPage.getByRole('button', { name: 'Work on ticket', exact: true }).waitFor();
-  await reviewerPage.getByText('Verified account link', { exact: true }).waitFor();
+  await reviewerPage.getByLabel('Ticket information').getByRole('link', { name: 'Fictional customer', exact: true }).waitFor();
   assert.ok([403, 404].includes((await api('/requests/' + cancellation._id, reviewer)).status), 'Unassigned ticket remains inaccessible.');
   const denied = await sessionFor('denied');
   assert.equal((await api('/workspace/tickets', denied)).status, 403);

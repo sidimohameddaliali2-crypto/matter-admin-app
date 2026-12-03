@@ -13,6 +13,8 @@ import Tickets from './Tickets';
 import Settings from './Settings';
 import { Knowledge, Operations, Profile, Users } from './OtherViews';
 import './workspace.css';
+import './ticketDesk.css';
+import './serviceDesk.css';
 
 function StaffWorkspace() {
   const me = useServiceResource('/me');
@@ -45,7 +47,7 @@ function StaffWorkspace() {
   return (
     <div className="matter-support">
       {me.data?.fictionalWorkspace && (
-        <p role="status">
+        <p role="status" className="desk-fixture-banner">
           Isolated preview · Fictional staff and support records
         </p>
       )}

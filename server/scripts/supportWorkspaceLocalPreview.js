@@ -63,10 +63,16 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   cloudConfigured = true;
   const ObjectId = mongoose.Types.ObjectId;
   const leadId = String(new ObjectId()), reviewerId = String(new ObjectId()), deniedId = String(new ObjectId());
+  const designDemo = process.env.SUPPORT_PREVIEW_SCENARIO === 'dense';
+  const customerName = designDemo ? 'Amina Karim' : 'Fictional customer';
+  const leadName = designDemo ? 'Maya Reed' : 'Fictional lead';
   const subjects = new Map([leadId, reviewerId, deniedId].map((id, i) => [id, {
     _id: id, isActive: true, role: 'admin', serviceOnly: true, permissionsConfigured: true,
-    profile: { firstName: ['Fictional lead', 'Fictional reviewer', 'Denied account'][i], lastName: '' },
-    email: 'fixture-' + i + '@example.invalid', permissions: { customer_service: i !== 2, deliveries: true, bags: true }
+    profile: { firstName: [leadName, 'Fictional reviewer', 'Denied account'][i], lastName: '' },
+    email: 'fixture-' + i + '@example.invalid', permissions: {
+      customer_service: i !== 2, deliveries: true, bags: true,
+      ...(designDemo && i === 0 ? { dashboard: true, customers: true, subscription: true, users: true } : {})
+    }
   }]));
   for (const [i, id] of [leadId, reviewerId].entries()) {
     await db.query("INSERT INTO gallabox_private.staff_directory VALUES($1,'fictional',$2,$3,$4,true,now())", [id, 'agent-' + i, subjects.get(id).profile.firstName, subjects.get(id).email]);
@@ -84,12 +90,24 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
     return row.id;
   }
   const now = new Date();
+  const received = designDemo ? new Date(now.getTime() - 12 * 60000) : now;
+  const plans = [
+    { id: 'fictional-sub-current', plan: { name: 'Thrive' }, status: 'active', start: '2026-12-01', end: '2026-12-28' },
+    { id: 'fictional-sub-previous', plan: { name: 'Lean' }, status: 'expired', start: '2026-11-01', end: '2026-11-28' }
+  ];
+  if (designDemo) plans.push(
+    { id: 'fixture-lean-dec', plan: { name: 'Lean' }, status: 'active', start: '2026-12-02', end: '2026-12-29' },
+    ...['Balanced', 'Thrive', 'Lean'].map((name, i) => {
+      const month = String(10 - i).padStart(2, '0');
+      return { id: 'fixture-plan-' + month, plan: { name }, status: 'expired', start: '2026-' + month + '-01', end: '2026-' + month + '-28' };
+    })
+  );
   await seed('servicecustomerdirectorystates', { key: 'matter_customer_directory', activeGeneration: 'fictional', status: 'ready', lastSuccessfulAt: now, sourceObservedAt: now });
-  await seed('servicecustomers', { customerId: 'matter:0007', matterCustomerId: '0007', name: 'Fictional customer', email: 'customer@example.invalid', phone: '+971500000007', active: true, generation: 'fictional', sourceObservedAt: now, sourceStates: { nutritionDatabase: { state: 'available' } }, subscriptions: [{ id: 'fictional-sub-current', plan: { name: 'Thrive' }, status: 'active', start: '2026-12-01', end: '2026-12-28' }, { id: 'fictional-sub-previous', plan: { name: 'Lean' }, status: 'expired', start: '2026-11-01', end: '2026-11-28' }] });
+  await seed('servicecustomers', { customerId: 'matter:0007', matterCustomerId: '0007', name: customerName, email: 'customer@example.invalid', phone: '+971500000007', active: true, generation: 'fictional', sourceObservedAt: now, sourceStates: { nutritionDatabase: { state: 'available' } }, subscriptions: plans });
   await seed('servicesourcecontacts', { ...source, customerId: 'matter:0007', externalContactId: 'contact-7', matchState: 'matched' });
-  await seed('serviceconversations', { ...source, _id: oldCid, customerName: 'Fictional customer', lastMessageAt: new Date(now - 86400000), externalConversationId: 'older-unlinked-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, providerInbox: { status: 'resolved' } } });
-  await seed('serviceconversations', { ...source, _id: cid, customerName: 'Fictional customer', customerId: 'matter:0007', lastMessageAt: now, externalConversationId: 'current-verified-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, identityMatch: { kind: 'current_contact', method: 'exact_email' }, providerInbox: { status: 'open', observedAt: now } } });
-  for (const [id, text] of [[mid, 'My delivery went to the old address. Please check it.'], [cancellationMessage, 'I would like to cancel my subscription. Please check the effective date.']]) await seed('servicemessages', { ...source, _id: id, conversationId: cid, externalMessageId: String(id), authorType: 'customer', authorName: 'Fictional customer', sentAt: now, type: 'text', text });
+  await seed('serviceconversations', { ...source, _id: oldCid, customerName, lastMessageAt: new Date(now - 86400000), externalConversationId: 'older-unlinked-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, providerInbox: { status: 'resolved' } } });
+  await seed('serviceconversations', { ...source, _id: cid, customerName, customerId: 'matter:0007', lastMessageAt: now, externalConversationId: 'current-verified-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, identityMatch: { kind: 'current_contact', method: 'exact_email' }, providerInbox: { status: 'open', observedAt: now } } });
+  for (const [id, text] of [[mid, 'My delivery went to the old address. Please check it.'], [cancellationMessage, 'I would like to cancel my subscription. Please check the effective date.']]) await seed('servicemessages', { ...source, _id: id, conversationId: cid, externalMessageId: String(id), authorType: 'customer', authorName: customerName, sentAt: id === mid ? received : now, type: 'text', text });
   await seed('servicemessages', { ...source, _id: imageId, conversationId: cid, externalMessageId: 'fictional-image', authorType: 'customer', sentAt: now, type: 'image', mediaState: 'available', sourceMetadata: { media: { type: 'image', url: 'https://files.gallabox.com/fixture/fixture.png', mimeType: 'image/png' } } });
   Customer.distinct = async (field, query) => field === 'customerId' && query.matterCustomerId === '0007' ? ['LOCAL-FIXTURE-7'] : [];
   function operationalQuery(rows) { let selected = rows, field; const query = { select() { return query; }, where(key) { field = key; return query; }, equals(id) { selected = selected.filter(r => String(r[field]) === String(id)); return query; }, lt(id) { selected = selected.filter(r => String(r[field]) < String(id)); return query; }, sort() { return query; }, limit(n) { selected = selected.slice(0, n); return query; }, async lean() { return selected; } }; return query; }
@@ -97,7 +115,36 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   Bag.find = () => operationalQuery([]);
   const leadToken = jwt.sign({ id: leadId }, process.env.JWT_SECRET, { expiresIn: '1h' });
   const { user: lead } = await auth.authenticate('Bearer ' + leadToken);
-  const ticket = await commandRequest({ actor: lead, operation: 'create', requestId: randomUUID(), messageId: String(mid), title: 'Delivery at the old address', classification: { kind: 'complaint', topic: 'tag_delivery', subtopic: 'wrong_address' }, ownerId: leadId, nextAction: 'Check the exact delivery and confirm the outcome', dueAt: new Date(Date.now() + 86400000).toISOString() });
+  let ticket = await commandRequest({ actor: lead, operation: 'create', requestId: randomUUID(), messageId: String(mid), title: 'Delivery at the old address', classification: { kind: 'complaint', topic: 'tag_delivery', subtopic: 'wrong_address' }, ownerId: leadId, nextAction: designDemo ? 'Confirm the address used for delivery' : 'Check the exact delivery and confirm the outcome', dueAt: new Date(Date.now() + 86400000).toISOString() });
+  if (designDemo) {
+    async function designMessage(text, authorType, sentAt, internalNote = false) {
+      const id = new ObjectId();
+      await seed('servicemessages', { ...source, _id: id, conversationId: cid, externalMessageId: String(id),
+        authorType, authorName: authorType === 'staff' ? leadName : customerName, sentAt, type: 'text', text, internalNote });
+      return String(id);
+    }
+    const note = await designMessage('The delivery record shows the previous address. I’ll check when the new address was saved.', 'staff', new Date(now - 6 * 60000), true);
+    const reply = await designMessage('I updated my address yesterday. Can you check which address was on today’s delivery?', 'customer', new Date(now - 3 * 60000));
+    for (const messageId of [note, reply]) {
+      ticket = await commandRequest({ actor: lead, id: String(ticket._id), version: ticket.version, operation: 'link_message',
+        requestId: randomUUID(), messageId, reason: 'Same delivery and address report.' });
+    }
+    ticket = await commandRequest({ actor: lead, id: String(ticket._id), version: ticket.version, operation: 'link_operation',
+      requestId: randomUUID(), kind: 'delivery', targetId: String(deliveryId), messageId: String(mid) });
+    // Historical fixture snapshots keep their own source message, ticket identity and outcome.
+    for (const [days, title, message, outcome] of [
+      [7, 'Pause next week’s meals', 'Can I pause next week’s meals?', 'Confirmed the requested pause dates with the customer.'],
+      [15, 'Change delivery window', 'Could I use the afternoon delivery window?', 'Confirmed the updated delivery window with the customer.']
+    ]) {
+      const at = new Date(now - days * 86400000), closed = new Date(at.getTime() + 7200000);
+      const messageId = new ObjectId(await designMessage(message, 'customer', at));
+      await seed('servicerequests', { conversationId: cid, customerName, user_id: '0007', originMessageId: messageId, originIssueKey: 'primary',
+        evidenceMessageIds: [messageId], title, excerpt: message, receivedAt: at, createdAt: at, updatedAt: closed, ownerId: new ObjectId(leadId),
+        status: 'resolved', version: 2, classification: { kind: 'inquiry', topic: 'tag_plan', group: 'Plan questions' },
+        resolution: { outcomeLabel: outcome, at: closed, actorId: leadId },
+        history: [{ event: 'create', actorId: leadId, at }, { event: 'resolve', actorId: leadId, at: closed, reason: outcome }] });
+    }
+  }
   const app = express();
   app.use((req, res, next) => {
     // Even an accidentally stale absolute-API client build must stay local.
@@ -109,6 +156,8 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   app.set('customerServiceAuth', auth);
   // This endpoint exists only in this explicitly isolated loopback process.
   app.get('/__preview/session', (req, res) => { const id = req.query.role === 'reviewer' ? reviewerId : req.query.role === 'denied' ? deniedId : leadId; res.set('Cache-Control', 'no-store').json({ token: jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '1h' }), user: subjects.get(id), ticketId: String(ticket._id), conversationId: String(cid), olderConversationId: String(oldCid), user_id: '0007', messageId: String(mid), cancellationMessageId: String(cancellationMessage), imageId: String(imageId), deliveryId: String(deliveryId) }); });
+  app.get('/__preview/ticket', (_req, res) => res.redirect('/customer-service/workspace/tickets/' + ticket._id));
+  if (designDemo) app.get('/customer-service/workspace/tickets/6b118c3252c9e4674c99e351', (_req, res) => res.redirect('/__preview/ticket'));
   app.get('/api/auth/me', async (req, res) => { try { await auth.authenticate(req.headers.authorization); const id = jwt.verify(req.headers.authorization.slice(7), process.env.JWT_SECRET).id; res.json({ success: true, data: { user: subjects.get(id) } }); } catch { res.status(401).json({ success: false, message: 'Staff sign-in required.' }); } });
   app.use('/api/customer-service', directory);
   const fixturePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jL1sAAAAASUVORK5CYII=', 'base64');

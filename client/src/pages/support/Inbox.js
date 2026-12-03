@@ -1,5 +1,6 @@
+import { Subscriptions } from './TicketInspector';
 import React, { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link2, Link2Off, Plus, RefreshCw, Search } from 'lucide-react';
+import { Link2Off, Plus, RefreshCw, Search } from 'lucide-react';
 import './inbox.css';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -534,34 +535,16 @@ function Conversation({ id, sourceMessageId, caps, definitions, owners, fictiona
       <aside className="inbox-context" aria-label="Account and linked tickets">
         {customer ? (
           <>
-            <span className="avatar context-avatar" aria-hidden="true">
-              {customer.name?.[0]}
-            </span>
-            <h2>{customer.name}</h2>
-            <p className="mono">user_id {customer.user_id}</p>
-            <p className="verified-link">
-              <Link2 size={14} aria-hidden="true" /> Verified account link
-            </p>
-            <section className="sidebar-section">
-              <h3>Account</h3>
-              {customer.phone && <p className="account-contact">{customer.phone}</p>}
-              {customer.email && <p className="account-contact">{customer.email}</p>}
-              <p className="context-footnote">Account observed {formatDubai(account.data.observedAt) || 'at an unrecorded time'}</p>
-              <h3>Subscriptions</h3>
-              {(account.data.subscriptions || []).map((s) => (
-                <div className="subscription-summary" key={s.subscriptionId}>
-                  <div className="property-row">
-                    <span>{s.planName || 'Recorded subscription'}</span>
-                    <strong>{s.status || 'Status unavailable'}</strong>
-                  </div>
-                  <small>Subscription {s.subscriptionId}</small>
-                  {(s.startDate || s.endDate) && <small>{s.startDate || 'Start not recorded'} to {s.endDate || 'End not recorded'}</small>}
-                </div>
-              ))}
-              {!account.data.subscriptions?.length && <p className="muted">No recorded subscriptions.</p>}
-              <Link className="inbox-secondary view-user" to={profilePath}>
-                View user
-              </Link>
+            <section className="desk-group desk-customer">
+              <h2>Customer</h2>
+              <div className="desk-customer-name"><span className="desk-avatar" aria-hidden="true">{customer.name?.split(/\s+/).slice(0,2).map(word => word[0]).join('')}</span>
+                <Link to={profilePath}>{customer.name}</Link></div>
+              <div className="desk-field"><span>Account ID</span><span>{customer.user_id}</span></div>
+              <Subscriptions key={customer.user_id} state={account} account={customer} />
+              <details className="desk-more"><summary>Contact details</summary>
+                {customer.phone && <p>{customer.phone}</p>}{customer.email && <p>{customer.email}</p>}
+                <p className="context-footnote">Account observed {formatDubai(account.data.observedAt)}</p>
+              </details>
             </section>
           </>
         ) : (

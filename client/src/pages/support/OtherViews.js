@@ -345,7 +345,7 @@ export function Knowledge() {
       ) : (
         <>
           <div className="kb-heading">
-            <h1>How can we help?</h1>
+            <h1>Knowledge base</h1>
             <p>Preview-only staff guidance.</p>
           </div>
           <div className="kb-search">
