@@ -7,6 +7,7 @@ import Customer from '../models/Customer.js';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
 import { cloudInbox, configureCloudInbox } from '../services/customerServiceCloudStore.js';
+import { listRequestReport } from '../services/customerServiceRequests.js';
 import { startSupportWorkspaceLocalPreview } from '../scripts/supportWorkspaceLocalPreview.js';
 
 function isolated(t) {
@@ -65,6 +66,30 @@ test('failed startup restores models and auth, and a subsequent fixture closes i
     assert.equal(cloudInbox(), null);
     assert.deepEqual(boundaries(), before);
     assert.equal(process.env.JWT_SECRET === previousSecret, true, 'Stopping restores the previous auth secret.');
+  } finally {
+    await preview.stop();
+  }
+});
+
+test('the dense fixture exposes its saved requests through the staff report', async t => {
+  isolated(t);
+  const previous = process.env.SUPPORT_PREVIEW_SCENARIO;
+  process.env.SUPPORT_PREVIEW_SCENARIO = 'dense';
+  t.after(() => {
+    if (previous === undefined) delete process.env.SUPPORT_PREVIEW_SCENARIO;
+    else process.env.SUPPORT_PREVIEW_SCENARIO = previous;
+  });
+  const preview = await startSupportWorkspaceLocalPreview({port:0});
+  try {
+    const session = await fetch(preview.url + '/__preview/session').then(res => res.json());
+    const authorization = 'Bearer ' + session.token;
+    const {user} = await preview.app.get('customerServiceAuth').authenticate(authorization);
+    const report = await listRequestReport({actor:user,filters:{period:'all'}});
+    assert.ok(report.requests.some(row => row.requestId === session.ticketId));
+    const response = await fetch(preview.url + '/api/customer-service/request-report?outcomeGroup=pending',{headers:{Authorization:authorization}});
+    assert.equal(response.status,200);
+    const {data} = await response.json();
+    assert.ok(data.requests.some(row => row.conversationId === session.conversationId));
   } finally {
     await preview.stop();
   }

@@ -277,7 +277,17 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),'Mobile filtered ticket list fits.');
   console.log('PASS: ticket type creation and archival after reload, verified delivery and empty collection/bag records, account history first page and invalid offset, native mobile menu and ticket search.');
   await page.setViewportSize({width:1440,height:1000});
+  const reportResponse = page.waitForResponse(res => new URL(res.url()).pathname === '/api/customer-service/request-report', {timeout:15000});
   await page.goto(preview.url + '/customer-service/reporting?period=all');
+  try {
+    const response = await reportResponse;
+    assert.equal(response.status(),200,'Report response: '+response.status());
+    await page.getByRole('navigation',{name:'Outcome drilldowns'}).waitFor();
+  } catch (error) {
+    const headings = await page.getByRole('heading').allTextContents();
+    const alerts = await page.getByRole('alert').allTextContents();
+    throw Error('Reporting failed on '+new URL(page.url()).pathname+'; headings '+JSON.stringify(headings)+'; alerts '+JSON.stringify(alerts)+'; browser errors '+JSON.stringify(pageErrors),{cause:error});
+  }
   const drilldowns = page.getByRole('navigation',{name:'Outcome drilldowns'});
   await drilldowns.getByRole('button',{name:'Still open',exact:true}).click();
   const reportRow = page.getByRole('row').filter({hasText:'Fictional cancellation request'});
