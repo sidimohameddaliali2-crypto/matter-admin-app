@@ -1,4 +1,5 @@
-import {cloudSqlText as lit} from './customerServiceCloudStore.js';
+import {searchNutritionRoster} from './customerServiceHostedRoster.js';
+import {cloudInbox,cloudSqlText as lit} from './customerServiceCloudStore.js';
 import {getServiceCapabilities,serviceId,serviceError} from './customerServicePolicy.js';
 import {getScopedServiceIssues} from './customerServiceWorkflow.js';
 import {captureRange} from './customerServiceCaptureFormat.js';
@@ -29,9 +30,10 @@ function currentCustomer(store,customerId,snap) {
 
 // Creation can precede the first assignment. This internal lookup returns only
 // the proven ticket key and never authorizes a customer profile read.
-export async function verifiedTicketUserId({store,conversation}) {
+export async function verifiedTicketUserId({store,conversation,nutritionRoster=cloudInbox()?.nutritionRoster}) {
  const identity = await verifiedSourceAccount({store,conversation});
  if (!identity) return null;
+ if (nutritionRoster) return (await nutritionRoster.read()).accounts.get(identity.customerId)?.user_id || null;
  const snap = await snapshot(store);
  if (snap.source.state !== 'available') return null;
  const customer = await currentCustomer(store,identity.customerId,snap);
@@ -76,14 +78,32 @@ async function resolvedScope(store,cte,customerId){
   scoped AS(SELECT s.id,s.body,CASE WHEN COALESCE(s.customer_id,'')='' AND NOT s.navigation_override THEN COALESCE(r.customer_id,s.customer_id) ELSE s.customer_id END customer_id,
    s.navigation_override FROM assigned s LEFT JOIN recovered r ON r.id=s.id)`;
 }
-export async function cloudCustomerDirectory({store,actor,profile,view='customers',page=1,pageSize=50,q='',filters={},subscriptionStatus='',rosterOnly=false,subscriptionSource}){
- const {caps,cte:assigned}=scope(actor,profile,filters),snap=await snapshot(store),search=lit(q.toLowerCase()),filtered=Boolean(filters.from||filters.to||filters.categoryId);
+export async function cloudCustomerDirectory({store,actor,profile,view='customers',page=1,pageSize=50,q='',filters={},subscriptionStatus='',rosterOnly=false,subscriptionSource,nutritionRoster=cloudInbox()?.nutritionRoster}){
+ const {caps,cte:assigned}=scope(actor,profile,filters),search=lit(q.toLowerCase()),filtered=Boolean(filters.from||filters.to||filters.categoryId);
  const cte=await resolvedScope(store,assigned);
- const verifiedRoster = "body->>'customerId'=concat('matter:',body->>'matterCustomerId') AND coalesce(body->>'matterCustomerId','')<>'' AND body#>>'{sourceStates,nutritionDatabase,state}'='available' AND coalesce(body->>'eligibleForAutomaticMatching','true')<>'false' AND coalesce(body#>>'{sourceStates,nutritionDatabase,eligibleForAutomaticMatching}','true')<>'false'";
- const base=`kind='servicecustomers' AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} ${rosterOnly?'AND '+verifiedRoster:''} ${!caps.supervise||filtered?"AND body->>'customerId' =ANY(ARRAY(SELECT DISTINCT customer_id FROM scoped))":''}`;
  if(typeof subscriptionStatus!=='string'||subscriptionStatus.length>80)throw serviceError('Invalid subscription status.',400);
  const live = view==='customers' && subscriptionSource ? await subscriptionSource.index() : null;
  if(subscriptionStatus && live?.source.state!=='available')throw serviceError('Live subscription status is unavailable. Clear the status filter to search all permitted users.',503);
+ if(nutritionRoster && rosterOnly && view==='customers'){
+  const {accounts,source}=await nutritionRoster.read();
+  const scoped=await store.query(`SET LOCAL jit=off; ${cte} SELECT jsonb_build_object(
+    'linked',COALESCE(jsonb_agg(DISTINCT customer_id) FILTER(WHERE COALESCE(customer_id,'')<>''),'[]'),
+    'unmatchedConversations',count(*) FILTER(WHERE COALESCE(customer_id,'')=''),
+    'unmatchedContacts',count(DISTINCT concat(body->>'source',':',body->>'scope',':',coalesce(body#>>'{sourceMetadata,externalContactId}',id))) FILTER(WHERE COALESCE(customer_id,'')='')) FROM scoped;`);
+  const results=searchNutritionRoster({accounts,linked:new Set(scoped.linked),restricted:!caps.supervise||filtered,
+    q,status:subscriptionStatus,subscriptionIndex:live,page,pageSize});
+  const keys=results.records.map(r=>r.customerId);
+  const issueIds=await store.query(`SELECT coalesce(json_agg(id),'[]') FROM ${table} WHERE kind='serviceissues'
+    AND body->>'customerId' IN(SELECT jsonb_array_elements_text(${lit(JSON.stringify(keys))}::jsonb));`);
+  const details=await getScopedServiceIssues({actor,profile,filters,issueIds});
+  return {records:results.records.map(r=>({...r,issues:details.filter(i=>i.customerId===r.customerId)})),
+    total:results.total,page:results.page,pageSize,source,subscriptionSource:live?.source,
+    counts:{directoryCustomers:results.directoryCustomers,linkedCustomers:results.linkedCustomers,
+      unmatchedContacts:scoped.unmatchedContacts,unmatchedConversations:scoped.unmatchedConversations}};
+ }
+ const snap=await snapshot(store);
+ const verifiedRoster = "body->>'customerId'=concat('matter:',body->>'matterCustomerId') AND coalesce(body->>'matterCustomerId','')<>'' AND body#>>'{sourceStates,nutritionDatabase,state}'='available' AND coalesce(body->>'eligibleForAutomaticMatching','true')<>'false' AND coalesce(body#>>'{sourceStates,nutritionDatabase,eligibleForAutomaticMatching}','true')<>'false'";
+ const base=`kind='servicecustomers' AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} ${rosterOnly?'AND '+verifiedRoster:''} ${!caps.supervise||filtered?"AND body->>'customerId' =ANY(ARRAY(SELECT DISTINCT customer_id FROM scoped))":''}`;
  const matchingIds = subscriptionStatus ? [...live.byUser].filter(([,plans])=>plans.some(plan=>plan.status.toLowerCase()===subscriptionStatus.toLowerCase())).map(([id])=>'matter:'+id) : [];
  const statusCondition=subscriptionStatus?` AND (${verifiedRoster}) AND body->>'customerId' IN (SELECT jsonb_array_elements_text(${lit(JSON.stringify(matchingIds))}::jsonb))`:'';
  const match=`(${search}='' OR position(${search} in lower(coalesce(body->>'name','')||' '||coalesce(body->>'email','')||' '||coalesce(body->>'phone','')||' '||coalesce(body->>'customerId','')))>0)`;
@@ -98,7 +118,7 @@ export async function cloudCustomerDirectory({store,actor,profile,view='customer
  const records=rows.map(row=>{if(view==='customers'){const c=row.body,related=details.filter(i=>i.customerId===c.customerId);const userId=upstreamUserId(c);return {...fields(c),subscriptions:live?.byUser.get(userId)||[],subscriptionState:userId?live?.source.state||'unavailable':'unverified',issues:related,matchState:row.linked?'linked_identity_unverified':'no_linked_conversations'};}return {key:row.key,sourceContactId:row.contact_id,customerId:'',name:row.contact?.name||row.conversation.customerName||'Name not recorded',email:row.contact?.email||'',phone:row.contact?.phone||'',subscriptions:[],source:row.conversation.source,matchState:Number(row.contact_count)>1?'ambiguous':row.contact?.matchState==='matched'?'linked_identity_unverified':row.contact?.matchState||'unmatched',issues:details.filter(i=>row.conversation_ids.includes(String(i.conversationId)))};});
  await unchanged(store,snap);return {records,total,page:actualPage,pageSize,counts,source:snap.source,subscriptionSource:live?.source};
 }
-export async function cloudCustomerContext({store,actor,profile,customerId,filters={},conversationOffset=0,subscriptionSource}){
+export async function cloudCustomerContext({store,actor,profile,customerId,filters={},conversationOffset=0,subscriptionSource,nutritionRoster=cloudInbox()?.nutritionRoster}){
  if(!['string','number'].includes(typeof conversationOffset)||
   (typeof conversationOffset==='string'&&!/^\d+$/.test(conversationOffset))||
   !Number.isSafeInteger(Number(conversationOffset))||Number(conversationOffset)<0||Number(conversationOffset)>1000000)
@@ -109,7 +129,10 @@ export async function cloudCustomerContext({store,actor,profile,customerId,filte
  if(!caps.supervise&&!await store.query(`SET LOCAL jit=off; ${cte} SELECT EXISTS(SELECT 1 FROM customer_scoped);`))
   throw serviceError('Only your assigned customer records are available.',403);
  const snap=await snapshot(store);
- const customer=await currentCustomer(store,customerId,snap);
+ const saved=await currentCustomer(store,customerId,snap);
+ const roster=nutritionRoster && customerId.startsWith('matter:') ? await nutritionRoster.read() : null;
+ const customer=roster ? roster.accounts.get(customerId) : saved;
+ const source=roster?.source||snap.source;
  if(!customer)throw serviceError('Customer not found in the current directory.',404);
  const related=await getScopedServiceIssues({actor,profile,filters,customerId});
  // Reuse the same staff-scoped customer relation. These are captured source
@@ -127,16 +150,16 @@ export async function cloudCustomerContext({store,actor,profile,customerId,filte
     navigation_override AS "navigationOverride"
    FROM customer_scoped ORDER BY body->>'lastMessageAt' DESC NULLS LAST,id DESC LIMIT 26 OFFSET ${offset}
   ) row),'[]'::jsonb));`);
- const user_id=upstreamUserId(customer);
+ const user_id=roster ? customer.user_id : upstreamUserId(customer);
  const plans=subscriptionSource ? await subscriptionSource.account(user_id) : {};
  await unchanged(store,snap);
  return {
   customer:{user_id,customerId,name:customer.name,email:customer.email,phone:customer.phone},
   ...plans,
-  operationalProfiles:(customer.deliveryProfiles||[]).filter(p=>p.matterCustomerId===user_id&&p.matterCustomerId).map(p=>({customerId:p.customerId,subscriptionId:p.matterSubscriptionId||null})),
+  operationalProfiles:(saved?.deliveryProfiles||[]).filter(p=>p.matterCustomerId===user_id&&p.matterCustomerId).map(p=>({customerId:p.customerId,subscriptionId:p.matterSubscriptionId||null})),
   conversations:history.records.slice(0,25),conversationsHasMore:history.records.length>25,
   conversationsNextOffset:history.records.length>25?offset+25:null,conversationOffset:offset,conversationCount:Number(history.count),
-  issues:related,source:snap.source,sourceState:snap.source.state,
+  issues:related,source,sourceState:source.state,
   observedAt:customer.sourceObservedAt||snap.source.observedAt,
   matchState:Number(history.count)>0?'linked_identity_unverified':'no_linked_conversations'
  };

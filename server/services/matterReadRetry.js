@@ -1,6 +1,6 @@
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Only idempotent subscription reads use this policy. Pause/resume POSTs keep
+// Only idempotent Matter API reads use this policy. Pause/resume POSTs keep
 // their existing timeout and are never retried here.
 export async function readMatterGet(client, path, config = {}, { sleep = delay } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
