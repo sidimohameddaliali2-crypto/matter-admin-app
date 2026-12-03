@@ -20,7 +20,7 @@ function period(sub) {
 export function Subscriptions({ state, account }) {
   const [expanded, setExpanded] = useState(() => !window.matchMedia?.('(max-width: 740px)').matches);
   const [showAll, setShowAll] = useState(false);
-  const ready = !state.error && state.data?.sourceState === 'available' && state.data?.customer?.user_id === account.user_id && Array.isArray(state.data?.subscriptions);
+  const ready = !state.error && state.data?.sourceState === 'available' && state.data?.subscriptionSource?.state === 'available' && state.data?.customer?.user_id === account.user_id && Array.isArray(state.data?.subscriptions);
   if (!ready) return <div className="desk-sub-state"><span>Subscriptions</span><Load state={state} />{!state.loading && !state.error && <button onClick={state.refresh}>Unavailable · Retry</button>}</div>;
   const rows = state.data.subscriptions;
   if (!rows.length) return <div className="desk-field"><span>Subscriptions</span><span>None recorded</span></div>;

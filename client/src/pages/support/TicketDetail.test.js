@@ -45,7 +45,7 @@ beforeEach(() => {
     if (path === '/customer-service/workspace/tickets') return wrap({ tickets: [] });
     if (path === '/customer-service/conversations/chat') return wrap({ messages, conversation: { _id: 'chat' } });
     if (path.endsWith('/account')) return wrap({ user_id: '0007', customerId: 'matter:0007', name: 'Fictional customer' });
-    if (path.endsWith('/context')) return wrap({ sourceState: 'available', customer: { user_id: '0007' }, subscriptions: [] });
+    if (path.endsWith('/context')) return wrap({ sourceState: 'available', subscriptionSource: {state: 'available', observedAt:'2026-12-03T08:00:00Z'}, customer: { user_id: '0007' }, subscriptions: [] });
     throw Error('Unexpected read: ' + path);
   });
 });
@@ -246,7 +246,7 @@ test('ticket evidence keeps readable emphasis and loads media through its origin
 test('focus rechecks the account link and removes subscriptions when verification is lost', async () => {
   const read = api.get.getMockImplementation();
   api.get.mockImplementation((path, config) => path.endsWith('/context')
-    ? Promise.resolve(wrap({ sourceState: 'available', customer: { user_id: '0007' }, subscriptions: [{ subscriptionId: 'plan-7', planName: 'Recorded plan', status: 'active' }] }))
+    ? Promise.resolve(wrap({ sourceState: 'available', subscriptionSource: {state: 'available', observedAt:'2026-12-03T08:00:00Z'}, customer: { user_id: '0007' }, subscriptions: [{ subscriptionId: 'plan-7', planName: 'Recorded plan', status: 'active' }] }))
     : read(path, config));
   await render();
   expect(el.querySelector('.desk-customer-name a').getAttribute('href')).toContain('/users/0007');

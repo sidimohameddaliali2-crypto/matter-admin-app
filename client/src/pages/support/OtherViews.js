@@ -16,6 +16,7 @@ export function Users() {
     q,
     page,
     pageSize: 50,
+    roster: 'users',
     subscriptionStatus: status
   });
   function filter(next) {
@@ -53,6 +54,7 @@ export function Users() {
         </span>
       </div>
       <Load state={state} />
+      {state.data?.subscriptionSource?.state === 'unavailable' && <p role="status">Live subscriptions are unavailable. Customer search is still available.</p>}
       <div className="table-scroll">
         <table className="account-table directory-table">
           <thead>
@@ -84,13 +86,13 @@ export function Users() {
                   <small className="block">{c.email}</small>
                 </td>
                 <td>{c.user_id || 'Unresolved'}</td>
-                <td>{c.subscriptions.length} recorded</td>
+                <td>{c.subscriptionState === 'unavailable' ? 'Unavailable' : c.subscriptions.length + ' recorded'}</td>
                 <td>
                   {[
                     ...new Set(
                       c.subscriptions.map((s) => s.status).filter(Boolean)
                     )
-                  ].join(', ') || 'Not recorded'}
+                  ].join(', ') || '—'}
                 </td>
               </tr>
             ))}

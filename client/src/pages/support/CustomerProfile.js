@@ -22,6 +22,7 @@ export default function CustomerProfile() {
   const tickets = useServiceResource(verified ? '/workspace/tickets' : null, { user_id, view: 'all', offset }, 0, freshness);
   const conversations = state.data?.conversations || [];
   const subscriptions = state.data?.subscriptions || [];
+  const subscriptionsAvailable = state.data?.subscriptionSource?.state === 'available';
   function selectTab(next) {
     const query = new URLSearchParams(params);
     query.set('tab', next);
@@ -57,7 +58,7 @@ export default function CustomerProfile() {
           <button type="button" disabled={state.refreshing} onClick={() => { state.refresh(); tickets.refresh(); }}>Refresh</button>
         </div>
         <p className="muted" role="status">
-          {state.data.sourceState === 'available' ? 'Customer source' : 'Saved customer source'}
+          {state.data.sourceState === 'available' ? 'Customer roster' : 'Saved customer roster'}
           {state.data.observedAt ? ' observed ' + formatDubai(state.data.observedAt) : ' observation time unavailable'}.
           {state.data.sourceState !== 'available' && ' Current source data is unavailable; check it before taking an action.'}
         </p>
@@ -71,7 +72,7 @@ export default function CustomerProfile() {
               <dl className="profile-details">
                 {[['User ID', c.user_id], ['Email', c.email], ['Phone', c.phone]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || 'Not recorded'}</dd></div>)}
               </dl>
-              <p>{subscriptions.length} recorded subscription{subscriptions.length === 1 ? '' : 's'}.</p>
+              <p>{subscriptionsAvailable ? subscriptions.length + ' recorded subscription' + (subscriptions.length === 1 ? '' : 's') + '.' : 'Live subscriptions unavailable.'}</p>
               <button type="button" onClick={() => selectTab('Subscriptions')}>View subscriptions</button>
             </section>
             <section className="profile-section">
@@ -83,10 +84,12 @@ export default function CustomerProfile() {
           </div>}
           {tab === 'Subscriptions' && <section className="profile-section">
             <h2>Subscriptions</h2>
-            <div className="table-scroll"><table className="account-table"><thead><tr>{['Subscription', 'Plan', 'Status', 'Start', 'End'].map(label => <th key={label}>{label}</th>)}</tr></thead>
+            {subscriptionsAvailable && <p>Checked {formatDubai(state.data.subscriptionSource.observedAt)}</p>}
+            {!subscriptionsAvailable && <p role="status">Live subscriptions are unavailable. Refresh to try again.</p>}
+            {subscriptionsAvailable && <div className="table-scroll"><table className="account-table"><thead><tr>{['Subscription', 'Plan', 'Status', 'Start', 'End'].map(label => <th key={label}>{label}</th>)}</tr></thead>
               <tbody>{subscriptions.map(s => <tr key={s.subscriptionId}><td>{s.subscriptionId}</td><td>{s.planName || 'Not recorded'}</td><td>{s.status || 'Not recorded'}</td><td>{s.startDate || 'Not recorded'}</td><td>{s.endDate || 'Not recorded'}</td></tr>)}</tbody>
-            </table></div>
-            {!subscriptions.length && <p>No subscriptions were returned by the customer source.</p>}
+            </table></div>}
+            {subscriptionsAvailable && !subscriptions.length && <p>No subscriptions were returned by the customer source.</p>}
           </section>}
           {tab === 'Conversations' && <section className="profile-section">
             <h2>Conversations</h2>

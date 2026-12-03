@@ -80,7 +80,17 @@ try {
     await desktopMenu.getByRole('link', { name: section, exact: true }).and(desktopMenu.locator('a[href^="/customer-service/workspace/"]')).click();
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
     if (section === 'Users') {
+      await page.getByLabel('Search users').fill('2577');
+      await page.getByRole('link', {name:'Fictional roster-only account'}).click();
+      await page.getByRole('button', {name:'Subscriptions',exact:true}).click();
+      await page.getByText('No subscriptions were returned by the customer source.').waitFor();
+      await page.reload();
+      await page.getByText('No subscriptions were returned by the customer source.').waitFor();
+      await page.getByRole('button', {name:'Tickets',exact:true}).click();
+      await page.getByText(/No tickets with a verified stored user_id/).waitFor();
+      await page.getByRole('link', {name:/All users/}).click();
       await page.getByLabel('Search users').fill('0007');
+      await page.getByLabel('Status', {exact:true}).selectOption('active');
       await page.getByRole('table').getByText('0007', {exact:true}).waitFor();
       await shot('users-desktop');
     }

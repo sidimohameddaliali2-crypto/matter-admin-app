@@ -1,3 +1,4 @@
+import {supportSubscriptionSource} from '../services/customerServiceLiveSubscriptions.js';
 import {cloudCustomerDirectory,cloudCustomerContext} from '../services/customerServiceCloudDirectory.js';
 import {getContactLink,getConversationContactLink,commandContactLink} from '../services/customerServiceContactLinks.js';
 import {cloudInbox} from '../services/customerServiceCloudStore.js';
@@ -91,7 +92,7 @@ router.get('/conversations/:id/customer-link',protect,requireServiceAccess,wrap(
 router.post('/contacts/:id/link',protect,requireServiceAccess,wrap(async(req,res)=>res.json({success:true,data:await commandContactLink({...req.body,actor:req.user,contactId:req.params.id})})));
 router.get('/customers',protect,requireServiceAccess,wrap(async(req,res)=>{
  const {view,page,pageSize,q,filters}=query(req);
- if(cloudInbox())return res.json({success:true,data:await cloudCustomerDirectory({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,view,page,pageSize,q,filters,subscriptionStatus:req.query.subscriptionStatus})});
+ if(cloudInbox())return res.json({success:true,data:await cloudCustomerDirectory({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,view,page,pageSize,q,filters,rosterOnly:req.query.roster==='users',subscriptionSource:req.app.locals.supportSubscriptionSource || supportSubscriptionSource,subscriptionStatus:req.query.subscriptionStatus})});
  const snapshot=await sourceSnapshot();
  const {issues}=await scoped(req,filters,{referencesOnly:true});
  const linkedIds=[...new Set(issues.map(i=>i.customerId).filter(Boolean))];
@@ -129,7 +130,7 @@ router.get('/customers',protect,requireServiceAccess,wrap(async(req,res)=>{
 }));
 router.get('/customers/:id/context',protect,requireServiceAccess,wrap(async(req,res,next)=>{
  if(typeof req.params.id!=='string'||req.params.id.length>160)throw fail('Invalid customer ID.');
- if(cloudInbox())return res.json({success:true,data:await cloudCustomerContext({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,customerId:req.params.id,filters:query(req).filters,conversationOffset:req.query.conversationOffset})});
+ if(cloudInbox())return res.json({success:true,data:await cloudCustomerContext({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,customerId:req.params.id,filters:query(req).filters,subscriptionSource:req.app.locals.supportSubscriptionSource || supportSubscriptionSource,conversationOffset:req.query.conversationOffset})});
  // Check scope before the customer lookup so reviewers cannot enumerate IDs.
  const {filters}=query(req);const {issues:related}=await scoped(req,filters,{customerId:req.params.id});
  if(!req.serviceCapabilities.supervise&&!related.length)throw fail('Only your assigned customer records are available.',403);

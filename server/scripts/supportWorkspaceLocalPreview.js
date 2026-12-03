@@ -1,3 +1,4 @@
+import {createSupportSubscriptionSource} from '../services/customerServiceLiveSubscriptions.js';
 // A disposable local rehearsal: real support routes, auth and PostgreSQL commands,
 // fictional accounts, and a read-only operational fixture. No production server,
 // env loader, collector, remote database, provider send or operational write starts.
@@ -105,7 +106,9 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
     })
   );
   await seed('servicecustomerdirectorystates', { key: 'matter_customer_directory', activeGeneration: 'fictional', status: 'ready', lastSuccessfulAt: now, sourceObservedAt: now });
-  await seed('servicecustomers', { customerId: 'matter:0007', matterCustomerId: '0007', name: customerName, email: 'customer@example.invalid', phone: '+971500000007', active: true, generation: 'fictional', sourceObservedAt: now, sourceStates: { nutritionDatabase: { state: 'available' } }, subscriptions: plans });
+  await seed('servicecustomers', { customerId: 'matter:0007', matterCustomerId: '0007', name: customerName, email: 'customer@example.invalid', phone: '+971500000007', active: true, generation: 'fictional', sourceObservedAt: now, sourceStates: { nutritionDatabase: { state: 'available' } }, subscriptions: [] });
+  await seed('servicecustomers', { customerId:'matter:2577', matterCustomerId:'2577', name:'Fictional roster-only account',
+    active:true, generation:'fictional', sourceObservedAt:now, sourceStates:{nutritionDatabase:{state:'available'}}, subscriptions:[] });
   await seed('servicesourcecontacts', { ...source, customerId: 'matter:0007', externalContactId: 'contact-7', matchState: 'matched' });
   await seed('serviceconversations', { ...source, _id: oldCid, customerName, lastMessageAt: new Date(now - 86400000), externalConversationId: 'older-unlinked-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, providerInbox: { status: 'resolved' } } });
   await seed('serviceconversations', { ...source, _id: cid, customerName, customerId: 'matter:0007', lastMessageAt: now, externalConversationId: 'current-verified-thread', sourceMetadata: { externalContactId: 'contact-7', synthetic: true, identityMatch: { kind: 'current_contact', method: 'exact_email' }, providerInbox: { status: 'open', observedAt: now } } });
@@ -155,6 +158,11 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   });
   app.use(express.json());
   app.set('supportWorkspaceFixture', true);
+  app.locals.supportSubscriptionSource = createSupportSubscriptionSource({list: async ({page, pageSize, customerId}) => {
+    const rows = !customerId || customerId === '0007' ? plans.map(s => ({customer_id:'0007',
+      subscription_id:s.id, plan:s.plan, subscription_status:s.status, starting_date:s.start, cycle_end_date:s.end})) : [];
+    return {data:rows,meta:{page,page_size:pageSize,total_pages:Math.ceil(rows.length/pageSize),total_records:rows.length,next_page:null}};
+  }});
   app.set('customerServiceAuth', auth);
   // This endpoint exists only in this explicitly isolated loopback process.
   const fixtureSessions = new Map([['reviewer', reviewerId], ['denied', deniedId], ['delegate', delegateId]]);

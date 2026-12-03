@@ -14,7 +14,7 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 let root, container;
 const context = {
   customer: { user_id: '0007', customerId: 'matter:0007', name: 'Fictional account', email: 'fixture@example.invalid' },
-  sourceState: 'available', observedAt: '2026-12-03T07:00:00Z',
+  sourceState: 'available', subscriptionSource: {state: 'available', observedAt:'2026-12-03T08:00:00Z'}, observedAt: '2026-12-03T07:00:00Z',
   subscriptions: [{ subscriptionId: 'sub-previous', status: 'expired' }, { subscriptionId: 'sub-current', status: 'active' }],
   conversations: [{ id: 'thread-7', customerName: 'Fictional contact', lastMessageAt: '2026-12-03T07:00:00Z', providerStatus: 'open', identityState: 'current_contact_recorded' }]
 };
@@ -85,4 +85,15 @@ test('conversation history pages remain on the exact account and include closed 
   expect(container.textContent).not.toContain('Next conversations');
   await act(async () => [...container.querySelectorAll('button')].find(b => b.textContent === 'Previous conversations').click());
   expect(mockQuery.get('conversationOffset')).toBeNull();
+});
+
+test('a live subscription outage preserves exact-user ticket history and never shows a false empty state', async () => {
+  mockQuery.set('tab', 'Subscriptions');
+  api.get.mockImplementation(async url => ({data:{data:url.endsWith('/context')
+    ? {...context, subscriptionSource:{state:'unavailable'}, subscriptions:[]}
+    : {tickets:[]}}}));
+  await act(async () => root.render(<CustomerProfile />));
+  expect(container.textContent).toContain('Live subscriptions are unavailable');
+  expect(container.textContent).not.toContain('No subscriptions were returned');
+  expect(api.get).toHaveBeenCalledWith('/customer-service/workspace/tickets', expect.objectContaining({params:{user_id:'0007',view:'all',offset:0}}));
 });
