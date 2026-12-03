@@ -9,6 +9,7 @@ import {stagingConfig} from '../config.js';
 import {migrate,assertDatabase,verifySchema,createPool} from '../database.js';
 import {seedFixtures,fixtureIds as ids} from '../fixtures.js';
 import {createPostgresStagingApp} from '../app.js';
+import {prepareDailyFixtures,inspectDailyFixtures} from '../dailyFixtures.js';
 
 test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',{skip:!process.env.PGTESTPORT},async t=>{
   const port=Number(process.env.PGTESTPORT);
@@ -306,6 +307,27 @@ test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',
       assert.equal((await request('/api/auth/login',{method:'POST',body:{email:'other.staging@matter.com',password:'Replacement_fixture_7c36'}})).status,200);
       assert.equal((await request('/api/deliveries/'+ids.food)).value.data.delivery.status,'delivered');
       assert.deepEqual((await pool.query('SELECT bytes FROM driver_staging_photos')).rows[0].bytes,jpeg);
+    });
+    await t.test('daily synthetic stops are repeatable and preserve completed photo evidence',async()=>{
+      const now=new Date('2026-12-03T06:00:00.000Z');
+      const first=await prepareDailyFixtures(pool,now),again=await prepareDailyFixtures(pool,new Date('2026-12-03T07:00:00.000Z'));
+      assert.equal(first.day,'2026-12-03');assert.equal(first.deliveries.length,3);
+      assert.ok(first.deliveries.every(d=>d.created));assert.ok(again.deliveries.every(d=>!d.created));
+      assert.deepEqual(again.deliveries.map(d=>d.id),first.deliveries.map(d=>d.id));
+      const id=first.deliveries[0].id,url=await freshPhoto();
+      const completed=await request('/api/deliveries/'+id+'/complete',{method:'POST',body:{photoUrl:url,proof:{qrSkipped:true,photoCapturedAt:shutter,timestamp:new Date().toISOString()}}});
+      assert.equal(completed.status,200,JSON.stringify(completed));
+      const before=(await inspectDailyFixtures(pool,now)).deliveries.find(d=>d.id===id);
+      assert.equal(before.status,'delivered');assert.ok(before.photo.byteSize>0);assert.equal(before.photo.sha256,before.photo.storedSha256);
+      assert.equal(before.photo.deliveryId,id);assert.equal(before.actionReceipts,1);assert.equal(before.terminalTimelineEntries,1);
+      await prepareDailyFixtures(pool,now);
+      assert.deepEqual((await inspectDailyFixtures(pool,now)).deliveries.find(d=>d.id===id),before);
+      const next=await prepareDailyFixtures(pool,new Date('2026-12-04T06:00:00.000Z'));
+      assert.ok(next.deliveries.every(d=>!first.deliveries.some(old=>old.id===d.id)));
+      assert.deepEqual((await request('/api/deliveries/'+ids.food)).value.data.delivery.proof,originalProof);
+      await pool.query('UPDATE driver_staging_users SET active=false WHERE id=$1',[ids.driver]);
+      try {await assert.rejects(()=>prepareDailyFixtures(pool,now),/synthetic driver/);}
+      finally{await pool.query('UPDATE driver_staging_users SET active=true WHERE id=$1',[ids.driver]);}
     });
     await t.test('runtime cannot create schema objects and migration checksums fail closed',async()=>{
       await assert.rejects(()=>pool.query('CREATE TABLE public.forbidden_fixture(id int)'));

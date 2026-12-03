@@ -280,6 +280,36 @@ cannot establish those results. Rust remains optional pending profiling.
 
 ## Operations, updates and recovery
 
+### Daily synthetic stops and photo inspection
+
+As `matter` on `matterapp-staging`, from `server/staging-postgres`, run:
+
+```sh
+npm run db:seed-today
+```
+
+This adds three clearly named fictional stops for the current Dubai business day:
+STAGING OFFLINE PHOTO, STAGING PHOTO CLOCK and STAGING COLLECTION REVIEW. They are
+assigned only to the seeded `driver.staging@matter.com` account. Stable per-day IDs
+make repeats harmless: existing status, assignment, proof, photos and pending work
+are preserved. It does not change accounts, bags, database schema or production.
+The helper uses the existing private staging connection and asks for no password.
+The daily-fixture regression check brings the local suite to 57 passing checks.
+
+After mobile recovery, run this read-only report:
+
+```sh
+npm run db:inspect-today
+```
+
+It reports only these daily fixtures: status, capture/submission/receipt clocks,
+camera/GPS claim fields, photo size, MD5 and recomputed/stored SHA-256, associated
+account/delivery IDs, completion timeline count and action receipt count. It never
+prints credentials or raw photo bytes. Compare reports across retries to prove that
+original evidence stayed unchanged; a stored photo alone is not delivery completion.
+An empty today view after midnight is expected for yesterday's fixtures: create the
+new day's stops without resetting or editing yesterday's evidence.
+
 - Inspect only staging: `journalctl -u matter-staging-api -n 50 --no-pager`,
   `systemctl show matter-staging-api -p MemoryCurrent -p NRestarts`, health and
   database size/free storage. Logs omit request bodies, tokens and passwords.

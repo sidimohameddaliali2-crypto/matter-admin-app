@@ -10,7 +10,9 @@
     "start": "node main.js",
     "test": "node --test --test-concurrency=1 checks/*.check.js",
     "db:migrate": "node migrate.js",
-    "db:seed": "node seed.js"
+    "db:seed": "node seed.js",
+    "db:seed-today": "node seedToday.js",
+    "db:inspect-today": "node inspectToday.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",
