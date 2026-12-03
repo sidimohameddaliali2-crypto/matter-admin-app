@@ -205,6 +205,8 @@ const deliverySchema = new mongoose.Schema({
     default: 'pending'
   },
   collectionDetails: {
+    attemptedAt: Date,
+    completionReceipt: { eventId: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, noBagsAvailable: Boolean, occurredAt: Date, receivedAt: Date },
     manualReport: { identity: String, eventId: String, businessDate: String, outcome: String, occurredAt: Date, timePrecision: String, sourceUrl: String, reason: String, photoMissingReason: String, photoSha256: String, recordedAt: Date, recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, recordedByName: String, driverName: String, previousScheduledTime: Date, previousDriver: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, previousStatus: String },
     bagIds: [String],
     collectedAt: Date,
@@ -550,7 +552,7 @@ deliverySchema.statics.getDriverTodaysDeliveries = function (driverId) {
       $gte: startOfDay,
       $lte: endOfDay
     },
-    status: { $in: ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed'] }
+    status: { $in: ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed', 'collected'] }
   }).sort({ routeOrder: 1, scheduledTime: 1 });
 };
 

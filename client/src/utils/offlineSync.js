@@ -77,6 +77,16 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
   try {
     console.log('📤 Processing delivery update:', queueItem.deliveryId);
 
+    if (queueItem.kind === 'collection_completion') {
+      await updateQueueItemSyncStatus(queueItem.id, 'syncing');
+      const response = await api.post(`/deliveries/${queueItem.deliveryId}/collect`, {
+        eventId: queueItem.eventId, occurredAt: queueItem.occurredAt || queueItem.timestamp,
+        expectedScheduledTime: queueItem.expectedScheduledTime,
+        noBagsAvailable: queueItem.noBagsAvailable, photoUrl, notes: queueItem.notes
+      });
+      requireDeliveryConfirmation({ ...response.data, delivery: response.data?.data?.delivery || response.data?.delivery }, queueItem.deliveryId, queueItem.noBagsAvailable ? 'completed' : 'collected');
+      return;
+    }
     if(queueItem.kind==='bag_collection'){
       await updateQueueItemSyncStatus(queueItem.id,'syncing');
       for(const bagId of queueItem.bagIds||[]){
@@ -200,7 +210,7 @@ export const syncOfflineData = async () => {
     const retained = await Promise.all(['failed', 'syncing'].map(status => getQueueItemsByStatus(status)));
     const allQueueItems = [...pendingQueue, ...retained.flat()];
     const reservedPhotoIds = new Set(allQueueItems.map(item => item.photoId).filter(id => id != null));
-    const needsLegacyPhoto = item => item.photoId == null && item.kind !== 'bag_collection'
+    const needsLegacyPhoto = item => item.photoId == null && item.kind !== 'bag_collection' && item.kind !== 'collection_completion'
       && item.proof?.type !== 'bag_collection' && item.status === 'delivered';
     let processedItems = 0;
 

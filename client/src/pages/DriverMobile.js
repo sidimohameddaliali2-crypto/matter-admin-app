@@ -41,6 +41,8 @@ import {
   returnBag
 } from '../store/slices/driverMobileSlice';
 import { updateDriverLocation } from '../store/slices/driverSlice';
+import { queueCollectionCompletion } from '../utils/collectionCompletion';
+import { formatDriverTime, formatDriverDate, formatDriverDateOnly, driverScheduleLabel, driverHistoryInstant, driverCompletionInstant, driverOutcomeLabel, driverHistoryStart, isDriverStopTerminal } from '../utils/driverCollectionPresentation';
 import { uploadPhoto } from '../utils/fileUpload';
 import { requestCameraHandsetFix } from '../utils/cameraHandsetFix';
 import { storePhotoOffline, queueDeliveryUpdate, getPendingCount } from '../utils/offlineStorage';
@@ -591,7 +593,7 @@ const DriverMobile = () => {
     const todayStart = new Date(localMidnight.getTime() - offsetMs);
     let todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
 
-    if (EARLY_NEXT_DAY_ENABLED && nowLocal.getHours() >= NEXT_DAY_AVAILABLE_HOUR) {
+    if (EARLY_NEXT_DAY_ENABLED && nowLocal.getUTCHours() >= NEXT_DAY_AVAILABLE_HOUR) {
       todayEnd = new Date(todayStart.getTime() + 48 * 60 * 60 * 1000 - 1);
     }
 
@@ -626,7 +628,7 @@ const DriverMobile = () => {
       // Offline stops remain visible until the server acknowledges completion.
       if (deliverySyncStatus[delivery._id]) return isDeliveryForToday(delivery);
       if (completedDeliveries.has(delivery._id)) return false;
-      const isTerminalStatus = delivery?.status && ['delivered', 'completed'].includes(delivery.status);
+      const isTerminalStatus = isDriverStopTerminal(delivery?.status);
       return !isTerminalStatus && isDeliveryForToday(delivery);
     });
   }, [deliveries, completedDeliveries, isDeliveryForToday, deliverySyncStatus]);
@@ -1306,14 +1308,9 @@ const DriverMobile = () => {
     setFeedback(prev => ({ ...prev, isUploading: true }));
 
     try {
-      const photoUrl = await uploadPhoto(cameraState.noBagsPhoto);
+      await queueCollectionCompletion(currentDelivery._id, { photo: cameraState.noBagsPhoto, expectedScheduledTime: currentDelivery.scheduledTime });
 
-      await api.post(`/deliveries/${currentDelivery._id}/collect`, {
-        photoUrl,
-        notes: 'Collected with photo proof'
-      });
-
-      setFeedback({ scanError: '', scanSuccess: 'Collection marked as collected.', isUploading: false });
+      setFeedback({ scanError: '', scanSuccess: 'Collection saved on this device. Sync will confirm the result.', isUploading: false });
       setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
       setCameraState(prev => ({ ...prev, noBagsPhoto: null }));
       dispatch(clearCurrentDelivery());
@@ -1336,12 +1333,9 @@ const DriverMobile = () => {
     setFeedback(prev => ({ ...prev, isUploading: true }));
 
     try {
-      await api.post(`/deliveries/${currentDelivery._id}/collect`, {
-        noBagsAvailable: true,
-        notes: 'No bags available at pickup location'
-      });
+      await queueCollectionCompletion(currentDelivery._id, { noBagsAvailable: true, expectedScheduledTime: currentDelivery.scheduledTime });
 
-      setFeedback({ scanError: '', scanSuccess: 'Collection updated: no bags available.', isUploading: false });
+      setFeedback({ scanError: '', scanSuccess: 'No-bag result saved on this device. Sync will confirm the result.', isUploading: false });
       setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
       setCameraState(prev => ({ ...prev, noBagsPhoto: null }));
       dispatch(clearCurrentDelivery());
@@ -2004,79 +1998,30 @@ const DriverMobile = () => {
   const getDeliveryStatus = (delivery) => {
     if (!delivery) return 'upcoming';
     if (deliverySyncStatus[delivery._id]) return 'sync_pending';
-    if ((delivery.status && ['delivered', 'completed'].includes(delivery.status)) || completedDeliveries.has(delivery._id)) return 'completed';
+    if ((isDriverStopTerminal(delivery.status)) || completedDeliveries.has(delivery._id)) return 'completed';
     return 'current';
   };
 
-  const formatTime = (dateString) => {
-    if (!dateString) return 'Time not set';
-    try {
-      const date = new Date(dateString);
-      const hours = date.getHours();
-      const minutes = date.getMinutes();
-      const hour12 = hours % 12 || 12;
-      const ampm = hours >= 12 ? 'PM' : 'AM';
-      return `${hour12}:${String(minutes).padStart(2, '0')} ${ampm}`;
-    } catch (error) {
-      return 'Invalid time';
-    }
-  };
-
-  const formatDate = (dateString) => {
-    if (!dateString) return 'Date not set';
-    try {
-      const date = new Date(dateString);
-      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      const pad = (n) => String(n).padStart(2, '0');
-      return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    } catch (error) {
-      return 'Invalid date';
-    }
-  };
-
-  const formatDateOnly = (dateString) => {
-    if (!dateString) return 'Date not set';
-    try {
-      const date = new Date(dateString);
-      const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-      return `${months[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
-    } catch (error) {
-      return 'Invalid date';
-    }
-  };
+  const formatTime = formatDriverTime;
+  const formatDate = formatDriverDate;
+  const formatDateOnly = formatDriverDateOnly;
 
   const fetchDeliveryHistory = async (period) => {
     setHistoryState(prev => ({ ...prev, loading: true }));
     try {
       const now = new Date();
-      let dateFrom;
-      
-      if (period === 'today') {
-        dateFrom = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      } else if (period === 'week') {
-        dateFrom = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-      } else if (period === 'month') {
-        dateFrom = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-      }
-      
-      const response = await api.get('/deliveries', {
-        params: {
-          dateFrom: dateFrom.toISOString(),
-          dateTo: now.toISOString(),
-          status: 'delivered',
-          limit: 1000
-        }
-      });
-      
-      let deliveries = [];
-      if (response.data && response.data.data && Array.isArray(response.data.data.deliveries)) {
-        deliveries = response.data.data.deliveries;
-      } else if (response.data && Array.isArray(response.data.deliveries)) {
-        deliveries = response.data.deliveries;
-      } else if (Array.isArray(response.data)) {
-        deliveries = response.data;
-      }
-      
+      const dateFrom = driverHistoryStart(period, now);
+      const records = new Map();
+      let page = 1, pages = 1;
+      do {
+        const response = await api.get('/deliveries', { params: { dateFrom: dateFrom.toISOString(), dateTo: now.toISOString(), status: 'finished', limit: 500, page } });
+        if (response.data?.success === false) throw new Error(response.data.message || 'Could not load collection history.');
+        const rows = response.data?.data?.deliveries || response.data?.deliveries || (Array.isArray(response.data) ? response.data : []);
+        rows.forEach(row => records.set(String(row._id), row));
+        pages = response.data?.data?.pagination?.pages || 1;
+        page++;
+      } while (page <= pages);
+      const deliveries = [...records.values()].sort((a, b) => new Date(driverHistoryInstant(b)) - new Date(driverHistoryInstant(a)));
       setHistoryState(prev => ({ ...prev, deliveries }));
     } catch (error) {
       console.error('Error fetching delivery history:', error);
@@ -2189,7 +2134,7 @@ const DriverMobile = () => {
                     <div className="flex-1">
                       <div className="font-semibold text-gray-900">{delivery.customerName}</div>
                       <div className="text-xs font-bold text-gray-900 bg-yellow-100 px-2 py-1 rounded mt-1">{delivery.address}</div>
-                      <div className="text-xs text-gray-500 mt-1">{formatTime(delivery.scheduledTime)}</div>
+                      <div className="text-xs text-gray-500 mt-1">{driverScheduleLabel(delivery)}</div>
                     </div>
                     <div className="ml-3 text-blue-500 hover:text-blue-700 font-semibold text-sm">
                       Start →
@@ -2255,7 +2200,7 @@ const DriverMobile = () => {
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-gray-500">
-                      {formatTime(delivery.scheduledTime)}
+                      {driverScheduleLabel(delivery)}
                     </p>
                     {delivery.lateMinutes > 0 && (
                       <p className="text-xs text-red-600">
@@ -4313,8 +4258,8 @@ const DriverMobile = () => {
               <div className="flex items-start space-x-3">
                 <Clock className="w-5 h-5 text-gray-400 mt-0.5 flex-shrink-0" />
                 <div>
-                  <p className="text-gray-900 font-medium">Scheduled Time</p>
-                  <p className="text-gray-600">{formatTime(currentDelivery.scheduledTime)}</p>
+                  <p className="text-gray-900 font-medium">{currentDelivery.type === 'Collection' ? 'Collection date' : 'Scheduled Time'}</p>
+                  <p className="text-gray-600">{driverScheduleLabel(currentDelivery)}</p>
                 </div>
               </div>
 
@@ -5070,7 +5015,7 @@ const DriverMobile = () => {
                           </div>
                           <p className="text-sm text-gray-500 flex items-center">
                             <Clock className="w-4 h-4 mr-1" />
-                            {formatTime(delivery.scheduledTime)}
+                            {driverScheduleLabel(delivery)}
                           </p>
                         </div>
                         <div className="flex flex-col items-end space-y-1">
@@ -5195,7 +5140,7 @@ const DriverMobile = () => {
                           </div>
                           <p className="text-sm text-gray-500 flex items-center">
                             <Clock className="w-4 h-4 mr-1" />
-                            {formatTime(delivery.scheduledTime)}
+                            {driverScheduleLabel(delivery)}
                           </p>
                         </div>
                         {status === 'current' && (
@@ -5319,7 +5264,7 @@ const DriverMobile = () => {
                   // Group deliveries by date
                   const grouped = {};
                   historyState.deliveries.forEach(delivery => {
-                    const dateKey = formatDateOnly(delivery.deliveredTime || delivery.scheduledTime);
+                    const dateKey = formatDateOnly(driverHistoryInstant(delivery));
                     if (!grouped[dateKey]) {
                       grouped[dateKey] = [];
                     }
@@ -5347,13 +5292,13 @@ const DriverMobile = () => {
                                 </p>
                                 {/* Show delivery date */}
                                 <p className="text-xs text-blue-600 font-medium mt-1">
-                                  {formatDateOnly(delivery.deliveredTime || delivery.scheduledTime)}
+                                  {formatDateOnly(driverHistoryInstant(delivery))}
                                 </p>
                               </div>
                               <div className="text-right">
                                 <span className="inline-flex items-center px-2 py-1 bg-green-100 text-green-800 text-xs font-medium rounded-full">
                                   <CheckCircle className="w-3 h-3 mr-1" />
-                                  Delivered
+                                  {driverOutcomeLabel(delivery)}
                                 </span>
                               </div>
                             </div>
@@ -5362,12 +5307,12 @@ const DriverMobile = () => {
                             <div className="flex items-center justify-between text-xs mb-2 pb-2 border-b border-gray-100">
                               <div className="flex items-center space-x-1 text-gray-600">
                                 <Clock className="w-3 h-3" />
-                                <span>Scheduled: {formatTime(delivery.scheduledTime)}</span>
+                                <span>Scheduled: {driverScheduleLabel(delivery)}</span>
                               </div>
-                              {delivery.deliveredTime && (
+                              {driverCompletionInstant(delivery) && (
                                 <div className="flex items-center space-x-1 text-green-600 font-medium">
                                   <CheckCircle className="w-3 h-3" />
-                                  <span>{formatTime(delivery.deliveredTime)}</span>
+                                  <span>{formatTime(driverCompletionInstant(delivery))}</span>
                                 </div>
                               )}
                             </div>

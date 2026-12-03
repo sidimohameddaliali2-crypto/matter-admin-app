@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { guardCollectionEdit, guardCollectionProgress } from './collectionTransitionGuards.js';
 import mongoose from 'mongoose';
 import Delivery from '../models/Delivery.js';
 import DeliveryChange from '../models/DeliveryChange.js';
@@ -115,6 +116,7 @@ export async function recordDeliveryHistoryReporting(session, enqueue, deliveryI
 // Compute the diff after normal model hooks and validators have run, while
 // keeping both writes private to the transaction until the receipt commits.
 export async function updateDeliveryWithHistory(original, fields, { session, actor, operationId, kind, notes, changeId, recordNoOp = false, at = new Date() }) {
+  guardCollectionEdit(original, fields, actor);
   const updated = await Delivery.findByIdAndUpdate(original._id, { $set: fields }, {
     new: true, runValidators: true, session,
   });
@@ -156,6 +158,7 @@ export async function editDeliveryWithHistory(deliveryId, fields, { actor, opera
   const result = await withDeliveryHistoryTransaction(async (session, enqueue) => {
     const originalDelivery = await Delivery.findById(deliveryId).session(session);
     if (!originalDelivery) throw deliveryHistoryError(404, 'Delivery not found');
+    guardCollectionEdit(originalDelivery, fields, actor);
     if (originalDelivery.timeline.some(entry => entry.operationId === operationId)) {
       return { originalDelivery, delivery: originalDelivery, newValues: {}, replayed: true };
     }
@@ -208,6 +211,7 @@ export async function saveDriverDeliveryAction(id, actor, operationId, status, w
     const driverId = deliveryRelationId(delivery.driver);
     if (!driverId) throw deliveryHistoryError(400, 'Delivery has not been assigned to a driver yet');
     if (driverId !== deliveryRelationId(actor)) throw deliveryHistoryError(403, 'Access denied');
+    guardCollectionProgress(delivery, status, actor);
     if (replayDeliveryAction(delivery, operationId, status)) return { delivery, replayed: true };
 
     await write(delivery, { session, enqueue });

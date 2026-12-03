@@ -17,6 +17,8 @@ import { protect, authorize } from '../middleware/auth.js';
 import { effectivePermissions } from '../models/User.js';
 import { detectAreaFromAddress } from '../config/areas.js';
 import { buildCollectionRequest } from '../services/collectionRequest.js';
+import { collectionReschedule } from '../services/collectionReschedule.js';
+import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
 import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
 import { saveReportingDelivery, withReportingEvents, recordReportingDeliveryChanges } from '../services/reportingOutbox.js';
 import { historicalCollectionUpdate } from '../services/collectionHistoricalReport.js';
@@ -142,6 +144,23 @@ router.post('/:id/restore', authorize(['admin', 'super_admin']), async (req, res
     req.app.get('io')?.emit('delivery:updated', data);
     res.json({ success: true });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not restore this collection.' }); }
+});
+router.post('/:id/reschedule', async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) throw refundError('Choose a valid collection.');
+    const data = await withReportingEvents(async (session, enqueue) => {
+      const record = await Delivery.findById(req.params.id).session(session ?? null).lean();
+      if (!record) throw refundError('Collection not found.', 404);
+      const update = collectionReschedule(record, req.body, req.user);
+      const data = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt, status: record.status, 'collectionArchive.archivedAt': null }, update, { session, new: true, runValidators: true });
+      if (!data) throw refundError('This collection changed. Refresh before rescheduling.', 409);
+      await recordReportingDeliveryChanges(session, enqueue, [record._id], Delivery.collection);
+      return data;
+    });
+    req.app.get('io')?.emit('delivery:updated', data);
+    if (data.driver) sendDeliveryPushToDriver({ driverId: data.driver, type: 'delivery_updated', delivery: data }).catch(() => {});
+    res.json({ success: true, data, message: 'Collection rescheduled. Driver assignment preserved.' });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not reschedule this collection.' }); }
 });
 router.get('/summary', async (req, res) => {
   try {

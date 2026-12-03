@@ -1,4 +1,11 @@
-import { dispatchDateWindow, dayRange, shiftDay, emptyFilters, filterDispatchDeliveries, loadDispatchDay, proofImageUrl } from './dispatcher';
+import { dispatchDateWindow, dayRange, shiftDay, emptyFilters, filterDispatchDeliveries, loadDispatchDay, proofImageUrl, isFinished } from './dispatcher';
+
+test('cancelled collections are closed work and cannot enter the unassigned queue', () => {
+  const collection = { _id: 'archived-collection', type: 'Collection', status: 'cancelled', scheduledTime: '2026-12-03T20:00:00Z', driver: null };
+  expect(isFinished(collection)).toBe(true);
+  expect(filterDispatchDeliveries([collection], { date: '2026-12-04', unassigned: true })).toEqual([]);
+  expect(isFinished({ ...collection, status: 'assigned' })).toBe(false);
+});
 
 test.each([
   ['2026-11-23T20:00:00.000Z', '2026-11-24', '2026-11-24T05:00:00.000Z'],

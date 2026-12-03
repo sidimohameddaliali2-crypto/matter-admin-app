@@ -137,6 +137,35 @@ export const queueDeliveryUpdate = async (deliveryUpdate) => {
   }
 };
 
+// Collection success on the handset means the original proof and its replay
+// instruction committed together, not merely that an individual add succeeded.
+export const queueCollectionAttemptOffline = async (deliveryUpdate, photoDataUrl = null) => {
+  if (!deliveryUpdate?.deliveryId || !deliveryUpdate.eventId || !deliveryUpdate.occurredAt) throw new Error('A collection, update ID and attempt time are required.');
+  if (deliveryUpdate.noBagsAvailable !== true && !photoDataUrl) throw new Error('Capture a collection proof photo first.');
+  const db = await initDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([PHOTOS_STORE, QUEUE_STORE], 'readwrite');
+    const timestamp = new Date().toISOString();
+    let photoId = null, queueId = null, failure;
+    transaction.oncomplete = () => { db.close(); resolve({ photoId, queueId }); };
+    transaction.onabort = () => { db.close(); reject(transaction.error || failure || new Error('The collection could not be saved on this device.')); };
+    transaction.onerror = event => { failure = transaction.error || event?.target?.error || new Error('The collection could not be saved on this device.'); };
+    const abort = error => { failure = error; try { transaction.abort(); } catch { db.close(); reject(error); } };
+    const addQueue = () => {
+      try {
+        const request = transaction.objectStore(QUEUE_STORE).add({ ...deliveryUpdate, kind: 'collection_completion', photoId,
+          timestamp, syncStatus: 'pending', retries: 0, lastSyncAttempt: null, syncError: null });
+        request.onsuccess = () => { queueId = request.result; };
+      } catch (error) { abort(error); }
+    };
+    if (!photoDataUrl) { addQueue(); return; }
+    try {
+      const request = transaction.objectStore(PHOTOS_STORE).add({ deliveryId: deliveryUpdate.deliveryId, photoDataUrl, bagId: null, timestamp, synced: false });
+      request.onsuccess = () => { photoId = request.result; addQueue(); };
+    } catch (error) { abort(error); }
+  });
+};
+
 /**
  * Get all pending photos
  * @returns {Promise<Array>} Array of photos

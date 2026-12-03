@@ -1,3 +1,6 @@
+import { collectionAssignmentDateError } from './collectionAssignmentDate.js';
+import { openCollectionStatuses } from './collectionOperations.js';
+import { refundError } from './collectionRefund.js';
 import {
   assignmentHistoryEvent, deliveryHistoryError, deliveryHistoryEvent, deliveryOperationId, deliveryRelationId,
   recordDeliveryHistoryReporting,
@@ -8,7 +11,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import Delivery from '../models/Delivery.js';
 import Handoff from '../models/Handoff.js';
-import User from '../models/User.js';
+import User, { effectivePermissions } from '../models/User.js';
 import { resolveDeliveryCoordinatesCached } from './geocoding.js';
 import { buildDistanceMatrix, UNREACHABLE_PENALTY } from './distanceMatrixService.js';
 import { findMeetingPois } from './poiService.js';
@@ -40,6 +43,25 @@ const DEPOT = {
 // belongs to — same offset convention as the rest of the server.
 export const TZ_OFFSET_MS = Number(process.env.LOCAL_TIMEZONE_OFFSET_MINUTES || 240) * 60 * 1000;
 const businessDateOf = (dateLike) => new Date(new Date(dateLike).getTime() + TZ_OFFSET_MS).toISOString().slice(0, 10);
+
+export function optimizationSoftDeadline(delivery) {
+  if (!delivery.scheduledTime || delivery.type === 'Collection') return null;
+  const local = new Date(new Date(delivery.scheduledTime).getTime() + TZ_OFFSET_MS);
+  return local.getUTCHours() * 3600 + local.getUTCMinutes() * 60 + local.getUTCSeconds();
+}
+
+export function collectionRouteAssignmentOperation(record, stop, driver, actor, optimizedAt = new Date()) {
+  if (!['admin', 'super_admin', 'dispatcher', 'manager'].includes(actor?.role) || !effectivePermissions(actor).deliveries) throw refundError('Collection access denied.', 403);
+  if (record.type !== 'Collection' || record.collectionArchive?.archivedAt || !openCollectionStatuses.includes(record.status)) throw refundError('A collection is closed or archived. Refresh the route plan.', 409);
+  const dateError = collectionAssignmentDateError(record, optimizedAt);
+  if (dateError) throw refundError(dateError, 409);
+  if (!driver || driver.role !== 'driver' || driver.isActive !== true) throw refundError('Choose an active collection driver. Refresh the route plan.', 409);
+  if (stop.expectedUpdatedAt !== undefined && new Date(stop.expectedUpdatedAt).getTime() !== new Date(record.updatedAt).getTime()) throw refundError('A collection changed after this route was previewed. Generate a fresh plan.', 409);
+  return { updateOne: {
+    filter: { _id: record._id, type: 'Collection', status: record.status, updatedAt: record.updatedAt, driver: record.driver || null, 'collectionArchive.archivedAt': null },
+    update: { $set: { driver: driver._id, routeOrder: stop.routeOrder, routeOptimizedAt: optimizedAt, handoff: null, ...(record.status === 'pending' ? { status: 'assigned' } : {}) } }
+  } };
+}
 
 // Kitchen departure rules (owner, 2026-09-05). Drivers normally leave at
 // KITCHEN_DEPARTURE_TIME (02:00); a route may pull that earlier when its
@@ -341,11 +363,7 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
   // Each stop's scheduled delivery time as seconds from local (Dubai)
   // midnight — the soft deadline the solver tries to hit. Index 0 (depot)
   // has none. A missing scheduledTime leaves that stop unconstrained (null).
-  const softDeadlines = [null, ...solvableDeliveries.map((d) => {
-    if (!d.scheduledTime) return null;
-    const local = new Date(new Date(d.scheduledTime).getTime() + TZ_OFFSET_MS);
-    return local.getUTCHours() * 3600 + local.getUTCMinutes() * 60 + local.getUTCSeconds();
-  })];
+  const softDeadlines = [null, ...solvableDeliveries.map(optimizationSoftDeadline)];
   const hasAnyDeadline = softDeadlines.some((v) => v !== null);
   // A fixed departure or a hub van both need the solver's wall-clock mode
   // (absolute times) even on a batch with no per-customer scheduled times at
@@ -422,6 +440,7 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
           customerName: delivery?.customerName,
           address: delivery?.address,
           scheduledTime: delivery?.scheduledTime ?? null,
+          ...(delivery?.type === 'Collection' ? { expectedUpdatedAt: delivery.updatedAt } : {}),
           etaSeconds: arrival ?? null, // predicted arrival, seconds from midnight
           lateSeconds: (arrival != null && deadline != null) ? Math.max(0, arrival - deadline) : 0
         };
@@ -568,7 +587,7 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
     const plannedHandoffs = [...vanHandoffs, ...kitchenReturnList];
     const ids = [...new Set([...stops.keys(), ...plannedHandoffs.flatMap(h => (h.deliveryIds || []).map(deliveryRelationId))])];
     const deliveries = await Delivery.find({ _id: { $in: ids } })
-      .select('driver scheduledTime routeOrder handoff timeline.operationId +routePlanNoOpIds').sort({ _id: 1 }).session(session).lean();
+      .select('type status driver scheduledTime updatedAt collectionArchive routeOrder handoff timeline.operationId +routePlanNoOpIds').sort({ _id: 1 }).session(session).lean();
     if (deliveries.length !== ids.length) throw deliveryHistoryError(409, 'A delivery in this route plan no longer exists');
     if (deliveries.some(delivery => delivery.routePlanNoOpIds?.includes(operationId)
       || delivery.timeline?.some(entry => entry.operationId === operationId))) {
@@ -578,8 +597,19 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
       ...deliveries.map(delivery => deliveryRelationId(delivery.driver)).filter(Boolean),
       ...routes.map(route => route.driverId),
     ])];
-    const drivers = await User.find({ _id: { $in: driverIds } }).select('profile.firstName profile.lastName').session(session).lean();
+    const drivers = await User.find({ _id: { $in: driverIds } }).select('role isActive profile.firstName profile.lastName email').session(session).lean();
     const driverById = new Map(drivers.map(driver => [deliveryRelationId(driver), driver]));
+
+    // Preserve the operation receipt/history transaction while validating every
+    // Collection before handoff or assignment writes can become visible.
+    const collectionGuards = new Map();
+    for (const delivery of deliveries) {
+      const id = String(delivery._id), stop = stops.get(id);
+      if (stop?.expectedUpdatedAt !== undefined && delivery.type !== 'Collection') throw refundError('A collection from this preview is no longer available. Generate a fresh plan.', 409);
+      if (delivery.type !== 'Collection') continue;
+      if (!stop) throw refundError('Each collection must appear exactly once in the assigned route plan.', 409);
+      collectionGuards.set(id, collectionRouteAssignmentOperation(delivery, stop, driverById.get(deliveryRelationId(stop.driverId)), actor, optimizedAt).updateOne);
+    }
 
     const handoffByDelivery = new Map();
     let handoffsCreated = 0;
@@ -624,6 +654,9 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
       const stop = stops.get(id);
       const handoff = handoffByDelivery.get(id) || null;
       const update = { $set: { handoff } };
+      const collectionGuard = collectionGuards.get(id);
+      const collectionStatusChanged = collectionGuard?.update.$set.status && collectionGuard.update.$set.status !== delivery.status;
+      if (collectionStatusChanged) update.$set.status = collectionGuard.update.$set.status;
       const meta = { at: optimizedAt, actor, operationId };
       let event;
       if (stop) {
@@ -634,7 +667,7 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
       }
       const changedOrder = stop && (delivery.routeOrder ?? null) !== Number(stop.routeOrder);
       const changedHandoff = deliveryRelationId(delivery.handoff) !== deliveryRelationId(handoff);
-      if (!event && (changedOrder || changedHandoff)) {
+      if (!event && (changedOrder || changedHandoff || collectionStatusChanged)) {
         event = deliveryHistoryEvent('route_optimized', {
           ...meta,
           oldValues: { routeOrder: delivery.routeOrder ?? null, handoff: deliveryRelationId(delivery.handoff) },
@@ -642,11 +675,17 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
         });
       }
       if (!event) continue;
+      if (collectionStatusChanged) {
+        event.oldValues = { ...event.oldValues, status: delivery.status };
+        event.newValues = { ...event.newValues, status: update.$set.status };
+      }
       update.$push = { timeline: event };
-      writes.push({ updateOne: { filter: { _id: delivery._id }, update } });
+      writes.push({ updateOne: { filter: collectionGuard?.filter || { _id: delivery._id }, update } });
     }
 
-    const { modifiedCount } = writes.length ? await Delivery.bulkWrite(writes, { session }) : { modifiedCount: 0 };
+    const saved = writes.length ? await Delivery.bulkWrite(writes, { session }) : { modifiedCount: 0, matchedCount: 0 };
+    if (collectionGuards.size && saved.matchedCount !== writes.length) throw refundError('A collection or route stop changed during assignment. Refresh before retrying.', 409);
+    const { modifiedCount } = saved;
     if (writes.length) {
       await recordDeliveryHistoryReporting(session, enqueue, writes.map(write => write.updateOne.filter._id));
     }

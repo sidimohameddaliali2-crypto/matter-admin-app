@@ -43,6 +43,18 @@ export default function Collections() {
   const [historicalRecord, setHistoricalRecord] = useState(null);
   const [assigning, setAssigning] = useState(null), [assignmentDriver, setAssignmentDriver] = useState(''), [assignmentBusy, setAssignmentBusy] = useState(false), [assignmentError, setAssignmentError] = useState('');
   const assignmentSaving = useRef(false);
+  const [rescheduling, setRescheduling] = useState(null), [rescheduleDate, setRescheduleDate] = useState(''), [rescheduleReason, setRescheduleReason] = useState(''), [rescheduleError, setRescheduleError] = useState(''), [rescheduleBusy, setRescheduleBusy] = useState(false);
+  const rescheduleSaving = useRef(false);
+  async function rescheduleCollection(event) {
+    event.preventDefault(); if (rescheduleSaving.current) return;
+    rescheduleSaving.current = true; setRescheduleBusy(true); setRescheduleError('');
+    try {
+      await api.post(`/collections/${rescheduling._id}/reschedule`, { collectionDate: event.currentTarget.elements.namedItem('collectionDate').value, reason: rescheduleReason.trim(), expectedUpdatedAt: rescheduling.updatedAt });
+      setRescheduling(null); setNotice('Collection date updated. Driver assignment preserved.'); await load(); await refreshSummary();
+    } catch (err) { setRescheduleError(err.response?.data?.message || 'Could not reschedule this collection.'); }
+    finally { rescheduleSaving.current = false; setRescheduleBusy(false); }
+  }
+
   const [archiveOpen, setArchiveOpen] = useState(false), [archiveBefore, setArchiveBefore] = useState('2026-11-28'), [archiveRows, setArchiveRows] = useState(null), [archiveReason, setArchiveReason] = useState(''), [archiveBusy, setArchiveBusy] = useState(false), [archiveError, setArchiveError] = useState('');
   const archiveSaving = useRef(false);
   async function previewArchive(event) {
@@ -260,6 +272,15 @@ export default function Collections() {
     </Dialog>
     {canEditRefundRequest && <button type="button" className="collection-secondary" onClick={() => setHistoricalRecord({})}>Add historical no-bag attempt</button>}
     {historicalRecord && <CollectionHistoricalResult record={historicalRecord} drivers={people.drivers} onClose={() => setHistoricalRecord(null)} onSaved={() => { setHistoricalRecord(null); setNotice('Historical collection result recorded.'); setRefundRefreshKey(value => value + 1); load(); refreshSummary(); }} />}
+    <Dialog open={!!rescheduling} onClose={() => { if (!rescheduleBusy) setRescheduling(null); }} disableEscapeKeyDown={rescheduleBusy} fullWidth maxWidth="sm" aria-labelledby="collection-reschedule-title">
+      <section className="collection-card"><h2 id="collection-reschedule-title">Reschedule collection</h2><p><strong>{rescheduling?.customerName}</strong></p><p>Dates stay unchanged until staff reschedule. Choose Tuesday, Friday or Saturday, today or later. The assigned driver stays assigned.</p>
+        <form onSubmit={rescheduleCollection}><fieldset disabled={rescheduleBusy}><legend className="sr-only">Collection reschedule</legend><label htmlFor="collection-reschedule-date">New collection date · Dubai</label><input id="collection-reschedule-date" name="collectionDate" type="date" required min={dubaiDateKey()} value={rescheduleDate} onInput={event => setRescheduleDate(event.currentTarget.value)} onChange={event => setRescheduleDate(event.target.value)} />
+          <label htmlFor="collection-reschedule-reason">Reschedule reason (required)</label><textarea id="collection-reschedule-reason" required maxLength={1000} value={rescheduleReason} onChange={event => setRescheduleReason(event.target.value)} />
+          {rescheduleError && <p role="alert" className="collection-error">{rescheduleError}</p>}
+          <div className="collection-refund-filters"><button type="submit" className="collection-primary">{rescheduleBusy ? 'Saving…' : 'Save collection date'}</button><button type="button" className="collection-secondary" onClick={() => setRescheduling(null)}>Cancel</button></div>
+        </fieldset></form>
+      </section>
+    </Dialog>
     <Dialog open={!!assigning} onClose={() => { if (!assignmentBusy) setAssigning(null); }} disableEscapeKeyDown={assignmentBusy} fullWidth maxWidth="sm" aria-labelledby="collection-assignment-title">
       <section className="collection-card"><h2 id="collection-assignment-title">Assign collection driver</h2><p><strong>{assigning?.customerName}</strong></p><form onSubmit={assignDriver}><fieldset disabled={assignmentBusy}><legend className="sr-only">Driver assignment</legend>
         <label htmlFor="collection-assign-driver">Driver</label><select id="collection-assign-driver" required value={assignmentDriver} onChange={event => setAssignmentDriver(event.target.value)}><option value="">Choose a driver</option>{people.drivers.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
@@ -291,8 +312,9 @@ export default function Collections() {
           <div className="collection-record-meta"><span>{record.collectionRequest?.refundRequestedAfterCollection === true ? 'Refund requested after collection' : record.collectionRequest?.refundRequestedAfterCollection === false ? 'Refund not requested' : 'Refund request: not recorded'}</span>{record.collectionRequest?.phone && <a href={`tel:${record.collectionRequest.phone}`}>{record.collectionRequest.phone}</a>}</div>
           {canEditRefundRequest && record.collectionRefund?.status !== 'refunded' && <button type="button" className="collection-secondary" onClick={() => editRefundRequest(record)}>Edit refund request</button>}
           {!!record.collectionRequest?.editHistory?.length && <details><summary>Refund-request edit history</summary>{record.collectionRequest.editHistory.map(event => <p key={event.eventId}>{event.previousRefundRequested === true ? 'Requested' : event.previousRefundRequested === false ? 'Not requested' : 'Not recorded'} → {event.refundRequested ? 'Requested' : 'Not requested'} · {event.actorName} · {new Date(event.timestamp).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })} Dubai<br />{event.reason}</p>)}</details>}
+          {collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => { setRescheduling(record); setRescheduleDate(dubaiDateKey(record.scheduledTime)); setRescheduleReason(''); setRescheduleError(''); }}>Reschedule collection</button>}
           {record.driver && <p className="collection-hint">Driver: {[record.driver.profile?.firstName, record.driver.profile?.lastName].filter(Boolean).join(' ')}</p>}
-          {collectionIsOpen(record.status) && <button type="button" className="collection-secondary" disabled={!people.drivers.length} onClick={() => { setAssigning(record); setAssignmentDriver(record.driver?._id || ''); setAssignmentError(''); }}>{record.driver ? 'Change driver' : 'Assign driver'}</button>}
+          {collectionIsOpen(record.status) && <button type="button" className="collection-secondary" disabled={!people.drivers.length || dubaiDateKey(record.scheduledTime) < dubaiDateKey()} onClick={() => { setAssigning(record); setAssignmentDriver(record.driver?._id || ''); setAssignmentError(''); }}>{dubaiDateKey(record.scheduledTime) < dubaiDateKey() ? 'Reschedule before assigning' : record.driver ? 'Change driver' : 'Assign driver'}</button>}
           {collectionIsOpen(record.status) && <p className="collection-next-action"><strong>Next:</strong> {record.driver ? record.status === 'failed' ? 'Review the failed attempt and arrange follow-up.' : 'Driver to collect the bag.' : 'Assign a driver here.'}{dubaiDateKey(record.scheduledTime) < dubaiDateKey() && ' Past scheduled date — review or reschedule.'}</p>}
           {canEditRefundRequest && collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => setHistoricalRecord(record)}>Record historical result</button>}
           {record.collectionDetails?.manualReport && <p>Historical report: {record.collectionDetails.manualReport.businessDate} · {record.collectionDetails.noBagsAvailable ? 'No bag outside' : 'Bag collected'} · {record.collectionDetails.manualReport.timePrecision === 'date_only' ? 'Time not supplied' : `${formatDate(record.collectionDetails.manualReport.occurredAt)} · ${new Date(record.collectionDetails.manualReport.occurredAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit' })} Dubai`}<br />Entered by {record.collectionDetails.manualReport.recordedByName} · {formatDate(record.collectionDetails.manualReport.recordedAt)}{record.collectionDetails.manualReport.photoMissingReason && <><br />{record.collectionDetails.manualReport.photoMissingReason}</>}</p>}

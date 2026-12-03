@@ -36,7 +36,7 @@ export function dispatchAddress(delivery) {
   const { building, unit, apartment, street, area, city } = delivery.addressDetails || {};
   return [building, unit ?? apartment, street, area, city].filter(value => value != null && String(value).trim()).join(', ');
 }
-export const isFinished = d => ['delivered', 'completed', 'collected', 'failed'].includes(d.status);
+export const isFinished = d => ['delivered', 'completed', 'collected', 'failed', 'cancelled'].includes(d.status);
 export function filterDispatchDeliveries(deliveries, {
   date,
   search = '',

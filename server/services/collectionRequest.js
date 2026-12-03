@@ -1,6 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { toBusinessDateKey } from '../utils/businessDate.js';
 
+export function collectionScheduledTime(collectionDate, now = new Date()) {
+  const fail = message => { throw Object.assign(new Error(message), { statusCode: 400 }); };
+  // Date-only requests use the start of the chosen Dubai day for the existing
+  // dispatch date index. This is not a promised collection appointment time.
+  if (typeof collectionDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(collectionDate)) fail('Choose a valid collection date.');
+  const calendarDate = new Date(`${collectionDate}T00:00:00Z`);
+  if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== collectionDate) fail('Choose a valid collection date.');
+  const scheduledTime = new Date(`${collectionDate}T00:00:00+04:00`);
+  const dubaiWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dubai', weekday: 'short' }).format(scheduledTime);
+  if (!['Tue', 'Fri', 'Sat'].includes(dubaiWeekday)) fail('Collections are available only on Tuesday, Friday and Saturday (Dubai time).');
+  if (collectionDate < toBusinessDateKey(now)) fail('New collections must be scheduled for today or later (Dubai time).');
+  return scheduledTime;
+}
+
 export function buildCollectionRequest(input, customer, actorId, now = new Date()) {
   const fail = message => { const error = new Error(message); error.statusCode = 400; throw error; };
   const text = (value, max) => typeof value === 'string' ? value.trim().slice(0, max) : '';
@@ -12,15 +26,7 @@ export function buildCollectionRequest(input, customer, actorId, now = new Date(
   if (!customerName) fail('Customer name is required.');
   const address = text(input.address, 2000);
   if (!address) fail('Collection address is required.');
-  // Date-only requests use the start of the chosen Dubai day for the existing
-  // dispatch date index. This is not a promised collection appointment time.
-  if (typeof input.collectionDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.collectionDate)) fail('Choose a valid collection date.');
-  const calendarDate = new Date(`${input.collectionDate}T00:00:00Z`);
-  if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== input.collectionDate) fail('Choose a valid collection date.');
-  const scheduledTime = new Date(`${input.collectionDate}T00:00:00+04:00`);
-  const dubaiWeekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dubai', weekday: 'short' }).format(scheduledTime);
-  if (!['Tue', 'Fri', 'Sat'].includes(dubaiWeekday)) fail('Collections are available only on Tuesday, Friday and Saturday (Dubai time).');
-  if (input.collectionDate < toBusinessDateKey(now)) fail('New collections must be scheduled for today or later (Dubai time).');
+  const scheduledTime = collectionScheduledTime(input.collectionDate, now);
   if (typeof input.refundRequestedAfterCollection !== 'boolean') fail('Confirm whether a bag refund is requested after collection.');
   const latRaw = input.latitude;
   const lngRaw = input.longitude;
