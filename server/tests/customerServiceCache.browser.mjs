@@ -32,7 +32,10 @@ try{
  assert.ok(!keys.some(k=>k.startsWith('/api/customer-service')),'Worker upgrade must purge old service responses');
  assert.ok(keys.includes('/api/deliveries'),'Worker upgrade must preserve the driver cache');
  const get=(url,token)=>page.evaluate(async({url,token})=>{const r=await fetch(url,{headers:{Authorization:`Bearer ${token}`}});return {status:r.status,body:await r.json()};},{url,token});
- assert.equal((await get('/api/customer-service/issues','supervisor')).status,200);
+ for (const url of ['/api/customer-service/issues','/api/customer-service-capture/normalized']) {
+   assert.equal((await get(url,'supervisor')).status,200);
+   assert.equal(await page.evaluate(url => caches.match(url).then(Boolean),url),false);
+ }
  assert.equal((await get('/api/customer-service/issues','outsider')).status,403);
  assert.equal(await page.evaluate(async()=>Boolean(await caches.match('/api/customer-service/issues'))),false,'Fresh sensitive responses must never be cached');
  await get('/api/deliveries','driver');

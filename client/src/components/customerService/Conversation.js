@@ -9,7 +9,7 @@ const dateFormatter = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dubai',day
 const dayOf = value => Number.isFinite(new Date(value).getTime()) ? dayFormatter.format(new Date(value)) : '';
 const timeOf = value => Number.isFinite(new Date(value).getTime()) ? timeFormatter.format(new Date(value)) : '';
 // Render a small subset of WhatsApp emphasis as React nodes, never source HTML.
-function MessageText({text}) {
+export function MessageText({text}) {
   return String(text||'').split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g).map((part,i)=>{
     if(part.startsWith('**')&&part.endsWith('**'))return <strong key={i}>{part.slice(2,-2)}</strong>;
     if(part.startsWith('*')&&part.endsWith('*')&&part.length>2)return <strong key={i}>{part.slice(1,-1)}</strong>;

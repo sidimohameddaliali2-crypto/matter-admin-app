@@ -6,14 +6,21 @@ on:
       - '.github/workflows/customer-service-support-checks.yml'
       - '.github/workflows/deploy-digitalocean.yml'
       - 'client/src/pages/support/**'
+      - 'client/src/pages/customerService/**'
       - 'client/src/components/customerService/**'
       - 'client/src/components/Layout.js'
       - 'client/src/App.js'
+      - 'client/public/service-worker.js'
       - 'client/package*.json'
       - 'server/routes/customerService*.js'
       - 'server/services/customerService*.js'
       - 'server/models/Service*.js'
       - 'server/config/customerService*.js'
+      - 'server/scripts/supportWorkspaceLocalPreview.js'
+      - 'server/tests/supportWorkspace.browser.mjs'
+      - 'server/tests/supportWorkspaceLocalPreview.test.js'
+      - 'server/tests/customerService*'
+      - 'server/scripts/customerService*.test.js'
       - 'server/package*.json'
 
 permissions:
@@ -31,12 +38,15 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
-      - name: Verify staff access, account linkage and ticket actions in isolated storage
-        run: node --test server/services/customerServiceWorkspace.test.js
+      - name: Check Customer Service server behavior and preview isolation
+        run: >-
+          node --test --test-concurrency=2 server/services/customerService*.test.js
+          server/scripts/customerService*.test.js server/tests/customerServicePresentation.test.js
+          server/tests/supportWorkspaceLocalPreview.test.js
 
   support-client:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: client
@@ -48,10 +58,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
-      - name: Verify workspace permissions, unlinked tickets and command retries
+      - name: Check the Matter shell and all Customer Service client suites
         env:
           CI: 'true'
-        run: npm test -- --watchAll=false --runInBand --runTestsByPath src/pages/support/SupportWorkspace.test.js
+        run: >-
+          npm test -- --watchAll=false --runInBand --runTestsByPath
+          src/components/Layout.test.js src/pages/support/*.test.js
+          src/pages/customerService/*.test.js src/components/customerService/*.test.js
       - name: Build with the workspace enabled
         env:
           CI: 'false'
@@ -59,3 +72,57 @@ jobs:
           REACT_APP_API_URL: /api
           REACT_APP_SOCKET_URL: /
         run: npm run build
+      - name: Install the server and browser test dependencies
+        working-directory: .
+        run: |
+          npm ci --prefix server --ignore-scripts --no-audit --no-fund
+          npm install --prefix "$RUNNER_TEMP/support-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/support-browser/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Start PostgreSQL on loopback and an isolated MongoDB replica
+        id: fixtures
+        run: |
+          pg_bin="$(pg_config --bindir)"
+          pg_data="$RUNNER_TEMP/support-postgres"
+          "$pg_bin/initdb" -D "$pg_data" -U gallabox_test --auth=trust
+          "$pg_bin/pg_ctl" -D "$pg_data" -l "$RUNNER_TEMP/support-postgres.log" -o "-p 65436 -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 65436 -U gallabox_test -d postgres -c 'CREATE ROLE anon; CREATE ROLE authenticated;'
+          echo 'CUSTOMER_SERVICE_TEST_ISOLATED=true' >> "$GITHUB_ENV"
+          echo 'CUSTOMER_SERVICE_CLOUD_TEST=true' >> "$GITHUB_ENV"
+          echo 'CUSTOMER_SERVICE_TEST_MONGODB_URI=mongodb://127.0.0.1:27017/matter_service_test?replicaSet=support-ci' >> "$GITHUB_ENV"
+          docker run -d --name support-mongo -p 127.0.0.1:27017:27017 mongo:7 mongod --replSet support-ci --bind_ip_all
+          timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "db.adminCommand({ping:1}).ok" >/dev/null 2>&1; do sleep 2; done'
+          docker exec support-mongo mongosh --quiet --eval 'rs.initiate({_id:"support-ci",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 2; done'
+      - name: Run Customer Service database journeys
+        working-directory: .
+        run: node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
+      - name: Exercise the compiled support workspace on desktop and mobile
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        env:
+          SUPPORT_PREVIEW_SCENARIO: dense
+          SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
+        run: node server/tests/supportWorkspace.browser.mjs
+      - name: Exercise the original staff inbox, review, reporting and follow-up workflows
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        env:
+          SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
+        run: node server/tests/customerService.browser.mjs
+      - name: Check media presentation
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        run: node server/tests/customerServiceMedia.browser.mjs
+      - name: Check service-worker isolation
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        run: node server/tests/customerServiceCache.browser.mjs
+      - name: Retain fictional workspace screenshots
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: customer-service-browser
+          path: ${{ runner.temp }}/support-screens
+          if-no-files-found: ignore
+          retention-days: 7

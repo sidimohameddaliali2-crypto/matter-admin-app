@@ -12,12 +12,14 @@ import PreviewWorkflows from './PreviewWorkflows';
 
 const views = {
   open: 'All open',
+  all: 'All tickets',
   mine: 'Mine',
   unassigned: 'Unassigned',
   waiting: 'Waiting',
   resolved: 'Resolved',
   overdue: 'Overdue'
 };
+const freshness = { refreshIntervalMs: 30000, revalidateOnFocus: true };
 export function TicketTable({ rows, owners, asOf }) {
   return (
     <table className="workspace-tickets" aria-label="Support requests">
@@ -64,10 +66,7 @@ export function TicketTable({ rows, owners, asOf }) {
               <td title={t.id}>{t.id}</td>
               <td>
                 <Link to={workspaceRoot + '/tickets/' + t.id}>{t.title}</Link>
-                <small>
-                  {t.customerName}
-                  {t.user_id && ' · user_id ' + t.user_id}
-                </small>
+                <small>{t.user_id ? 'User ID ' + t.user_id : 'User ID unavailable'}</small>
                 <small className="mobile-ticket-ref">
                   {t.id} · {dueLabel}
                 </small>
@@ -257,14 +256,14 @@ export default function Tickets({
     type,
     offset,
     ...(params.get('user_id') ? { user_id: params.get('user_id') } : {})
-  });
+  }, 0, freshness);
   const followups = useServiceResource(
     overview ? '/request-follow-ups' : null,
-    { queue: 'mine' }
+    { queue: 'mine' }, 0, freshness
   );
   const report = useServiceResource(overview ? '/request-report' : null, {
     limit: 1
-  });
+  }, 0, freshness);
   const count = state.data?.counts;
   function change(key, value) {
     const next = new URLSearchParams(params);
@@ -285,12 +284,16 @@ export default function Tickets({
                   dateStyle: 'full',
                   timeZone: 'Asia/Dubai'
                 }).format(new Date())
-              : 'Every request, connected to the right user.'}
+              : 'Customer issues, ownership and next actions.'}
           </p>
         </div>
         <Link to={overview ? listLink('mine') : workspaceRoot + '/inbox'}>
           {overview ? 'View my tickets' : 'New ticket from Inbox'}
         </Link>
+      </div>
+      <div className="list-footer" role="status">
+        {state.data?.asOf ? 'Updated ' + formatDubai(state.data.asOf) : 'Loading saved work'}{' '}
+        <button type="button" disabled={state.refreshing} onClick={() => { state.refresh(); followups.refresh(); report.refresh(); }}>Refresh</button>
       </div>
       {overview ? (
         <>

@@ -1,0 +1,82 @@
+/* Ticket content inside the shared Matter app layout. */
+.matter-support .dense-ticket { --desk-rule:#e3e5e8; --desk-muted:#626a76; display:grid; grid-template-columns:minmax(0,1fr) clamp(290px,26vw,378px); grid-template-rows:auto minmax(0,1fr); grid-template-areas:'header header' 'main aside'; height:100%; width:100%; min-height:0; background:white; color:#22272e; font-size:13px; line-height:1.45; }
+.dense-ticket .ticket-title-row { grid-area:header; }
+.matter-support .dense-ticket .ticket-title-row { display:flex; align-items:center; min-height:48px; padding:7px 16px; gap:12px; border-bottom:1px solid var(--desk-rule); }
+.desk-title { min-width:0; display:flex; align-items:baseline; gap:8px; }
+.desk-title > a,.desk-title > span { color:var(--desk-muted); font-size:13px; }
+.matter-support .dense-ticket .ticket-title-row h1 { margin:0; max-width:none; font-size:16px; letter-spacing:-.025em; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.matter-support .dense-ticket .ticket-status-actions { margin:0; display:flex; align-items:center; gap:8px; }
+.matter-support .dense-ticket .ticket-status-actions .primary { padding:5px 10px; border-radius:5px; font-size:13px; min-height:30px; background:#112447; color:white; }
+.desk-status { display:inline-flex; gap:5px; align-items:center; text-transform:capitalize; font-size:12px; color:#59626e; }
+.desk-status::before { content:''; width:6px; height:6px; border-radius:50%; background:#83909c; }
+.desk-status.current { color:#216044; }
+.desk-status.current::before { background:#33875c; }
+.ticket-status-actions .desk-status { background:#f3f4f6; border-radius:5px; padding:4px 8px; }
+.matter-support .dense-ticket .ticket-main { grid-area:main; min-height:0; height:auto; display:flex; flex-direction:column; min-width:0; overflow:hidden; }
+.matter-support .dense-ticket .detail-tabs { padding:0 16px; gap:19px; overflow-x:auto; white-space:nowrap; border-color:var(--desk-rule); }
+.matter-support .dense-ticket .detail-tabs button { font-size:13px; padding:9px 0; min-height:38px; color:var(--desk-muted); }
+.matter-support .dense-ticket .detail-tabs button.active { color:#141c29; border-color:#243044; font-weight:600; }
+.matter-support .dense-ticket .ticket-body { min-height:0; flex:1; overflow:auto; padding:13px 17px 18px; gap:10px; }
+.desk-feed { position:relative; display:grid; gap:12px; align-content:start; }
+.desk-day { display:flex; align-items:center; gap:10px; font-size:12px; color:var(--desk-muted); }
+.desk-day::after { content:''; flex:1; border-top:1px solid var(--desk-rule); }
+.desk-avatar,.matter-support .dense-ticket .source-message > .avatar { width:27px; height:27px; border-radius:50%; flex:none; display:inline-grid; place-items:center; background:#e7eff5; color:#364e60; font-size:10px; font-weight:600; margin:0; }
+.matter-support .dense-ticket .source-message,.desk-event { display:flex; align-items:flex-start; position:relative; gap:9px; min-width:0; }
+.desk-feed > article:not(:last-child)::before { content:''; position:absolute; left:13px; top:30px; bottom:-9px; border-left:1px solid #dde2e7; }
+.matter-support .dense-ticket .support-message,.desk-event > div { flex:1; min-width:0; margin:0; overflow-wrap:anywhere; }
+.matter-support .dense-ticket .support-message { border:1px solid var(--desk-rule); border-radius:6px; }
+.matter-support .dense-ticket .support-message header,.desk-event header { display:flex; align-items:baseline; flex-wrap:wrap; gap:7px; min-height:0; padding:6px 10px; font-size:12px; color:var(--desk-muted); }
+.matter-support .dense-ticket .support-message header :is(strong,time),.desk-event header strong { font-size:12px; margin:0; }
+.matter-support .dense-ticket .support-message header strong,.desk-event header strong { color:#232933; font-weight:600; }
+.matter-support .dense-ticket .support-message header time,.desk-event header time { margin-left:auto; white-space:nowrap; font-size:11px; color:var(--desk-muted); }
+.matter-support .dense-ticket .support-message p,.desk-event p { padding:7px 10px; font-size:13px; line-height:1.5; }
+.desk-event .desk-avatar { background:#ece9f7; color:#564976; }
+.desk-event header { padding:3px 0; }
+.matter-support .desk-event p { padding:1px 0; color:#46505b; }
+.desk-note > div,.matter-support .dense-ticket .support-message.internal { background:#f7f8fa; border:1px solid var(--desk-rule); border-radius:6px; }
+.desk-note > div { padding:5px 10px; }
+.matter-support .dense-ticket .ticket-source-handoff { padding:6px 16px; min-height:38px; display:flex; justify-content:flex-start; align-items:center; gap:18px; border-top:1px solid var(--desk-rule); font-size:12px; }
+.dense-ticket .ticket-source-handoff :is(a,button) { display:inline-flex; align-items:center; gap:6px; color:#344355; padding:3px 0; text-decoration:none; }
+.matter-support .dense-ticket .ticket-sidebar { grid-area:aside; width:auto; display:block; overflow:auto; border:0; border-left:1px solid var(--desk-rule); padding:0; background:#fff; min-height:0; }
+.desk-group { padding:13px 16px; border-bottom:1px solid var(--desk-rule); }
+.matter-support .desk-group h2 { font-size:13px; font-weight:650; letter-spacing:0; margin:0 0 8px; }
+.desk-customer-name { display:flex; gap:8px; align-items:center; min-width:0; margin:4px 0 7px; font-size:14px; font-weight:600; }
+.desk-customer-name a { overflow-wrap:anywhere; }
+.dense-ticket a:hover,.dense-ticket .desk-link:hover { text-decoration:underline; }
+.desk-field,.desk-sub-state { display:grid; grid-template-columns:minmax(74px,33%) minmax(0,1fr); align-items:baseline; gap:8px; min-height:26px; padding:3px 0; font-size:13px; overflow-wrap:anywhere; }
+.desk-field > :first-child,.desk-sub-state > span { color:var(--desk-muted); }
+.desk-field > strong { font-weight:500; }
+.desk-sub-toggle { width:100%; text-align:left; }
+.desk-sub-toggle > span:last-child { display:flex; align-items:center; justify-content:space-between; }
+.desk-sub-toggle[aria-expanded="false"] svg { transform:rotate(-90deg); }
+.desk-plans ul { list-style:none; margin:4px 0; padding:0; max-height:218px; overflow-y:auto; }
+.desk-plans li { display:grid; grid-template-columns:minmax(54px,1fr) auto auto; gap:8px; align-items:baseline; padding:5px 0; border-top:1px solid var(--desk-rule); }
+.desk-plans li small { color:var(--desk-muted); font-size:11px; }
+.desk-plans li > :first-child { font-weight:550; overflow-wrap:anywhere; }
+.matter-support .desk-link,.desk-sub-state button { font-size:12px; color:#2d5380; text-align:left; padding:2px 0; }
+.desk-group .ticket-ownership { margin:0; padding:0; }
+.matter-support .desk-group .ticket-ownership > button { font-size:11px; color:#2d5380; margin:0 0 2px calc(33% + 8px); padding:0; }
+.desk-more { font-size:12px; margin-top:6px; }
+.desk-more summary { cursor:pointer; color:#46566d; padding:4px 0; }
+.matter-support .dense-ticket .desk-more .sidebar-section { border:0; padding:7px 0; }
+.matter-support .desk-recent > a:not(.desk-link) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 8px; border-top:1px solid var(--desk-rule); padding:6px 0; }
+.desk-recent a > span:first-child { grid-column:1 / -1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.desk-recent small,.desk-recent p { color:var(--desk-muted); font-size:12px; }
+.matter-support .dense-ticket .ticket-guided-actions { gap:12px; font-size:13px; }
+.matter-support .dense-ticket .ticket-guided-actions h2 { font-size:16px; }
+@media (max-width:740px) {
+  .matter-support .dense-ticket { height:auto; min-height:100%; display:flex; flex-direction:column; overflow:visible; }
+  .matter-support .dense-ticket .ticket-title-row { order:0; padding:6px 10px; min-height:44px; }
+  .desk-title > a,.desk-title > span { display:none; }
+  .matter-support .dense-ticket .ticket-title-row h1 { white-space:normal; font-size:14px; }
+  .matter-support .dense-ticket .ticket-sidebar { display:contents; }
+  .dense-ticket .desk-customer { order:1; }
+  .matter-support .dense-ticket .ticket-main { order:2; min-height:0; overflow:visible; }
+  .dense-ticket .desk-ticket-details { order:3; }
+  .dense-ticket .desk-recent { order:4; }
+  .desk-group { padding:9px 12px; }
+  .matter-support .dense-ticket .detail-tabs { gap:14px; padding:0 10px; }
+  .matter-support .dense-ticket .detail-tabs svg { display:none; }
+  .matter-support .dense-ticket .ticket-body { overflow:visible; flex:auto; padding:10px 12px; }
+  .matter-support .dense-ticket .ticket-source-handoff { padding:5px 12px; gap:12px; }
+}

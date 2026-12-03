@@ -76,12 +76,15 @@ const NAV_ITEMS = [
 const Layout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const mobileNavigation = useRef(null);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() =>
+    process.env.REACT_APP_SUPPORT_FIXTURE === 'true' && window.matchMedia?.('(min-width: 1024px)').matches
+  );
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const section = workspaceSection(location.pathname);
+  const serviceShell = workspaceEnabled && (location.pathname === '/customer-service' || location.pathname.startsWith('/customer-service/'));
   const [workspaceOpen, setWorkspaceOpen] = useState(Boolean(section));
   useEffect(() => { if (section) setWorkspaceOpen(true); }, [section]);
   const driverReports = Boolean(useMatch('/driver-reports'));
@@ -340,7 +343,7 @@ const Layout = ({ children }) => {
 
         {/* Page content */}
         <main id="main-content" tabIndex={-1} aria-labelledby={compactInbox ? 'customer-service-inbox-heading' : undefined} className="flex-1 overflow-y-auto overflow-x-hidden bg-gray-50">
-          <div className="h-full">
+          <div className={serviceShell ? 'h-full matter-service-shell' : 'h-full'}>
             {children}
           </div>
         </main>

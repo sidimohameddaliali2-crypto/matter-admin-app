@@ -47,24 +47,29 @@ export function Load({ state }) {
   if (state.error)
     return (
       <p role="alert">
-        {state.error} <button onClick={state.refresh}>Retry</button>
+        {state.error} <button onClick={state.refresh} disabled={state.loading}>Retry</button>
       </p>
     );
-  return state.loading ? <p role="status">Loading…</p> : null;
+  return state.loading && state.data == null ? <p role="status">Loading…</p> : null;
 }
 
-export function verifiedContext(conversation, context) {
+export function verifiedContext(conversation, context, confirmed) {
   if (
     !conversation ||
+    conversation.sourceAccountMatched === false ||
     conversation.identityConflict ||
     conversation.groupingUnverified ||
     conversation.linkOverride ||
-    !conversation.sourceAccountMatched ||
+    (confirmed?.customerId && conversation.customerId &&
+      confirmed.customerId !== conversation.customerId) ||
+    (!confirmed && !conversation.sourceAccountMatched) ||
     context?.sourceState !== 'available'
   )
     return null;
   const customer = context.customer;
-  return customer?.customerId === conversation.customerId && customer.user_id
+  const customerId = confirmed?.customerId || conversation.customerId;
+  return customer?.customerId === customerId && customer.user_id &&
+    (!confirmed || confirmed.user_id === customer.user_id)
     ? customer
     : null;
 }

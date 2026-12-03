@@ -129,7 +129,7 @@ router.get('/customers',protect,requireServiceAccess,wrap(async(req,res)=>{
 }));
 router.get('/customers/:id/context',protect,requireServiceAccess,wrap(async(req,res,next)=>{
  if(typeof req.params.id!=='string'||req.params.id.length>160)throw fail('Invalid customer ID.');
- if(cloudInbox())return res.json({success:true,data:await cloudCustomerContext({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,customerId:req.params.id,filters:query(req).filters})});
+ if(cloudInbox())return res.json({success:true,data:await cloudCustomerContext({store:cloudInbox().store,actor:req.user,profile:req.serviceProfile,customerId:req.params.id,filters:query(req).filters,conversationOffset:req.query.conversationOffset})});
  // Check scope before the customer lookup so reviewers cannot enumerate IDs.
  const {filters}=query(req);const {issues:related}=await scoped(req,filters,{customerId:req.params.id});
  if(!req.serviceCapabilities.supervise&&!related.length)throw fail('Only your assigned customer records are available.',403);

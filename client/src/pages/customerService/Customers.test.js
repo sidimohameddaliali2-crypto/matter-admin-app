@@ -14,13 +14,13 @@ const render=props=>act(async()=>root.render(<Customers filters={{}} categories=
 beforeEach(()=>{jest.clearAllMocks();container=document.createElement('div');document.body.appendChild(container);root=createRoot(container);api.get.mockResolvedValue(respond(directory()));});
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();});
 test('directory total is separate from unmatched conversations and shows subscriptions',async()=>{
- await render();expect(api.get).toHaveBeenCalledWith('/customer-service/customers',{params:{view:'customers',page:1,pageSize:50}});
+ await render();expect(api.get).toHaveBeenCalledWith('/customer-service/customers',{signal:expect.any(AbortSignal),params:{view:'customers',page:1,pageSize:50}});
  expect(container.textContent).toContain('121 customers in this scope');expect(container.textContent).not.toContain('1,520 customers');expect(container.textContent).toContain('1,520');expect(container.textContent).toContain('Balanced');expect(container.textContent).toContain('Start 1 Nov 2026 · End 30 Nov 2026');expect(container.textContent).toContain('Coverage: partial');expect(button('Previous page').disabled).toBe(true);
 });
 test('pagination preserves filters and changed search returns to page one',async()=>{
  api.get.mockImplementation(async(url,{params})=>respond(directory({page:params.page})));
  const filters={search:'source query',from:'2026-11-01',to:'2026-11-06',categoryId:'delivery'};await render({filters});await act(async()=>button('Next page').click());
- expect(api.get).toHaveBeenLastCalledWith('/customer-service/customers',{params:{q:'source query',from:'2026-11-01',to:'2026-11-06',categoryId:'delivery',view:'customers',page:2,pageSize:50}});expect(container.textContent).toContain('Page 2 of 3');
+ expect(api.get).toHaveBeenLastCalledWith('/customer-service/customers',{signal:expect.any(AbortSignal),params:{q:'source query',from:'2026-11-01',to:'2026-11-06',categoryId:'delivery',view:'customers',page:2,pageSize:50}});expect(container.textContent).toContain('Page 2 of 3');
  await render({filters:{...filters,search:'changed'}});expect(api.get).toHaveBeenLastCalledWith('/customer-service/customers',expect.objectContaining({params:expect.objectContaining({q:'changed',page:1})}));
 });
 test('failed refresh retains saved directory and source failure can be retried',async()=>{
@@ -37,13 +37,13 @@ test('unmatched contact chats remain accessible without requesting Matter contex
 });
 test('encoded Matter IDs support multiple subscriptions and legacy context',async()=>{
  api.get.mockImplementation(async url=>respond(url.endsWith('/context')?{customer:{name:'Confirmed directory name'},subscriptions:[record.subscriptions[0],{subscriptionId:'plan2',planName:'Previous plan',status:'expired'}],source:{state:'available',observedAt:'2026-11-06T06:00:00Z'}}:directory()));
- await render();await act(async()=>button('View customer').click());expect(api.get).toHaveBeenCalledWith('/customer-service/customers/matter%3A123/context',{params:{}});expect(container.querySelector('[role="dialog"]').textContent).toContain('Previous plan');await act(async()=>container.querySelector('[aria-label="Close customer context"]').click());
+ await render();await act(async()=>button('View customer').click());expect(api.get).toHaveBeenCalledWith('/customer-service/customers/matter%3A123/context',{signal:expect.any(AbortSignal),params:{}});expect(container.querySelector('[role="dialog"]').textContent).toContain('Previous plan');await act(async()=>container.querySelector('[aria-label="Close customer context"]').click());
  api.get.mockResolvedValueOnce(respond({customer:{name:'Legacy context'},subscription:{name:'Legacy plan',subscriptionStatus:'paused'},sourceState:'available'}));await act(async()=>button('View customer').click());expect(container.querySelector('[role="dialog"]').textContent).toContain('Legacy plan');expect(container.querySelector('[role="dialog"]').textContent).toContain('paused');
 });
 test('customer context keeps the selected date range and uses its filtered chat list',async()=>{
  api.get.mockImplementation(async url=>respond(url.endsWith('/context')?{customer:{name:'Directory customer'},subscriptions:record.subscriptions,issues:[],source:{state:'available'}}:directory()));
  await render({filters:{from:'2026-11-06',to:'2026-11-06'}});await act(async()=>button('View customer').click());
- expect(api.get).toHaveBeenCalledWith('/customer-service/customers/matter%3A123/context',{params:{from:'2026-11-06',to:'2026-11-06'}});expect(button('View conversation')).toBeUndefined();expect(container.querySelector('[role="dialog"]').textContent).toContain('Balanced');
+ expect(api.get).toHaveBeenCalledWith('/customer-service/customers/matter%3A123/context',{signal:expect.any(AbortSignal),params:{from:'2026-11-06',to:'2026-11-06'}});expect(button('View conversation')).toBeUndefined();expect(container.querySelector('[role="dialog"]').textContent).toContain('Balanced');
 });
 test('partial refresh shows fresh API and retained database records without calling the whole source unavailable',async()=>{
  const source={state:'partial',message:'API updated · database unavailable',coverage:'partial',observedAt:'2026-11-06T06:00:00Z'};
