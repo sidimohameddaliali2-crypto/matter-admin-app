@@ -94,6 +94,9 @@ jobs:
           timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "db.adminCommand({ping:1}).ok" >/dev/null 2>&1; do sleep 2; done'
           docker exec support-mongo mongosh --quiet --eval 'rs.initiate({_id:"support-ci",members:[{_id:0,host:"127.0.0.1:27017"}]})'
           timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 2; done'
+      - name: Verify atomic customer directory publication and rollback
+        working-directory: .
+        run: node server/tests/customerServiceDirectoryPublication.postgres.mjs
       - name: Run Customer Service database journeys
         working-directory: .
         run: node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
