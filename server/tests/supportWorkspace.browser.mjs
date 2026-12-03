@@ -70,6 +70,7 @@ try {
 
   await page.goto(root + '/overview');
   await page.getByRole('heading', { name: 'Today’s work' }).waitFor();
+  await shot('overview-desktop');
   const desktopMenu = page.locator('#desktop-navigation');
   if (await desktopMenu.getAttribute('inert') !== null) {
     await page.getByRole('button', { name: 'Open menu', exact: true }).click();
@@ -77,13 +78,23 @@ try {
   for (const section of ['Tickets', 'Users', 'Operations', 'Knowledge base', 'Settings']) {
     await desktopMenu.getByRole('link', { name: section, exact: true }).and(desktopMenu.locator('a[href^="/customer-service/workspace/"]')).click();
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
+    if (section === 'Users') {
+      await page.getByLabel('Search users').fill('0007');
+      await page.getByRole('table').getByText('0007', {exact:true}).waitFor();
+      await shot('users-desktop');
+    }
     if (section === 'Knowledge base') {
       await page.getByLabel('Search help articles').fill('account reference');
       await page.getByRole('button', { name: /Read the account reference/ }).click();
       await page.getByRole('heading', { name: 'Read the account reference' }).waitFor();
+      await shot('knowledge-desktop');
     }
-    if (section === 'Tickets') await page.getByRole('table').getByText('User ID 0007', { exact: true }).first().waitFor();
+    if (section === 'Tickets') {
+      await page.getByRole('table').getByText('User ID 0007', { exact:true }).first().waitFor();
+      await shot('tickets-desktop');
+    }
   }
+  await shot('settings-desktop');
   const typeName = 'Fictional delivery investigation';
   await page.getByRole('button', { name: 'Add type', exact: true }).click();
   let typeForm = page.getByRole('dialog', { name: 'Add ticket type' });
@@ -110,6 +121,7 @@ try {
   const deliveries = page.getByRole('row').filter({hasText:session.deliveryId});
   await deliveries.getByText('delivered', {exact:true}).waitFor();
   if (dense) await deliveries.getByText('Linked', {exact:true}).waitFor();
+  await shot('operations-desktop');
   for (const kind of ['Collections', 'Bags']) {
     await page.getByRole('button', {name:kind, exact:true}).click();
     await page.getByText('No matching records for this verified account.', {exact:true}).waitFor();
@@ -264,6 +276,22 @@ try {
   await page.getByRole('link',{name:'Delivery at the old address',exact:true}).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),'Mobile filtered ticket list fits.');
   console.log('PASS: ticket type creation and archival after reload, verified delivery and empty collection/bag records, account history first page and invalid offset, native mobile menu and ticket search.');
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto(preview.url + '/customer-service/reporting?period=all');
+  const drilldowns = page.getByRole('navigation',{name:'Outcome drilldowns'});
+  await drilldowns.getByRole('button',{name:'Still open',exact:true}).click();
+  const reportRow = page.getByRole('row').filter({hasText:'Fictional cancellation request'});
+  const sourceLink = reportRow.getByRole('link',{name:'Open request',exact:true});
+  await sourceLink.waitFor();
+  const evidence = new URL(await sourceLink.getAttribute('href'), preview.url);
+  assert.equal(evidence.searchParams.get('request'),cancellation._id);
+  assert.equal(evidence.searchParams.get('conversation'),session.conversationId);
+  await shot('reporting-desktop');
+  await sourceLink.click();
+  await page.getByLabel('Search customer service').waitFor();
+  await page.getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).first().waitFor();
+  await shot('legacy-inbox-desktop');
+  console.log('PASS: an open saved request appears in the Reporting outcome drilldown and opens its original captured Inbox conversation.');
   assert.deepEqual(pageErrors, []);
   // The existing app-wide form observer also tries its local capture endpoint.
   // This fixture leaves that unrelated endpoint unmounted; it is not audit

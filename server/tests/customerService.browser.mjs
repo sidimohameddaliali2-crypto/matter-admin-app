@@ -21,6 +21,7 @@ import directory from '../routes/customerServiceCustomers.js';
 import ServiceCustomer from '../models/ServiceCustomer.js';
 import DirectoryState from '../models/ServiceCustomerDirectoryState.js';
 
+const evidenceDir = process.env.SUPPORT_SCREENSHOT_DIR || '/tmp/service-evidence';
 const clientBuild = fileURLToPath(new URL('../../client/build/', import.meta.url));
 assert.equal(process.env.CUSTOMER_SERVICE_TEST_ISOLATED,'true');
 const uri=process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI;
@@ -65,7 +66,7 @@ try {
   server=app.listen(0,'127.0.0.1');await once(server,'listening');
   const base=`http://127.0.0.1:${server.address().port}`;
   const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);
-  browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{})});await mkdir('/tmp/service-evidence',{recursive:true});
+  browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{})});await mkdir(evidenceDir,{recursive:true});
   async function open(user,path,period="all") {
     const context=await browser.newContext({viewport:{width:1440,height:1024}});
     const token=jwt.sign({id:String(user._id)},process.env.JWT_SECRET,{algorithm:'HS256',expiresIn:'15m'});
@@ -103,7 +104,7 @@ try {
   console.log('PASS: native provider fixture account check, conversation selection, failed capture/retry, import/replay/reload and allocation through the real UI');
   const salek=await open(users[0],'reviews');
   await salek.getByRole('button',{name:'Start next review',exact:true}).waitFor();
-  await salek.screenshot({path:'/tmp/service-evidence/salek-queue.png',fullPage:true});
+  await salek.screenshot({path:evidenceDir+'/reviews-desktop.png',fullPage:true});
   const koko=await open(users[1],'reviews');
   await koko.getByRole('button',{name:'Start next review',exact:true}).click();
   await koko.getByLabel('Review summary',{exact:true}).fill('Clear response; pause confirmation remains open.');
@@ -121,7 +122,7 @@ try {
   await koko.reload();
   await koko.getByLabel('Review summary',{exact:true}).waitFor();
   assert.equal(await koko.getByLabel('Review summary',{exact:true}).inputValue(),'Clear response; pause confirmation remains open.');
-  await koko.screenshot({path:'/tmp/service-evidence/koko-review.png',fullPage:true});
+  await koko.screenshot({path:evidenceDir+'/review-draft-desktop.png',fullPage:true});
   const submittedReview = koko.waitForResponse(response => response.url().includes('/submit') && response.request().method() === 'POST');
   await koko.getByRole('button',{name:'Save review & next',exact:true}).click();
   const submitResponse = await submittedReview;
@@ -132,7 +133,7 @@ try {
   await adrien.locator('summary').filter({hasText:'Internal quality reviews'}).click();
   await adrien.getByRole('button',{name:'Balance new reviews',exact:true}).waitFor();
   await adrien.getByText('Internal quality reviews',{exact:true}).waitFor();
-  await adrien.screenshot({path:'/tmp/service-evidence/adrien-summary.png',fullPage:true});
+  await adrien.screenshot({path:evidenceDir+'/summary-desktop.png',fullPage:true});
   await adrien.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Follow-ups',exact:true}).click();
   await adrien.getByRole('button',{name:'Manage action',exact:true}).first().click();
   const editor=adrien.getByRole('region',{name:'Manage customer follow-up'});
@@ -140,6 +141,7 @@ try {
   await editor.getByLabel('Action update reason',{exact:true}).fill('Share the follow-up with the available team member.');
   await editor.getByRole('button',{name:'Save action update',exact:true}).click();
   await adrien.getByText(/Action update saved/).waitFor();
+  await adrien.screenshot({path:evidenceDir+'/follow-ups-desktop.png'});
   assert.equal(await Action.countDocuments({ownerId:users[0]._id}),1);
   await adrien.reload();await adrien.getByRole('button',{name:'Manage action',exact:true}).first().waitFor();
   await adrien.screenshot({path:'/tmp/service-evidence/adrien-actions.png',fullPage:true});
@@ -160,6 +162,7 @@ try {
   await intake.getByText('1 customers in this scope',{exact:true}).waitFor();
   await intake.getByRole('row').filter({hasText:'Actual directory fixture'}).getByRole('button',{name:'View customer',exact:true}).click();
   await intake.getByRole('dialog',{name:'Customer context'}).getByText('Balanced fixture',{exact:true}).waitFor();
+  await intake.screenshot({path:evidenceDir+'/legacy-customers-desktop.png'});
   await intake.getByRole('button',{name:'Close customer context',exact:true}).click();
   await intake.getByRole('button',{name:'Unmatched conversations',exact:true}).click();
   await intake.getByRole('row').filter({hasText:'Example customer 4'}).getByRole('button',{name:'View captured chats',exact:true}).click();

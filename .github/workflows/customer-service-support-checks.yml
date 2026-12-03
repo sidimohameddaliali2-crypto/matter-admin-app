@@ -107,6 +107,8 @@ jobs:
       - name: Exercise the original staff inbox, review, reporting and follow-up workflows
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         working-directory: .
+        env:
+          SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
         run: node server/tests/customerService.browser.mjs
       - name: Check media presentation
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
