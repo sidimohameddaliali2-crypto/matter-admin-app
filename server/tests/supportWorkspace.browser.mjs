@@ -90,7 +90,7 @@ try {
       await page.getByText(/No tickets with a verified stored user_id/).waitFor();
       await page.getByRole('link', {name:/All users/}).click();
       await page.getByLabel('Search users').fill('0007');
-      await page.getByLabel('Status', {exact:true}).selectOption('active');
+      await page.getByRole('combobox', {name:'Subscription status', exact:true}).selectOption('active');
       await page.getByRole('table').getByText('0007', {exact:true}).waitFor();
       await shot('users-desktop');
     }

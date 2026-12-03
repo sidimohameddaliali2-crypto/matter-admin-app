@@ -39,6 +39,7 @@ export function Users() {
         <label className="status-control">
           Status{' '}
           <select
+            aria-label="Subscription status"
             value={status}
             onChange={(e) => filter({ status: e.target.value, page: 1 })}
           >
