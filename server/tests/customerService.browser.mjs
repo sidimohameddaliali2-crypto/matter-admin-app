@@ -2,8 +2,7 @@ import {startGallaboxSync,getGallaboxSyncStatus} from '../services/customerServi
 // Remote, isolated QA only. Never imports production server.js or starts its jobs.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {pathToFileURL} from 'node:url';
-import {resolve} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {mkdir} from 'node:fs/promises';
 import {once} from 'node:events';
 import express from 'express';
@@ -22,6 +21,7 @@ import directory from '../routes/customerServiceCustomers.js';
 import ServiceCustomer from '../models/ServiceCustomer.js';
 import DirectoryState from '../models/ServiceCustomerDirectoryState.js';
 
+const clientBuild = fileURLToPath(new URL('../../client/build/', import.meta.url));
 assert.equal(process.env.CUSTOMER_SERVICE_TEST_ISOLATED,'true');
 const uri=process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI;
 assert.ok(uri,'Explicit isolated database required');
@@ -32,9 +32,9 @@ try {
   await mongoose.connect(uri,{dbName,autoIndex:false,serverSelectionTimeoutMS:5000});
   assert.equal(mongoose.connection.name,dbName);
   assert.ok((await mongoose.connection.db.admin().command({hello:1})).setName);
-  for(const model of Object.values(mongoose.models)) {
+  for(const model of Object.values(mongoose.models).filter(model => model.modelName === 'User' || model.modelName.startsWith('Service'))) {
     await model.createCollection();
-    if(model.modelName!=='Customer') await model.createIndexes();
+    await model.createIndexes();
   }
   const users=await User.create(['Salek QA','Koko QA','Adrien QA','Responder QA'].map((name,i)=>({email:`browser-${i}@fixture.invalid`,password:randomUUID(),role:'admin',isActive:true,profile:{firstName:name,lastName:'Fixture'}})));
   await Staff.create(users.map((u,i)=>({userId:u._id,displayName:u.profile.firstName,mode:i===2?'supervisor':'reviewer',enabled:i!==3,availableMinutes:i<2?120:0,externalAuthorIds:i===3?['gallabox:fixture-account:fixture-channel:original-agent']:[]})));
@@ -61,7 +61,7 @@ try {
   const app=express();app.use(express.json());app.get('/api/auth/me',protect,(req,res)=>res.json({success:true,data:{user:{...req.user.toObject(),permissions:effectivePermissions(req.user)}}}));
   app.use('/api/customer-service/gallabox',createGallaboxRouter({env:providerEnv,fetchImpl:provider}));
   app.use('/api/customer-service',directory);app.use('/api/customer-service',data);app.use('/api/customer-service',service);
-  app.use(express.static(resolve('../client/build')));app.get('*',(req,res)=>res.sendFile(resolve('../client/build/index.html')));
+  app.use(express.static(clientBuild));app.get('*',(req,res)=>res.sendFile('index.html',{root:clientBuild}));
   server=app.listen(0,'127.0.0.1');await once(server,'listening');
   const base=`http://127.0.0.1:${server.address().port}`;
   const {chromium}=await import(pathToFileURL(process.env.PLAYWRIGHT_MODULE).href);

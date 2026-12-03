@@ -107,12 +107,14 @@ jobs:
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         working-directory: .
         run: node server/tests/customerService.browser.mjs
-      - name: Check media presentation and service-worker isolation
+      - name: Check media presentation
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         working-directory: .
-        run: |
-          node server/tests/customerServiceMedia.browser.mjs
-          node server/tests/customerServiceCache.browser.mjs
+        run: node server/tests/customerServiceMedia.browser.mjs
+      - name: Check service-worker isolation
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        run: node server/tests/customerServiceCache.browser.mjs
       - name: Retain fictional workspace screenshots
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

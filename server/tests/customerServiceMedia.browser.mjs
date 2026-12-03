@@ -1,8 +1,7 @@
 // Fictional media, isolated random database, real built UI and authenticated routes.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {pathToFileURL} from 'node:url';
-import {resolve} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {once} from 'node:events';
 import {mkdir} from 'node:fs/promises';
 import express from 'express';
@@ -19,6 +18,7 @@ import {createServiceMediaRouter} from '../routes/customerServiceMedia.js';
 import {protect} from '../middleware/auth.js';
 import service from '../routes/customerService.js';
 import data from '../routes/customerServiceData.js';
+const clientBuild = fileURLToPath(new URL('../../client/build/', import.meta.url));
 assert.equal(process.env.CUSTOMER_SERVICE_TEST_ISOLATED,'true');
 assert.ok(process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI,'Explicit isolated database required');
 const dbName=`matter_service_media_test_${randomUUID().replaceAll('-','')}`;
@@ -29,7 +29,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 try {
  await mongoose.connect(process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI,{dbName,autoIndex:false,serverSelectionTimeoutMS:5000});
  assert.equal(mongoose.connection.name,dbName);assert.ok((await mongoose.connection.db.admin().command({hello:1})).setName);
- for(const model of Object.values(mongoose.models)){await model.createCollection();if(model.modelName!=='Customer')await model.createIndexes();}
+ for(const model of Object.values(mongoose.models).filter(model => model.modelName === 'User' || model.modelName.startsWith('Service'))){await model.createCollection();await model.createIndexes();}
  const users=await User.create(['Media supervisor','Unassigned reviewer'].map((name,i)=>({email:`media-${i}@fixture.invalid`,password:randomUUID(),role:'admin',isActive:true,profile:{firstName:name,lastName:'Fixture'}})));
  await Staff.create(users.map((user,i)=>({userId:user._id,displayName:user.profile.firstName,mode:i?'reviewer':'supervisor',enabled:true,availableMinutes:i?60:0})));
  const messages=['audio','image'].map((type,i)=>({externalMessageId:`media-${type}`,externalConversationId:'media-thread',customerName:'Fictional media customer',authorType:'customer',authorName:'Fictional customer',type,text:'',sentAt:new Date(Date.now()+i).toISOString()}));
@@ -48,7 +48,7 @@ try {
  await Review.updateOne({issueId:issue._id},{$set:{status:'in_review',reviewerId:users[0]._id,leaseUntil:new Date(Date.now()+15*60*1000)}});
  let failAudio=true,providerCalls=0;
  const mediaProvider=async(url,options)=>{providerCalls++;assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.headers.apiKey,undefined);if(url.endsWith('voice.wav'))return failAudio?new Response('expired',{status:403}):new Response(wav,{headers:{'content-type':'audio/wav'}});if(url.endsWith('image.png'))return new Response(png,{headers:{'content-type':'image/png'}});throw new Error('Unexpected fixture URL');};
- const app=express();app.use(express.json());app.get('/api/auth/me',protect,(req,res)=>res.json({success:true,data:{user:{...req.user.toObject(),permissions:effectivePermissions(req.user)}}}));app.use('/api/customer-service',createServiceMediaRouter({fetchImpl:mediaProvider}));app.use('/api/customer-service',data);app.use('/api/customer-service',service);app.use(express.static(resolve('../client/build')));app.get('*',(req,res)=>res.sendFile(resolve('../client/build/index.html')));
+ const app=express();app.use(express.json());app.get('/api/auth/me',protect,(req,res)=>res.json({success:true,data:{user:{...req.user.toObject(),permissions:effectivePermissions(req.user)}}}));app.use('/api/customer-service',createServiceMediaRouter({fetchImpl:mediaProvider}));app.use('/api/customer-service',data);app.use('/api/customer-service',service);app.use(express.static(clientBuild));app.get('*',(req,res)=>res.sendFile('index.html',{root:clientBuild}));
  server=app.listen(0,'127.0.0.1');await once(server,'listening');const base=`http://127.0.0.1:${server.address().port}`;
  const token=user=>jwt.sign({id:String(user._id)},process.env.JWT_SECRET,{algorithm:'HS256',expiresIn:'15m'});
  const audioMessage=await Message.findOne({type:'audio'}).lean();const endpoint=`${base}/api/customer-service/issues/${issue._id}/messages/${audioMessage._id}/media`;

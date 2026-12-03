@@ -75,7 +75,7 @@ try {
     await page.getByRole('button', { name: 'Open menu', exact: true }).click();
   }
   for (const section of ['Tickets', 'Users', 'Operations', 'Knowledge base', 'Settings']) {
-    await desktopMenu.getByRole('link', { name: section, exact: true }).click();
+    await desktopMenu.getByRole('link', { name: section, exact: true }).and(desktopMenu.locator('a[href^="/customer-service/workspace/"]')).click();
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
     if (section === 'Knowledge base') {
       await page.getByLabel('Search help articles').fill('account reference');

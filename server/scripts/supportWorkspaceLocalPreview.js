@@ -12,6 +12,7 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 import Staff from '../models/ServiceStaffProfile.js';
+import ServiceRequest from '../models/ServiceRequest.js';
 import Customer from '../models/Customer.js';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
@@ -138,7 +139,7 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
     ]) {
       const at = new Date(now - days * 86400000), closed = new Date(at.getTime() + 7200000);
       const messageId = new ObjectId(await designMessage(message, 'customer', at));
-      await seed('servicerequests', { conversationId: cid, customerName, user_id: '0007', originMessageId: messageId, originIssueKey: 'primary',
+      await ServiceRequest.create({ conversationId: cid, customerName, user_id: '0007', originMessageId: messageId, originIssueKey: 'primary',
         evidenceMessageIds: [messageId], title, excerpt: message, receivedAt: at, createdAt: at, updatedAt: closed, ownerId: new ObjectId(leadId),
         status: 'resolved', version: 2, classification: { kind: 'inquiry', topic: 'tag_plan', group: 'Plan questions' },
         resolution: { outcomeLabel: outcome, at: closed, actorId: leadId },
