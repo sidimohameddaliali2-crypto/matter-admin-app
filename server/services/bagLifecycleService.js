@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeBagId,isStandardBagId } from './bagInventoryAudit.js';
-import { dispatcherStockBlock } from './bagDispatchPolicy.js';
+import { dispatcherStockBlock, isOutsideWarehouse } from './bagDispatchPolicy.js';
 export const BAG_STATES=['ready','packed','outbound','with_customer','collected','received','cleaning','quarantined','retired'];
 const id=v=>String(v?._id??v??'');
 const fault=(message,statusCode=409)=>Object.assign(new Error(message),{statusCode});
@@ -34,17 +34,25 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
   const set={}; const unset={}; let reassignment;
   const warehouse=()=>{if(!isWarehouse)throw fault('Warehouse receiving permission is required.',403);};
   const requireState=(...allowed)=>{if(!allowed.includes(state))throw fault(`Cannot ${action.replaceAll('_',' ')} a bag in ${state}.`);};
-  const clearAssignment=()=>{set.lastCustomer=bag.assignedTo?.customer||bag.lastCustomer||null;unset.assignedTo='';unset.currentDelivery='';unset.pendingHandover='';};
+  const clearAssignedHolder=()=>{set.lastCustomer=bag.assignedTo?.customer||bag.lastCustomer||null;unset.assignedTo='';unset.currentDelivery='';};
+  const clearAssignment=()=>{clearAssignedHolder();unset.pendingHandover='';};
   if(action==='observe_warehouse'){
     warehouse();requireState('legacy_unverified');if(!note||command.inspected!==true)throw fault('Confirm the physical bag and provide opening-count evidence.',400);
     if(bag.quantity!=null&&bag.quantity!==1)throw fault('This tag represents an unresolved quantity. Reconcile individual physical tags first.');
     set.lifecycleState=bag.condition==='poor'?'quarantined':'received';set.location='warehouse';set.status='maintenance';set.quantity=1;clearAssignment();
   }else if(action==='pack'){
-    // Only the dispatcher handover flow can prepare warehouse stock before release.
+    // A confirmed dispatcher scan can reconcile recorded custody and pack in one write.
     if(actor.role!=='dispatcher')warehouse();
-    if(command.dispatcherHandover){
-      const blocked=dispatcherStockBlock(bag);
+    if(command.dispatcherHandover===true){
+      const blocked=dispatcherStockBlock(bag,command.physicalScan===true);
       if(blocked)throw fault(blocked);
+      if(isOutsideWarehouse(bag)){
+        clearAssignedHolder();
+        set.location='warehouse';
+        reassignment={source:'dispatcher_scan',reason:'Physical dispatcher custody correction',
+          fromLocation:bag.location,fromDriver:bag.assignedTo?.driver||null,fromCustomer:bag.assignedTo?.customer||null,
+          fromDelivery:bag.currentDelivery||null,toDriver:command.driverId,scannedBy:actor._id};
+      }
     }else{
       requireState('ready');
       if(bag.location!=='warehouse')throw fault('Receive this bag at the warehouse before preparing a handover.');
@@ -58,8 +66,12 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
   }else if(action==='cancel_handover'){
     warehouse();requireState('packed');if(!note)throw fault('Record why the prepared handover is cancelled.',400);
     const preparedId=bag.pendingHandover?.eventId;
-    const prior=preparedId?.startsWith('handover:')&&bag.history?.find(entry=>entry.eventId===preparedId&&entry.eventType==='pack')?.before;
-    if(prior){
+    const prepared=preparedId?.startsWith('handover:')&&bag.history?.find(entry=>entry.eventId===preparedId&&entry.eventType==='pack');
+    const prior=prepared?.before;
+    if(prepared?.reassignment?.source==='dispatcher_scan'){
+      set.lifecycleState=bag.condition==='poor'||bag.isFlagged?'quarantined':'received';
+      set.status='maintenance';
+    }else if(prior){
       if(prior.state==='legacy_unverified')unset.lifecycleState='';else set.lifecycleState=prior.state;
       if(prior.status==null)unset.status='';else set.status=prior.status;
     }else{

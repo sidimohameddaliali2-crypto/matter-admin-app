@@ -83,6 +83,38 @@ test('a physical delivery scan from unready warehouse stock is audited without c
   const ready=bag({lifecycleState:'ready'});
   assert.equal(latestBagUseException(apply(ready,planBagMovement(ready,delivery,driver)).history),null);
 });
+test('a confirmed dispatcher scan replaces recorded customer or driver custody in one preparation',()=>{
+  const dispatcher={_id:'dispatch',role:'dispatcher',name:'Dispatcher'};
+  const c=command('pack',{eventId:'handover:corrected',driverId:'driver',dispatcherHandover:true,physicalScan:true,expectedVersion:7});
+  for(const [location,lifecycleState] of [['customer','with_customer'],['driver','outbound'],['driver','collected']]){
+    const original=bag({location,lifecycleState,status:'in_use',custodyVersion:7,currentDelivery:'previous-delivery',
+      assignedTo:{driver:'previous-driver',customer:{customerId:'previous-customer'}},pendingHandover:{driver:'other',transfer:true}});
+    assert.throws(()=>planBagMovement(original,{...c,physicalScan:false},dispatcher),/warehouse/);
+    assert.throws(()=>planBagMovement(original,{...c,expectedVersion:6},dispatcher),/Refresh/);
+    const prepared=apply(original,planBagMovement(original,c,dispatcher));
+    assert.equal(prepared.location,'warehouse');
+    assert.equal(prepared.lifecycleState,'packed');
+    assert.equal(prepared.status,'assigned');
+    assert.equal(prepared.pendingHandover.driver,'driver');
+    assert.equal(prepared.pendingHandover.transfer,undefined);
+    assert.equal(prepared.assignedTo,undefined);
+    assert.equal(prepared.currentDelivery,undefined);
+    assert.equal(prepared.lastCustomer.customerId,'previous-customer');
+    assert.equal(prepared.history[0].reassignment.fromLocation,location);
+    assert.equal(prepared.history[0].reassignment.fromDelivery,'previous-delivery');
+    assert.deepEqual(planBagMovement(prepared,c,dispatcher),{duplicate:true});
+    assert.throws(()=>planBagMovement(prepared,command('accept'),{...driver,_id:'previous-driver'}),/nominated/);
+    const accepted=apply(prepared,planBagMovement(prepared,command('accept'),driver));
+    assert.equal(accepted.assignedTo.driver,'driver');
+    assert.equal(latestBagUseException(accepted.history).custodyCorrected,true);
+    const cancelled=apply(prepared,planBagMovement(prepared,command('cancel_handover'),operator));
+    assert.equal(cancelled.location,'warehouse');
+    assert.equal(cancelled.lifecycleState,'received');
+    assert.equal(cancelled.pendingHandover,undefined);
+    assert.equal(cancelled.assignedTo,undefined);
+  }
+  assert.throws(()=>planBagMovement(bag({location:'driver',status:'retired',custodyVersion:7}),c,dispatcher),/Retired/);
+});
 test('cleaning and damage cannot be bypassed by release or retirement',()=>{
   assert.throws(()=>planBagMovement(bag({lifecycleState:'received'}),command('release'),operator),/inspection/);
   assert.throws(()=>planBagMovement(bag({lifecycleState:'received',condition:'poor'}),command('release',{inspected:true}),operator),/Damaged/);
