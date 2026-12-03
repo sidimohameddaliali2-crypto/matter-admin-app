@@ -194,8 +194,9 @@ class MatterApiService {
   /**
    * List subscriptions, optionally filtered by email/customerId/renewal date and paginated.
    */
-  async listSubscriptions({ page = 1, pageSize = 50, email, customerId, updatedSince } = {}) {
+  async listSubscriptions({ page = 1, pageSize = 50, email, customerId, updatedSince, signal } = {}) {
     const response = await readMatterGet(this.client(), '/subscriptions', {
+      signal,
       params: {
         page,
         page_size: pageSize,
@@ -211,8 +212,8 @@ class MatterApiService {
   /**
    * Get a single subscription by id.
    */
-  async getSubscription(subscriptionId) {
-    const response = await readMatterGet(this.client(), `/subscriptions/${subscriptionId}`);
+  async getSubscription(subscriptionId, { signal } = {}) {
+    const response = await readMatterGet(this.client(), `/subscriptions/${subscriptionId}`, { signal });
     return response.data;
   }
 

@@ -60,6 +60,10 @@ test('the deployment archive resolves shared rules and runtime assets without th
       import { evaluateComponentSelection } from './client/src/constants/componentSelectionRules/index.js';
       import { allergenMatchesAny } from './client/src/constants/exclusionMatching/index.js';
       import { resolveTraceRoute } from './server/observability/routeCatalog.js';
+      import { createGallaboxSubscriptionLookupRouter } from './server/routes/gallaboxSubscriptionLookup.js';
+      assert.equal(typeof createGallaboxSubscriptionLookupRouter, 'function');
+      assert.equal(resolveTraceRoute('POST', '/api/integrations/gallabox/subscription-lookup').path,
+        '/api/integrations/gallabox/subscription-lookup');
       assert.equal(typeof evaluateComponentSelection, 'function');
       assert.equal(typeof allergenMatchesAny, 'function');
       assert.ok(Object.keys(exclusions).length > 0);

@@ -152,6 +152,7 @@
     "server/routes/externalDeliveryApi.js": "46f9a078ea23e8a42e9259a75d4b4016e983eb8730ae45212f63d54a930fcab0",
     "server/routes/externalDriverLocationApi.js": "4e0e3a740bbfbd56aee46fea293a20601a8bc0ce05d4d1f1c8595ce4d02d5f28",
     "server/routes/externalReportingApi.js": "885821e0df6dab3ab22cdfe8ddd663ff2eb786ac79e32a6536cbcdbfb2cfefad",
+    "server/routes/gallaboxSubscriptionLookup.js": "363bbf2e94ab6e9edda846ec0cc2a483e4c535d530ac43275825e767b4c73874",
     "server/routes/handoffs.js": "93d78d2adf199e0681f35f0620b1674d2c09a458612282043a0e112eaf085927",
     "server/routes/incidents.js": "23a9d4cd19c8ca5290471a02ba4e5d80d49ca6c504554a25819aab76ca458ddf",
     "server/routes/index.js": "b958488aa38e5b94ca235ad490446fba34b63cdb9d15cfc31c020950e08331d5",
@@ -177,7 +178,7 @@
     "server/routes/webhooks.js": "191a71d5d7831f089fa05421449614342048f1c9e5728ce2869b002a9003a3a1",
     "server/routes/xero.js": "72264b338337eab6945a892300c7424e77f4b4539a0264794471b48fd0d7e5cc",
     "server/routes/yellowblock.js": "7369950e2f9b35759a4bd71678566c3e6b9bb9c2c2109020f2bf8967d03259e4",
-    "server/server.js": "9dfb60b40beff0647aef929191f06bb730dcdee9cd582d7e9f2c8fdeadb1fac2",
+    "server/server.js": "5ee912953a0597146427735f8c340914fceada3b9bf8607d757d676addcb4c06",
     "server/services/customerServiceAdminMount.js": "ecb83e0ab51bd9ea272ba45bfb7c00409130c845b8003b0ae5bba540cba00b51",
     "server/services/driverAuditIntegration.js": "2e26d452e79043c93f1bae0cc81d077b27d69a6cbe30266f441f8c8a832eff2e",
     "server/vendor/driver-audits/integration/cloud/cloud-http.mjs": "b4daaedf7f9b2a8df9ea5fa9660b98f8291e880723843730e8d1f22b0f69017a"
@@ -11654,6 +11655,36 @@
       "middlewareDeclarations": []
     },
     {
+      "id": "ff24eea0b31cda2a",
+      "method": "POST",
+      "source": "server/routes/gallaboxSubscriptionLookup.js:39",
+      "description": null,
+      "handlerGuards": [
+        "express.json({ limit: '2kb' })"
+      ],
+      "declaredStatuses": [
+        400,
+        429
+      ],
+      "responseKeys": [
+        "checked_at",
+        "code",
+        "data",
+        "limit",
+        "message",
+        "source",
+        "success"
+      ],
+      "requestKeys": [
+        "body.phone"
+      ],
+      "referencedCalls": [
+        "normalizeLookupPhone"
+      ],
+      "path": "/api/integrations/gallabox/subscription-lookup",
+      "middlewareDeclarations": []
+    },
+    {
       "id": "ef71a5a47dcf8b1a",
       "method": "GET",
       "source": "server/routes/truckoomApi.js:55",
@@ -12823,7 +12854,7 @@
     {
       "id": "089abcb7620e7ade",
       "method": "GET",
-      "source": "server/server.js:312",
+      "source": "server/server.js:314",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12853,7 +12884,7 @@
     {
       "id": "c29a469271fd28ce",
       "method": "HEAD",
-      "source": "server/server.js:324",
+      "source": "server/server.js:326",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12877,7 +12908,7 @@
     {
       "id": "6d60c150d6a24c0b",
       "method": "GET",
-      "source": "server/server.js:329",
+      "source": "server/server.js:331",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12903,7 +12934,7 @@
     {
       "id": "eafb4524ecc7b522",
       "method": "GET",
-      "source": "server/server.js:338",
+      "source": "server/server.js:340",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12931,7 +12962,7 @@
     {
       "id": "710f3d0488501add",
       "method": "GET",
-      "source": "server/server.js:358",
+      "source": "server/server.js:360",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13864,12 +13895,12 @@
     {
       "event": "connection",
       "direction": "on",
-      "source": "server/server.js:347"
+      "source": "server/server.js:349"
     },
     {
       "event": "disconnect",
       "direction": "on",
-      "source": "server/server.js:352"
+      "source": "server/server.js:354"
     },
     {
       "event": "driver:join",
