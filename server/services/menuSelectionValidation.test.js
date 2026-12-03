@@ -55,6 +55,36 @@ test('extras follow their attachment; orphaned salad links do not hide generic s
 });
 const menu={meals:[{date:'2099-11-02',mealType:'main',items:[item([c('v','Vegetable','Peas')])]}]};
 const selection={date:'2099-11-02',mealType:'main',menuItemId:'dish',mealName:'Fixture',carbVegAction:'kept',vegConflict:[],needsSauceChange:true};
+
+test('saving recomputes the seafood acknowledgement from dated recipe tags', () => {
+  const dish = item([]);
+  dish.cycleMeal.exclusions = ['SHRIMPS'];
+  const [saved] = validateMenuSelections({
+    menu: { meals: [{ ...menu.meals[0], items: [dish] }] },
+    selections: [{ ...selection, preferenceConflict: ['Forged'] }],
+    exclusions: ['All Seafood'],
+  });
+  assert.deepEqual(saved.preferenceConflict, ['All Seafood']);
+  assert.deepEqual(saved.exclusionConflict, []);
+});
+
+test('meal-level seafood tags use the chosen exclusion without treating a fish category as shrimp', () => {
+  assert.equal(evaluate({ allergens: ['SHRIMPS'] }, ['Shrimp']).wholeMeal, true);
+  assert.equal(evaluate({ exclusions: ['Salmon'] }, ['All Fish']).wholeMeal, true);
+  assert.equal(evaluate({ portionType: 'fish', allergens: ['Seafood'] }, ['Shrimp']).wholeMeal, false);
+});
+
+test('saving checks named legumes from the dated recipe and keeps a side conflict replaceable', () => {
+  const dish = item([c('v', 'Vegetable', 'Kenya Beans')]);
+  dish.cycleMeal.exclusions = ['Legumes'];
+  const [saved] = validateMenuSelections({
+    menu: { meals: [{ ...menu.meals[0], items: [dish] }] },
+    selections: [{ ...selection, carbVegPreference: 'replace', vegConflict: ['Forged'] }],
+    exclusions: ['Legumes'],
+  });
+  assert.deepEqual(saved.vegConflict, ['Kenya Beans']);
+  assert.deepEqual(saved.preferenceConflict, []);
+});
 test('stored membership/name/date/type are verified and client flags replaced',()=>{
   const [saved]=validateMenuSelections({menu,selections:[selection],exclusions:['Peas']});assert.equal(saved.carbVegAction,'kept');assert.equal(saved.carbVegPreference,'kept');assert.deepEqual(saved.vegConflict,[]);assert.deepEqual(saved.preferenceConflict,['Peas']);assert.deepEqual(saved.exclusionConflict,[]);assert.equal(saved.needsSauceChange,false);
   for(const invalid of [{menuItemId:'other'},{date:'2099-11-03'},{mealType:'snack'},{mealName:'Forged'},{quantity:-1}]) assert.throws(()=>validateMenuSelections({menu,selections:[{...selection,...invalid}]}),{statusCode:409});

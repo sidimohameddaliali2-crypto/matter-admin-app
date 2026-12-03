@@ -8,6 +8,29 @@ test.each([
   expect(exclusionMatchesAny(exclusion, [term])).toBe(true);
 });
 
+test.each(['All Seafood', 'All Sea Food'])('%s includes fish, shrimp and seafood tags', exclusion => {
+  for (const term of ['Fish', 'All Fish', 'Smoked Mackerel', 'Anchovies', 'NILE PERCH', 'SHRIMPS', 'Prawns',
+    'Seafood', 'Sea Food', 'Shellfish', 'Crustaceans', 'Molluscs', 'Oysters']) {
+    expect(exclusionMatchesAny(exclusion, [term])).toBe(true);
+  }
+  expect(exclusionMatchesAny(exclusion, ['Chicken', 'Sea Salt', 'Seaweed'])).toBe(false);
+});
+
+test('the standalone Shrimp exclusion matches plural tags and stays specific', () => {
+  expect(exclusionMatchesAny('Shrimp', ['SHRIMPS'])).toBe(true);
+  expect(exclusionMatchesAny('Shrimp', ['All Fish', 'Seafood', 'Mackerel'])).toBe(false);
+});
+
+test.each(['Legumes', 'All Legumes'])('%s includes beans and other named legumes', exclusion => {
+  for (const ingredient of ['LEGUMES', 'Kenya Beans', 'Black Bean Purée', 'Butter Beans', 'Chickpea Curry',
+    'Split Peas', 'Lentils', 'Edamame', 'Tofu', 'Peanut Butter', 'Lupin Flour', 'Falafel', 'Hummus',
+    'Bengal Gram Flour', 'No Legume-Free Option']) {
+    expect(exclusionMatchesAny(exclusion, [ingredient])).toBe(true);
+  }
+  expect(exclusionMatchesAny(exclusion, ['Coffee Beans', 'Cocoa Beans', 'Vanilla Bean', 'Jelly Beans', 'Legume-free pasta', 'Rice'])).toBe(false);
+  expect(exclusionMatchesAny(exclusion, ['Coffee Beans with Black Beans'])).toBe(true);
+});
+
 test('whole-word boundaries and explicit free labels prevent incorrect dietary warnings', () => {
   expect(exclusionMatchesAny('Egg', ['Eggplant'])).toBe(false);
   expect(exclusionMatchesAny('Pea', ['Peanut Butter'])).toBe(false);
