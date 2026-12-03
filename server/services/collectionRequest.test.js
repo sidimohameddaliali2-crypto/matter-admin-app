@@ -20,7 +20,7 @@ test('manual requests get unique identities and never claim customer matching', 
   assert.equal(first.driver, undefined);
 });
 test('internal identity comes from database, and declaration uses the authenticated actor', () => {
-  const now = new Date();
+  const now = new Date('2026-11-22T08:00:00Z');
   const result = buildCollectionRequest({ ...valid, customerSource: 'internal', customerName: 'spoofed', refundRequestedAfterCollection: true, recordedBy: 'spoofed', latitude: '25.126898', longitude: '55.225061' }, { customerId: 'C001', firstName: 'Actual', lastName: 'Customer' }, 'staff', now);
   assert.equal(result.customerName, 'Actual Customer');
   assert.equal(result.customerId, 'C001');

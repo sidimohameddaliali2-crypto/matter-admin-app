@@ -76,6 +76,16 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
   try {
     console.log('📤 Processing delivery update:', queueItem.deliveryId);
 
+    if (queueItem.kind === 'collection_completion') {
+      await updateQueueItemSyncStatus(queueItem.id, 'syncing');
+      const response = await api.post(`/deliveries/${queueItem.deliveryId}/collect`, {
+        eventId: queueItem.eventId, occurredAt: queueItem.occurredAt || queueItem.timestamp,
+        expectedScheduledTime: queueItem.expectedScheduledTime,
+        noBagsAvailable: queueItem.noBagsAvailable, photoUrl, notes: queueItem.notes
+      });
+      requireDeliveryConfirmation({ ...response.data, delivery: response.data?.data?.delivery || response.data?.delivery }, queueItem.deliveryId, queueItem.noBagsAvailable ? 'completed' : 'collected');
+      return;
+    }
     if(queueItem.kind==='bag_collection'){
       await updateQueueItemSyncStatus(queueItem.id,'syncing');
       for(const bagId of queueItem.bagIds||[]){
@@ -206,7 +216,7 @@ export const syncOfflineData = async () => {
         let uploadedPhotoId = null;
 
         // Older queue entries have no original ID. Exclude photos reserved by new entries.
-        const photo = queueItem.photoId != null
+        const photo = queueItem.kind === 'collection_completion' && queueItem.photoId == null ? null : queueItem.photoId != null
           ? deliveryPhotos.find(item => item.id === queueItem.photoId)
           : deliveryPhotos.find(item => !reservedPhotoIds.has(item.id));
         if (queueItem.photoId != null && !photo) throw new Error('The original queued delivery photo is unavailable.');

@@ -7,6 +7,31 @@ jest.mock('./fileUpload',()=>({uploadPhoto:jest.fn()}));
 jest.mock('./offlineStorage',()=>({getPendingPhotos:jest.fn(),getPendingSyncQueue:jest.fn(),markPhotoSynced:jest.fn(),markQueueItemSynced:jest.fn(),cleanupOldPhotos:jest.fn(),cleanupOldQueueItems:jest.fn(),updateQueueItemSyncStatus:jest.fn(),getQueueItemsByStatus:jest.fn()}));
 beforeEach(()=>{Object.values(storage).filter(jest.isMockFunction).forEach(fn=>fn.mockReset());api.post.mockReset();api.patch.mockReset();uploadPhoto.mockReset();storage.getPendingPhotos.mockResolvedValue([]);storage.getPendingSyncQueue.mockResolvedValue([]);storage.getQueueItemsByStatus.mockResolvedValue([]);Object.defineProperty(navigator,'onLine',{configurable:true,value:true});jest.spyOn(console,'log').mockImplementation(()=>{});jest.spyOn(console,'error').mockImplementation(()=>{});});
 afterEach(()=>jest.restoreAllMocks());
+test('collection completion replays the original attempt and confirms the dedicated result before discarding proof', async () => {
+  storage.getPendingSyncQueue.mockResolvedValue([{id:30,kind:'collection_completion',deliveryId:'c1',eventId:'collection-stable',occurredAt:'2026-12-04T02:00:00Z',photoId:31,noBagsAvailable:false}]);
+  storage.getPendingPhotos.mockResolvedValue([{id:31,deliveryId:'c1',photoDataUrl:'original-photo'}]);
+  uploadPhoto.mockResolvedValue('https://photos.example.com/original.jpg');
+  api.post.mockResolvedValue({data:{success:true,data:{delivery:{_id:'c1',status:'collected'}}}});
+  await syncOfflineData();
+  expect(api.post).toHaveBeenCalledWith('/deliveries/c1/collect',expect.objectContaining({eventId:'collection-stable',occurredAt:'2026-12-04T02:00:00Z',photoUrl:'https://photos.example.com/original.jpg'}));
+  expect(api.patch).not.toHaveBeenCalled(); expect(storage.markQueueItemSynced).toHaveBeenCalledWith(30); expect(storage.markPhotoSynced).toHaveBeenCalledWith(31);
+});
+test('collection reassignment or archive rejection keeps the exact queued photo and attempt', async () => {
+  storage.getPendingSyncQueue.mockResolvedValue([{id:32,kind:'collection_completion',deliveryId:'c2',eventId:'stable',photoId:33}]);
+  storage.getPendingPhotos.mockResolvedValue([{id:33,deliveryId:'c2',photoDataUrl:'original'}]);
+  uploadPhoto.mockResolvedValue('https://photos.example.com/original.jpg'); api.post.mockRejectedValue(new Error('Collection reassigned'));
+  await syncOfflineData();
+  expect(storage.markQueueItemSynced).not.toHaveBeenCalled(); expect(storage.markPhotoSynced).not.toHaveBeenCalled();
+  expect(storage.updateQueueItemSyncStatus).toHaveBeenCalledWith(32,'failed','Collection reassigned');
+});
+test('no-bag completion never consumes an unrelated photo for the same customer stop', async () => {
+  storage.getPendingSyncQueue.mockResolvedValue([{id:34,kind:'collection_completion',deliveryId:'c3',eventId:'stable',noBagsAvailable:true,photoId:null}]);
+  storage.getPendingPhotos.mockResolvedValue([{id:35,deliveryId:'c3',photoDataUrl:'unrelated'}]);
+  api.post.mockResolvedValue({data:{success:true,data:{delivery:{_id:'c3',status:'completed'}}}});
+  await syncOfflineData();
+  expect(uploadPhoto).not.toHaveBeenCalled(); expect(storage.markPhotoSynced).not.toHaveBeenCalled();
+  expect(storage.markQueueItemSynced).toHaveBeenCalledWith(34);
+});
 test('offline collection keeps its typed proof and sends no reassignment or warehouse return',async()=>{
   storage.getPendingSyncQueue.mockResolvedValue([{id:1,deliveryId:'d1',status:'completed',bagIds:['BAG-0001'],proof:{type:'bag_collection',scannedBags:['BAG-0001']}}]);
   api.patch.mockResolvedValue({data:{success:true,delivery:{_id:'d1',status:'completed'}}});await syncOfflineData();

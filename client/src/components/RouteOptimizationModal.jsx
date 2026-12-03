@@ -221,7 +221,7 @@ export default function RouteOptimizationModal({ open, onClose, deliveries = [],
         .filter((r) => r.stops.length > 0)
         .map((r) => ({
           driverId: r.driverId,
-          stops: r.stops.map((s) => ({ deliveryId: s.deliveryId, routeOrder: s.routeOrder }))
+          stops: r.stops.map((s) => ({ deliveryId: s.deliveryId, routeOrder: s.routeOrder, expectedUpdatedAt: s.expectedUpdatedAt }))
         }));
       const handoffs = (plan.handoffs || []).map((h) => ({
         bikeDriverId: h.bikeDriverId,

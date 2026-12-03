@@ -1,0 +1,82 @@
+import test, { afterEach, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { collectionCompletion } from './collectionCompletion.js';
+import Delivery from '../models/Delivery.js';
+import User from '../models/User.js';
+import router from '../routes/deliveries.js';
+const driver = { _id: '6909cbb018d53863aab84720', role: 'driver', profile: { firstName: 'Driver' } };
+const record = { _id: '6b1144cfb3bf63fbea73bc8f', type: 'Collection', status: 'assigned', driver: driver._id, customerId: 'C001', scheduledTime: new Date('2026-12-03T20:00:00Z'), createdAt: new Date('2026-12-01T00:00:00Z'), updatedAt: new Date('2026-12-03T10:00:00Z') };
+const now = new Date('2026-12-04T04:00:00Z');
+const input = { eventId: 'collection-event-001', occurredAt: '2026-12-04T02:00:00Z', photoUrl: 'https://photos.example.com/collection.jpg' };
+afterEach(() => mock.restoreAll());
+test('only the assigned driver can complete an open collection with proof', () => {
+  assert.throws(() => collectionCompletion(record, input, { ...driver, _id: 'other' }, now), error => error.statusCode === 403);
+  assert.throws(() => collectionCompletion(record, input, { ...driver, permissionsConfigured: true, permissions: { deliveries: false } }, now), error => error.statusCode === 403);
+  for (const status of ['collected', 'completed', 'delivered', 'cancelled']) assert.throws(() => collectionCompletion({ ...record, status }, input, driver, now), /closed/);
+  assert.throws(() => collectionCompletion({ ...record, collectionArchive: { archivedAt: now } }, input, driver, now), /archived/);
+  assert.throws(() => collectionCompletion(record, { ...input, photoUrl: '' }, driver, now), /photo/);
+  assert.throws(() => collectionCompletion(record, { ...input, expectedScheduledTime: '2026-12-04T20:00:00Z' }, driver, now), /rescheduled/);
+});
+test('offline replay retains attempt time and never shifts schedule or touches bag custody/refunds', () => {
+  const result = collectionCompletion(record, input, driver, now);
+  assert.equal(result.update.$set.status, 'collected');
+  assert.equal(result.update.$set.completedAt.toISOString(), input.occurredAt.replace('Z', '.000Z'));
+  assert.equal(result.update.$set.scheduledTime, undefined);
+  assert.equal(result.update.$set.collectionRefund, undefined);
+  assert.equal(result.update.$set['collectionDetails.bagIds'], undefined);
+  assert.equal(result.update.$set['collectionDetails.completionReceipt'].receivedAt, now);
+  assert.throws(() => collectionCompletion(record, { ...input, occurredAt: '2026-12-05T00:00:00Z' }, driver, now), /time/);
+});
+test('no-bag attempts close as completed with no collected time and cannot trigger a refund', () => {
+  const result = collectionCompletion(record, { ...input, noBagsAvailable: true, photoUrl: '' }, driver, now);
+  assert.equal(result.update.$set.status, 'completed');
+  assert.equal(result.update.$set['collectionDetails.noBagsAvailable'], true);
+  assert.equal(result.update.$set['collectionDetails.collectedAt'], null);
+});
+test('retry receipts are idempotent and cannot rewrite the original outcome or actor', () => {
+  const closed = { ...record, status: 'collected', collectionDetails: { completionReceipt: { eventId: input.eventId, actor: driver._id, noBagsAvailable: false } } };
+  assert.equal(collectionCompletion(closed, input, driver, now).duplicate, true);
+  assert.throws(() => collectionCompletion(closed, { ...input, noBagsAvailable: true }, driver, now), /different result/);
+  assert.throws(() => collectionCompletion(closed, input, { _id: 'admin', role: 'admin' }, now), /different result/);
+});
+const route = path => router.stack.find(layer => layer.route?.path === path && (layer.route.methods.post || layer.route.methods.patch)).route.stack.at(-1).handle;
+const reply = () => ({ code: 200, status(value) { this.code = value; return this; }, json(value) { this.body = value; return this; } });
+test('collection route atomically fences assignment/revision and does not confirm a competing update', async () => {
+  mock.method(Delivery, 'findById', () => ({ session() { return this; }, lean: async () => record }));
+  let fence;
+  mock.method(Delivery, 'findOneAndUpdate', async filter => { fence = filter; return null; });
+  const res = reply();
+  await route('/:id/collect')({ user: driver, params: { id: record._id }, body: { ...input, occurredAt: undefined }, app: { get: () => null } }, res);
+  assert.equal(res.code, 409);
+  assert.equal(res.body.success, false);
+  assert.equal(fence.driver, record.driver); assert.equal(fence.updatedAt, record.updatedAt);
+  assert.equal(fence['collectionArchive.archivedAt'], null);
+});
+test('generic status and meal-complete routes cannot bypass collection outcomes', async () => {
+  mock.method(Delivery, 'findById', () => ({ select: async () => record }));
+  for (const path of ['/:id/status', '/:id/complete']) {
+    const res = reply();
+    await route(path)({ user: driver, params: { id: record._id }, body: { status: 'completed' }, app: { get: () => null } }, res);
+    assert.equal(res.code, 409, path);
+  }
+});
+test('whole-record staff edits cannot erase collection identity, schedule or result safeguards', async () => {
+  mock.method(Delivery, 'findById', async () => record);
+  const edit = router.stack.find(layer => layer.route?.path === '/:id' && layer.route.methods.put).route.stack.at(-1).handle;
+  for (const body of [{ type: null }, { customerId: 'other' }, { status: 'delivered' }, { scheduledTime: null }, { collectionDetails: { noBagsAvailable: false } }, { $set: { type: 'Delivery' } }]) {
+    const res = reply();
+    await edit({ user: { ...driver, role: 'admin' }, params: { id: record._id }, body, app: { get: () => null } }, res);
+    assert.equal(res.code, 409, JSON.stringify(body));
+  }
+});
+test('unassignment preserves archived collection drivers and fences a concurrent completion', async () => {
+  mock.method(User, 'findById', () => ({ select: async () => null }));
+  let saves = 0;
+  const doc = { ...record, timeline: [], driver: driver._id, save: async function () { saves++; assert.equal(this.$where.updatedAt, record.updatedAt); assert.equal(this.$where.driver, driver._id); assert.equal(this.$where.status, 'assigned'); return this; }, populate: async function () { return this; } };
+  mock.method(Delivery, 'find', async () => [doc]);
+  const unassign = router.stack.find(layer => layer.route?.path === '/unassign-driver').route.stack.at(-1).handle;
+  const req = { user: { ...driver, role: 'dispatcher' }, body: { deliveryIds: [record._id] }, app: { get: () => ({ emit() {} }) } };
+  const res = reply(); await unassign(req, res); assert.equal(res.code, 200); assert.equal(saves, 1);
+  doc.driver = driver._id; doc.status = 'cancelled'; doc.collectionArchive = { archivedAt: now };
+  const archived = reply(); await unassign(req, archived); assert.equal(saves, 1); assert.equal(doc.driver, driver._id);
+});

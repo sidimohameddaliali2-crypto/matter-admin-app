@@ -181,3 +181,16 @@ test('an open collection can be assigned from this page with its current revisio
   expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt });
   expect(container.textContent).toContain('Collection driver assigned.');
 });
+
+
+test('staff explicitly reschedule a collection with a reason and expected revision', async () => {
+  const record = { _id: 'collection-2', customerName: 'Sara', status: 'assigned', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  await act(async () => root.render(<Collections key="reschedule" />));
+  await click(button('Reschedule collection'));
+  await change('#collection-reschedule-date', '2026-12-04');
+  await change('#collection-reschedule-reason', 'Customer requested Friday');
+  await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).toHaveBeenCalledWith('/collections/collection-2/reschedule', { collectionDate: '2026-12-04', reason: 'Customer requested Friday', expectedUpdatedAt: record.updatedAt });
+  expect(container.textContent).toContain('Driver assignment preserved.');
+});

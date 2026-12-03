@@ -1,3 +1,6 @@
+import { collectionCompletion } from '../services/collectionCompletion.js';
+import { collectionAssignmentDateError } from '../services/collectionAssignmentDate.js';
+import { finishedHistoryDateFilter } from '../services/collectionHistoryDates.js';
 import { saveAppliedChange, recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
 import { recordDeliveryBagMovements, legacyBagReturn } from '../services/deliveryBagMovements.js';
 import { recordCompletionFailure } from '../services/deliveryCompletionFailure.js';
@@ -13,7 +16,7 @@ import { body, validationResult } from 'express-validator';
 import Delivery from '../models/Delivery.js';
 import DeliveryChange from '../models/DeliveryChange.js';
 import Bag from '../models/Bag.js';
-import User from '../models/User.js';
+import User, { effectivePermissions } from '../models/User.js';
 import Customer from '../models/Customer.js';
 import { protect, authorize, admin } from '../middleware/auth.js'; // Fixed import
 import { upload, handleUploadError } from '../middleware/upload.js';
@@ -830,7 +833,7 @@ router.get('/', async (req, res) => {
 
     const query = {};
 
-    if (status) query.status = status;
+    if (status) query.status = status === 'finished' ? { $in: ['delivered', 'completed', 'collected'] } : status;
     if (type) query.type = type;
     if (driver) query.driver = driver;
     if (company) query.company = company;
@@ -841,6 +844,7 @@ router.get('/', async (req, res) => {
       query.scheduledTime = {};
       if (dateFrom) query.scheduledTime.$gte = new Date(dateFrom);
       if (dateTo) query.scheduledTime.$lte = new Date(dateTo);
+      if (status === 'finished') { query.$and = [finishedHistoryDateFilter(query.scheduledTime)]; delete query.scheduledTime; }
     }
 
     // Search filter
@@ -1083,13 +1087,13 @@ function isBusinessSunday(scheduledTime) {
 // with `combinedIntoSaturday` instead, so it's never truly invisible, just
 // absent from the day-to-day lists where a driver/dispatcher would
 // otherwise think it still needs a separate trip).
-async function applyWeekendCombining(deliveries) {
+export async function applyWeekendCombining(deliveries) {
   const saturdayIds = new Set();
   const saturdayDeliveries = [];
   const sundayIds = new Set();
   const sundayDeliveries = [];
   for (const d of deliveries) {
-    if (!d.scheduledTime || d.type === 'Task') continue;
+    if (!d.scheduledTime || d.type !== 'Delivery') continue;
     if (isBusinessSaturday(d.scheduledTime)) {
       saturdayIds.add(String(d._id));
       saturdayDeliveries.push(d);
@@ -1186,7 +1190,7 @@ async function applyWeekendCombining(deliveries) {
 // Sunday's date, so stickers/bag tags built from it are already correct).
 // Scoped to the unfiltered dispatcher view (no driver constraint) since the
 // Sunday record carries no driver/route of its own to filter against.
-async function injectSundayOnlyIntoSaturday(query, dateFrom, dateTo, deliveries) {
+export async function injectSundayOnlyIntoSaturday(query, dateFrom, dateTo, deliveries) {
   if (query.driver || (query.type && query.type !== 'Delivery')) return deliveries;
   if (!dateFrom || !dateTo) return deliveries;
 
@@ -1208,7 +1212,7 @@ async function injectSundayOnlyIntoSaturday(query, dateFrom, dateTo, deliveries)
     .lean();
   if (sundayDeliveries.length === 0) return deliveries;
 
-  const saturdayCustomerIds = new Set(deliveries.map((d) => d.customerId));
+  const saturdayCustomerIds = new Set(deliveries.filter((d) => d.type === 'Delivery').map((d) => d.customerId));
   const sundayOnly = sundayDeliveries.filter((d) => !saturdayCustomerIds.has(d.customerId));
   if (sundayOnly.length === 0) return deliveries;
 
@@ -1224,8 +1228,8 @@ async function injectSundayOnlyIntoSaturday(query, dateFrom, dateTo, deliveries)
 // fetch by id must always return something), just annotates whichever side
 // applies: `combinedSunday` on a Saturday delivery, or `combinedIntoSaturday`
 // on a Sunday delivery that a list view would have hidden.
-async function annotateWeekendCombo(delivery) {
-  if (!delivery?.scheduledTime || delivery.type === 'Task') return delivery;
+export async function annotateWeekendCombo(delivery) {
+  if (!delivery?.scheduledTime || delivery.type !== 'Delivery') return delivery;
   if (isBusinessSaturday(delivery.scheduledTime)) {
     const { startOfDay } = getBusinessDayBounds(delivery.scheduledTime);
     const sundayStart = new Date(startOfDay.getTime() + DAY_MS);
@@ -1982,12 +1986,12 @@ router.post('/optimize-routes/apply', [
       req.body.routes,
       req.body.handoffs || [],
       req.body.kitchenReturns || [],
-      { createdBy: req.user?._id }
+      { createdBy: req.user?._id, actor: req.user }
     );
     res.json({ success: true, data: result });
   } catch (error) {
     console.error('Apply route plan error:', error.message);
-    res.status(500).json({ success: false, message: error.message || 'Failed to apply route plan' });
+    res.status(error.statusCode || 500).json({ success: false, message: error.message || 'Failed to apply route plan' });
   }
 });
 
@@ -2024,9 +2028,12 @@ router.patch('/assign-driver', [
       });
     }
 
+    if (deliveries.some(delivery => delivery.type === 'Collection') && !effectivePermissions(req.user).deliveries) return res.status(403).json({ success: false, message: 'Collection access denied.' });
     if (deliveries.some(delivery => delivery.type === 'Collection' && (delivery.collectionArchive?.archivedAt || !['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(delivery.status)))) {
       return res.status(409).json({ success: false, message: 'A collection is closed or archived. Refresh before assigning a driver.' });
     }
+    const assignmentDateError = deliveries.map(delivery => collectionAssignmentDateError(delivery)).find(Boolean);
+    if (assignmentDateError) return res.status(409).json({ success: false, message: assignmentDateError });
     if (req.body.expectedUpdatedAt && (deliveries.length !== 1 || new Date(deliveries[0].updatedAt).toISOString() !== req.body.expectedUpdatedAt)) {
       return res.status(409).json({ success: false, message: 'This collection changed. Refresh before assigning a driver.' });
     }
@@ -2084,16 +2091,16 @@ router.patch('/assign-driver', [
     });
   } catch (error) {
     console.error('Assign driver to deliveries error:', error);
-    res.status(500).json({
+    res.status(error.name === 'DocumentNotFoundError' ? 409 : 500).json({
       success: false,
-      message: 'Server error'
+      message: error.name === 'DocumentNotFoundError' ? 'A collection changed. Refresh before changing its driver.' : 'Server error'
     });
   }
 });
 
 // Statuses a delivery can no longer be pulled back from — it's already been
 // carried out, so unassigning would just orphan a finished record.
-const UNASSIGN_LOCKED_STATUSES = ['delivered', 'completed', 'collected'];
+const UNASSIGN_LOCKED_STATUSES = ['delivered', 'completed', 'collected', 'cancelled'];
 
 router.patch('/unassign-driver', [
   body('deliveryIds').isArray({ min: 1 }).withMessage('deliveryIds array is required'),
@@ -2120,11 +2127,15 @@ router.patch('/unassign-driver', [
     }
 
     const unassignerName = resolveUserDisplayName(req.user) || req.user?.email || 'Dispatcher';
+    if (deliveries.some(delivery => delivery.type === 'Collection') && !effectivePermissions(req.user).deliveries) return res.status(403).json({ success: false, message: 'Collection access denied.' });
     const updatedDeliveries = [];
     const removedFromDrivers = [];
 
     for (const delivery of deliveries) {
       if (UNASSIGN_LOCKED_STATUSES.includes(delivery.status)) continue;
+
+      if (delivery.type === 'Collection' && delivery.collectionArchive?.archivedAt) continue;
+      if (delivery.type === 'Collection') delivery.$where = { updatedAt: delivery.updatedAt, status: delivery.status, driver: delivery.driver };
 
       const oldDriverId = delivery.driver ? delivery.driver.toString() : null;
       if (!oldDriverId) continue; // already unassigned
@@ -2175,9 +2186,9 @@ router.patch('/unassign-driver', [
     });
   } catch (error) {
     console.error('Unassign driver from deliveries error:', error);
-    res.status(500).json({
+    res.status(error.name === 'DocumentNotFoundError' ? 409 : 500).json({
       success: false,
-      message: 'Server error'
+      message: error.name === 'DocumentNotFoundError' ? 'A collection changed. Refresh before changing its driver.' : 'Server error'
     });
   }
 });
@@ -2207,6 +2218,16 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
         success: false,
         message: 'Delivery not found'
       });
+    }
+
+    if (originalDelivery.type === 'Collection') {
+      if (!effectivePermissions(req.user).deliveries) return res.status(403).json({ success: false, message: 'Collection access denied.' });
+      const dateChanged = updateData.scheduledTime !== undefined && new Date(updateData.scheduledTime).getTime() !== new Date(originalDelivery.scheduledTime).getTime();
+      const driverChanged = updateData.driver !== undefined && String(updateData.driver || '') !== String(originalDelivery.driver || '');
+      const statusChanged = updateData.status !== undefined && updateData.status !== originalDelivery.status;
+      if (dateChanged || driverChanged || statusChanged || (updateData.type !== undefined && updateData.type !== 'Collection') || (updateData.customerId !== undefined && updateData.customerId !== originalDelivery.customerId) || Object.keys(updateData).some(key => key === 'collectionDetails' || key.startsWith('collectionDetails.') || key.startsWith('$'))) {
+        return res.status(409).json({ success: false, message: 'Use Collection to reschedule, assign a driver or record a result. Collection evidence cannot be overwritten by delivery edits.' });
+      }
     }
 
     const delivery = await updateReportingDelivery(Delivery, req.params.id, updateData);
@@ -2411,58 +2432,39 @@ router.post('/:id/start', [
 // @desc    Mark a collection as collected (Driver uploads proof photo)
 // @route   POST /api/deliveries/:id/collect
 // @access  Private/Driver,Admin,Dispatcher
-router.post('/:id/collect', upload.single('proofImage'), handleUploadError, authorize(['driver', 'admin', 'super_admin', 'dispatcher']), async (req, res) => {
+router.post('/:id/collect', authorize(['driver', 'admin', 'super_admin', 'dispatcher']), async (req, res, next) => {
+  if (!effectivePermissions(req.user).deliveries) return res.status(403).json({ success: false, message: 'Collection access denied.' });
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid collection ID.' });
+  if (!req.is('multipart/form-data')) return next();
   try {
-    const delivery = await Delivery.findById(req.params.id);
-    if (!delivery) {
-      return res.status(404).json({ success: false, message: 'Delivery not found' });
-    }
-    if (delivery.type !== 'Collection') {
-      return res.status(400).json({ success: false, message: 'This delivery is not a collection' });
-    }
-    if (delivery.status === 'collected') {
-      return res.status(400).json({ success: false, message: 'Collection already marked as collected' });
-    }
-
-    // Resolve photo URL from uploaded file or body field
+    const record = await Delivery.findById(req.params.id).select('type driver collectionArchive status collectionDetails.completionReceipt').lean();
+    if (!record || record.type !== 'Collection') return res.status(404).json({ success: false, message: 'Collection not found.' });
+    if (req.user.role === 'driver' && String(record.driver || '') !== String(req.user._id)) return res.status(403).json({ success: false, message: 'This collection is not assigned to you.' });
+    if (record.collectionArchive?.archivedAt) return res.status(409).json({ success: false, message: 'This collection is archived.' });
+    next();
+  } catch { res.status(500).json({ success: false, message: 'Could not check collection access. Retry before uploading proof.' }); }
+}, upload.single('proofImage'), handleUploadError, async (req, res) => {
+  try {
     let photoUrl = req.body.photoUrl || null;
     if (req.file) {
-      // req.file.path is absolute path like: /path/to/uploads/proofImage-xxxxx.jpg
-      // We need to extract just the relative part: uploads/proofImage-xxxxx.jpg
-      let filePath = req.file.location || req.file.path || null;
-      if (filePath) {
-        // If it's an absolute path, extract just the uploads/filename part
-        if (filePath.includes('uploads')) {
-          filePath = filePath.substring(filePath.indexOf('uploads'));
-        }
-        // Ensure it starts with /
-        photoUrl = filePath.startsWith('/') ? filePath : '/' + filePath;
-      }
+      const source = req.file.location || req.file.path || '';
+      photoUrl = /^https:\/\//.test(source) ? source : req.file.filename ? `/uploads/${req.file.filename}` : source.replace(/\\/g, '/').replace(/^.*?(uploads\/)/, '/$1');
     }
-
-    delivery.status = 'collected';
-    if (!delivery.collectionDetails) delivery.collectionDetails = {};
-    delivery.collectionDetails.collectedAt = new Date();
-    if (photoUrl) delivery.collectionDetails.collectedPhotoUrl = photoUrl;
-    delivery.collectionDetails.noBagsAvailable = req.body.noBagsAvailable === 'true' || req.body.noBagsAvailable === true;
-
-    delivery.timeline.push({
-      status: 'collected',
-      timestamp: new Date(),
-      notes: delivery.collectionDetails.noBagsAvailable
-        ? 'No bags available - reported by driver'
-        : (req.body.notes || 'Marked as collected')
+    const result = await withReportingEvents(async (session, enqueue) => {
+      const record = await Delivery.findById(req.params.id).session(session ?? null).lean();
+      if (!record) throw Object.assign(new Error('Collection not found.'), { statusCode: 404 });
+      const result = collectionCompletion(record, { ...req.body, photoUrl }, req.user);
+      if (result.duplicate) return { delivery: record, duplicate: true };
+      const delivery = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt,
+        status: record.status, driver: record.driver, 'collectionArchive.archivedAt': null }, result.update, { session, new: true, runValidators: true });
+      if (!delivery) throw Object.assign(new Error('The collection changed. Refresh your route before retrying.'), { statusCode: 409 });
+      await recordReportingDeliveryChanges(session, enqueue, [record._id], Delivery.collection);
+      return { delivery, duplicate: false };
     });
-
-    await saveReportingDelivery(delivery);
-
-    const io = req.app.get('io');
-    if (io) io.emit('delivery:updated', delivery);
-
-    return res.json({ success: true, message: 'Collection marked as collected', data: { delivery } });
+    if (!result.duplicate) req.app.get('io')?.emit('delivery:updated', result.delivery);
+    return res.json({ success: true, message: result.delivery.collectionDetails?.noBagsAvailable ? 'No-bag attempt recorded.' : 'Collection recorded.', duplicate: result.duplicate, data: { delivery: result.delivery } });
   } catch (error) {
-    console.error('Collect endpoint error:', error);
-    return res.status(500).json({ success: false, message: error.message || 'Server error' });
+    return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not confirm the collection. Keep the proof and retry.' });
   }
 });
 
@@ -2484,6 +2486,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
         message: 'Delivery not found'
       });
     }
+
+    if (delivery.type === 'Collection') return res.status(409).json({ success: false, message: 'Use the collection result action for this request.' });
 
     const deliveryDriverId = getDeliveryDriverId(delivery);
     const requesterId = getUserId(req.user);
@@ -2761,6 +2765,8 @@ router.patch('/:id/status', async (req, res) => {
     if (!delivery) {
       return res.status(404).json({ message: 'Delivery not found' });
     }
+
+    if (delivery.type === 'Collection' && (delivery.collectionArchive?.archivedAt || ['delivered', 'completed', 'collected', 'cancelled'].includes(delivery.status) || !['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(status))) return res.status(409).json({ success: false, message: 'Use the collection result action. Closed or archived collections cannot be updated.' });
 
     const deliveryDriverId = getDeliveryDriverId(delivery);
     const requesterId = getUserId(req.user);

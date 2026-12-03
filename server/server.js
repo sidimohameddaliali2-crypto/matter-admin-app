@@ -35,7 +35,6 @@ import http from 'http';
 import { Server } from 'socket.io';
 import { initializeSpaces } from './config/spaces.js';
 import { startFlaggedNotifier } from './jobs/flaggedCustomerNotifier.js';
-import { startMoveUncollectedCollectionsJob } from './jobs/moveUncollectedCollections.js';
 import { startRecalculateDriverKpisJob } from './jobs/recalculateDriverKpis.js';
 import { startImportMatterDeliveriesJob } from './jobs/importMatterDeliveries.js';
 import { startMatterImportWorker } from './jobs/processMatterImports.js';
@@ -452,7 +451,6 @@ server.listen(PORT, () => {
 // Start background jobs
 if (!localPreviewMode) {
 startFlaggedNotifier();
-startMoveUncollectedCollectionsJob();
 startCollectionRefundEmailsJob();
 startRefundEscalationsJob();
 startRecalculateDriverKpisJob();
