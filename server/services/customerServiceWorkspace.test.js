@@ -211,10 +211,14 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
     store,
     actor,
     profile,
-    customerId: conversation.customerId
+    customerId: conversation.customerId,
+    subscriptionSource: {account: async id => {
+      assert.equal(id, '0007');
+      return {subscriptions:[{subscriptionId:'live-A'}, {subscriptionId:'live-B'}], subscriptionSource:{state:'available'}};
+    }}
   });
   assert.equal(account.customer.user_id, '0007');
-  assert.equal(account.subscriptions.length, 2);
+  assert.deepEqual(account.subscriptions.map(s=>s.subscriptionId), ['live-A','live-B']);
   const create = (id, extra = {}) =>
     reqs.commandRequest({
       actor,
