@@ -352,7 +352,6 @@ const AddDelivery = () => {
   const latestForm = React.useRef(formData);
   latestForm.current = formData;
 
-  // Collection state
   const [collectionBagIds, setCollectionBagIds] = useState(['']);
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerResults, setCustomerResults] = useState([]);
@@ -1610,7 +1609,6 @@ const AddDelivery = () => {
         >
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
-            {/* Customer Search */}
             <div className="md:col-span-2 relative">
               <label className={fieldLabelCls}>Customer *</label>
               <div className="relative">
@@ -1707,7 +1705,6 @@ const AddDelivery = () => {
               </div>
             )}
 
-            {/* Bag Numbers */}
             <div className="md:col-span-2">
               <label className={fieldLabelCls}>Bag Numbers to Collect</label>
               <div className="space-y-2">

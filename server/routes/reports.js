@@ -2,7 +2,7 @@ import express from 'express';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
 import User from '../models/User.js';
-import { protect, authorize } from '../middleware/auth.js'; //
+import { protect, authorize } from '../middleware/auth.js';
 import { resolveBusinessDateRange, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
@@ -291,9 +291,6 @@ router.get('/', protect, async (req, res) => {
       });
     }
 
-    // startDate/endDate as "YYYY-MM-DD" are Dubai business dates (whole end
-    // day included); full ISO timestamps are exact instants. Never uses the
-    // server's OS timezone — see utils/businessDate.js.
     const range = resolveBusinessDateRange(startDate, endDate);
     if (!range) {
       return res.status(400).json({

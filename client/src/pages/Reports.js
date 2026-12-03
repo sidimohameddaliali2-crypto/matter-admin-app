@@ -51,7 +51,6 @@ const Reports = () => {
     return { startDate: start, endDate: end };
   });
 
-  // View mode state
   const [viewMode, setViewMode] = useState('summary'); // 'summary' or 'daily-list'
   const [selectedDate, setSelectedDate] = useState(formatDateKeyLocal(new Date()));
   const [selectedDriver, setSelectedDriver] = useState('all');
@@ -296,7 +295,6 @@ const handleExport = async (format) => {
     console.log(`📤 Exporting ${format} report...`);
     
     if (format === 'csv') {
-      // Generate CSV from current report data
       const csvData = generateCSV(reportData);
       downloadFile(csvData, 'delivery-report.csv', 'text/csv');
     } else if (format === 'pdf') {
@@ -324,7 +322,6 @@ const generateCSV = (data) => {
   csv += 'Early Deliveries,' + (data.summary?.earlyDeliveries || 0) + '\n';
   csv += 'Accuracy Rate,' + (data.summary?.accuracyRate || 0) + '%\n\n';
   
-  // Deliveries by Driver
   if (data.deliveriesByDriver?.length > 0) {
     csv += 'DELIVERIES BY DRIVER\n';
     csv += 'Driver,Count\n';
@@ -334,7 +331,6 @@ const generateCSV = (data) => {
     csv += '\n';
   }
   
-  // Deliveries by Company
   if (data.deliveriesByCompany?.length > 0) {
     csv += 'DELIVERIES BY COMPANY\n';
     csv += 'Company,Count\n';
@@ -346,7 +342,6 @@ const generateCSV = (data) => {
   return csv;
 };
 
-// File Download Helper
 const downloadFile = (content, fileName, contentType) => {
   const blob = new Blob([content], { type: contentType });
   const url = window.URL.createObjectURL(blob);
@@ -743,7 +738,6 @@ const generatePDF = (data) => {
     }
   };
 
-  // Format date for display
   const formatDate = (date) => {
     return date.toLocaleDateString();
   };
@@ -757,7 +751,6 @@ const generatePDF = (data) => {
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Reports & Analytics</h1>
@@ -770,7 +763,6 @@ const generatePDF = (data) => {
         )}
       </div>
 
-      {/* View Mode Toggle */}
       <div className="bg-white rounded-lg shadow-md border-2 border-blue-300 p-6">
         <h3 className="text-lg font-semibold text-gray-900 mb-4">Select Report Type</h3>
         <div className="flex flex-wrap gap-4">
@@ -817,7 +809,6 @@ const generatePDF = (data) => {
         </div>
       </div>
 
-      {/* Multi-Month Excel Export View */}
       {viewMode === 'multi-month-export' && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-1">Multi-Month Excel Export</h2>
@@ -859,7 +850,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Monthly Sales Report View */}
       {viewMode === 'monthly-sales' && (() => {
         const rows = monthlyGenerated
           ? monthlyCustomers
@@ -920,7 +910,6 @@ const generatePDF = (data) => {
 
         return (
           <>
-            {/* Controls */}
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
               <h2 className="text-lg font-semibold text-gray-900 mb-4">Monthly Expense Report</h2>
               <div className="flex flex-wrap gap-4 items-end">
@@ -952,7 +941,6 @@ const generatePDF = (data) => {
               </div>
             </div>
 
-            {/* Table */}
             {(monthlyGenerated || monthlyLoading) && (
               <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
                 <div className="flex items-center justify-between mb-4">
@@ -1039,14 +1027,11 @@ const generatePDF = (data) => {
         );
       })()}
 
-      {/* Daily List View */}
       {viewMode === 'daily-list' && (
         <>
-          {/* Filters for Daily View */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Daily Deliveries Filters</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-              {/* Date Filter */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Select Date
@@ -1059,7 +1044,6 @@ const generatePDF = (data) => {
                 />
               </div>
 
-              {/* Driver Filter */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Driver
@@ -1079,7 +1063,6 @@ const generatePDF = (data) => {
                 </select>
               </div>
 
-              {/* Status Filter */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Status
@@ -1098,7 +1081,6 @@ const generatePDF = (data) => {
                 </select>
               </div>
 
-              {/* Area Filter */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Area
@@ -1117,7 +1099,6 @@ const generatePDF = (data) => {
                 </select>
               </div>
 
-              {/* Exclude Area Filter */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Exclude Area
@@ -1136,7 +1117,6 @@ const generatePDF = (data) => {
                 </select>
               </div>
 
-              {/* Time Filter */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Time Window
@@ -1163,7 +1143,6 @@ const generatePDF = (data) => {
             </div>
           </div>
 
-          {/* Daily Deliveries List */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <h2 className="text-lg font-semibold text-gray-900">Deliveries</h2>
@@ -1289,10 +1268,8 @@ const generatePDF = (data) => {
         </>
       )}
 
-      {/* Summary View */}
       {viewMode === 'summary' && (
         <>
-          {/* Date Range Selector */}
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <h2 className="text-lg font-semibold text-gray-900 mb-4">Date Range</h2>
             <div className="flex flex-col sm:flex-row gap-4">
@@ -1333,7 +1310,6 @@ const generatePDF = (data) => {
             </div>
           </div>
 
-          {/* Report Summary */}
           {reportData && reportData.summary && (
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Report Summary</h2>
@@ -1362,7 +1338,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Deliveries Per Day Chart */}
       {reportData && reportData.deliveriesPerDay && reportData.deliveriesPerDay.length > 0 && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Deliveries Per Day</h2>
@@ -1379,7 +1354,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Deliveries By Driver */}
       {reportData && reportData.deliveriesByDriver && reportData.deliveriesByDriver.length > 0 && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Deliveries By Driver</h2>
@@ -1396,7 +1370,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Deliveries By Company */}
       {reportData && reportData.deliveriesByCompany && reportData.deliveriesByCompany.length > 0 && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Deliveries By Company</h2>
@@ -1413,7 +1386,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Late Delivery Details */}
       {reportData && reportData.lateDeliveryDetails && reportData.lateDeliveryDetails.length > 0 && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Late Delivery Details</h2>
@@ -1478,7 +1450,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Early Delivery Details */}
       {reportData && reportData.earlyDeliveryDetails && reportData.earlyDeliveryDetails.length > 0 && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Early Delivery Details</h2>
@@ -1543,7 +1514,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* No Data Message */}
       {reportData && reportData.summary && reportData.summary.totalDeliveries === 0 && (
         <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
           <BarChart3 className="w-12 h-12 mx-auto mb-2 text-yellow-500" />

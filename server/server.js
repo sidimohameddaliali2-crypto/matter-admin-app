@@ -1,9 +1,3 @@
-// Must stay the very first import: ES module imports are always resolved
-// and evaluated before any of THIS file's own top-level code runs — even
-// code positioned textually earlier — so loading dotenv here (as a side
-// effect of the first import) is the only way to guarantee every route
-// module imported below sees process.env already populated. See
-// loadEnv.js for the full explanation.
 import './loadEnv.js';
 import './observability/installActivity.js';
 import { startActivityHistory, activityJournal } from './observability/activityStore.js';
@@ -27,7 +21,6 @@ console.log('🔧 Environment check:', {
   spacesEndpoint: process.env.SPACES_ENDPOINT
 });
 
-// Now import everything else
 import express from 'express';
 import mongoose from 'mongoose';
 import cors from 'cors';

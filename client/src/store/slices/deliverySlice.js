@@ -196,7 +196,6 @@ const deliverySlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch deliveries';
       })
-      // Delivery by ID
       .addCase(fetchDeliveryById.pending, (state, action) => {
         state.currentDeliveryRequestId = action.meta.requestId;
         if (state.currentDelivery?._id !== action.meta.arg) {

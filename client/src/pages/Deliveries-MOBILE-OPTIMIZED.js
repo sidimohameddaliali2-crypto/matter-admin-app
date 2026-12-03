@@ -70,7 +70,6 @@ const Deliveries = () => {
   return (
     <>
       <div className="p-3 md:p-6 space-y-4 md:space-y-6">
-        {/* Header - Mobile Optimized */}
         <div className="flex flex-col gap-3 md:gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-gray-900">Deliveries</h1>
@@ -79,7 +78,6 @@ const Deliveries = () => {
             </p>
           </div>
           
-          {/* Action Buttons - Mobile Optimized */}
           <div className="flex flex-col sm:flex-row flex-wrap items-center gap-2 sm:gap-3">
             <button
               className="w-full sm:w-auto flex items-center justify-center px-3 md:px-4 py-2.5 md:py-2 text-gray-600 bg-gray-200 rounded-lg disabled:opacity-50 active:bg-gray-300 text-sm md:text-base h-10 md:h-auto"
@@ -88,11 +86,9 @@ const Deliveries = () => {
               <RefreshCw className="w-4 md:w-5 h-4 md:h-5 mr-1 md:mr-2" />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-            {/* More buttons with same pattern */}
           </div>
         </div>
 
-        {/* Search and Filters - Mobile Optimized */}
         <div className="flex flex-col md:flex-row items-center gap-3 md:gap-4">
           <div className="relative flex-1 w-full md:max-w-md">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 md:w-5 h-4 md:h-5" />

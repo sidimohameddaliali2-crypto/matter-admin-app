@@ -395,7 +395,6 @@ const CustomerAnalytics = () => {
         <div className="text-center py-16 text-matter-red">{error}</div>
       ) : (
         <>
-          {/* KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <KpiCard icon={Users} label="Active Subscribers" value={stats.active} sub={`${stats.total} total subscriptions`} />
             <KpiCard icon={Clock} label="Due for Renewal" value={stats.renewal} sub="renewal_eligible = true" />
@@ -403,7 +402,6 @@ const CustomerAnalytics = () => {
             <KpiCard icon={Award} label="Most Popular Plan" value={stats.mostPopular?.plan || '—'} sub={stats.mostPopular ? `${stats.mostPopular.pct}% of all subscriptions` : null} />
           </div>
 
-          {/* Plan Popularity */}
           <div className="bg-white rounded-2xl border border-matter-dust/40 shadow-md p-5">
             <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Plan Popularity</p>
             <p className="font-serif-mgmt text-lg font-bold text-matter-navy mb-4">Share of all subscriptions</p>
@@ -418,7 +416,6 @@ const CustomerAnalytics = () => {
             </div>
           </div>
 
-          {/* Status Breakdown */}
           <div className="bg-white rounded-2xl border border-matter-dust/40 shadow-md p-5">
             <p className="text-[11px] font-semibold text-gray-400 uppercase tracking-widest mb-1">Subscriber Status</p>
             <p className="font-serif-mgmt text-lg font-bold text-matter-navy mb-4">Where every subscription stands today</p>

@@ -252,7 +252,6 @@ const DeliveryDetail = () => {
 
   return (
     <div className="matter-analytics p-4 sm:p-6 max-w-7xl mx-auto w-full">
-      {/* Sub-header */}
       <div className="flex items-center justify-between mb-4">
         <button
           onClick={handleBackNavigation}
@@ -310,7 +309,6 @@ const DeliveryDetail = () => {
 
       {/* Mobile-only single-column layout, matching the mobile Delivery Details design */}
       <div className="flex flex-col gap-3 lg:hidden">
-        {/* Header Status Card */}
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
           <div className="flex justify-end items-start">
             <span className={`px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1.5 ${statusInfo.color}`}>
@@ -331,7 +329,6 @@ const DeliveryDetail = () => {
           </div>
         </div>
 
-        {/* Recipient Details Card */}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center gap-2 mb-3 text-gray-400">
             <span className="material-symbols-outlined text-[20px]">person</span>
@@ -389,7 +386,6 @@ const DeliveryDetail = () => {
           </div>
         </div>
 
-        {/* Destination & Timing Card */}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center gap-2 mb-3 text-gray-400">
             <span className="material-symbols-outlined text-[20px]">location_on</span>
@@ -418,7 +414,6 @@ const DeliveryDetail = () => {
           </div>
         </div>
 
-        {/* Driver Assigned Card */}
         {currentDelivery.driver && (
           <div className="bg-white border border-gray-200 rounded-xl p-4">
             <div className="flex items-center gap-2 mb-3 text-gray-400">
@@ -456,7 +451,6 @@ const DeliveryDetail = () => {
           </div>
         )}
 
-        {/* Tracking Timeline Card */}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center gap-2 mb-4 text-gray-400">
             <span className="material-symbols-outlined text-[20px]">timeline</span>
@@ -465,7 +459,6 @@ const DeliveryDetail = () => {
           <DeliveryHistory history={history} variant="mobile" />
         </div>
 
-        {/* Location Card */}
         <div className="bg-white border border-gray-200 rounded-xl overflow-hidden flex flex-col h-[280px]">
           <div className="p-3 border-b border-gray-100 flex justify-between items-center flex-shrink-0">
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">Delivery Location</h2>
@@ -492,7 +485,6 @@ const DeliveryDetail = () => {
           </div>
         </div>
 
-        {/* Proof of Delivery Card */}
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2 text-gray-400">
@@ -556,11 +548,8 @@ const DeliveryDetail = () => {
         </div>
       </div>
 
-      {/* Desktop two-column layout */}
       <div className="hidden lg:grid lg:grid-cols-12 lg:gap-4">
-        {/* Left Column */}
         <div className="col-span-12 lg:col-span-8 flex flex-col gap-4">
-          {/* Core Information Card */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -689,7 +678,6 @@ const DeliveryDetail = () => {
             )}
           </motion.div>
 
-          {/* Map Card */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -734,7 +722,6 @@ const DeliveryDetail = () => {
                 Collection Details
               </h2>
 
-              {/* Bag IDs */}
               <div className="mb-4">
                 <p className="text-sm font-medium text-gray-700 mb-2">Bags to Collect</p>
                 {currentDelivery.collectionDetails?.bagIds?.length > 0 ? (
@@ -750,7 +737,6 @@ const DeliveryDetail = () => {
                 )}
               </div>
 
-              {/* Location */}
               {(currentDelivery.address || currentDelivery.zone || customerLocation) && (
                 <div className="mb-4 border-t border-teal-100 pt-4">
                   <p className="text-sm font-medium text-gray-700 mb-2">
@@ -818,7 +804,6 @@ const DeliveryDetail = () => {
                 </div>
               )}
 
-              {/* Collection status and photo */}
               {currentDelivery.status === 'collected' && currentDelivery.collectionDetails?.collectedAt && (
                 <div className="mt-4 space-y-3">
                   <div>
@@ -850,7 +835,6 @@ const DeliveryDetail = () => {
             </motion.div>
           )}
 
-          {/* Proof of Delivery Card */}
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -920,9 +904,7 @@ const DeliveryDetail = () => {
           </motion.div>
         </div>
 
-        {/* Right Column */}
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-4">
-          {/* Driver Assigned Card */}
           {currentDelivery.driver && (
             <motion.div
               initial={{ opacity: 0, x: 20 }}
@@ -991,7 +973,6 @@ const DeliveryDetail = () => {
             </motion.div>
           )}
 
-          {/* Tracking Timeline Card */}
           <motion.div
             initial={{ opacity: 0, x: 20 }}
             animate={{ opacity: 1, x: 0 }}

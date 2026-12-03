@@ -48,7 +48,6 @@ const Complaints = () => {
     { value: 'other', label: 'Other' }
   ];
 
-  // Export modal state
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const complaintTypesForForm = complaintTypes.filter(ct => ct.value !== 'all');
   const [exportSelectedTypes, setExportSelectedTypes] = useState(() => complaintTypesForForm.map(ct => ct.value));
@@ -521,7 +520,6 @@ const Complaints = () => {
     <>
     <div className="matter-analytics min-h-screen bg-gray-50 p-4 sm:p-6">
       <div className="max-w-7xl mx-auto">
-        {/* Search */}
         <div className="relative mb-4 max-w-md">
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-[20px]">search</span>
           <input
@@ -536,7 +534,6 @@ const Complaints = () => {
           />
         </div>
 
-        {/* Toolbar */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
@@ -662,7 +659,6 @@ const Complaints = () => {
           </div>
         </div>
 
-        {/* Content */}
         {isLoading ? (
           <div className="bg-white rounded-lg shadow-sm p-8 text-center">
             <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
@@ -691,7 +687,6 @@ const Complaints = () => {
               </label>
             </div>
 
-            {/* Bento Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {complaints.map((complaint) => {
                 const resolved = !!complaint.complaint?.resolved;
@@ -793,7 +788,6 @@ const Complaints = () => {
               })}
             </div>
 
-            {/* Load More */}
             {currentPage < totalPages && (
               <div className="mt-8 flex justify-center">
                 <button
@@ -809,7 +803,6 @@ const Complaints = () => {
         )}
       </div>
     </div>
-    {/* Manual Complaint Modal */}
     {isManualOpen && (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
         <div className="bg-white rounded-lg w-full max-w-lg max-h-screen overflow-y-auto">
@@ -952,7 +945,6 @@ const Complaints = () => {
       </div>
     )}
 
-    {/* Export to Excel Modal */}
     {isExportModalOpen && (
       <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
         <div className="bg-white rounded-lg w-full max-w-xl max-h-screen overflow-y-auto">

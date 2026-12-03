@@ -70,7 +70,6 @@ const reportSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Fetch report data
       .addCase(fetchReportData.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -83,7 +82,6 @@ const reportSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch report data';
       })
-      // Export report
       .addCase(exportReport.pending, (state) => {
         state.exportLoading = true;
       })

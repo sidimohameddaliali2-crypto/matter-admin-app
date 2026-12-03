@@ -751,7 +751,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
 
   return (
     <div>
-      {/* Header */}
       <div className="bg-white rounded-2xl border border-matter-dust/40 shadow-md p-6 mb-4 flex flex-col md:flex-row md:items-start justify-between gap-4">
         <div className="min-w-0">
           <div className="flex items-center gap-3 mb-1 flex-wrap">
@@ -793,7 +792,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
         </div>
       </div>
 
-      {/* Subscription details + Macro profile */}
       <UpcomingPlanSection key={profile.subscription_id} subscription={profile} />
       <div className="mb-4"><CustomerMatterDetails customer={websiteMetadataCustomer(profile)} /></div>
       <div className="grid grid-cols-12 gap-4 mb-4">
@@ -876,7 +874,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="bg-white rounded-2xl border border-matter-dust/40 shadow-md p-5">
         <div className="inline-flex p-1 bg-gray-100 rounded-full mb-5">
           {[

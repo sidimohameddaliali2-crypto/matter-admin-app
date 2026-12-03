@@ -265,7 +265,6 @@ function FuelLogModal({ vehicle, onClose, onChange }) {
             <div className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>
           )}
 
-          {/* Summary */}
           <div className="grid grid-cols-3 gap-3">
             <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
               <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wide">This Month</p>
@@ -284,7 +283,6 @@ function FuelLogModal({ vehicle, onClose, onChange }) {
             </div>
           </div>
 
-          {/* Add form */}
           <form onSubmit={handleSubmit} className="border border-gray-200 rounded-lg p-4 space-y-3">
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide">Log a fill-up</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -322,7 +320,6 @@ function FuelLogModal({ vehicle, onClose, onChange }) {
             </div>
           </form>
 
-          {/* History */}
           <div>
             <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">History</p>
             {loading ? (
@@ -443,7 +440,6 @@ const FleetManagement = () => {
 
   return (
     <div className="matter-analytics p-6 space-y-6 bg-gray-50 min-h-screen">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Fleet Management</h1>
@@ -458,7 +454,6 @@ const FleetManagement = () => {
         </button>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <KpiCard icon="directions_car" label="Total Vehicles" value={stats.totalVehicles} />
         <KpiCard icon="check_circle" label="In Service" value={stats.inService} />
@@ -473,7 +468,6 @@ const FleetManagement = () => {
         <KpiCard icon="payments" label="Petrol Spend (30d)" value={fmtMoney(stats.fuelSpend30d)} />
       </div>
 
-      {/* Search + Filters */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-[18px]">search</span>
@@ -503,7 +497,6 @@ const FleetManagement = () => {
         <div className="p-4 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">{error}</div>
       )}
 
-      {/* Table */}
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[800px]">
@@ -578,7 +571,6 @@ const FleetManagement = () => {
           </table>
         </div>
 
-        {/* Pagination */}
         <div className="border-t border-gray-200 px-4 py-3 flex items-center justify-between bg-white">
           <span className="text-sm text-gray-500">{rangeLabel}</span>
           <div className="flex gap-1">

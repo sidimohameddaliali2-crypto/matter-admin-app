@@ -84,7 +84,6 @@ const eventSlice = createSlice({
     }
   },
   extraReducers: (builder) => {
-    // Fetch Events
     builder.addCase(fetchEvents.pending, (state) => {
       state.isLoading = true;
       state.error = null;
@@ -98,7 +97,6 @@ const eventSlice = createSlice({
       state.error = action.payload?.error || action.payload?.message || action.error.message;
     });
 
-    // Create Event
     builder.addCase(createEvent.pending, (state) => {
       state.isLoading = true;
       state.error = null;
@@ -134,7 +132,6 @@ const eventSlice = createSlice({
       state.error = action.payload?.error || action.payload?.message || action.error.message;
     });
 
-    // Delete Event
     builder.addCase(deleteEvent.pending, (state) => {
       state.isLoading = true;
       state.error = null;
@@ -149,7 +146,6 @@ const eventSlice = createSlice({
       state.error = action.payload?.error || action.payload?.message || action.error.message;
     });
 
-    // Assign Driver
     builder.addCase(assignDriver.pending, (state) => {
       state.isLoading = true;
       state.error = null;

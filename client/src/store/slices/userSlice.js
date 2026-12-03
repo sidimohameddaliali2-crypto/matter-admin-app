@@ -57,7 +57,6 @@ export const deleteUser = createAsyncThunk(
   }
 );
 
-// Fetch drivers
 export const fetchDrivers = createAsyncThunk(
   'users/fetchDrivers',
   async (includeInactive = false, { rejectWithValue }) => {
@@ -102,7 +101,6 @@ const userSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Fetch users
       .addCase(fetchUsers.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -118,7 +116,6 @@ const userSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch users';
       })
-      // Create user
       .addCase(createUser.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -152,7 +149,6 @@ const userSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to update user';
       })
-      // Delete user
       .addCase(deleteUser.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -168,7 +164,6 @@ const userSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to delete user';
       })
-      // Fetch drivers
       .addCase(fetchDrivers.pending, (state) => {
         state.isLoading = true;
         state.error = null;

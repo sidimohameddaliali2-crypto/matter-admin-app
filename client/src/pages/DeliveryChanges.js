@@ -245,7 +245,6 @@ const DeliveryChanges = () => {
   return (
     <div className="matter-analytics min-h-screen bg-gray-50">
       <div className="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
-        {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold text-gray-900">Delivery Changes</h1>
@@ -478,7 +477,6 @@ const DeliveryChanges = () => {
         </div>
       </div>
 
-      {/* Filters */}
       <div className="hidden lg:flex bg-white rounded-lg border border-gray-200 p-3 flex-col lg:flex-row gap-3 lg:items-center">
         <div className="relative flex-1 max-w-md">
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-[20px]">search</span>
@@ -533,7 +531,6 @@ const DeliveryChanges = () => {
         </div>
       </div>
 
-      {/* Changes List */}
       <div className="hidden lg:flex flex-col gap-3">
         {visibleGroups.map((group) => {
           const featured = getFeaturedInstance(group);

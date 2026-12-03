@@ -1231,7 +1231,6 @@ const MenuSelectionLink = ({ token }) => {
         </div>
       </div>
 
-      {/* profile card */}
       <div style={{ padding: '20px 22px 0' }}>
         <div className="card elev-sm" style={{ padding: 20, gap: 0, background: 'var(--color-accent-100)', borderColor: 'var(--color-accent-300)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
@@ -1280,7 +1279,6 @@ const MenuSelectionLink = ({ token }) => {
         </div>
       </div>
 
-      {/* day tabs */}
       <div style={{ padding: '18px 22px 0' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
           <h5 style={{ margin: 0 }}>{dayHeading}</h5>
@@ -1321,7 +1319,6 @@ const MenuSelectionLink = ({ token }) => {
         </div>
       </div>
 
-      {/* skip toggle */}
       <div style={{ padding: '6px 22px 0' }}>
         <div className="card" style={{ padding: '14px 16px', gap: 0, background: 'var(--color-neutral-100)', borderColor: 'var(--color-neutral-300)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -1485,7 +1482,6 @@ const MenuSelectionLink = ({ token }) => {
         </div>
       )}
 
-      {/* sticky footer */}
       <div style={{ position: 'sticky', bottom: 0, marginTop: 26, background: '#fff', borderTop: '1px solid var(--color-divider)', padding: '14px 22px 18px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
           <span className="text-muted" style={{ fontSize: 12.5 }}>

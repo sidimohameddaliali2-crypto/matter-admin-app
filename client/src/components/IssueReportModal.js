@@ -81,7 +81,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
-          {/* Delivery Info */}
           {deliveryInfo && (
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm">
               <p className="text-gray-700">
@@ -93,7 +92,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
             </div>
           )}
 
-          {/* Complaint Type */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Complaint Type *
@@ -112,7 +110,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
             </select>
           </div>
 
-          {/* Remarks */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Remarks
@@ -126,7 +123,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
             />
           </div>
 
-          {/* Compensation Type */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-2">
               Compensation Type (Optional)
@@ -168,7 +164,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
             </div>
           </div>
 
-          {/* Refund Amount */}
           {compensationType === 'refund' && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -186,7 +181,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
             </div>
           )}
 
-          {/* Extra Days */}
           {compensationType === 'extra_day' && (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -203,7 +197,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
             </div>
           )}
 
-          {/* Buttons */}
           <div className="flex gap-2 pt-4">
             <button
               type="button"

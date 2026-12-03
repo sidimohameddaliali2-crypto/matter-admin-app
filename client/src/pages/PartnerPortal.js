@@ -964,7 +964,6 @@ const PartnerPortal = () => {
   if (isDesktop) {
     return (
       <div className="h-screen overflow-hidden bg-[#050f2b] text-[#ede5de] flex" style={SANS}>
-        {/* sidebar */}
         <aside className="flex-none w-[236px] bg-[#051747] border-r border-[#12275e] flex flex-col px-4 py-[22px]">
           <div className="flex items-center gap-2.5 px-1.5">
             {partner?.profilePicture
@@ -990,9 +989,7 @@ const PartnerPortal = () => {
           </nav>
         </aside>
 
-        {/* content-wrap */}
         <div className="flex flex-1 min-w-0 max-[1100px]:flex-col max-[1100px]:overflow-y-auto">
-          {/* main */}
           <main className="flex-1 min-w-0 overflow-y-auto px-[34px] py-[30px] max-[1100px]:overflow-visible">
             {tab === 'order' && !editing && (<PartnerDailyOrderPlanner partner={partner} earliestDate={firstOrderableISO()} orders={orders} onPlaced={() => { loadOrders(); setReports(null); }} onViewOrders={() => setTab('orders')} />)}
             {tab === 'order' && editing && (
@@ -1044,7 +1041,6 @@ const PartnerPortal = () => {
             )}
           </main>
 
-          {/* right rail */}
           {(tab !== 'order' || editing) && <aside className="flex-none w-[340px] bg-[#051747] border-l border-[#12275e] overflow-y-auto px-6 py-[26px] max-[1100px]:w-full max-[1100px]:border-l-0 max-[1100px]:border-t max-[1100px]:overflow-visible">
             {tab === 'order' ? (
               count > 0 ? (
@@ -1103,7 +1099,6 @@ const PartnerPortal = () => {
     <div className="h-screen overflow-hidden bg-[#04102b] text-[#ede5de]" style={SANS}>
       <div className="mx-auto w-full max-w-[430px] h-screen flex flex-col bg-[#050f2b] sm:border-x sm:border-[#12275e]">
 
-        {/* header */}
         <header className="flex-none bg-[#051747] px-[18px] pt-3 pb-3.5 border-b border-[#12275e] flex items-center gap-3">
           {partner?.profilePicture
             ? <img src={partner.profilePicture} alt="" className="w-[34px] h-[34px] rounded-[11px] object-cover flex-none" />
@@ -1120,7 +1115,6 @@ const PartnerPortal = () => {
           </button>
         </header>
 
-        {/* ORDER */}
         {tab === 'order' && !editing && <div className="flex-1 min-h-0 overflow-y-auto px-[18px] pt-4 pb-[110px]"><PartnerDailyOrderPlanner partner={partner} earliestDate={firstOrderableISO()} orders={orders} onPlaced={() => { loadOrders(); setReports(null); }} onViewOrders={() => setTab('orders')} /></div>}
         {tab === 'order' && editing && (
           <div className="flex-1 min-h-0 overflow-y-auto px-[18px] pt-4 pb-[210px]">
@@ -1139,7 +1133,6 @@ const PartnerPortal = () => {
           </div>
         )}
 
-        {/* cart bar */}
         {tab === 'order' && editing && count > 0 && !sheet && !done && (
           <div className="fixed left-0 right-0 mx-auto max-w-[430px] px-3.5 z-30" style={{ bottom: 92 }}>
             <div className="bg-[#bcf679] text-[#051747] rounded-[24px] pl-[18px] pr-3 py-3 flex items-center gap-3 shadow-[0_18px_40px_rgba(0,0,0,.5)]">
@@ -1157,7 +1150,6 @@ const PartnerPortal = () => {
           </div>
         )}
 
-        {/* ORDERS */}
         {tab === 'orders' && (
           <div className="flex-1 min-h-0 overflow-y-auto px-[18px] pt-4 pb-[100px]">
             {renderOrdersToggle()}
@@ -1171,7 +1163,6 @@ const PartnerPortal = () => {
           </div>
         )}
 
-        {/* PROFILE */}
         {tab === 'profile' && (
           <div className="flex-1 min-h-0 overflow-y-auto px-[18px] pt-4 pb-[100px]">
             {renderProfileContent('grid-cols-2')}
@@ -1203,7 +1194,6 @@ const PartnerPortal = () => {
         </nav>
       </div>
 
-      {/* checkout sheet */}
       <AnimatePresence>
         {editing && sheet === 'checkout' && (
           <>

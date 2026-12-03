@@ -43,29 +43,23 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
   const [map, setMap] = React.useState(null);
   const [route, setRoute] = React.useState([]);
 
-  // Warehouse coordinates (update with your actual warehouse location)
-  const warehouseCoords = [40.7128, -74.0060]; // Default NYC
+  const warehouseCoords = [40.7128, -74.0060];
 
-  // Generate coordinates based on delivery data
   const getDeliveryCoords = (delivery, index) => {
-    // If delivery has GPS coordinates, use them
     if (delivery.gpsLocation && delivery.gpsLocation.lat && delivery.gpsLocation.lng) {
       return [delivery.gpsLocation.lat, delivery.gpsLocation.lng];
     }
     
-    // Fallback: generate coordinates around warehouse based on delivery ID
     const baseLat = warehouseCoords[0] + (Math.sin(index * 0.5) * 0.02);
     const baseLng = warehouseCoords[1] + (Math.cos(index * 0.5) * 0.02);
     return [baseLat, baseLng];
   };
 
   const getDriverCoords = (driver, index) => {
-    // If driver has current location, use it
     if (driver.currentLocation && driver.currentLocation.lat && driver.currentLocation.lng) {
       return [driver.currentLocation.lat, driver.currentLocation.lng];
     }
     
-    // Fallback: position drivers near their assigned deliveries
     const driverDeliveries = deliveries.filter(d => d.driver?._id === driver._id);
     if (driverDeliveries.length > 0) {
       const deliveryCoords = getDeliveryCoords(driverDeliveries[0], index);
@@ -75,7 +69,6 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
       ];
     }
     
-    // Default: random position near warehouse
     return [
       warehouseCoords[0] + (Math.random() - 0.5) * 0.03,
       warehouseCoords[1] + (Math.random() - 0.5) * 0.03
@@ -94,7 +87,6 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
     }
   }, [selectedDelivery, map, deliveries]);
 
-  // Calculate map center based on deliveries
   const calculateMapCenter = () => {
     if (deliveries.length === 0) return warehouseCoords;
     
@@ -132,7 +124,6 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        {/* Warehouse Marker */}
         <Marker position={warehouseCoords} icon={warehouseIcon}>
           <Popup>
             <div className="text-center">
@@ -143,7 +134,6 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
           </Popup>
         </Marker>
 
-        {/* Delivery Markers */}
         {deliveries.map((delivery, index) => (
           <Marker
             key={delivery._id}
@@ -189,7 +179,6 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
           </Marker>
         ))}
 
-        {/* Driver Markers */}
         {drivers.map((driver, index) => (
           <Marker
             key={driver._id}
@@ -216,7 +205,6 @@ const DeliveryMap = ({ deliveries, drivers, selectedDelivery, onDeliverySelect }
           </Marker>
         ))}
 
-        {/* Route for Selected Delivery */}
         {route.length > 0 && (
           <Polyline
             positions={route}

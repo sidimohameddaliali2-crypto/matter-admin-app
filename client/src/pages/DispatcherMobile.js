@@ -293,7 +293,6 @@ const DispatcherMobile = () => {
         return false;
       }
 
-      // Timing filter
       if (!isWithinTimingFilter(delivery.scheduledTime)) {
         return false;
       }
@@ -696,7 +695,6 @@ const DispatcherMobile = () => {
             </div>
           </div>
           
-          {/* Action Buttons */}
           <div className="mt-3 flex gap-2">
             <button
               type="button"
@@ -782,7 +780,6 @@ const DispatcherMobile = () => {
         <div className={`w-full text-left bg-white rounded-xl border-2 p-3 ${
           isSelected ? 'border-blue-500' : 'border-gray-200'
         }`}>
-          {/* Checkbox and Status */}
           <div className="flex items-start justify-between mb-2">
             <input
               type="checkbox"
@@ -799,7 +796,6 @@ const DispatcherMobile = () => {
             </span>
           </div>
 
-          {/* Customer Info */}
           <div className="mb-2">
             <p className="text-xs text-gray-500 mb-0.5">{delivery.customerId}</p>
             <h3 className="text-sm font-semibold text-gray-900 leading-tight line-clamp-2">
@@ -807,7 +803,6 @@ const DispatcherMobile = () => {
             </h3>
           </div>
 
-          {/* Time and Date */}
           <div className="flex items-center space-x-1 text-xs text-gray-600 mb-2">
             <Clock className="w-3 h-3 text-blue-500 flex-shrink-0" />
             <span className="truncate">{formatTime(delivery.scheduledTime)}</span>
@@ -815,19 +810,16 @@ const DispatcherMobile = () => {
             <span className="truncate text-gray-500">{formatDate(delivery.scheduledTime)}</span>
           </div>
 
-          {/* Location */}
           <div className="flex items-start space-x-1 text-xs text-gray-600 mb-2">
             <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0 mt-0.5" />
             <span className="line-clamp-2">{delivery.address || delivery.zone || 'Area not set'}</span>
           </div>
 
-          {/* Driver */}
           <div className="flex items-center space-x-1 text-xs mb-3">
             <User className="w-3 h-3 text-slate-400 flex-shrink-0" />
             <span className="font-medium text-gray-800 truncate">{driverName}</span>
           </div>
 
-          {/* Action Buttons */}
           <div className="flex gap-2 flex-wrap">
             <button
               type="button"
@@ -946,7 +938,6 @@ const DispatcherMobile = () => {
         </div>
       </div>
 
-      {/* Date Picker */}
       <div className="px-3 pb-2 sm:px-4 sm:pb-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 bg-white rounded-lg sm:rounded-xl p-2 sm:p-3 border border-gray-200">
           <label htmlFor="date-picker" className="text-xs sm:text-sm font-semibold text-gray-600 whitespace-nowrap">
@@ -1152,7 +1143,6 @@ const DispatcherMobile = () => {
                 {isAllFilteredSelected ? 'Deselect' : 'Select All'}
               </button>
 
-              {/* Timing Filter Dropdown */}
               <div className="relative" ref={timingButtonRef}>
                 <button
                   type="button"
@@ -1201,9 +1191,7 @@ const DispatcherMobile = () => {
                 )}
               </div>
 
-              {/* Driver Filter Mode Buttons - REMOVED */}
               
-              {/* Unassigned Filter Button */}
               <button
                 onClick={() => changeObserved('Unassigned deliveries only', value => !value, setShowUnassignedOnly)}
                 className={`px-2 sm:px-3 py-1 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
@@ -1216,7 +1204,6 @@ const DispatcherMobile = () => {
                 📦 Unassigned
               </button>
 
-              {/* Collections Filter Button */}
               <button
                 onClick={() => changeObserved('Collection deliveries only', value => !value, setShowCollectionsOnly)}
                 className={`px-2 sm:px-3 py-1 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
@@ -1229,7 +1216,6 @@ const DispatcherMobile = () => {
                 🗂️ Collections
               </button>
 
-              {/* Print Button */}
               <button
                 onClick={() => setPrintMode(true)}
                 className="px-2 sm:px-3 py-1 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
@@ -1237,7 +1223,6 @@ const DispatcherMobile = () => {
               >
                 🖨️ Print
               </button>
-              {/* Map Button */}
               <button
                 onClick={() => setMapModalOpen(true)}
                 className="px-2 sm:px-3 py-1 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
@@ -1246,7 +1231,6 @@ const DispatcherMobile = () => {
                 🗺️ Map
               </button>
 
-              {/* Bag Assignment Button */}
               <button
                 onClick={() => setBagAssignModalOpen(true)}
                 className="px-2 sm:px-3 py-1 sm:py-2 rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap bg-white text-gray-700 border border-gray-300 hover:bg-gray-50"
@@ -1255,7 +1239,6 @@ const DispatcherMobile = () => {
                 🎒 Assign Bags
               </button>
               
-              {/* View Mode Toggle */}
               <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden">
                 <button
                   onClick={() => setViewMode('list')}
@@ -1447,7 +1430,6 @@ const DispatcherMobile = () => {
         </div>
       )}
 
-      {/* Floating Action Button - Create Task */}
       <button
         onClick={() => navigate('/add-delivery')}
         className="fixed bottom-6 right-6 z-50 w-14 h-14 bg-blue-600 text-white rounded-full flex items-center justify-center"
@@ -1456,7 +1438,6 @@ const DispatcherMobile = () => {
         <Plus className="w-6 h-6" />
       </button>
 
-      {/* Print Modal */}
       {printMode && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full max-h-96 flex flex-col">
@@ -1609,7 +1590,6 @@ const DispatcherMobile = () => {
         </div>
       )}
 
-      {/* Map Assign Modal */}
       <DispatcherMapAssignModal
         open={mapModalOpen}
         onClose={() => setMapModalOpen(false)}
@@ -1760,7 +1740,6 @@ const DispatcherMobile = () => {
         </div>
       )}
 
-      {/* Delivery Detail Modal */}
       {selectedDeliveryDetail && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full my-8">
@@ -1778,7 +1757,6 @@ const DispatcherMobile = () => {
             </div>
 
             <div className="overflow-y-auto max-h-[70vh] p-4 sm:p-6 space-y-4">
-              {/* Delivery Proof Images */}
               {selectedDeliveryDetail.proof?.images && selectedDeliveryDetail.proof.images.length > 0 && (
                 <div className="border-b border-gray-200 pb-4">
                   <h3 className="text-sm font-semibold text-gray-600 mb-3">📸 Proof of Delivery</h3>
@@ -1799,7 +1777,6 @@ const DispatcherMobile = () => {
                 </div>
               )}
 
-              {/* Delivery Timing */}
               <div className="bg-gradient-to-r from-blue-50 to-blue-100 border border-blue-200 rounded-lg p-4">
                 <h3 className="text-sm font-semibold text-blue-900 mb-3">⏰ Timing Details</h3>
                 <div className="space-y-2 text-sm">
@@ -1838,7 +1815,6 @@ const DispatcherMobile = () => {
                 </div>
               </div>
 
-              {/* Customer Info */}
               <div className="border-b border-gray-200 pb-4">
                 <h3 className="text-sm font-semibold text-gray-600 mb-3">Customer Information</h3>
                 <div className="space-y-2">
@@ -1863,7 +1839,6 @@ const DispatcherMobile = () => {
                 </div>
               </div>
 
-              {/* Delivery Info */}
               <div className="border-b border-gray-200 pb-4">
                 <h3 className="text-sm font-semibold text-gray-600 mb-3">Delivery Information</h3>
                 <div className="space-y-2">
@@ -1893,7 +1868,6 @@ const DispatcherMobile = () => {
                 </div>
               </div>
 
-              {/* Driver Assignment */}
               <div className="border-b border-gray-200 pb-4">
                 <h3 className="text-sm font-semibold text-gray-600 mb-3">Driver Assignment</h3>
                 <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
@@ -1909,7 +1883,6 @@ const DispatcherMobile = () => {
                 </div>
               </div>
 
-              {/* Order Details */}
               {(selectedDeliveryDetail.items || selectedDeliveryDetail.weight || selectedDeliveryDetail.dimensions) && (
                 <div className="border-b border-gray-200 pb-4">
                   <h3 className="text-sm font-semibold text-gray-600 mb-3">Order Details</h3>
@@ -1936,7 +1909,6 @@ const DispatcherMobile = () => {
                 </div>
               )}
 
-              {/* Special Instructions */}
               {selectedDeliveryDetail.notes && (
                 <div className="pb-4">
                   <h3 className="text-sm font-semibold text-gray-600 mb-3">Special Instructions</h3>
@@ -1977,7 +1949,6 @@ const DispatcherMobile = () => {
         </div>
       )}
 
-      {/* Edit Delivery Modal */}
       {editingDelivery && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -2113,11 +2084,9 @@ const DispatcherMobile = () => {
         }
       `}</style>
 
-      {/* Scheduled Events Modal */}
       {showEventsModal && (
         <div className="fixed inset-0 z-50 flex items-end justify-center bg-black bg-opacity-40">
           <div className="bg-white rounded-t-2xl shadow-2xl w-full max-h-[92vh] flex flex-col">
-            {/* Modal Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 {eventsSelectedDay ? (
@@ -2146,7 +2115,6 @@ const DispatcherMobile = () => {
                 <X className="w-5 h-5 text-gray-500" />
               </button>
             </div>
-            {/* Modal Body */}
             <div className="overflow-y-auto flex-1 p-3">
               {events.length === 0 ? (
                 <p className="text-center text-gray-400 py-10">No events found.</p>
@@ -2207,7 +2175,6 @@ const DispatcherMobile = () => {
                   )}
                 </div>
               ) : (
-                /* Calendar View */
                 <EventCalendarView
                   events={events}
                   onEventClick={() => {}}

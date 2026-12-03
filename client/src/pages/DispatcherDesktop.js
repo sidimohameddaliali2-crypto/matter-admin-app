@@ -588,7 +588,6 @@ const DispatcherDesktop = () => {
 
   return (
     <div className="min-h-screen bg-gray-100 p-6">
-      {/* Header */}
       <div className="flex justify-between items-center mb-8">
         <div>
           <h1 className="text-4xl font-bold text-gray-900">Dispatcher Hub</h1>
@@ -618,11 +617,9 @@ const DispatcherDesktop = () => {
           </button>
         </div>
 
-        {/* Scheduled Events Modal */}
         {showEventsModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50 p-4">
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl mx-auto max-h-[90vh] flex flex-col">
-              {/* Modal Header */}
               <div className="flex items-center justify-between px-6 py-4 border-b shrink-0">
                 <div className="flex items-center gap-3">
                   {eventsSelectedDay ? (
@@ -651,7 +648,6 @@ const DispatcherDesktop = () => {
                   <X className="w-5 h-5 text-gray-500" />
                 </button>
               </div>
-              {/* Modal Body */}
               <div className="overflow-y-auto flex-1 p-4">
                 {events.length === 0 ? (
                   <p className="text-center text-gray-400 py-10">No events found.</p>
@@ -727,7 +723,6 @@ const DispatcherDesktop = () => {
                     )}
                   </div>
                 ) : (
-                  /* Calendar View */
                   <EventCalendarView
                     events={events}
                     onEventClick={() => {}}
@@ -741,10 +736,8 @@ const DispatcherDesktop = () => {
         )}
       </div>
 
-      {/* Controls */}
       <div className="bg-white rounded-lg shadow-sm p-6 mb-6">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 gap-4 mb-4">
-          {/* Date Picker */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">Date</label>
             <input
@@ -755,7 +748,6 @@ const DispatcherDesktop = () => {
             />
           </div>
 
-          {/* Search */}
           <div>
             <label className="block text-sm font-semibold text-gray-700 mb-2">Search</label>
             <div className="relative">
@@ -769,7 +761,6 @@ const DispatcherDesktop = () => {
             </div>
           </div>
 
-          {/* Area Filter */}
           <div ref={areaButtonRef} className="relative">
             <label className="block text-sm font-semibold text-gray-700 mb-2">Area</label>
             <button
@@ -816,7 +807,6 @@ const DispatcherDesktop = () => {
             )}
           </div>
 
-          {/* Emirate Filter */}
           <div ref={emirateButtonRef} className="relative">
             <label className="block text-sm font-semibold text-gray-700 mb-2">Emirate</label>
             <button
@@ -858,7 +848,6 @@ const DispatcherDesktop = () => {
             )}
           </div>
 
-          {/* Driver Filter */}
           <div ref={driverFilterButtonRef} className="relative">
             <label className="block text-sm font-semibold text-gray-700 mb-2">Driver</label>
             <button
@@ -908,7 +897,6 @@ const DispatcherDesktop = () => {
             )}
           </div>
 
-          {/* Timing Filter */}
           <div ref={timingButtonRef} className="relative">
             <label className="block text-sm font-semibold text-gray-700 mb-2">Timing</label>
             <button
@@ -953,7 +941,6 @@ const DispatcherDesktop = () => {
 
         </div>
 
-        {/* Action Bar */}
         <div className="flex flex-wrap items-center justify-end gap-2 mb-2 sm:justify-end justify-center">
           <button
             onClick={() => changeObserved('Unassigned deliveries only', value => !value, setShowUnassignedOnly)}
@@ -1007,7 +994,6 @@ const DispatcherDesktop = () => {
           </button>
         </div>
 
-        {/* Selection Bar */}
         {selectedDeliveryIds.length > 0 && (
           <div className="flex items-center justify-between bg-blue-50 border border-blue-200 rounded-lg p-4">
             <span className="font-semibold text-blue-900">{selectedDeliveryIds.length} Selected</span>
@@ -1042,7 +1028,6 @@ const DispatcherDesktop = () => {
         )}
       </div>
 
-      {/* Main Table */}
       <div className="bg-white rounded-lg shadow-sm overflow-hidden">
         <table className="w-full">
           <thead className="bg-gray-50 border-b border-gray-200">
@@ -1184,7 +1169,6 @@ const DispatcherDesktop = () => {
         </table>
       </div>
 
-      {/* Driver Assignment Modal */}
       {activeAssignmentDeliveries.length > 0 && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-40 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg shadow-lg max-w-3xl w-full max-h-[85vh] flex flex-col">
@@ -1310,7 +1294,6 @@ const DispatcherDesktop = () => {
         </div>
       )}
 
-      {/* Print Modal */}
       {printMode && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg shadow-lg max-w-2xl w-full max-h-96 flex flex-col">
@@ -1463,7 +1446,6 @@ const DispatcherDesktop = () => {
         </div>
       )}
 
-      {/* Delivery Detail Modal */}
       {selectedDeliveryDetail && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full my-8">
@@ -1481,7 +1463,6 @@ const DispatcherDesktop = () => {
             </div>
 
             <div className="overflow-y-auto max-h-[70vh] p-6 space-y-4">
-              {/* Delivery Proof Images */}
               {selectedDeliveryDetail.proof?.images && selectedDeliveryDetail.proof.images.length > 0 && (
                 <div className="border-b border-gray-200 pb-4">
                   <h3 className="text-sm font-semibold text-gray-600 mb-3">📸 Proof of Delivery</h3>
@@ -1502,7 +1483,6 @@ const DispatcherDesktop = () => {
                 </div>
               )}
 
-              {/* Delivery Timing */}
               <div className="bg-gradient-to-r from-blue-50 to-blue-100 border border-blue-200 rounded-lg p-4 mb-4">
                 <h3 className="text-sm font-semibold text-blue-900 mb-3">⏰ Timing Details</h3>
                 <div className="space-y-2 text-sm">
@@ -1541,7 +1521,6 @@ const DispatcherDesktop = () => {
                 </div>
               </div>
 
-              {/* Delivery Timeline */}
               <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-4">
                 <h3 className="text-sm font-semibold text-gray-900 mb-3">📜 Delivery Timeline</h3>
                 <div className="space-y-4">
@@ -1581,7 +1560,6 @@ const DispatcherDesktop = () => {
                 </div>
               </div>
 
-              {/* Customer Info */}
               <div className="border-b border-gray-200 pb-4">
                 <h3 className="text-sm font-semibold text-gray-600 mb-3">Customer Information</h3>
                 <div className="space-y-2">
@@ -1606,7 +1584,6 @@ const DispatcherDesktop = () => {
                 </div>
               </div>
 
-              {/* Delivery Info */}
               <div className="border-b border-gray-200 pb-4">
                 <h3 className="text-sm font-semibold text-gray-600 mb-3">Delivery Information</h3>
                 <div className="space-y-2">
@@ -1718,7 +1695,6 @@ const DispatcherDesktop = () => {
                 </div>
               </div>
 
-              {/* Driver Assignment */}
               <div className="border-b border-gray-200 pb-4">
                 <h3 className="text-sm font-semibold text-gray-600 mb-3">Driver Assignment</h3>
                 <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
@@ -1734,7 +1710,6 @@ const DispatcherDesktop = () => {
                 </div>
               </div>
 
-              {/* Order Details */}
               {(selectedDeliveryDetail.items || selectedDeliveryDetail.weight || selectedDeliveryDetail.dimensions) && (
                 <div className="border-b border-gray-200 pb-4">
                   <h3 className="text-sm font-semibold text-gray-600 mb-3">Order Details</h3>
@@ -1761,7 +1736,6 @@ const DispatcherDesktop = () => {
                 </div>
               )}
 
-              {/* Special Instructions */}
               {selectedDeliveryDetail.notes && (
                 <div className="pb-4">
                   <h3 className="text-sm font-semibold text-gray-600 mb-3">Special Instructions</h3>
@@ -1802,7 +1776,6 @@ const DispatcherDesktop = () => {
         </div>
       )}
 
-      {/* Edit Delivery Modal */}
       {editingDelivery && (
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -1929,7 +1902,6 @@ const DispatcherDesktop = () => {
         </div>
       )}
 
-      {/* Map Assign Modal */}
       <DispatcherMapAssignModal
         open={mapModalOpen}
         onClose={() => setMapModalOpen(false)}
@@ -1937,7 +1909,6 @@ const DispatcherDesktop = () => {
         drivers={drivers}
       />
 
-      {/* Route Optimization Modal */}
       <RouteOptimizationModal
         open={routeModalOpen}
         onClose={() => setRouteModalOpen(false)}
@@ -1968,7 +1939,6 @@ const DispatcherDesktop = () => {
       />
 
 
-      {/* Feedback Toast */}
       {feedback.message && (
         <div className={`fixed bottom-6 right-6 px-6 py-4 rounded-lg text-white font-semibold shadow-lg ${
           feedback.error ? 'bg-red-600' : 'bg-green-600'

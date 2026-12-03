@@ -1441,7 +1441,6 @@ router.get('/:id', async (req, res) => {
       console.error('Original error:', error);
     }
 
-    // Return the error message in development to help diagnose (remove or sanitize in production)
     res.status(500).json({
       success: false,
       message: error.message || 'Server error',
@@ -2938,7 +2937,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
   }
 });
 
-// Add this route to your driver routes
 
 // Get all complaints - GET /api/deliveries/complaints
 router.get('/complaints/all', protect, async (req, res) => {

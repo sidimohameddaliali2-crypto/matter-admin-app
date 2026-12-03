@@ -45,7 +45,6 @@ const Events = ({ showBackButton = false }) => {
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 to-slate-100">
-      {/* Header */}
       <div className="bg-white border-b border-gray-200 shadow-sm">
         <div className="max-w-7xl mx-auto px-4 py-6">
           <div className="flex items-center justify-between mb-6">
@@ -76,7 +75,6 @@ const Events = ({ showBackButton = false }) => {
             </button>
           </div>
 
-          {/* Filters */}
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <input
               type="text"
@@ -126,9 +124,7 @@ const Events = ({ showBackButton = false }) => {
         </div>
       </div>
 
-      {/* Content */}
       <div className="max-w-7xl mx-auto px-4 py-8">
-        {/* Error Message */}
         {error && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
@@ -140,7 +136,6 @@ const Events = ({ showBackButton = false }) => {
           </motion.div>
         )}
 
-        {/* Success Message */}
         {success && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
@@ -151,7 +146,6 @@ const Events = ({ showBackButton = false }) => {
           </motion.div>
         )}
 
-        {/* Calendar View */}
         {isLoading ? (
           <div className="text-center py-12">
             <div className="inline-block animate-spin">
@@ -180,7 +174,6 @@ const Events = ({ showBackButton = false }) => {
         )}
       </div>
 
-      {/* Modals */}
       <CreateEventModal isOpen={showCreateModal} onClose={() => setShowCreateModal(false)} />
       {selectedEvent && <EventDetailModal isOpen={showDetailModal} onClose={() => setShowDetailModal(false)} />}
       <DayEventsModal

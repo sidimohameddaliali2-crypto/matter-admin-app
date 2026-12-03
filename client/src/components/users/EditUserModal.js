@@ -200,7 +200,6 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center">
-        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -209,14 +208,12 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
           onClick={handleClose}
         />
         
-        {/* Modal */}
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
           className="relative bg-white rounded-lg shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto"
         >
-          {/* Header */}
           <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white z-10">
             <div className="flex items-center space-x-2">
               <User className="w-6 h-6 text-blue-600" />
@@ -236,7 +233,6 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
             </button>
           </div>
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="p-6 space-y-6">
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">
@@ -250,7 +246,6 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
               </div>
             )}
 
-            {/* Profile Picture Section */}
             <div className="flex flex-col items-center space-y-4">
               <div className="relative">
                 <UserAvatar
@@ -437,7 +432,6 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
               </div>
             )}
 
-            {/* User Info */}
             <div className="p-4 bg-gray-50 rounded-lg">
               <h4 className="text-sm font-medium text-gray-700 mb-2">User Information</h4>
               <div className="grid grid-cols-2 gap-4 text-sm">
@@ -462,7 +456,6 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
               </div>
             </div>
 
-            {/* Footer */}
             <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
               <button
                 type="button"

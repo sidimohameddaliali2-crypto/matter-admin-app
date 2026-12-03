@@ -651,7 +651,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
             exit={{ scale: 0.95, opacity: 0 }}
             className="bg-white rounded-lg max-w-2xl w-full my-8"
           >
-            {/* Header */}
             <div style={{
               background: `linear-gradient(to right, ${getCompanyColor(formData.companyName).bgFrom} 0%, ${getCompanyColor(formData.companyName).bgTo} 100%)`
             }} className="p-6 flex items-center justify-between">
@@ -661,9 +660,7 @@ const CreateEventModal = ({ isOpen, onClose }) => {
               </button>
             </div>
 
-            {/* Form */}
             <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[calc(100vh-200px)] overflow-y-auto">
-              {/* Company & Branding */}
               <div className="space-y-4 bg-gradient-to-r from-blue-50 to-indigo-50 p-4 rounded-lg border border-blue-200">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="w-5 h-5 bg-blue-600 text-white rounded-full text-xs flex items-center justify-center">0</span>
@@ -747,7 +744,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Basic Info */}
               <div className="space-y-4">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="w-5 h-5 bg-blue-600 text-white rounded-full text-xs flex items-center justify-center">1</span>
@@ -782,7 +778,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              {/* Venue Info */}
               <div className="space-y-4 border-t pt-4">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="w-5 h-5 bg-blue-600 text-white rounded-full text-xs flex items-center justify-center">2</span>
@@ -859,7 +854,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 />
               </div>
 
-              {/* Point of Contact */}
               <div className="space-y-4 border-t pt-4">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="w-5 h-5 bg-blue-600 text-white rounded-full text-xs flex items-center justify-center">3</span>
@@ -903,7 +897,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 )}
               </div>
 
-              {/* Logistics */}
               <div className="space-y-4 border-t pt-4">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="w-5 h-5 bg-blue-600 text-white rounded-full text-xs flex items-center justify-center">4</span>
@@ -982,7 +975,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                   ></textarea>
                 </div>
 
-                {/* Equipment Section */}
                 <div className="bg-gray-50 p-4 rounded-lg">
                   <h4 className="font-semibold text-gray-900 mb-3">Equipment</h4>
 
@@ -1047,7 +1039,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                       </button>
                     </div>
 
-                    {/* Add New Equipment Option */}
                     <div className="border-t pt-3 mt-3">
                       <p className="text-xs text-gray-600 mb-2 font-semibold">Add New Equipment Type</p>
                       <input
@@ -1079,7 +1070,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                   </div>
                 </div>
 
-                {/* Food Section */}
                 <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
                   <h4 className="font-semibold text-gray-900 mb-3">Food Items</h4>
 
@@ -1144,7 +1134,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                       </button>
                     </div>
 
-                    {/* Add New Food Option */}
                     <div className="border-t pt-3 mt-3">
                       <p className="text-xs text-gray-600 mb-2 font-semibold">Add New Food Type</p>
                       <input
@@ -1344,7 +1333,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Disassembly */}
               <div className="space-y-4 border-t pt-4">
                 <h3 className="font-semibold text-gray-900 flex items-center gap-2">
                   <span className="w-5 h-5 bg-blue-600 text-white rounded-full text-xs flex items-center justify-center">6</span>
@@ -1439,7 +1427,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Additional Notes */}
               <div className="border-t pt-4">
                 <label className="text-sm text-gray-600 block mb-2">Additional Notes</label>
                 <textarea
@@ -1451,7 +1438,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 ></textarea>
               </div>
 
-              {/* Submit */}
               <div className="flex gap-4 pt-4 border-t">
                 <button
                   type="button"

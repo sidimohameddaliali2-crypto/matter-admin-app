@@ -93,7 +93,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
       <div className="bg-white rounded-lg shadow-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-        {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
           <div>
             <h2 className="text-2xl font-bold text-gray-900">Zone Color Management</h2>
@@ -109,7 +108,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
           </button>
         </div>
 
-        {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {zones.map(zone => (
@@ -129,7 +127,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
                 </div>
 
                 <div className="flex items-center gap-3">
-                  {/* Color Preview */}
                   <div
                     className="w-20 h-20 rounded-lg border-2 border-gray-200 flex items-center justify-center font-semibold text-sm"
                     style={{
@@ -140,7 +137,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
                     {zone.substring(0, 2).toUpperCase()}
                   </div>
 
-                  {/* Color Input */}
                   <div className="flex-1">
                     <label className="block text-sm font-medium text-gray-700 mb-2">
                       Color
@@ -173,7 +169,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
           )}
         </div>
 
-        {/* Footer */}
         <div className="flex items-center justify-between p-6 border-t border-gray-200 bg-gray-50">
           <button
             onClick={handleResetAll}

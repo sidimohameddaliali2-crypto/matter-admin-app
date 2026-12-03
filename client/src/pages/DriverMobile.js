@@ -333,7 +333,6 @@ const DriverMobile = () => {
 
   // Consolidated initialization effect
   useEffect(() => {
-    // Fetch deliveries
     dispatch(fetchDriverDeliveries());
     
     // Setup auto-sync for offline data
@@ -1209,7 +1208,6 @@ const DriverMobile = () => {
     setFeedback(prev => ({ ...prev, isUploading: true }));
     
     try {
-      // Upload the photo
       const photoUrl = await uploadPhoto(cameraState.noBagsPhoto);
 
       // Check if offline
@@ -1583,7 +1581,6 @@ const DriverMobile = () => {
         return;
       }
 
-      // Add bag to scannedBags array
       const updatedBags = [...bagState.scannedBags, value];
       console.log('[QR Scan] Adding bag to delivery:', value, 'Total bags:', updatedBags.length);
       const acquisition = {orderId:currentDelivery?._id,bagId:value,method:'qr',scannedAt:new Date().toISOString()};
@@ -1657,7 +1654,6 @@ const DriverMobile = () => {
         return;
       }
       
-      // Handle return bags flow
       if (flowState.isReturningBags && currentStep === 'return_bags_scan') {
         if (bagState.toReturn.includes(enteredBagId)) {
           setFeedback(prev => ({ ...prev, scanError: `Bag ${enteredBagId} already added!` }));
@@ -2047,7 +2043,6 @@ const DriverMobile = () => {
           <p className="text-sm text-gray-500">Your assigned deliveries for today</p>
         </div>
         
-        {/* Search and Filter */}
         <div className="sticky top-0 z-40 bg-white border-b">
           <div className="p-4 space-y-3">
             <div className="flex gap-2">
@@ -2089,7 +2084,6 @@ const DriverMobile = () => {
             {!filterState.searchTerm && <AlphabetFilter />}
           </div>
           
-          {/* Search results dropdown - full width below search */}
           {filterState.searchTerm && pendingDeliveries.length > 0 && (
             <div className="bg-gray-50 border-t border-gray-300">
               <div className="bg-gray-100 px-4 py-2 border-b">
@@ -2551,7 +2545,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Collection action step
   if (currentStep === 'collection_action' && currentDelivery) {
     return (
       <div className="min-h-screen bg-black text-white">
@@ -2800,7 +2793,6 @@ const DriverMobile = () => {
   if (flowState.showReturnFlow && currentStep === 'return_qr') {
     return (
       <div className="min-h-screen bg-black">
-        {/* Header */}
         <div className="bg-black text-white p-4 safe-area-top">
           <div className="flex items-center justify-between">
             <button
@@ -2814,7 +2806,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Progress Steps */}
         <div className="bg-gray-900 p-4">
           <div className="flex items-center justify-center space-x-8">
   <div className="flex flex-col items-center">
@@ -2829,7 +2820,6 @@ const DriverMobile = () => {
 </div>
         </div>
 
-        {/* Scanner Container */}
         <div className="flex-1 p-4">
           <div className="bg-white rounded-lg overflow-hidden mb-4">
             {cameraSupport.canUseCamera ? (
@@ -2871,7 +2861,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Scan Instructions */}
           <div className="text-center text-white mb-4">
             <Scan className="w-12 h-12 mx-auto mb-2" />
             {cameraState.support.canUseCamera ? (
@@ -2891,7 +2880,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Scanned Bag Info */}
           {bagState.scannedBagId && (
             <div className="bg-green-500 text-white p-4 rounded-lg mb-4">
               <div className="flex items-center justify-center space-x-2">
@@ -2902,7 +2890,6 @@ const DriverMobile = () => {
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="space-y-3">
             <button
               onClick={handleManualBagEntry}
@@ -2921,7 +2908,6 @@ const DriverMobile = () => {
             </button>
           </div>
 
-          {/* Error Message */}
           {feedback.scanError && (
             <div className="mt-4 p-3 bg-red-500 text-white rounded-lg">
               {feedback.scanError}
@@ -2948,11 +2934,9 @@ const DriverMobile = () => {
     );
   }
 
-  // Return Reason Step
   if (flowState.showReturnFlow && currentStep === 'return_reason') {
     return (
       <div className="min-h-screen bg-gray-50">
-        {/* Header */}
         <div className="bg-white shadow-sm border-b border-gray-200 p-4">
           <div className="flex items-center justify-between">
             <button
@@ -2966,7 +2950,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Progress Steps */}
         <div className="bg-gray-900 p-4">
           <div className="flex items-center justify-center space-x-6">
             <div className="flex flex-col items-center">
@@ -2997,7 +2980,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Scanned Bag Info */}
         {scannedBagId && (
           <div className="bg-blue-500 text-white p-3 mx-4 mt-4 rounded-lg">
             <div className="flex items-center justify-center space-x-2">
@@ -3010,7 +2992,6 @@ const DriverMobile = () => {
         
 
         <div className="p-4 space-y-4">
-          {/* Reason Selection */}
           <div className="bg-white rounded-lg shadow-sm p-4">
             <h3 className="font-semibold text-gray-900 mb-4">Select Return Reason</h3>
             <div className="space-y-3">
@@ -3030,7 +3011,6 @@ const DriverMobile = () => {
             </div>
           </div>
 
-          {/* Additional Notes */}
           <div className="bg-white rounded-lg shadow-sm p-4">
             <h3 className="font-semibold text-gray-900 mb-3">Additional Notes (Optional)</h3>
             <textarea
@@ -3042,7 +3022,6 @@ const DriverMobile = () => {
             />
           </div>
 
-          {/* Action Buttons */}
           <div className="space-y-3">
             <button
               onClick={() => setCurrentStep('return_photo')}
@@ -3069,11 +3048,9 @@ const DriverMobile = () => {
     );
   }
 
-  // Return Photo Step
   if (flowState.showReturnFlow && currentStep === 'return_photo') {
     return (
       <div className="min-h-screen bg-black">
-        {/* Header */}
         <div className="bg-black text-white p-4 safe-area-top">
           <div className="flex items-center justify-between">
             <button
@@ -3087,7 +3064,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Progress Steps */}
         <div className="bg-gray-900 p-4">
           <div className="flex items-center justify-center space-x-6">
             <div className="flex flex-col items-center">
@@ -3116,7 +3092,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Bag and Reason Info */}
         <div className="p-4 space-y-3">
           <div className="bg-blue-500 text-white p-3 rounded-lg">
             <div className="flex items-center justify-center space-x-2">
@@ -3132,7 +3107,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Camera */}
         <div className="flex-1 w-full">
           <div
             className="bg-gray-800 rounded-none overflow-hidden mb-4 relative aspect-video"
@@ -3156,7 +3130,6 @@ const DriverMobile = () => {
                       objectFit: 'cover'
                     }}
                   />
-                  {/* Camera switch button */}
                   <button
                     onClick={switchCamera}
                     className="absolute bottom-4 right-4 bg-black bg-opacity-50 text-white p-2 rounded-full"
@@ -3188,7 +3161,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Photo Instructions */}
           <div className="text-center text-white mb-4">
             <Camera className="w-12 h-12 mx-auto mb-2" />
             <p className="text-lg font-medium">Take Return Photo</p>
@@ -3204,7 +3176,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Action Buttons */}
           <div className="space-y-3">
             {!cameraState.capturedPhoto ? (
               <>
@@ -3266,7 +3237,6 @@ const DriverMobile = () => {
             onChange={handlePhotoUpload}
           />
 
-          {/* Error Message */}
           {feedback.scanError && (
             <div className="mt-4 p-3 bg-red-500 text-white rounded-lg">
               {feedback.scanError}
@@ -3281,7 +3251,6 @@ const DriverMobile = () => {
   if (flowState.showBagReturnFlow) {
     return (
       <div className="min-h-screen bg-black">
-        {/* Upload Progress Overlay */}
         {feedback.isUploading && (
           <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
             <div className="bg-white rounded-lg p-8 max-w-sm mx-4 text-center">
@@ -3301,7 +3270,6 @@ const DriverMobile = () => {
           </div>
         )}
 
-        {/* Header */}
         <div className="bg-black text-white p-4 safe-area-top">
           <div className="flex items-center justify-between">
             <button
@@ -3315,7 +3283,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Camera View or Photo Preview */}
         <div className="relative" style={{ height: 'calc(100vh - 200px)' }}>
           {!bagReturnPhoto ? (
             <>
@@ -3328,7 +3295,6 @@ const DriverMobile = () => {
               />
               <canvas ref={canvasRef} className="hidden" />
               
-              {/* Camera Guide Overlay */}
               <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                 <div className="border-2 border-white border-dashed rounded-lg" 
                      style={{ width: '80%', height: '60%' }}>
@@ -3344,7 +3310,6 @@ const DriverMobile = () => {
           )}
         </div>
 
-        {/* Action Buttons */}
         <div className="bg-gray-900 p-4 safe-area-bottom">
           {!bagReturnPhoto ? (
             <>
@@ -3402,7 +3367,6 @@ const DriverMobile = () => {
   if (currentStep === 'qr' && !flowState.showReturnFlow) {
     return (
       <div className="min-h-screen bg-black">
-        {/* Header */}
         <div className="bg-black text-white p-4 safe-area-top">
           <div className="flex items-center justify-between">
             <button
@@ -3416,7 +3380,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Progress Steps */}
         <div className="bg-gray-900 p-4">
           <div className="flex items-center justify-center space-x-8">
             <div className="flex flex-col items-center">
@@ -3436,7 +3399,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Scanner Container */}
         <div className="flex-1 p-4">
           <div className="bg-white rounded-lg overflow-hidden mb-4 relative">
             {cameraState.support.canUseCamera ? (
@@ -3468,7 +3430,6 @@ const DriverMobile = () => {
                     }}
                   />
                 </Suspense>
-                {/* Flash Control Button */}
                 <button
                   onClick={toggleFlash}
                   className={`absolute top-4 right-4 p-2 rounded-full bg-black bg-opacity-50 border border-white/20 transition ${
@@ -3490,7 +3451,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Scan Instructions */}
           <div className="text-center text-white mb-4">
             <Scan className="w-12 h-12 mx-auto mb-2" />
             {cameraState.support.canUseCamera ? (
@@ -3523,7 +3483,6 @@ const DriverMobile = () => {
             </div>
           </div>
 
-          {/* Scanned Bags List */}
           {bagState.scannedBags.length > 0 && (
             <div className="bg-green-600 text-white p-3 rounded-lg mb-4">
               <div className="space-y-2 max-h-48 overflow-y-auto">
@@ -3546,7 +3505,6 @@ const DriverMobile = () => {
             </div>
           )}
 
-          {/* Action Buttons */}
           <div className="space-y-3">
             {bagState.scannedBags.length > 0 && (
               <button
@@ -3575,14 +3533,12 @@ const DriverMobile = () => {
             </button>
           </div>
 
-          {/* Success Message */}
           {feedback.scanSuccess && (
             <div className="mt-4 p-3 bg-green-500 text-white rounded-lg">
               {feedback.scanSuccess}
             </div>
           )}
 
-          {/* Error Message */}
           {feedback.scanError && (
             <div className="mt-4 p-3 bg-red-500 text-white rounded-lg">
               {feedback.scanError}
@@ -3607,7 +3563,6 @@ const DriverMobile = () => {
               Do you have any bags to return from this delivery?
             </p>
 
-            {/* Show recently scanned bags as quick options */}
             {bagState.scannedBags.length > 0 && (
               <div className="mb-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
                 <p className="text-sm font-medium text-gray-700 mb-3">Bags from this delivery:</p>
@@ -3662,7 +3617,6 @@ const DriverMobile = () => {
     const photoStepBackLabel = bagState.qrSkipped ? 'Back to Delivery' : 'Back to QR Scan';
     return (
       <div className="min-h-screen bg-black">
-        {/* Upload Progress Overlay */}
         {feedback.isUploading && (
           <div className="fixed inset-0 bg-black bg-opacity-75 z-50 flex items-center justify-center">
             <div className="bg-white rounded-lg p-8 max-w-sm mx-4 text-center">
@@ -3697,7 +3651,6 @@ const DriverMobile = () => {
           </div>
         )}
 
-        {/* Header */}
         <div className="bg-black text-white p-4 safe-area-top">
           <div className="flex items-center justify-between">
             <button
@@ -3711,7 +3664,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Progress Steps */}
         <div className="bg-gray-900 p-4">
           {bagState.qrSkipped ? (
             <div className="flex items-center justify-center space-x-8">
@@ -3747,7 +3699,6 @@ const DriverMobile = () => {
           )}
         </div>
 
-        {/* Scanned Bag Info */}
         {bagState.scannedBagId && (
           <div className="bg-blue-500 text-white p-3 mx-4 mt-4 rounded-lg">
             <div className="flex items-center justify-center space-x-2">
@@ -3758,7 +3709,6 @@ const DriverMobile = () => {
         )}
         
 
-        {/* Camera */}
         <div className="flex-1 w-full">
           <div
             className="bg-gray-900 overflow-hidden relative"
@@ -3785,7 +3735,6 @@ const DriverMobile = () => {
                       objectFit: 'cover'
                     }}
                   />
-                  {/* Camera controls */}
                   <div className="absolute top-4 right-4 flex space-x-2">
                     <button
                       onClick={toggleFlash}
@@ -3831,10 +3780,8 @@ const DriverMobile = () => {
         </div>
 
         <div className="px-4">
-          {/* Photo Instructions */}
           
 
-          {/* Action Buttons */}
           <div className="mt-6 space-y-4">
             {!cameraState.capturedPhoto ? (
               <div className="flex items-center justify-center gap-4">
@@ -3907,7 +3854,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Error Message */}
           {feedback.scanError && (
             <div className="mt-4 p-3 bg-red-500 text-white rounded-lg">
               {feedback.scanError}
@@ -3922,7 +3868,6 @@ const DriverMobile = () => {
   if (flowState.isReturningBags && currentStep === 'return_bags_scan') {
     return (
       <div className="min-h-screen bg-black flex flex-col">
-        {/* Upload Progress Overlay */}
         {feedback.isUploading && (
           <div className="fixed inset-0 bg-black bg-opacity-75 z-50 flex items-center justify-center">
             <div className="bg-white rounded-lg p-8 max-w-sm mx-4 text-center">
@@ -3940,7 +3885,6 @@ const DriverMobile = () => {
           </div>
         )}
         
-        {/* Header */}
         <div className="bg-black text-white p-4 safe-area-top border-b border-gray-700">
           <div className="flex items-center justify-between">
             <button
@@ -3955,7 +3899,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Scanned Bags List */}
         <div className="flex-1 overflow-y-auto px-4 py-4 bg-black">
           {bagState.toReturn.length > 0 ? (
             <div className="space-y-2">
@@ -3986,7 +3929,6 @@ const DriverMobile = () => {
           )}
         </div>
 
-        {/* Camera Scanner Section */}
         <div className="bg-black p-4 border-t border-gray-700">
           <div className="relative rounded-lg overflow-hidden mb-4" style={{ height: '250px' }}>
             {cameraState.support.canUseCamera ? (
@@ -4007,7 +3949,6 @@ const DriverMobile = () => {
                     }}
                   />
                 </Suspense>
-                {/* Flash Control Button */}
                 <button
                   onClick={toggleFlash}
                   className={`absolute top-4 right-4 p-2 rounded-full bg-black bg-opacity-50 border border-white/20 transition ${
@@ -4025,7 +3966,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Status Messages */}
           {feedback.scanSuccess && (
             <div className="mb-4 p-3 bg-green-600 text-white rounded-lg text-sm">
               {feedback.scanSuccess}
@@ -4045,7 +3985,6 @@ const DriverMobile = () => {
             </button>
           )}
 
-          {/* Action Buttons */}
           <div className="flex gap-3">
             <button
               onClick={handleCancelReturnBagsFlow}
@@ -4074,7 +4013,6 @@ const DriverMobile = () => {
   if (currentDelivery && currentStep === 'delivery' && !flowState.showReturnFlow) {
     return (
       <div className="min-h-screen bg-gray-50">
-        {/* Upload Progress Overlay */}
         {feedback.isUploading && (
           <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
             <div className="bg-white rounded-lg p-8 max-w-sm mx-4 text-center">
@@ -4096,7 +4034,6 @@ const DriverMobile = () => {
           </div>
         )}
 
-        {/* Header */}
         <div className="bg-white shadow-sm border-b border-gray-200 p-4">
           <div className="flex items-center justify-between">
             <button
@@ -4117,16 +4054,13 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Delivery Details */}
         <div className="p-4 space-y-4">
-          {/* Customer Info */}
           <div className="bg-white rounded-lg shadow-sm p-4">
             <h2 className="text-xl font-bold text-gray-900 mb-2">
               Deliver to {currentDelivery.customerName}
             </h2>
             <div className="space-y-3">
 
-              {/* Delivery Timeline */}
               {currentDelivery.timeline && currentDelivery.timeline.length > 0 && (
                 <div className="mb-4">
                   <h3 className="text-sm font-semibold text-gray-900 mb-2">📜 Delivery Timeline</h3>
@@ -4161,7 +4095,6 @@ const DriverMobile = () => {
                   </div>
                 </div>
               )}
-              {/* Task Type Badge */}
               {currentDelivery.type === 'Task' && (
                 <div className="flex items-center space-x-2">
                   <span className="px-3 py-1.5 bg-purple-100 text-purple-800 text-sm font-semibold rounded-lg">
@@ -4170,12 +4103,10 @@ const DriverMobile = () => {
                 </div>
               )}
 
-              {/* Proof Info for Completed Tasks */}
               {currentDelivery.status === 'completed' && currentDelivery.proof && (
                 <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                   <h3 className="text-sm font-semibold text-blue-900 mb-2">Task Completion Details</h3>
                   
-                  {/* Show bags collected */}
                   {currentDelivery.proof.bags && currentDelivery.proof.bags.length > 0 ? (
                     <div className="space-y-2">
                       <p className="text-sm text-blue-800">
@@ -4268,7 +4199,6 @@ const DriverMobile = () => {
             </div>
           </div>
 
-          {/* Action Buttons */}
           <div className="space-y-3">
             {(() => {
               const deliveryMapLink = currentDelivery.gpsLocation?.link?.trim();
@@ -4304,12 +4234,10 @@ const DriverMobile = () => {
               </div>
             )}
 
-            {/* Task-specific action buttons */}
             {currentDelivery.type === 'Task' ? (
               // Task type: Bag Collection
               currentDelivery.taskType === 'Bag Collection' ? (
                 <div className="space-y-3">
-                  {/* Scanned Bags Counter */}
                   {bagState.collectionScans.length > 0 && (
                     <div className="bg-green-50 border border-green-200 rounded-lg p-4">
                       <div className="text-center">
@@ -4330,7 +4258,6 @@ const DriverMobile = () => {
                     </div>
                   )}
 
-                  {/* Submit Button */}
                   <button
                     onClick={() => setCurrentStep('bag_collection_scan')}
                     className="w-full flex items-center justify-center px-4 py-3 bg-purple-600 hover:bg-purple-700 active:bg-purple-800 text-white rounded-lg transition-colors font-semibold"
@@ -4339,7 +4266,6 @@ const DriverMobile = () => {
                     Scan Bags ({bagState.collectionScans.length})
                   </button>
 
-                  {/* Info Text */}
                   <p className="text-xs text-gray-600 text-center">
                     Scan bags using the QR code scanner. Close the scanner window when done to complete the task.
                   </p>
@@ -4410,7 +4336,6 @@ const DriverMobile = () => {
             onChange={handlePhotoUpload}
           />
 
-          {/* Error Message */}
           {feedback.scanError && (
             <div className="mt-4 p-3 bg-red-500 text-white rounded-lg">
               {feedback.scanError}
@@ -4427,7 +4352,6 @@ const DriverMobile = () => {
   if (activeTab === 'map') {
     return (
       <div className="fixed inset-0 z-50 bg-white">
-        {/* Map Header */}
         <div className="absolute top-0 left-0 right-0 bg-white shadow-md p-4 z-50">
           <div className="flex items-center justify-between">
             <div className="flex items-center">
@@ -4468,7 +4392,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Simulation Configuration Panel */}
         {showSimulationConfig && (
           <div className="fixed inset-0 z-[70] flex items-start justify-center bg-black/30">
             <div className="mt-12 w-full max-w-2xl bg-white shadow-2xl rounded-xl border border-gray-200 max-h-[80vh] overflow-y-auto">
@@ -4477,7 +4400,6 @@ const DriverMobile = () => {
               </div>
               <div className="p-4 space-y-4">
               
-              {/* Start Point Selection */}
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-2">Start From:</label>
                 <select
@@ -4497,7 +4419,6 @@ const DriverMobile = () => {
                 </select>
               </div>
 
-              {/* End Point Selection */}
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-2">End At:</label>
                 <select
@@ -4521,7 +4442,6 @@ const DriverMobile = () => {
                 </select>
               </div>
 
-              {/* Start Time Selection */}
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-2">Start Date:</label>
                 <input
@@ -4544,7 +4464,6 @@ const DriverMobile = () => {
                 <p className="text-[11px] text-gray-500 mt-1">Leave blank to start at current time.</p>
               </div>
 
-              {/* Action Buttons */}
               <div className="flex gap-2 pt-2 border-t">
                 <button
                   onClick={() => {
@@ -4577,7 +4496,6 @@ const DriverMobile = () => {
                     const startIdx = simulationStartIndex ?? 0;
                     const endIdx = simulationEndIndex !== null ? simulationEndIndex + 1 : sortedDeliveries.length;
                     
-                    // Get deliveries to simulate
                     const deliveriesToSimulate = sortedDeliveries.slice(startIdx, endIdx);
                     
                     if (deliveriesToSimulate.length === 0) {
@@ -4667,7 +4585,6 @@ const DriverMobile = () => {
           </div>
         )}
 
-        {/* Simulation Timeline */}
         {showSimulation && simulatedTimes.length > 0 && !showSimulationConfig && (
           <div className="absolute top-16 left-0 right-0 bg-white shadow-md z-50 max-h-64 overflow-y-auto">
             <div className="p-4">
@@ -4730,7 +4647,6 @@ const DriverMobile = () => {
   // Main Dashboard View with Quick Actions
   return (
     <div className="min-h-screen bg-gray-50 safe-area-padding">
-      {/* Header */}
       <div className="bg-blue-500 text-white p-4 safe-area-top">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -4760,7 +4676,6 @@ const DriverMobile = () => {
         </div>
       </div>
 
-      {/* Offline Mode Banner */}
       {!offlineState.isOnline && (
         <div className="mx-4 mt-4 flex items-center gap-2 px-4 py-3 bg-yellow-50 border border-yellow-200 rounded-lg">
           <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0" />
@@ -4771,7 +4686,6 @@ const DriverMobile = () => {
         </div>
       )}
 
-      {/* Offline Queue Indicator */}
       {offlineState.isOnline && offlineState.queue.length > 0 && (
         <div className="mx-4 mt-4 flex items-center gap-2 px-4 py-3 bg-blue-50 border border-blue-200 rounded-lg">
           <RefreshCw className={`w-5 h-5 text-blue-600 flex-shrink-0 ${offlineState.syncStatus.syncing ? 'animate-spin' : ''}`} />
@@ -4796,7 +4710,6 @@ const DriverMobile = () => {
         </div>
       )}
 
-      {/* Success Message */}
       {feedback.scanSuccess && (
         <div className="mx-4 mt-2 p-3 bg-green-500 text-white rounded-lg shadow-lg">
           <div className="flex items-center justify-between">
@@ -4811,7 +4724,6 @@ const DriverMobile = () => {
         </div>
       )}
 
-      {/* Stats Overview */}
       <div className="p-4">
         <div className="grid grid-cols-2 gap-3 mb-4">
           <div className="bg-white p-4 rounded-lg shadow-sm">
@@ -4832,7 +4744,6 @@ const DriverMobile = () => {
           </div>
         </div>
 
-        {/* Global Search */}
         <div className="bg-white p-4 rounded-lg shadow-sm">
           <div className="flex items-center justify-between mb-3">
             <div>
@@ -4874,7 +4785,6 @@ const DriverMobile = () => {
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
           </div>
 
-          {/* Alphabet Filter - Show/Hide */}
           {filterState.showAlphabetFilter && (
             <div className="flex flex-wrap gap-2 p-3 bg-gray-50 rounded">
               {Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ').map(letter => (
@@ -4898,7 +4808,6 @@ const DriverMobile = () => {
         </div>
       </div>
 
-      {/* Navigation Tabs */}
       <div className="bg-white border-b safe-area-top">
         <div className="flex">
           <button
@@ -4942,12 +4851,10 @@ const DriverMobile = () => {
         </div>
       </div>
 
-      {/* Content */}
       {activeTab !== 'map' && (
         <div className="p-4 safe-area-bottom">
           {activeTab === 'deliveries' && (
             <div className="space-y-3">
-              {/* Sync Status Summary */}
               <DriverSyncSummary syncStatus={deliverySyncStatus} isSyncing={isSyncing} onRetry={() => handleRetrySync()} />
               
               {isLoading && pendingDeliveries.filter(d => d.type !== 'Task').length === 0 ? (
@@ -5186,7 +5093,6 @@ const DriverMobile = () => {
 
         {activeTab === 'history' && (
           <div className="space-y-4">
-            {/* Period Filter */}
             <div className="bg-white rounded-xl shadow-sm p-4">
               <h3 className="font-semibold text-gray-900 mb-3">Delivery History</h3>
               <div className="flex space-x-2">
@@ -5223,7 +5129,6 @@ const DriverMobile = () => {
               </div>
             </div>
 
-            {/* History List */}
             {historyState.loading ? (
               <div className="text-center py-8">
                 <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-2 text-gray-400" />
@@ -5266,7 +5171,6 @@ const DriverMobile = () => {
                                 <p className="text-xs text-gray-500 mt-1">
                                   {delivery.customerId}
                                 </p>
-                                {/* Show delivery date */}
                                 <p className="text-xs text-blue-600 font-medium mt-1">
                                   {formatDateOnly(driverHistoryInstant(delivery))}
                                 </p>
@@ -5279,7 +5183,6 @@ const DriverMobile = () => {
                               </div>
                             </div>
 
-                            {/* Delivery Date & Time */}
                             <div className="flex items-center justify-between text-xs mb-2 pb-2 border-b border-gray-100">
                               <div className="flex items-center space-x-1 text-gray-600">
                                 <Clock className="w-3 h-3" />
@@ -5335,7 +5238,6 @@ const DriverMobile = () => {
         </div>
       )}
 
-      {/* Error Display */}
       {error && (
         <div className="fixed bottom-4 left-4 right-4 bg-red-50 border border-red-200 text-red-600 p-3 rounded-lg shadow-lg">
           <div className="flex items-center justify-between">
@@ -5364,7 +5266,6 @@ const DriverMobile = () => {
         </button>
       )}
 
-      {/* Side Menu */}
       
         {showMenu && (
           <>

@@ -548,7 +548,6 @@ const Customers = () => {
             if (existing.phone === 'N/A' && delivery.phone) existing.phone = delivery.phone;
             if (existing.email === 'N/A' && delivery.email) existing.email = delivery.email;
           } else {
-            // Add new customer from delivery
             customerMap.set(delivery.customerId, {
               customerId: delivery.customerId,
               customerName: delivery.customerName || 'Unknown',
@@ -749,7 +748,6 @@ const Customers = () => {
         
         if (profileResponse.data?.success) {
           setCustomerProfile(profileResponse.data.data);
-          // Update selected customer email in the list
           setSelectedCustomer(prev => ({ ...prev, email: editEmailValue }));
         }
         
@@ -1272,7 +1270,6 @@ const Customers = () => {
   if (selectedCustomer) {
     return (
       <div className="p-6 space-y-6">
-        {/* Customer Detail Header */}
         <div className="flex items-start justify-between">
           <div>
             <div className="flex items-center gap-3 flex-wrap">
@@ -1306,7 +1303,6 @@ const Customers = () => {
           </div>
         </div>
 
-        {/* Customer Stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <div className="flex items-center justify-between">
@@ -1349,7 +1345,6 @@ const Customers = () => {
           </div>
         </div>
 
-        {/* Cycle Balance */}
         {(() => {
           const total = Number(selectedCustomer.cycleDuration) || 0;
           const startDate = selectedCustomer.planStartDate ? new Date(selectedCustomer.planStartDate) : null;
@@ -1411,7 +1406,6 @@ const Customers = () => {
         {matterRefreshError && <p role="status" className="rounded-lg bg-amber-50 text-amber-800 p-3 text-sm">{matterRefreshError}</p>}
         <CustomerMatterDetails customer={selectedCustomer} />
 
-        {/* Customer Info */}
         <div className="bg-white rounded-lg border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Contact Information</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1607,7 +1601,6 @@ const Customers = () => {
           </div>
         )}
 
-        {/* Subscription */}
         {(() => {
           const total = Number(selectedCustomer.cycleDuration) || 0;
           const startDate = selectedCustomer.planStartDate ? new Date(selectedCustomer.planStartDate) : null;
@@ -1637,7 +1630,6 @@ const Customers = () => {
                     <p className="text-2xl font-bold text-yellow-600">{selectedCustomer.amountPaid || '—'}</p>
                   </div>
                 </div>
-                {/* Cycle Calendar */}
                 <div className="border border-gray-200 rounded-xl overflow-hidden">
                   {/* Header row — always visible, click to toggle */}
                   <button
@@ -1687,7 +1679,6 @@ const Customers = () => {
                     </div>
                   )}
 
-                  {/* Collapsible calendar body */}
                   {showCycleCalendar && (() => {
                     const deliveryDatesSet = new Set(customerDeliveries.map(d => {
                       const dt = new Date(d.scheduledTime);
@@ -1722,7 +1713,6 @@ const Customers = () => {
 
                     return (
                       <div className="border-t border-gray-200 bg-white p-3">
-                        {/* Month navigation */}
                         <div className="flex items-center justify-between mb-2">
                           <button onClick={prevMonth} className="w-6 h-6 flex items-center justify-center rounded-md hover:bg-gray-100 text-gray-500 transition-colors">
                             <ChevronLeft className="w-4 h-4" />
@@ -1733,14 +1723,12 @@ const Customers = () => {
                           </button>
                         </div>
 
-                        {/* Day headers */}
                         <div className="grid grid-cols-7 border border-gray-200 rounded-t-md overflow-hidden">
                           {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d => (
                             <div key={d} className="text-center text-[10px] font-semibold text-gray-500 bg-gray-50 py-1 border-r border-gray-200 last:border-r-0">{d}</div>
                           ))}
                         </div>
 
-                        {/* Day cells */}
                         <div className="grid grid-cols-7 border-l border-r border-b border-gray-200 rounded-b-md overflow-hidden">
                           {cells.map((day, idx) => {
                             if (!day) return <div key={`e-${idx}`} className="border-r border-b border-gray-100 h-8 last:border-r-0 bg-gray-50/50" />;
@@ -1765,7 +1753,6 @@ const Customers = () => {
                           })}
                         </div>
 
-                        {/* Footer */}
                         <div className="flex items-center justify-between mt-2">
                           <div className="flex items-center gap-1.5">
                             <div className="w-3 h-3 rounded-full bg-indigo-500" />
@@ -1806,7 +1793,6 @@ const Customers = () => {
           );
         })()}
 
-        {/* Meal Preferences */}
         <div className="bg-white rounded-lg border border-gray-200 p-6">
           <MealPreferences 
             customerId={selectedCustomer.customerId} 
@@ -1814,7 +1800,6 @@ const Customers = () => {
           />
         </div>
 
-        {/* Deliveries List */}
         <div className="bg-white rounded-lg border border-gray-200">
           <div className="p-6 border-b border-gray-200">
             <h2 className="text-lg font-semibold text-gray-900">Delivery History ({customerDeliveries.length})</h2>
@@ -1870,7 +1855,6 @@ const Customers = () => {
           )}
         </div>
 
-        {/* Delivery Issues */}
         <CustomerIssues customerId={selectedCustomer.customerId} />
 
         {showEditCustomerModal && (
@@ -1896,7 +1880,6 @@ const Customers = () => {
   return (
     <>
       <div className="p-6 space-y-6">
-        {/* Header */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">Customers</h1>
@@ -1981,7 +1964,6 @@ const Customers = () => {
 
         {matterRefreshError && <p role="status" className="rounded-lg bg-amber-50 text-amber-800 p-3 text-sm">{matterRefreshError}</p>}
 
-        {/* Renewal Modal */}
         {showRenewalModal && (() => {
           const today = new Date(); today.setHours(0, 0, 0, 0);
           const renewalList = customers
@@ -2081,7 +2063,6 @@ const Customers = () => {
                                 <p className="text-xs font-medium">Left</p>
                                 <p className="text-lg font-bold leading-tight">{c.remaining}</p>
                               </div>
-                              {/* WhatsApp reminder button */}
                               <button
                                 onClick={(e) => handleSendWhatsAppReminder(c, e)}
                                 disabled={waState === 'sending' || waState === 'sent'}
@@ -2118,7 +2099,6 @@ const Customers = () => {
           );
         })()}
 
-        {/* Add Customer Modal */}
       {showAddCustomerModal && (
         <AddCustomerModal
           onClose={() => { setShowAddCustomerModal(false); setAddCustomerError(null); }}
@@ -2128,7 +2108,6 @@ const Customers = () => {
         />
       )}
 
-      {/* Upload Progress Bar */}
         {isUploadingEmails && uploadProgress > 0 && (
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
             <div className="flex items-center justify-between mb-2">
@@ -2144,7 +2123,6 @@ const Customers = () => {
           </div>
         )}
 
-        {/* Upload Error Alert */}
         {uploadError && (
           <div className="bg-red-50 border border-red-200 rounded-lg p-4">
             <div className="flex items-center justify-between">
@@ -2159,7 +2137,6 @@ const Customers = () => {
           </div>
         )}
 
-        {/* Search + Filter */}
         <div className="flex flex-col sm:flex-row gap-2 flex-wrap">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
@@ -2218,7 +2195,6 @@ const Customers = () => {
             </select>
           </label>
 
-          {/* Plan filter dropdown */}
           {(() => {
             const planCounts = {};
             customers.forEach(c => {
@@ -2250,7 +2226,6 @@ const Customers = () => {
           })()}
         </div>
 
-        {/* Customers Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredCustomers.length === 0 ? (
             <div className="col-span-full text-center py-12">

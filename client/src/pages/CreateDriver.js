@@ -235,7 +235,6 @@ const CreateDriver = () => {
         onSubmit={handleSubmit}
         className="space-y-5"
       >
-        {/* Profile Information */}
         <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-gray-900">Profile Information</h3>
           <p className="text-xs text-gray-500 mb-4">Basic contact and identification details.</p>
@@ -312,7 +311,6 @@ const CreateDriver = () => {
           </div>
         </div>
 
-        {/* Account Access */}
         <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-gray-900">Account Access</h3>
           <p className="text-xs text-gray-500 mb-4">Login credentials for the driver app.</p>
@@ -345,7 +343,6 @@ const CreateDriver = () => {
           </div>
         </div>
 
-        {/* License & Identification */}
         <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-gray-900">License & Identification</h3>
           <p className="text-xs text-gray-500 mb-4">Legal driving documents.</p>
@@ -386,7 +383,6 @@ const CreateDriver = () => {
           </div>
         </div>
 
-        {/* Employment Details */}
         <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-gray-900">Employment Details</h3>
           <p className="text-xs text-gray-500 mb-4">Operational assignments and scheduling.</p>
@@ -438,7 +434,6 @@ const CreateDriver = () => {
           </div>
         </div>
 
-        {/* Vehicle */}
         <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-gray-900">Vehicle</h3>
           <p className="text-xs text-gray-500 mb-4">Assigned vehicle and registration document.</p>
@@ -519,7 +514,6 @@ const CreateDriver = () => {
           </div>
         </div>
 
-        {/* Salary & Contract */}
         <div className="bg-white border border-gray-200 rounded-xl p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-gray-900">Salary & Contract</h3>
           <p className="text-xs text-gray-500 mb-4">Financial and agreement details.</p>
@@ -568,7 +562,6 @@ const CreateDriver = () => {
           </div>
         </div>
 
-        {/* Footer */}
         <div className="flex justify-end gap-3 pt-1 pb-4">
           <button
             type="button"

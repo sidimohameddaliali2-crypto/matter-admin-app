@@ -165,7 +165,6 @@ const Users = () => {
 
   return (
     <div className="p-6 space-y-6">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">User Management</h1>
@@ -194,14 +193,12 @@ const Users = () => {
         </div>
       </div>
 
-      {/* Error Display */}
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-600 rounded-lg">
           {error}
         </div>
       )}
 
-      {/* Filters */}
       <div className="bg-white rounded-lg shadow-sm border border-gray-200">
         <div className="p-4 border-b border-gray-200">
           <div className="flex items-center justify-between">
@@ -275,7 +272,6 @@ const Users = () => {
           )}
         </div>
 
-        {/* Users Table */}
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
@@ -442,7 +438,6 @@ const Users = () => {
           )}
         </div>
 
-        {/* Pagination */}
         {totalPages > 1 && (
           <div className="px-6 py-4 border-t border-gray-200">
             <div className="flex items-center justify-between">
@@ -470,7 +465,6 @@ const Users = () => {
         )}
       </div>
 
-      {/* Modals */}
       <CreateUserModal 
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}

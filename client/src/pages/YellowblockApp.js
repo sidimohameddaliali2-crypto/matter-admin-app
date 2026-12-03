@@ -154,7 +154,6 @@ const OrderDetailModal = ({ order, onClose }) => {
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden flex flex-col">
-        {/* Header */}
         <div className="flex items-center justify-between p-5 border-b border-gray-100">
           <div>
             <h2 className="text-lg font-bold text-gray-900">Order #{order.order_number}</h2>
@@ -166,7 +165,6 @@ const OrderDetailModal = ({ order, onClose }) => {
         </div>
 
         <div className="overflow-y-auto flex-1 p-5 space-y-5">
-          {/* Status row */}
           <div className="flex flex-wrap gap-2">
             <Badge text={paymentBadge.text} colorClass={paymentBadge.colorClass} />
             <Badge
@@ -175,7 +173,6 @@ const OrderDetailModal = ({ order, onClose }) => {
             />
           </div>
 
-          {/* Customer */}
           {order.customer && (
             <div className="bg-gray-50 rounded-xl p-4">
               <h3 className="text-sm font-semibold text-gray-600 mb-2 flex items-center gap-1.5">
@@ -191,7 +188,6 @@ const OrderDetailModal = ({ order, onClose }) => {
             </div>
           )}
 
-          {/* Shipping Address */}
           {order.shipping_address && (
             <div className="bg-blue-50 border border-blue-100 rounded-xl p-4">
               <h3 className="text-sm font-semibold text-blue-700 mb-3 flex items-center gap-1.5">
@@ -225,7 +221,6 @@ const OrderDetailModal = ({ order, onClose }) => {
             </div>
           )}
 
-          {/* Line items */}
           <div>
             <h3 className="text-sm font-semibold text-gray-600 mb-2 flex items-center gap-1.5">
               <Package className="w-4 h-4" /> Items ({order.line_items?.length || 0})
@@ -255,7 +250,6 @@ const OrderDetailModal = ({ order, onClose }) => {
             </div>
           </div>
 
-          {/* Total */}
           <div className="flex items-center justify-between py-2 border-t border-gray-100">
             <span className="text-sm font-semibold text-gray-700">Total</span>
             <span className="text-base font-bold text-gray-900">
@@ -383,7 +377,6 @@ const OrdersView = ({ onViewDetail }) => {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-3 p-4 border-b border-gray-100 bg-white sticky top-0 z-10">
         <h2 className="text-base font-bold text-gray-900 mr-auto">Shopify Orders</h2>
         {selectedOrderIds.length > 0 && (
@@ -422,7 +415,6 @@ const OrdersView = ({ onViewDetail }) => {
         </div>
       )}
 
-      {/* Error */}
       {error && (
         <div className="mx-4 mt-4 flex items-center gap-2 bg-red-50 border border-red-200 text-red-700 rounded-xl p-3 text-sm">
           <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -431,7 +423,6 @@ const OrdersView = ({ onViewDetail }) => {
         </div>
       )}
 
-      {/* Table */}
       <div className="flex-1 overflow-auto">
         {loading ? (
           <div className="flex items-center justify-center h-40"><Spinner /></div>
@@ -532,7 +523,6 @@ const OrdersView = ({ onViewDetail }) => {
         )}
       </div>
 
-      {/* Pagination */}
       {(ordersPagination.prevPageInfo || ordersPagination.nextPageInfo) && (
         <div className="flex items-center justify-center gap-3 p-4 border-t border-gray-100">
           <button
@@ -574,7 +564,6 @@ const ProductsView = () => {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-3 p-4 border-b border-gray-100 bg-white sticky top-0 z-10">
         <h2 className="text-base font-bold text-gray-900 mr-auto">Shopify Products</h2>
         <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-1.5 bg-white">
@@ -645,7 +634,6 @@ const ProductsView = () => {
         )}
       </div>
 
-      {/* Pagination */}
       {(productsPagination.prevPageInfo || productsPagination.nextPageInfo) && (
         <div className="flex items-center justify-center gap-3 p-4 border-t border-gray-100">
           <button
@@ -1664,7 +1652,6 @@ const YellowblockApp = () => {
           </svg>
         </button>
 
-        {/* Logo */}
         <div className="flex items-center gap-2 select-none">
           <img
             src="/images/yellow-block-logo.png.png"
@@ -1675,7 +1662,6 @@ const YellowblockApp = () => {
 
         <div className="flex-1" />
 
-        {/* User chip */}
         <div className="hidden sm:flex items-center gap-2 text-sm text-gray-600">
           <div className="w-7 h-7 bg-[#e9bbee] rounded-full flex items-center justify-center text-gray-900 font-bold text-xs">
             {userName.charAt(0).toUpperCase() || 'U'}
@@ -1729,7 +1715,6 @@ const YellowblockApp = () => {
             ))}
           </nav>
 
-          {/* Footer */}
           <div className="absolute bottom-0 left-0 right-0 p-3 border-t border-orange-200">
             <div className="flex items-center gap-2 px-2 py-1">
               <div className="w-7 h-7 bg-[#e9bbee] rounded-full flex items-center justify-center text-gray-900 font-bold text-xs shrink-0">

@@ -4,10 +4,6 @@ import { protect } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// POST /api/webhooks/customer-event
-// Receives notifications from an external site (e.g. a customer pausing a
-// delivery for a day, or making any other change) and logs them as-is.
-// TODO: add shared-secret/HMAC verification before this handles real data.
 router.post('/customer-event', async (req, res) => {
   try {
     const body = req.body || {};
@@ -31,8 +27,6 @@ router.post('/customer-event', async (req, res) => {
   }
 });
 
-// GET /api/webhooks?eventType=pause&limit=50
-// Lists recently received webhook events for review (admin use).
 router.get('/', protect, async (req, res) => {
   try {
     const { eventType, limit } = req.query;

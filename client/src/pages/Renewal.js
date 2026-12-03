@@ -308,7 +308,6 @@ export default function Renewal() {
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Renewal</h1>
@@ -335,7 +334,6 @@ export default function Renewal() {
         </div>
       </div>
 
-      {/* KPI cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-6">
         {URGENCY.map(u => (
           <button key={u.key} onClick={() => changeUrgency(u.key)}
@@ -349,7 +347,6 @@ export default function Renewal() {
         ))}
       </div>
 
-      {/* Search + filters */}
       <div className="flex flex-col sm:flex-row gap-3 mb-4">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
@@ -363,7 +360,6 @@ export default function Renewal() {
           )}
         </div>
 
-        {/* Month filter */}
         <select value={monthFilter} onChange={e => setMonthFilter(e.target.value)}
           className="border border-gray-300 rounded-lg px-3 py-2 text-sm text-gray-700 bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
           <option value="">All months</option>
@@ -384,14 +380,12 @@ export default function Renewal() {
         )}
       </div>
 
-      {/* Error */}
       {error && (
         <div className="flex items-center gap-2 text-red-700 bg-red-50 border border-red-200 rounded-lg px-4 py-3 mb-4 text-sm">
           <AlertCircle className="w-4 h-4 flex-shrink-0" /> {error}
         </div>
       )}
 
-      {/* Table */}
       <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
         {loading ? (
           <div className="flex items-center justify-center py-20 text-gray-400">
@@ -479,7 +473,6 @@ export default function Renewal() {
           </div>
         )}
 
-        {/* Footer count */}
         {!loading && filtered.length > 0 && (
           <div className="px-4 py-3 border-t border-gray-100 text-xs text-gray-400 bg-gray-50">
             Showing {filtered.length} of {customers.length} customer{customers.length !== 1 ? 's' : ''}

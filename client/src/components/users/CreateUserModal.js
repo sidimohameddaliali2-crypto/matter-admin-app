@@ -128,7 +128,6 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center">
-        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -137,14 +136,12 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
           onClick={handleClose}
         />
         
-        {/* Modal */}
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
           className="relative bg-white rounded-lg shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto"
         >
-          {/* Header */}
           <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white z-10">
             <div className="flex items-center space-x-2">
               <UserPlus className="w-6 h-6 text-blue-600" />
@@ -158,7 +155,6 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
             </button>
           </div>
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="p-6 space-y-6">
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">
@@ -166,7 +162,6 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
               </div>
             )}
 
-            {/* Profile Picture Placeholder */}
             <div className="flex flex-col items-center space-y-4">
               <UserAvatar
                 user={{
@@ -370,7 +365,6 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
               </label>
             </div>
 
-            {/* Footer */}
             <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
               <button
                 type="button"

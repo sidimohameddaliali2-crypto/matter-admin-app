@@ -31,6 +31,10 @@ def git(*args):
 
 def language(path):
     name = Path(path)
+    if path.startswith(".github/workflows/") and name.suffix in {".yaml", ".yml"}:
+        return "workflow"
+    if name.name.endswith("-requirements.txt"):
+        return "requirements"
     return FILENAMES.get(name.name, LANGUAGES.get(name.suffix.lower()))
 
 
@@ -39,7 +43,7 @@ def comment_nodes(source, lang):
         for match in re.finditer(rb"(?m)^#[^\r\n]*", source):
             yield match.start(), match.end(), match.start(), match.end()
         return
-    root = parser_for(lang).parse(source).root_node
+    root = parser_for("yaml" if lang == "workflow" else lang).parse(source).root_node
     stack = [root]
     while stack:
         node = stack.pop()
@@ -48,11 +52,22 @@ def comment_nodes(source, lang):
         if kind == "comment" or kind.endswith("_comment") or kind == "marginalia":
             if start == 0 and source.startswith(b"#!") and lang in {"bash", "python", "javascript"}:
                 continue
-            removal = node
+            while start < end and source[start:start + 1].isspace():
+                start += 1
+            while end > start and source[end - 1:end] in {b"\r", b"\n"}:
+                end -= 1
+            left, right = start, end
             parent = node.parent
             if parent and parent.type == "jsx_expression" and parent.named_child_count == 1:
-                removal = parent
-            yield start, end, removal.start_byte, removal.end_byte
+                left, right = parent.start_byte, parent.end_byte
+            yield start, end, left, right
+        elif lang == "workflow" and kind == "block_scalar" and node.parent.type == "block_mapping_pair":
+            key = node.parent.child_by_field_name("key")
+            if key is not None and key.text == b"run":
+                body = source.find(b"\n", start, end) + 1
+                if body > start:
+                    for bounds in comment_nodes(source[body:end], "bash"):
+                        yield tuple(body + value for value in bounds)
         elif kind == "raw_text" and lang == "html":
             tag = node.parent.type
             embedded = {"script_element": "javascript", "style_element": "css"}.get(tag)

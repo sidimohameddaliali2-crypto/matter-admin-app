@@ -164,7 +164,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
       <div className="flex justify-between items-center">
         <h3 className="text-lg font-bold text-gray-900">Meal Preferences</h3>
         <div className="flex items-center gap-2">
@@ -212,7 +211,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
         </div>
       )}
 
-      {/* Overview Section */}
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
         <button
           onClick={() =>
@@ -447,7 +445,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
         )}
       </div>
 
-      {/* Details Section */}
       <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
         <button
           onClick={() =>

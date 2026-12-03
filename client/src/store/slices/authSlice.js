@@ -90,7 +90,6 @@ const authSlice = createSlice({
     clearError: (state) => {
       state.error = null;
     },
-    // Add this to clear invalid data
     clearInvalidData: (state) => {
       state.user = null;
       state.token = null;

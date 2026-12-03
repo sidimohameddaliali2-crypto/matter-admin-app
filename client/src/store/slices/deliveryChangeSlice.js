@@ -75,7 +75,6 @@ const deliveryChangeSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Upload changes
       .addCase(uploadDeliveryChanges.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -108,7 +107,6 @@ const deliveryChangeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message;
       })
-      // Fetch changes
       .addCase(fetchDeliveryChanges.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -121,7 +119,6 @@ const deliveryChangeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message;
       })
-      // Process pending
       .addCase(processPendingChanges.fulfilled, (state, action) => {
         // You might want to refresh the changes list here
         console.log('Processed pending changes:', action.payload);

@@ -25,3 +25,26 @@ jobs:
       - run: python scripts/comment_lint.py --base "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+  verify-cleanup:
+    if: github.head_ref == 'codex/comment-ratchet-20261204'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+      - run: node scripts/verify-comment-removals.cjs "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+      - run: node --test server/services/apiRuntimeEnv.test.js
+      - run: node server/scripts/generateRouteMap.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: generated-route-map
+          path: |
+            docs/traceability/routes.json
+            docs/traceability/ROUTES.md
+          retention-days: 1

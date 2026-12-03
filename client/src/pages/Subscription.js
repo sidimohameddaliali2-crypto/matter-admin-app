@@ -148,7 +148,6 @@ const Subscription = () => {
       {!!month.unpriced && <p role="status" className="text-sm text-amber-800">{month.unpriced} completed deliveries this month have unavailable pricing. Their revenue is excluded from the known subtotal, not treated as free deliveries.</p>}
       {!!month.additional && <p role="status" className="text-sm text-blue-800">{month.additional} additional deliveries this month exceeded the paid entitlement. They are excluded from paid delivery counts and revenue and listed separately below.</p>}
       {!!(report?.unidentifiedPayments || month.unknownPayments) && <p role="status" className="text-sm text-amber-800">Some payment records need review. Only known AED payments are included; comparisons may be unavailable.</p>}
-      {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3 pb-6 border-b border-black/10">
         <div>
           <h1 className="font-serif-mgmt text-3xl font-bold text-matter-navy">Subscription & Sales Dashboard</h1>
@@ -182,7 +181,6 @@ const Subscription = () => {
         </div>
       </div>
 
-      {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <KpiCard icon={DollarSign} label="Observed Payments Today" value={moneyLabel(today)} trend={salesTodayTrend} sub="By payment date in Matter" />
         <KpiCard icon={Wallet} label="Observed Payments MTD" value={moneyLabel(month)} trend={mtdTrend} sub={mtdTrend === null ? 'Comparison unavailable until both periods have capture coverage' : 'vs same period last month'} />
@@ -191,7 +189,6 @@ const Subscription = () => {
         <KpiCard icon={RenewIcon} label="Renewal Rate" value="Unavailable" trend={null} sub="Complete renewal history is required" />
       </div>
 
-      {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white rounded-2xl border border-matter-dust/40 shadow-md p-5">
           <div className="flex items-center justify-between mb-4">
@@ -227,7 +224,6 @@ const Subscription = () => {
         </div>
       </div>
 
-      {/* Meal Plan Performance */}
       {!!report?.details?.some((entry) => entry.additional) && (
         <section className="bg-white rounded-2xl border border-matter-dust/40 p-5">
           <h2 className="text-lg font-semibold text-matter-navy">Additional deliveries — excluded from paid counts and revenue</h2>

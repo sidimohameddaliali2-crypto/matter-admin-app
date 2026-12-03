@@ -280,7 +280,6 @@ const MemberPortal = () => {
     <div className="min-h-screen bg-white text-[#051747]" style={BODY}>
       <div className="mx-auto w-full max-w-[520px] min-h-screen flex flex-col sm:border-x sm:border-[#eef2f9]">
 
-        {/* header */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur px-5 py-3.5 border-b border-[#eef2f9] flex items-center justify-between gap-3">
           <img src="/images/matter-logo-navy.svg" alt="MATTER" className="h-[19px]" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
           <div className="flex items-center gap-1">
@@ -329,7 +328,6 @@ const MemberPortal = () => {
           </div>
         ) : (
           <>
-            {/* account card */}
             <div className="px-5 pt-5">
               <div className="rounded-3xl p-5 bg-[#eef5ff] border border-[#b8d9ff]">
                 <div className="flex items-center gap-3.5 mb-4">
@@ -391,7 +389,6 @@ const MemberPortal = () => {
               </div>
             </div>
 
-            {/* delivery date tabs */}
             <div className="px-5 pt-5">
               <h5 className="text-[14px] font-semibold mb-2.5">Delivery date</h5>
               <div className="flex gap-1.5 overflow-x-auto pb-2">
@@ -423,7 +420,6 @@ const MemberPortal = () => {
               )}
             </div>
 
-            {/* menu */}
             <div className="px-5 pt-5 flex items-center justify-between gap-3">
               <h5 className="text-[14px] font-semibold m-0">Order your meals</h5>
               <span className="text-[12px] text-[#6b7a9b]">{count} item{count !== 1 ? 's' : ''} in order</span>
@@ -491,7 +487,6 @@ const MemberPortal = () => {
               )}
             </div>
 
-            {/* sticky footer */}
             <div className="sticky bottom-0 mt-auto bg-white border-t border-[#eef2f9] px-5 pt-3.5 pb-5">
               <div className="flex items-center justify-between gap-3 mb-1.5">
                 <span className="text-[12.5px] text-[#6b7a9b]">{count} item{count !== 1 ? 's' : ''}</span>
@@ -509,7 +504,6 @@ const MemberPortal = () => {
         )}
       </div>
 
-      {/* conflict modal */}
       <AnimatePresence>
         {modal && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
@@ -541,7 +535,6 @@ const MemberPortal = () => {
         )}
       </AnimatePresence>
 
-      {/* toast */}
       <AnimatePresence>
         {toast && (
           <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
@@ -551,7 +544,6 @@ const MemberPortal = () => {
         )}
       </AnimatePresence>
 
-      {/* done overlay */}
       <AnimatePresence>
         {done && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}

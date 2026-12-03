@@ -1971,7 +1971,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
         ) : null}
 
         <div className="flex flex-1 min-h-0">
-          {/* Map */}
           <div className="relative flex-1 bg-gray-100">
             <div id={MAP_ID} className="absolute inset-0" />
             {!mapReady && !mapError ? (
@@ -2107,7 +2106,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
             ) : null}
           </div>
 
-          {/* Side panel */}
           <aside className="w-[340px] border-l border-gray-200 flex flex-col min-h-0">
             <div className="p-4 border-b border-gray-200 space-y-3">
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide">

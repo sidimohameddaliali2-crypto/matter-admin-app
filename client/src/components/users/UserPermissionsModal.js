@@ -123,7 +123,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center">
-        {/* Backdrop */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -132,14 +131,12 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
           onClick={handleClose}
         />
         
-        {/* Modal */}
         <motion.div
           initial={{ opacity: 0, scale: 0.9, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 20 }}
           className="relative bg-white rounded-lg shadow-xl w-full max-w-4xl mx-4 max-h-[90vh] overflow-y-auto"
         >
-          {/* Header */}
           <div className="flex items-center justify-between p-6 border-b border-gray-200 sticky top-0 bg-white z-10">
             <div className="flex items-center space-x-2">
               <Shield className="w-6 h-6 text-purple-600" />
@@ -158,7 +155,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
             </button>
           </div>
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="p-6 space-y-6">
             {error && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">
@@ -172,7 +168,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
               </div>
             )}
 
-            {/* Role Selection */}
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
               <h3 className="text-lg font-medium text-blue-900 mb-3">User Role</h3>
               <div className="flex flex-wrap gap-2">
@@ -200,7 +195,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
               )}
             </div>
 
-            {/* Permissions Grid */}
             <div>
               <h3 className="text-lg font-medium text-gray-900 mb-4">Permissions</h3>
               
@@ -259,7 +253,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
               )}
             </div>
 
-            {/* Permission Summary */}
             <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
               <h4 className="font-medium text-gray-900 mb-3">Permission Summary</h4>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
@@ -290,7 +283,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
               </div>
             </div>
 
-            {/* Footer */}
             <div className="flex justify-end space-x-3 pt-4 border-t border-gray-200">
               <button
                 type="button"

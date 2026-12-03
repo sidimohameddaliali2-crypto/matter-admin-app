@@ -131,7 +131,6 @@ const weeklyMenuSchema = new mongoose.Schema({
     default: FIXED_SELECTION_DEADLINES
   },
 
-  // Completion Message
   enableCompletionMessage: {
     type: Boolean,
     default: false

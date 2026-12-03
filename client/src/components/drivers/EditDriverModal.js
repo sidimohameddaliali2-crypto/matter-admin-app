@@ -193,7 +193,6 @@ const EditDriverModal = ({ driver, onClose }) => {
               <div className="p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">{error}</div>
             )}
 
-            {/* Profile Information */}
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <h3 className="text-sm font-semibold text-gray-900">Profile Information</h3>
               <p className="text-xs text-gray-500 mb-4">Basic contact details and sticker color.</p>
@@ -233,7 +232,6 @@ const EditDriverModal = ({ driver, onClose }) => {
               </div>
             </div>
 
-            {/* License & Identification */}
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <h3 className="text-sm font-semibold text-gray-900">License & Identification</h3>
               <p className="text-xs text-gray-500 mb-4">Legal driving documents.</p>
@@ -254,7 +252,6 @@ const EditDriverModal = ({ driver, onClose }) => {
               </div>
             </div>
 
-            {/* Employment Details */}
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <h3 className="text-sm font-semibold text-gray-900">Employment Details</h3>
               <p className="text-xs text-gray-500 mb-4">Operational assignments and scheduling.</p>
@@ -288,7 +285,6 @@ const EditDriverModal = ({ driver, onClose }) => {
               </div>
             </div>
 
-            {/* Vehicle */}
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <h3 className="text-sm font-semibold text-gray-900">Vehicle</h3>
               <p className="text-xs text-gray-500 mb-4">Assigned vehicle and registration document.</p>
@@ -366,7 +362,6 @@ const EditDriverModal = ({ driver, onClose }) => {
               </div>
             </div>
 
-            {/* Salary & Contract */}
             <div className="bg-white border border-gray-200 rounded-xl p-5">
               <h3 className="text-sm font-semibold text-gray-900">Salary & Contract</h3>
               <p className="text-xs text-gray-500 mb-4">Financial and agreement details.</p>
@@ -403,7 +398,6 @@ const EditDriverModal = ({ driver, onClose }) => {
               </div>
             </div>
 
-            {/* Footer */}
             <div className="flex justify-end gap-3 pt-1">
               <button
                 type="button"

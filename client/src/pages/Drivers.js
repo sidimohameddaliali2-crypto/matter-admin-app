@@ -412,7 +412,6 @@ const Drivers = () => {
 
   return (
     <div className="matter-analytics p-6 space-y-6 bg-gray-50 min-h-screen">
-      {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-semibold text-gray-900">Fleet Management</h1>
         <div className="flex items-center gap-2">
@@ -444,7 +443,6 @@ const Drivers = () => {
         </div>
       </div>
 
-      {/* Search + Total Active Drivers */}
       <div className="flex flex-col sm:flex-row gap-4">
         <div className="relative flex-1">
           <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-[18px]">search</span>
@@ -462,14 +460,12 @@ const Drivers = () => {
         </div>
       </div>
 
-      {/* Error Display */}
       {error && (
         <div className="p-4 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm">
           {error}
         </div>
       )}
 
-      {/* Drivers Grid */}
       {filteredDrivers.length > 50 ? (
         <VirtualizedDriverGrid
           drivers={filteredDrivers}
@@ -515,7 +511,6 @@ const Drivers = () => {
   );
 };
 
-// Driver Card Component
 const DriverCard = memo(({ driver, index, onToggleStatus }) => {
   const driverData = useMemo(() => ({
     firstName: driver?.profile?.firstName || 'Unknown',
