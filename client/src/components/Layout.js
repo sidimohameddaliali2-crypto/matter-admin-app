@@ -1,3 +1,4 @@
+import { workspaceEnabled, workspaceLinks, workspaceRoot, workspaceSection } from '../pages/support/navigation';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
@@ -50,6 +51,7 @@ const NAV_ITEMS = [
 
   { name: 'Customers', href: '/customers', icon: User, permission: 'customers', group: 'Customers' },
   { name: 'Customer service', href: '/customer-service/chats', icon: Users, permission: 'customer_service', group: 'Customers' },
+  ...(workspaceEnabled ? [{ name: 'Support workspace', href: workspaceRoot, permission: 'customer_service', group: 'Customers', workspace: true }] : []),
   { name: 'Customer Management', href: '/website-subscriptions', icon: Globe, permission: 'website_subscriptions', group: 'Customers' },
   { name: 'Subscription & Sales', href: '/subscription', icon: CreditCard, permission: 'subscription', group: 'Customers' },
   { name: 'Customer Analytics', href: '/customer-analytics', icon: LineChart, permission: 'customer_analytics', group: 'Customers' },
@@ -74,11 +76,17 @@ const NAV_ITEMS = [
 const Layout = ({ children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const mobileNavigation = useRef(null);
-  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(() =>
+    process.env.REACT_APP_SUPPORT_FIXTURE === 'true' && window.matchMedia?.('(min-width: 1024px)').matches
+  );
   const [collapsedGroups, setCollapsedGroups] = useState({});
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
+  const section = workspaceSection(location.pathname);
+  const serviceShell = workspaceEnabled && (location.pathname === '/customer-service' || location.pathname.startsWith('/customer-service/'));
+  const [workspaceOpen, setWorkspaceOpen] = useState(Boolean(section));
+  useEffect(() => { if (section) setWorkspaceOpen(true); }, [section]);
   const driverReports = Boolean(useMatch('/driver-reports'));
   const compactInbox = /^\/customer-service(?:\/chats)?\/?$/.test(location.pathname);
   const { user } = useSelector(state => state.auth);
@@ -149,7 +157,7 @@ const Layout = ({ children }) => {
     .flatMap((group) => group.items)
     .find(isNavItemActive)?.name;
   // The Dashboard is the delivery operations view, so its top-bar label is "Operations".
-  const headerLabel = currentPageName === 'Dashboard' ? 'Operations' : currentPageName;
+  const headerLabel = section ? workspaceLinks.find(([key]) => key === section)?.[1] : currentPageName === 'Dashboard' ? 'Operations' : currentPageName;
 
   const renderGroups = (onLinkClick) => (
     <nav aria-label="Main" className="mo-sidebar-scroll flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-1">
@@ -171,6 +179,17 @@ const Layout = ({ children }) => {
             {!isCollapsed && (
               <div className="mt-0.5 space-y-0.5">
                 {group.items.map((item) => {
+                  if (item.workspace) return (
+                    <div key={item.name}>
+                      <button type="button" aria-expanded={workspaceOpen} className="w-full flex gap-2 pl-6 pr-3 py-2 text-sm text-white/85" onClick={() => setWorkspaceOpen(open => !open)}>
+                        <ChevronDown aria-hidden="true" className={`w-4 h-4 ${workspaceOpen ? '' : '-rotate-90'}`} />Support workspace
+                      </button>
+                      {workspaceOpen && workspaceLinks.map(([key, label]) => (
+                        <Link key={key} to={workspaceRoot + '/' + key} onClick={onLinkClick} aria-current={section === key ? 'page' : undefined}
+                          className={`block pl-12 pr-3 py-2 text-sm rounded-full ${section === key ? 'bg-[#bdf477] text-[#0b1630]' : 'text-white/85 hover:bg-white/10'}`}>{label}</Link>
+                      ))}
+                    </div>
+                  );
                   const Icon = item.icon;
                   const isActive = isNavItemActive(item);
                   // A document boundary lets the review frame protect drafts on exit and Back.
@@ -324,7 +343,7 @@ const Layout = ({ children }) => {
 
         {/* Page content */}
         <main id="main-content" tabIndex={-1} aria-labelledby={compactInbox ? 'customer-service-inbox-heading' : undefined} className="flex-1 overflow-y-auto overflow-x-hidden bg-gray-50">
-          <div className="h-full">
+          <div className={serviceShell ? 'h-full matter-service-shell' : 'h-full'}>
             {children}
           </div>
         </main>

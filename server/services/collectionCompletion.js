@@ -32,6 +32,8 @@ export function collectionCompletion(record, input, actor, now = new Date()) {
       'collectionDetails.noBagsAvailable': noBags,
       ...(photoUrl ? { 'collectionDetails.collectedPhotoUrl': photoUrl } : {}),
       'collectionDetails.completionReceipt': { eventId, actor: actor._id, actorName, noBagsAvailable: noBags, occurredAt, receivedAt: now } },
-    $push: { timeline: { status, timestamp: now, notes: `${noBags ? 'No bag outside' : 'Bag collected'} by ${actorName}. Attempt: ${occurredAt.toISOString()}.${note ? ` ${note}` : ''}` } }
+    $push: { timeline: { status, timestamp: now, timestampMeaning: 'recorded_action', actor: { id: actorId, name: actorName }, operationId: eventId,
+      oldValues: { status: record.status }, newValues: { status, noBagsAvailable: noBags, attemptedAt: occurredAt },
+      notes: `${noBags ? 'No bag outside' : 'Bag collected'} by ${actorName}. Attempt: ${occurredAt.toISOString()}.${note ? ` ${note}` : ''}` } }
   } };
 }

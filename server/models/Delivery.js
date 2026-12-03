@@ -1,12 +1,14 @@
 import mongoose from 'mongoose';
 import { MATTER_IMPORT_IDENTITIES } from '../config/matterImportIdentity.js';
 import { sanitizeDeliveryAddressEdit } from '../services/deliveryAddressEdit.js';
+import { completionTiming } from '../utils/businessDate.js';
 import { saveReportingDelivery } from '../services/reportingOutbox.js';
 import { applyZoneRules, isAbuDhabiEmirate, ABU_DHABI_ZONE } from '../config/zoneRules.js';
 
 function hideFleetProofReceipt(_delivery, output) {
   delete output.fleetProofReceipt;
   delete output.matterBookingObservations;
+  delete output.routePlanNoOpIds;
   if (output.trackerVisitGpsBaseline) delete output.trackerVisitGpsBaseline.beforeFleet;
   return output;
 }
@@ -87,6 +89,8 @@ const deliverySchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // Internal acknowledgments of reviewed plans with no business changes.
+  routePlanNoOpIds: { type: [String], default: undefined, select: false },
   // Set on a bike's second-trip deliveries: the van↔bike meeting where the
   // bike collects them. Null for everything else.
   handoff: {
@@ -314,6 +318,7 @@ deliveryType: {
     needsReview: Boolean,
     checkedAt: Date,
     evidenceSource: String,
+    assignmentEvidence: { type: String, enum: ['dated_tracked', 'dated_untracked', 'dated_unconfirmed'] },
     gpsSampleCount: Number,
     gpsMethod: String,
     gpsQualityReasons: [String],
@@ -334,7 +339,14 @@ deliveryType: {
       type: Date,
       default: Date.now
     },
-    notes: String
+    notes: String,
+    timestampMeaning: String,
+    actor: { type: new mongoose.Schema({ id: String, name: String }, { _id: false, id: false }), default: undefined },
+    oldValues: mongoose.Schema.Types.Mixed,
+    newValues: mongoose.Schema.Types.Mixed,
+    operationId: String,
+    changedFields: { type: [String], default: undefined },
+    changeId: { type: mongoose.Schema.Types.ObjectId, ref: 'DeliveryChange' },
   }],
   complaint: {
     hasComplaint: { type: Boolean, default: false },
@@ -445,7 +457,7 @@ deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], async functi
   // The emirate being set now, else (single-document edits only) the one on file.
   let city = cityInUpdate;
   if (city === undefined && !Object.prototype.hasOwnProperty.call(set, 'addressDetails') && this.op !== 'updateMany') {
-    const existing = await this.model.findOne(this.getQuery()).select('addressDetails.city').lean();
+    const existing = await this.model.findOne(this.getQuery()).select('addressDetails.city').session(this.getOptions().session ?? null).lean();
     city = existing?.addressDetails?.city;
   }
 
@@ -456,11 +468,12 @@ deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], async functi
   }
 });
 
-deliverySchema.methods.updateStatus = async function (status, notes, location) {
+deliverySchema.methods.updateStatus = async function (status, notes, location, { actor, operationId, session } = {}) {
   this.status = status;
 
   if (status === 'delivered') {
     this.deliveredTime = new Date();
+    Object.assign(this, completionTiming(this.scheduledTime, this.deliveredTime));
   }
 
   const parsedLocation =
@@ -478,6 +491,7 @@ deliverySchema.methods.updateStatus = async function (status, notes, location) {
     status,
     notes,
     timestamp: new Date(),
+    ...(operationId ? { actor, operationId, timestampMeaning: 'recorded_action' } : {}),
   });
 
   if (parsedLocation && typeof parsedLocation === 'object') {
@@ -491,7 +505,7 @@ deliverySchema.methods.updateStatus = async function (status, notes, location) {
     };
   }
 
-  return saveReportingDelivery(this);
+  return session ? this.save({ session }) : saveReportingDelivery(this);
 };
 
 deliverySchema.statics.getDriverTodaysDeliveries = function (driverId) {

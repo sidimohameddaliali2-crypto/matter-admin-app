@@ -16,12 +16,18 @@
 .dp-new-customer-action{min-width:0;margin:0}
 .dp-new-customer-action .dp-new-customer-button{width:100%;gap:9px}
 .dp-count-badge.dp-selection-count{background:#e7effb}
-.dp-board-actions .dp-count-badge{min-width:20px;height:20px;font-size:11px}
+.dp-board-actions .dp-count-badge,.dp-toolbar .dp-count-badge{min-width:20px;height:20px;font-size:11px}
+.dp-toolbar .dp-count-badge{flex-shrink:0}
+.dp-type-tag{display:inline-flex;align-items:center;padding:3px 8px;border-radius:5px;background:#e9effb;color:#254779;font-size:10px;font-weight:700;line-height:1.5;white-space:nowrap}
+.dp-table-wrap td .dp-type-tag{margin-top:6px}
+.dp-card-info{align-items:center}
 .dp-workspace .dp-filter-list>button.dp-zone-empty{background:#edf0f3;color:#526070}
 .dp-workspace .dp-filter-list>button.dp-zone-empty small{color:#526070}
 .dp-workspace .dp-card-address{color:#385473;font-size:12px;line-height:1.5;margin-top:9px;overflow-wrap:anywhere}
 .dp-table-wrap td .dp-table-address{color:#385473;font-size:12px;max-width:30ch;overflow-wrap:anywhere}
 @media(max-width:767px){
+  .dp-toolbar{flex-wrap:wrap}
+  .dp-workspace .dp-toolbar>button{gap:6px;padding-inline:10px}
   .dp-board-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
   .dp-board-actions .dp-new-customer-action{display:contents}
   .dp-new-customer-action>.dp-help{grid-column:1/-1;grid-row:3}

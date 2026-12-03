@@ -9,6 +9,25 @@ const initial = () => ({ catalogue: { meals: [], source: '' }, boards: {} });
 const upload = (state, meals, source) => changeMealCreationState(state, { catalogue: { meals, source }, skipDuplicates: true });
 const cycle = (state, id) => state.cycles.find(value => value.id === id);
 
+test('recipe variant confirmation survives saving and loading without repairing pre-existing placements', () => {
+  const november = meal('NOV3-026', 'DAY 3'), december = meal('DEC1-016', 'DAY 2');
+  november.name = december.name = 'MEXICAN GRILLED CHICKEN WITH SPRING SUCCOTASH';
+  november.components.push({ id: 'nov-v', type: 'Vegetable', name: 'Brussels Sprout', exclusions: ['Capsicum'] });
+  december.components.push({ id: 'dec-v', type: 'Vegetable', name: 'Courgette,Carrot,Olives', exclusions: ['Olives'] });
+  let saved = upload(upload(initial(), [november], 'November.xlsx'), [december], 'December.xlsx');
+  assert.equal(saved.catalogue.meals.length, 2);
+  assert.equal(cycle(saved, 'DEC1').boards['Main menu:Week 1'][1][1][0].mealId, 'DEC1-016');
+  const foreign = empty(); foreign[1][1].push({ mealId: 'NOV3-026', isMatterCore: true });
+  saved = changeMealCreationState(saved, { cycleId: 'DEC1', boards: { 'Main menu:Week 1': foreign } });
+  assert.deepEqual(changeMealCreationState(saved, {}), saved);
+  foreign[1][1][0].recipeVariantConfirmed = true;
+  saved = changeMealCreationState(saved, { cycleId: 'DEC1', boards: { 'Main menu:Week 1': foreign } });
+  assert.deepEqual(cycle(saved, 'DEC1').boards['Main menu:Week 1'][1][1], foreign[1][1]);
+  assert.deepEqual(changeMealCreationState(saved, {}), saved);
+  foreign[1][1][0].recipeVariantConfirmed = 'true';
+  assert.throws(() => changeMealCreationState(saved, { cycleId: 'DEC1', boards: { 'Main menu:Week 1': foreign } }), { statusCode: 400 });
+});
+
 test('NOV3, NOV4 and DEC1 are separate permanent cycles even when they share one canonical recipe', () => {
   let saved = upload(initial(), [meal('NOV3-004')], 'November_Cycle_3.xlsx');
   saved = upload(saved, [meal('NOV4-004', 'DAY 2')], 'November_Cycle_4.xlsx');

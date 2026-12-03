@@ -84,7 +84,8 @@ export function checkedBoards(value, meals, aliases = [], legacyOccurrenceIds) {
           const legacyId = candidates?.size === 1 ? candidates.values().next().value : undefined;
           const mealId = legacyId || replacements.get(entry?.mealId) || entry?.mealId;
           if (!plain(entry) || !ids.has(mealId) || typeof entry.isMatterCore !== 'boolean') fail('A cycle assignment refers to an unknown meal or invalid Matter Core flag.');
-          return { mealId, isMatterCore: entry.isMatterCore };
+          if (entry.recipeVariantConfirmed !== undefined && typeof entry.recipeVariantConfirmed !== 'boolean') fail('Recipe variant confirmation must be true or false.');
+          return { mealId, isMatterCore: entry.isMatterCore, ...(entry.recipeVariantConfirmed === true ? { recipeVariantConfirmed: true } : {}) };
         });
       });
     });

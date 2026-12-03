@@ -10,6 +10,7 @@ import {
   getPendingPhotos,
   getPendingSyncQueue,
   markPhotoSynced,
+  saveQueuedPhotoUpload,
   markQueueItemSynced,
   cleanupOldPhotos,
   cleanupOldQueueItems,
@@ -100,7 +101,7 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
     const updateData = {
       deliveryId: queueItem.deliveryId,
       status: queueItem.status,
-      proof: queueItem.proof
+      proof: queueItem.proof && { ...queueItem.proof }
     };
 
     // Get bag IDs - support both old bagId and new bagIds format
@@ -125,7 +126,8 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
       proof: updateData.proof,
       // Provide a primary bag for association on the delivery record
       bagIds,
-      bagId: queueItem.proof?.type === 'bag_collection' ? undefined : bagIds[0]
+      bagId: queueItem.proof?.type === 'bag_collection' ? undefined : bagIds[0],
+      operationId: `web-offline:${queueItem.id}:${queueItem.timestamp || ''}`
     });
     requireDeliveryConfirmation(deliveryResponse.data, queueItem.deliveryId, updateData.status);
 
@@ -205,35 +207,49 @@ export const syncOfflineData = async () => {
       photoMap.get(photo.deliveryId).push(photo);
     });
 
-    const reservedPhotoIds = new Set(pendingQueue.map(item => item.photoId).filter(id => id != null));
+    const retained = await Promise.all(['failed', 'syncing'].map(status => getQueueItemsByStatus(status)));
+    const allQueueItems = [...pendingQueue, ...retained.flat()];
+    const reservedPhotoIds = new Set(allQueueItems.map(item => item.photoId).filter(id => id != null));
+    const needsLegacyPhoto = item => item.photoId == null && item.kind !== 'bag_collection' && item.kind !== 'collection_completion'
+      && item.proof?.type !== 'bag_collection' && item.status === 'delivered';
     let processedItems = 0;
 
     // Process each delivery update with its photos
     for (const queueItem of pendingQueue) {
+      let submissionStarted = false;
       try {
         const deliveryPhotos = photoMap.get(queueItem.deliveryId) || [];
-        let uploadedPhotoUrl = null;
-        let uploadedPhotoId = null;
-
-        // Older queue entries have no original ID. Exclude photos reserved by new entries.
-        const photo = queueItem.kind === 'collection_completion' && queueItem.photoId == null ? null : queueItem.photoId != null
-          ? deliveryPhotos.find(item => item.id === queueItem.photoId)
-          : deliveryPhotos.find(item => !reservedPhotoIds.has(item.id));
-        if (queueItem.photoId != null && !photo) throw new Error('The original queued delivery photo is unavailable.');
-        if (photo) {
-          try {
-            uploadedPhotoUrl = await uploadSinglePhoto(photo);
-            uploadedPhotoId = photo.id;
-            successCount++;
-          } catch (error) {
-            console.error('Photo upload failed:', error);
-            failedCount++;
-            // Keep the movement and proof pending together when evidence fails.
-            throw error;
+        let uploadedPhotoUrl = queueItem.uploadedPhotoUrl;
+        let uploadedPhotoId = queueItem.photoId;
+        let photo;
+        if (uploadedPhotoId != null) {
+          photo = deliveryPhotos.find(item => item.id === uploadedPhotoId);
+          if (!photo && !uploadedPhotoUrl) throw new Error('The original queued delivery photo is unavailable.');
+        } else if (needsLegacyPhoto(queueItem)) {
+          const available = deliveryPhotos.filter(item => !reservedPhotoIds.has(item.id));
+          const competing = allQueueItems.some(item => item.id !== queueItem.id
+            && item.deliveryId === queueItem.deliveryId && needsLegacyPhoto(item));
+          // Legacy multi-bag queues may contain identical copies of one photo.
+          if (available.length && (competing || available.some(item => item.photoDataUrl !== available[0].photoDataUrl))) {
+            throw new Error('Cannot identify the original photo for this legacy delivery update.');
           }
+          photo = available[0];
+          const proof = queueItem.proof;
+          if (!photo && ['photo_only', 'qr_and_photo'].includes(proof?.type)
+            && !proof.photoUrl && !proof.images?.length) {
+            throw new Error('The original queued delivery photo is unavailable.');
+          }
+        }
+        if (photo && !uploadedPhotoUrl) {
+          const url = await uploadSinglePhoto(photo);
+          uploadedPhotoId = photo.id;
+          uploadedPhotoUrl = await saveQueuedPhotoUpload(queueItem.id, photo.id, url);
+          reservedPhotoIds.add(photo.id);
+          successCount++;
         }
 
         // Process the delivery update
+        submissionStarted = true;
         await processDeliveryUpdate(queueItem, uploadedPhotoUrl);
         await markQueueItemSynced(queueItem.id);
         if (uploadedPhotoId != null) await markPhotoSynced(uploadedPhotoId);
@@ -244,14 +260,14 @@ export const syncOfflineData = async () => {
         notifyListeners({ syncing: true, progress, successCount, failedCount });
 
       } catch (error) {
+        if (!submissionStarted) await updateQueueItemSyncStatus(queueItem.id, 'failed', error.message);
         console.error('Failed to process queue item:', error);
         failedCount++;
       }
     }
 
     // Upload any remaining orphaned photos (photos without a matching queue item)
-    const retained = await Promise.all(['failed', 'syncing'].map(status => getQueueItemsByStatus(status)));
-    const processedDeliveryIds = new Set([...pendingQueue, ...retained.flat()].map(q => q.deliveryId));
+    const processedDeliveryIds = new Set(allQueueItems.map(q => q.deliveryId));
     const orphanedPhotos = pendingPhotos.filter(p => !processedDeliveryIds.has(p.deliveryId));
 
     for (const photo of orphanedPhotos) {

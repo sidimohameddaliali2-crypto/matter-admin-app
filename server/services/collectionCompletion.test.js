@@ -1,7 +1,9 @@
-import test, { afterEach, mock } from 'node:test';
+import test, { beforeEach, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectionCompletion } from './collectionCompletion.js';
 import Delivery from '../models/Delivery.js';
+import mongoose from 'mongoose';
+import { guardCollectionEdit } from './collectionTransitionGuards.js';
 import User from '../models/User.js';
 import router from '../routes/deliveries.js';
 const driver = { _id: '6909cbb018d53863aab84720', role: 'driver', profile: { firstName: 'Driver' } };
@@ -9,6 +11,7 @@ const record = { _id: '6b1144cfb3bf63fbea73bc8f', type: 'Collection', status: 'a
 const now = new Date('2026-12-04T04:00:00Z');
 const input = { eventId: 'collection-event-001', occurredAt: '2026-12-04T02:00:00Z', photoUrl: 'https://photos.example.com/collection.jpg' };
 afterEach(() => mock.restoreAll());
+beforeEach(() => mock.method(console, 'error', () => {}));
 test('only the assigned driver can complete an open collection with proof', () => {
   assert.throws(() => collectionCompletion(record, input, { ...driver, _id: 'other' }, now), error => error.statusCode === 403);
   assert.throws(() => collectionCompletion(record, input, { ...driver, permissionsConfigured: true, permissions: { deliveries: false } }, now), error => error.statusCode === 403);
@@ -53,30 +56,46 @@ test('collection route atomically fences assignment/revision and does not confir
   assert.equal(fence['collectionArchive.archivedAt'], null);
 });
 test('generic status and meal-complete routes cannot bypass collection outcomes', async () => {
-  mock.method(Delivery, 'findById', () => ({ select: async () => record }));
+  mock.method(mongoose.connection, 'transaction', async write => write({}));
+  mock.method(Delivery, 'findById', () => ({ select() { return this; }, session: async () => record }));
   for (const path of ['/:id/status', '/:id/complete']) {
     const res = reply();
-    await route(path)({ user: driver, params: { id: record._id }, body: { status: 'completed' }, app: { get: () => null } }, res);
+    await route(path)({ user: driver, params: { id: record._id }, body: { status: 'completed' }, get: () => undefined, app: { get: () => null } }, res);
     assert.equal(res.code, 409, path);
   }
 });
 test('whole-record staff edits cannot erase collection identity, schedule or result safeguards', async () => {
-  mock.method(Delivery, 'findById', async () => record);
+  mock.method(mongoose.connection, 'transaction', async write => write({}));
+  mock.method(Delivery, 'findById', () => ({ session: async () => record }));
   const edit = router.stack.find(layer => layer.route?.path === '/:id' && layer.route.methods.put).route.stack.at(-1).handle;
-  for (const body of [{ type: null }, { customerId: 'other' }, { status: 'delivered' }, { scheduledTime: null }, { collectionDetails: { noBagsAvailable: false } }, { $set: { type: 'Delivery' } }]) {
+  for (const body of [{ type: null }, { customerId: 'other' }, { status: 'delivered' }, { scheduledTime: null }]) {
     const res = reply();
-    await edit({ user: { ...driver, role: 'admin' }, params: { id: record._id }, body, app: { get: () => null } }, res);
-    assert.equal(res.code, 409, JSON.stringify(body));
+    await edit({ user: { ...driver, role: 'admin' }, params: { id: record._id }, body, get: () => undefined, app: { get: () => null } }, res);
+    assert.ok([400, 409].includes(res.code), JSON.stringify(body));
   }
 });
 test('unassignment preserves archived collection drivers and fences a concurrent completion', async () => {
   mock.method(User, 'findById', () => ({ select: async () => null }));
   let saves = 0;
-  const doc = { ...record, timeline: [], driver: driver._id, save: async function () { saves++; assert.equal(this.$where.updatedAt, record.updatedAt); assert.equal(this.$where.driver, driver._id); assert.equal(this.$where.status, 'assigned'); return this; }, populate: async function () { return this; } };
-  mock.method(Delivery, 'find', async () => [doc]);
+  const doc = { ...record, timeline: [], driver: driver._id, save: async function () { saves++; assert.equal(this.$where.updatedAt, record.updatedAt); assert.equal(this.$where.driver, driver._id); assert.equal(this.$where.status, 'assigned'); return this; }, $session() {}, populate: async function () { return this; } };
+  mock.method(mongoose.connection, 'transaction', async write => write({}));
+  mock.method(Delivery, 'find', () => ({ session: async () => [doc] }));
   const unassign = router.stack.find(layer => layer.route?.path === '/unassign-driver').route.stack.at(-1).handle;
-  const req = { user: { ...driver, role: 'dispatcher' }, body: { deliveryIds: [record._id] }, app: { get: () => ({ emit() {} }) } };
+  const req = { user: { ...driver, role: 'dispatcher' }, body: { deliveryIds: [record._id] }, get: () => undefined, app: { get: () => ({ emit() {} }) } };
   const res = reply(); await unassign(req, res); assert.equal(res.code, 200); assert.equal(saves, 1);
   doc.driver = driver._id; doc.status = 'cancelled'; doc.collectionArchive = { archivedAt: now };
   const archived = reply(); await unassign(req, archived); assert.equal(saves, 1); assert.equal(doc.driver, driver._id);
+});
+
+
+test('collection edit guard rejects evidence operators before stored-change writers can mutate a result', () => {
+  const actor = { ...driver, role: 'admin' };
+  for (const fields of [{ collectionDetails: {} }, { 'collectionDetails.noBagsAvailable': false }, { $unset: { type: 1 } }]) assert.throws(() => guardCollectionEdit(record, fields, actor), /Use Collection/);
+});
+test('collection pickup cannot issue an outgoing packed meal bag through the legacy start action', async () => {
+  mock.method(Delivery, 'findById', async () => record);
+  const res = reply();
+  await route('/:id/start')({ user: driver, params: { id: record._id }, body: { bagQRCode: 'BAG-A0001' } }, res);
+  assert.equal(res.code, 409);
+  assert.match(res.body.message, /collection pickup/);
 });

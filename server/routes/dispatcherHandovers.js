@@ -6,6 +6,7 @@ import { protect, authorize } from '../middleware/auth.js';
 import { moveBag } from '../services/bagMovementStore.js';
 import { findRegisteredBag } from '../services/bagRecordLookup.js';
 import { normalizeBagId } from '../services/bagInventoryAudit.js';
+import { dispatcherStockBlock } from '../services/bagDispatchPolicy.js';
 import { buildDispatcherHandovers, validateDispatcherHandover } from '../services/dispatcherHandoverService.js';
 const router = express.Router();
 router.use(protect, authorize(['super_admin', 'admin', 'manager', 'dispatcher']), (req, res, next) => {
@@ -15,6 +16,37 @@ router.use(protect, authorize(['super_admin', 'admin', 'manager', 'dispatcher'])
     message: 'Bag permission is required.'
   });
   next();
+});
+router.get('/stock', async (req, res) => {
+  const page = Math.max(1, Number.parseInt(req.query.page, 10) || 1);
+  const limit = 500;
+  const query = { location: 'warehouse' };
+  try {
+    const [count, bags] = await Promise.all([
+      Bag.countDocuments(query),
+      Bag.find(query).select('bagId custodyVersion location status lifecycleState isActive assignedTo currentDelivery pendingHandover')
+        .sort({ _id: 1 }).skip((page - 1) * limit).limit(limit).lean()
+    ]);
+    const data = bags.map(bag => ({
+      _id: bag._id, bagId: bag.bagId, custodyVersion: bag.custodyVersion || 0, eligible: !dispatcherStockBlock(bag)
+    }));
+    res.json({ success: true, data, pagination: { page, totalPages: Math.ceil(count / limit) } });
+  } catch {
+    res.status(500).json({ success: false, message: 'Unable to load warehouse stock. Please retry.' });
+  }
+});
+router.get('/scan', async (req, res) => {
+  const code = typeof req.query.bagId === 'string' ? normalizeBagId(req.query.bagId) : '';
+  if (!code || code.length > 160) return res.status(400).json({ success: false, message: 'Scan the full printed bag tag.' });
+  try {
+    const bag = await findRegisteredBag(Bag.collection, code);
+    if (!bag) return res.status(404).json({ success: false, message: 'This bag tag is not registered. Check the printed label.' });
+    const blocked = dispatcherStockBlock(bag, true);
+    if (blocked) return res.status(409).json({ success: false, message: blocked });
+    res.json({ success: true, data: { _id: bag._id, bagId: bag.bagId, custodyVersion: bag.custodyVersion || 0 } });
+  } catch (e) {
+    res.status(e.statusCode || 500).json({ success: false, message: e.statusCode ? e.message : 'Unable to check this tag. Scan again.' });
+  }
 });
 router.get('/', async (req, res) => {
   try {
@@ -106,6 +138,8 @@ router.post('/', async (req, res) => {
         const eventId = `handover:${requestId.toLowerCase()}:${req.user._id}:${driverId}:${bag._id}`;
         const result = await moveBag(bag.bagId, {
           action: 'pack',
+          dispatcherHandover: true,
+          physicalScan: item.physicalScan === true,
           eventId,
           driverId,
           note: note.trim() || 'Physical dispatcher handover prepared',

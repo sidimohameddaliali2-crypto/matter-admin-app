@@ -89,7 +89,7 @@ export function requestWorkflowTopic(classification){
  if(legacyTopics.has(topic))return topic;
  const reasons=byTopic.get(topic);
  if(!reasons)fail('Choose a known Topic tag.');
- const workflowTopic=reasons.get(classification.subtopic);
+ const workflowTopic=reasons.get(classification.subtopic) || (typeof classification.subtopic==='string' && classification.subtopic.startsWith('custom_') && reasons.get(classification.typeSnapshot?.template));
  if(!workflowTopic)fail('Choose an Includes reason belonging to this Topic tag.');
  return workflowTopic;
 }

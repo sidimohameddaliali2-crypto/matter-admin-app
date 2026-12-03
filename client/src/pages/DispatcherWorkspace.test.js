@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import DispatcherWorkspace from './DispatcherWorkspace';
 import api from '../utils/api';
-import { dispatchDateWindow, dayRange } from '../utils/dispatcher';
+import { dispatchDateWindow, dayRange, shiftDay } from '../utils/dispatcher';
 jest.mock('../utils/api', () => ({
   __esModule: true,
   default: {
@@ -46,7 +46,7 @@ jest.mock('../components/SimpleQrScanner', () => ({
   rawValue: mockScan
 }])}>Scan test bag</button>);
 global.IS_REACT_ACT_ENVIRONMENT = true;
-let container, root, deliveries, drivers;
+let container, root, deliveries, drivers, events;
 const fleetFlag = process.env.REACT_APP_DISPATCH_FLEET_ENABLED;
 const fleetSessionKey = 'matter-fleet-operation:staff';
 const defaultDate = () => dispatchDateWindow().defaultDate;
@@ -75,6 +75,7 @@ beforeEach(async () => {
   jest.spyOn(window, 'scrollTo').mockImplementation(() => {});
   mockScan = 'BAG_00001';
   mockSocket = null;
+  events = [];
   deliveries = [{
     _id: 'delivery-1',
     customerId: 'C001',
@@ -112,7 +113,7 @@ beforeEach(async () => {
     isActive: true
   }));
   for (const method of ['get', 'post', 'patch', 'put']) api[method].mockReset();
-  api.get.mockImplementation(async url => {
+  api.get.mockImplementation(async (url, config) => {
     if (url === '/dispatcher-location-reviews') return {data:{data:{count:0,rows:[],pages:0}}};
     if (url === '/deliveries') return {
       data: {
@@ -137,15 +138,16 @@ beforeEach(async () => {
         }
       }
     };
-    if (url === '/bags') return {
+    if (url === '/dispatcher-handovers/scan' && config.params.bagId === 'BAG-00001') return {
+      data: { data: { _id: 'bag-1', bagId: 'BAG-00001', custodyVersion: 7 } }
+    };
+    if (url === '/dispatcher-handovers/stock') return {
       data: {
         data: [{
           _id: 'bag-1',
           bagId: 'BAG-00001',
-          lifecycleState: 'ready',
           custodyVersion: 7,
-          condition: 'good',
-          location: 'warehouse'
+          eligible: true
         }],
         pagination: {
           totalPages: 1
@@ -187,7 +189,7 @@ beforeEach(async () => {
     };
     if (url === '/events') return {
       data: {
-        events: []
+        events
       }
     };
     throw new Error('Unexpected GET ' + url);
@@ -385,6 +387,32 @@ test('date choice loads the Dubai day and clears prior selection', async () => {
   }));
   expect(container.querySelector('.dp-selection')).toBeNull();
 });
+test('collection and event counts follow the selected Dubai date, and each type is tagged', async () => {
+  const date = deliveries[0].scheduledTime.slice(0, 10);
+  const nextDate = shiftDay(date, 1);
+  deliveries.push({ ...deliveries[0], _id: 'collection', customerName: 'Collection customer', type: 'Collection' });
+  events = [
+    { _id: 'matter', companyName: 'Matter', eventName: 'Matter fixture event', eventDate: `${shiftDay(date, -1)}T20:00:00Z` },
+    { _id: 'yellow', companyName: 'Yellow Block', eventName: 'Yellow Block fixture event', eventDate: `${date}T06:00:00Z` },
+    { _id: 'next', companyName: 'Matter', eventName: 'Next day event', eventDate: `${nextDate}T05:00:00Z` }
+  ];
+  await click('Refresh deliveries');
+  expect(button('Collections, 1').querySelector('.dp-count-badge').textContent).toBe('1');
+  expect(button('Events, 2').querySelector('.dp-count-badge').textContent).toBe('2');
+  expect([...container.querySelectorAll('.dp-delivery-card .dp-type-tag')].map(tag => tag.textContent)).toEqual(['Collection']);
+  expect([...container.querySelectorAll('.dp-table-wrap .dp-type-tag')].map(tag => tag.textContent)).toEqual(['Collection']);
+  await click('Collections, 1');
+  expect(container.querySelectorAll('.dp-delivery-card')).toHaveLength(1);
+  await click('Events, 2');
+  expect([...container.querySelectorAll('.dp-event .dp-type-tag')].map(tag => tag.textContent)).toEqual(['Event', 'Event']);
+  expect(container.querySelector('.dp-dialog-body').textContent).not.toContain('Next day event');
+  await click('Close dialog');
+  await act(async () => container.querySelector('.dp-date').click());
+  await fill(container.querySelector('input[type="date"]'), nextDate);
+  await submit(container.querySelector('[role="dialog"] form'));
+  expect(button('Collections').querySelector('.dp-count-badge')).toBeNull();
+  expect(button('Events, 1').querySelector('.dp-count-badge').textContent).toBe('1');
+});
 test('an open board switches to tomorrow at 9 a.m. Dubai time and clears checked rows', async () => {
   await act(async () => root.render(null));
   jest.useFakeTimers();
@@ -462,7 +490,8 @@ test('bulk assignment posts selected real IDs after confirmation', async () => {
   await click('Confirm assignment');
   expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', {
     deliveryIds: ['delivery-1'],
-    driverId: 'driver-2'
+    driverId: 'driver-2',
+    operationId: expect.any(String)
   });
 });
 test('failed assignment stays open for retry with an error', async () => {
@@ -486,7 +515,8 @@ test('unassign confirmation sends only selected assigned deliveries', async () =
   expect(api.patch).not.toHaveBeenCalled();
   await click('Confirm unassign');
   expect(api.patch).toHaveBeenCalledWith('/deliveries/unassign-driver', {
-    deliveryIds: ['delivery-2']
+    deliveryIds: ['delivery-2'],
+    operationId: expect.any(String)
   });
 });
 test('details show saved coordinates and never invent an absent pin', async () => {
@@ -545,6 +575,7 @@ test('handover lists every active driver, exact scanned tags and explicit confir
   await click('Review handover');
   expect(api.post).not.toHaveBeenCalled();
   expect(button('Confirm physical handover').disabled).toBe(true);
+  expect(api.get).toHaveBeenCalledWith('/dispatcher-handovers/stock', { params: { page: 1 } });
   await act(async () => container.querySelector('.dp-check input').click());
   api.post.mockResolvedValueOnce({
     data: {
@@ -562,12 +593,36 @@ test('handover lists every active driver, exact scanned tags and explicit confir
     driverId: 'driver-6',
     bags: [{
       bagId: 'BAG-00001',
-      expectedVersion: 7
+      expectedVersion: 7,
+      physicalScan: true
     }],
     requestId: expect.stringMatching(/^[a-f0-9-]{36}$/i)
   }));
   expect(container.textContent).toContain('1 bags prepared');
   expect(container.textContent).toContain('remain in warehouse custody');
+});
+test('a physical tag absent from warehouse stock can be scanned and prepared for the selected driver', async () => {
+  const original = api.get.getMockImplementation();
+  let resolveScan;
+  api.get.mockImplementation((url, config) => url === '/dispatcher-handovers/scan' && config.params.bagId === 'BAG-A0251'
+    ? new Promise(resolve => { resolveScan = resolve; }) : original(url, config));
+  await click('Handover');
+  await pickFirst();
+  await click('Continue to bags');
+  await click('Start camera');
+  mockScan = 'BAG_A0251';
+  await click('Scan test bag');
+  expect(button('Review handover').disabled).toBe(true);
+  expect(api.post).not.toHaveBeenCalled();
+  await act(async () => resolveScan({ data: { data: { _id: 'outside', bagId: 'BAG-A0251', custodyVersion: 12 } } }));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await click('Review handover');
+  await act(async () => container.querySelector('.dp-check input').click());
+  api.post.mockResolvedValueOnce({ data: { data: { id: 'receipt', successes: [{ bagId: 'BAG-A0251' }], failures: [] } } });
+  await click('Confirm physical handover');
+  expect(api.post).toHaveBeenCalledWith('/dispatcher-handovers', expect.objectContaining({
+    bags: [{ bagId: 'BAG-A0251', expectedVersion: 12, physicalScan: true }]
+  }));
 });
 test('uncertain handover retries its original request and never accepts on behalf of a driver', async () => {
   await reviewHandover();

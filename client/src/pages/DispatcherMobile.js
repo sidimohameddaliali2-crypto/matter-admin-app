@@ -29,6 +29,7 @@ import { setSelectedEvent } from '../store/slices/eventSlice';
 import EventCalendarView from '../components/events/EventCalendarView';
 import EventDetailModal from '../components/events/EventDetailModal';
 import api from '../utils/api';
+import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 import { fetchDeliveries } from '../store/slices/deliverySlice';
 import { fetchDrivers } from '../store/slices/driverSlice';
@@ -569,7 +570,7 @@ const DispatcherMobile = () => {
     setAssigningDriverId(driver._id);
     const deliveryIds = activeAssignmentDeliveries.map((delivery) => delivery._id);
     try {
-      await api.patch('/deliveries/assign-driver', {
+      await saveDeliveryAssignment('assign', {
         deliveryIds,
         driverId: driver._id
       });
@@ -619,7 +620,7 @@ const DispatcherMobile = () => {
 
     setUnassigning(true);
     try {
-      const { data } = await api.patch('/deliveries/unassign-driver', {
+      const { data } = await saveDeliveryAssignment('unassign', {
         deliveryIds: targets.map((delivery) => delivery._id)
       });
       setFeedback({

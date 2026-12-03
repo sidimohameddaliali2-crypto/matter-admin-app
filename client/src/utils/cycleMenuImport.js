@@ -1,5 +1,7 @@
 import { mealType, mealFormat, cycleSlots, cycleDayIndexes } from '../pages/adminMealSelectionV2/workbookMeals';
 import { recipeForDatedCopy } from './managedMenuItems';
+import { mealsForCycle } from './savedMealCycles';
+import { cycleRecipeAlternatives } from './cycleRecipeIdentity';
 
 export const CYCLE_CATALOGUE_KEY = 'matter-admin-v2:workbook-cycle-v2';
 export const CYCLE_BOARD_KEY = 'matter-admin-v2:weekly-board-v1';
@@ -36,6 +38,7 @@ export function importCycleMenu({ catalogue, boards, cycles = [], cycleId, week,
     if (!meal || typeof meal.id !== 'string' || !meal.id || byId.has(meal.id)) fail('Cycle Menu has missing or duplicate meal IDs.');
     byId.set(meal.id, meal);
   });
+  const cycleMeals = cycle ? mealsForCycle(catalogue.meals, cycle) : [];
   if (boards === null || typeof boards !== 'object' || Array.isArray(boards)) fail('The saved Cycle Menu board could not be read.');
   const key = `Main menu:${week}`;
   const board = Object.prototype.hasOwnProperty.call(boards, key) ? boards[key] : !cycle && week === 'Week 1' ? seed(catalogue.meals) : null;
@@ -48,6 +51,8 @@ export function importCycleMenu({ catalogue, boards, cycles = [], cycleId, week,
     const items = groups.flatMap((entries, slot) => entries.map(entry => {
       const meal = byId.get(entry?.mealId);
       if (!meal) fail(`A meal on cycle day ${day + 1} is missing from the meal library. Reload or repair the cycle before importing.`);
+      const alternatives = cycleRecipeAlternatives(meal, cycleMeals, day);
+      if (alternatives.length && entry.recipeVariantConfirmed !== true) fail(`${meal.id} has the same meal name as ${alternatives.map(candidate => candidate.id).join(', ')} in this cycle. Check the recipe in the cycle planner before creating a new menu.`);
       if (!cycleSlots(meal).includes(slot)) fail(`${meal.name || meal.id} is in an incompatible cycle slot.`);
       if (typeof meal.name !== 'string' || !meal.name.trim() || !Array.isArray(meal.components) || !meal.components.length) fail(`Complete ${meal.name || meal.id} before importing.`);
       if (meal.components.some(c => !c || typeof c.name !== 'string' || !c.name.trim() || !Array.isArray(c.exclusions) || c.exclusions.some(flag => typeof flag !== 'string' || !flag.trim()))) fail(`Check the component names and exclusions for ${meal.name}.`);

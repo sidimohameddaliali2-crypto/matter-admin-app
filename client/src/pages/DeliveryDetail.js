@@ -15,7 +15,11 @@ import {
 } from 'lucide-react';
 import { fetchDeliveryById } from '../store/slices/deliverySlice';
 import api from '../utils/api';
+import { deliveryPhotoUrls, deliveryWindow, timingDuration } from '../utils/deliveryWindow';
 import UserAvatar from '../components/users/UserAvatar';
+import { resolveDeliveryPhotoUrl } from '../components/deliveries/deliveryEvidenceFormatting';
+import DeliveryHistory from '../components/deliveries/DeliveryHistory';
+import useDeliveryHistory from '../components/deliveries/useDeliveryHistory';
 import LocationPinPicker from '../components/LocationPinPicker';
 import { parseGPSFromLink } from '../utils/gpsParsing';
 import {
@@ -26,76 +30,17 @@ import {
   businessComponentsToUtcDate
 } from '../utils/businessTime';
 
-const API_BASE_URL = (api.defaults.baseURL || '').replace(/\/api\/?$/, '');
 const FALLBACK_IMAGE =
   'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MDAiIGhlaWdodD0iMzAwIj48cmVjdCB3aWR0aD0iNDAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iI2YzZjRmNiIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkb21pbmFudC1iYXNlbGluZT0ibWlkZGxlIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjOWNhM2FmIiBmb250LWZhbWlseT0iQXJpYWwiIGZvbnQtc2l6ZT0iMTgiPkltYWdlIHVuYXZhaWxhYmxlPC90ZXh0Pjwvc3ZnPg==';
-
-const resolveImageUrl = (imageEntry) => {
-  if (!imageEntry) return '';
-
-  let url = imageEntry;
-  if (typeof imageEntry === 'object') {
-    url = imageEntry.url || imageEntry.path || imageEntry.secureUrl || imageEntry.location || '';
-  }
-
-  if (!url) return '';
-
-  const trimmedUrl = url.toString().trim();
-  if (!trimmedUrl) return '';
-
-  if (trimmedUrl.startsWith('data:')) {
-    return trimmedUrl;
-  }
-
-  const preferHttps = (value) => {
-    if (!value) return '';
-    if (/^https:\/\//i.test(value)) return value;
-    if (/^http:\/\//i.test(value)) {
-      return value.replace(/^http:\/\//i, 'https://');
-    }
-    return value;
-  };
-
-  if (trimmedUrl.startsWith('//')) {
-    return `https:${trimmedUrl}`;
-  }
-
-  if (/^https?:\/\//i.test(trimmedUrl)) {
-    return preferHttps(trimmedUrl);
-  }
-
-  if (trimmedUrl.startsWith('/')) {
-    const baseOrigin =
-      API_BASE_URL ||
-      (typeof window !== 'undefined' && window.location ? window.location.origin : '');
-    if (baseOrigin) {
-      return preferHttps(`${baseOrigin}${trimmedUrl}`);
-    }
-    return preferHttps(`https://${trimmedUrl.replace(/^\/+/, '')}`);
-  }
-
-  if (API_BASE_URL) {
-    try {
-      const absoluteFromBase = new URL(trimmedUrl, API_BASE_URL);
-      return preferHttps(absoluteFromBase.toString());
-    } catch {
-      // ignore errors and fall back to original url below
-    }
-  }
-
-  if (/^[\w.-]+(?::\d+)?(\/.*)?$/i.test(trimmedUrl)) {
-    return preferHttps(`https://${trimmedUrl}`);
-  }
-
-  return preferHttps(trimmedUrl);
-};
 
 const DeliveryDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
-  const { currentDelivery, currentDeliveryBags, isLoading, error } = useSelector(state => state.delivery);
+  const { currentDelivery: loadedDelivery, currentDeliveryBags, isLoading, error } = useSelector(state => state.delivery);
+  const currentDelivery = loadedDelivery?._id === id ? loadedDelivery : null;
+  const history = useDeliveryHistory(currentDelivery);
   const [actionLoading, setActionLoading] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [editForm, setEditForm] = useState({
@@ -111,7 +56,8 @@ const DeliveryDetail = () => {
     gpsLat: null,
     gpsLng: null
   });
-  const [customerLocation, setCustomerLocation] = useState(null);
+  const [storedLocation, setStoredLocation] = useState(null);
+  const customerLocation = storedLocation?.deliveryId === id ? storedLocation.location : null;
   const auth = useSelector(state => state.auth);
 
   const handleBackNavigation = () => {
@@ -130,29 +76,8 @@ const DeliveryDetail = () => {
   };
   
   useEffect(() => {
-    if (id) {
-      // Log the request attempt
-      console.log('Fetching delivery:', id);
-      console.log('Auth state:', {
-        isAuthenticated: !!auth.token,
-        user: auth.user
-      });
-      dispatch(fetchDeliveryById(id))
-        .unwrap()
-        .then(response => {
-          console.log('Delivery fetch success:', response);
-        })
-        .catch(error => {
-          console.error('Delivery fetch error details:', {
-            message: error.message,
-            status: error.status,
-            data: error.data,
-            stack: error.stack,
-            originalError: error
-          });
-        });
-    }
-  }, [dispatch, id, auth]);
+    if (id && auth.token) dispatch(fetchDeliveryById(id));
+  }, [dispatch, id, auth.token]);
 
   useEffect(() => {
     if (currentDelivery) {
@@ -185,16 +110,17 @@ const DeliveryDetail = () => {
       !currentDelivery.address &&
       currentDelivery.customerId
     ) {
-      api.get(`/customers/${encodeURIComponent(currentDelivery.customerId)}/location`)
+      const controller = new AbortController();
+      api.get(`/customers/${encodeURIComponent(currentDelivery.customerId)}/location`, { signal: controller.signal })
         .then(res => {
           const loc = res?.data?.data;
-          if (loc) setCustomerLocation(loc);
+          if (loc && !controller.signal.aborted) setStoredLocation({ deliveryId: id, location: loc });
         })
         .catch(() => {});
-    } else {
-      setCustomerLocation(null);
+      return () => controller.abort();
     }
-  }, [currentDelivery]);
+    setStoredLocation(null);
+  }, [currentDelivery, id]);
 
   // rendering logic moved down to the final return so helper functions can be declared above
 
@@ -231,60 +157,12 @@ const DeliveryDetail = () => {
     }
   };
 
-  const EARLY_WINDOW_MINUTES = 180;
-
-  const formatDuration = (minutes = 0) => {
-    const value = Math.abs(Math.round(minutes));
-    if (value < 60) {
-      return `${value}m`;
-    }
-
-    const hours = Math.floor(value / 60);
-    const mins = value % 60;
-    return `${hours}h:${mins.toString().padStart(2, '0')}m`;
-  };
-
-  const pluralizeMinutes = (value = 0) => {
-    return formatDuration(value);
-  };
-
-  const getTimingStatus = (delivery) => {
-    if (!delivery) return null;
-
-    const scheduled = delivery.scheduledTime ? new Date(delivery.scheduledTime) : null;
-    const delivered = delivery.deliveredTime ? new Date(delivery.deliveredTime) : null;
-
-    let deliveryType = delivery.deliveryType || delivery.status;
-    let earlyMinutes = delivery.earlyMinutes ?? 0;
-    let lateMinutes = delivery.lateMinutes ?? 0;
-
-    if (scheduled && delivered && !Number.isNaN(scheduled.getTime()) && !Number.isNaN(delivered.getTime())) {
-      const earlyCutoff = new Date(scheduled.getTime() - EARLY_WINDOW_MINUTES * 60 * 1000);
-      const computedEarlyMinutes = delivered < earlyCutoff
-        ? Math.max(0, Math.round((earlyCutoff - delivered) / (1000 * 60)))
-        : 0;
-      const diffMinutes = Math.round((delivered - scheduled) / (1000 * 60));
-      const computedLateMinutes = diffMinutes > 0 ? diffMinutes : 0;
-
-      earlyMinutes = computedEarlyMinutes;
-      lateMinutes = computedLateMinutes;
-
-      if (computedLateMinutes > 0) {
-        deliveryType = 'late';
-      } else if (computedEarlyMinutes > 0) {
-        deliveryType = 'early';
-      } else {
-        deliveryType = 'on-time';
-      }
-    } else if (!deliveryType) {
-      deliveryType = 'pending';
-    }
-
+  const getTimingStatus = ({ status: deliveryType, difference, end }) => {
     if (deliveryType === 'early') {
       return {
         icon: ArrowDownCircle,
         label: 'Early Delivery',
-        description: `Arrived ${formatDuration(earlyMinutes)} before the window opened`,
+        description: `Marked delivered ${timingDuration(difference)} before the window opened`,
         containerClass: 'border border-yellow-200 bg-yellow-50 text-yellow-900',
         iconClass: 'text-yellow-600',
         descriptionClass: 'text-yellow-800'
@@ -295,20 +173,18 @@ const DeliveryDetail = () => {
       return {
         icon: ArrowUpCircle,
         label: 'Late Delivery',
-        description: `Arrived ${formatDuration(lateMinutes)} after the scheduled time`,
+        description: `Marked delivered ${timingDuration(difference)} after the scheduled time`,
         containerClass: 'border border-red-200 bg-red-50 text-red-900',
         iconClass: 'text-red-600',
         descriptionClass: 'text-red-800'
       };
     }
 
-    if (deliveryType === 'on-time' || deliveryType === 'delivered') {
+    if (deliveryType === 'on-time') {
       return {
         icon: Timer,
-        label: delivered ? 'On-Time Delivery' : 'On Schedule',
-        description: delivered
-          ? 'Delivery completed within the scheduled window'
-          : 'No timing variance recorded yet',
+        label: 'On-Time Delivery',
+        description: 'Delivery completed within the scheduled window',
         containerClass: 'border border-green-200 bg-green-50 text-green-900',
         iconClass: 'text-green-600',
         descriptionClass: 'text-green-800'
@@ -318,7 +194,7 @@ const DeliveryDetail = () => {
     return {
       icon: Clock,
       label: 'Timing Pending',
-      description: 'Waiting for delivery completion to calculate timing',
+      description: end === null ? 'Delivery deadline unavailable' : 'Waiting for delivery completion to calculate timing',
       containerClass: 'border border-gray-200 bg-gray-50 text-gray-800',
       iconClass: 'text-gray-500',
       descriptionClass: 'text-gray-600'
@@ -349,7 +225,9 @@ const DeliveryDetail = () => {
   }
 
   const statusInfo = getStatusInfo(currentDelivery?.status);
-  const timingStatus = getTimingStatus(currentDelivery);
+  const proofUrls = deliveryPhotoUrls(currentDelivery.proof);
+  const timing = deliveryWindow(currentDelivery);
+  const timingStatus = getTimingStatus(timing);
   const TimingIcon = timingStatus?.icon;
 
   const shipmentIdLabel = `${currentDelivery.type === 'Collection' ? 'Collection' : 'Shipment'} ID: ${(currentDelivery._id || '').slice(-8).toUpperCase()}`;
@@ -530,10 +408,10 @@ const DeliveryDetail = () => {
                 <p className="text-xs text-gray-400">Scheduled</p>
                 <p className="text-sm text-gray-700">{formatTime(currentDelivery.scheduledTime)}</p>
               </div>
-              {currentDelivery.deliveredTime && (
+              {timing.completed !== null && (
                 <div className="border-l-2 border-blue-600 bg-blue-50/50 rounded-r-md pl-3 py-1">
                   <p className="text-xs text-blue-600 font-medium">Actual</p>
-                  <p className="text-sm font-semibold text-blue-700">{formatTime(currentDelivery.deliveredTime)}</p>
+                  <p className="text-sm font-semibold text-blue-700">{formatTime(timing.completed)}</p>
                 </div>
               )}
             </div>
@@ -584,29 +462,7 @@ const DeliveryDetail = () => {
             <span className="material-symbols-outlined text-[20px]">timeline</span>
             <h2 className="text-[11px] font-semibold uppercase tracking-wider">Tracking Timeline</h2>
           </div>
-          {currentDelivery.timeline && currentDelivery.timeline.length > 0 ? (
-            <div className="relative pl-6 flex flex-col gap-5 before:content-[''] before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-gray-100">
-              {currentDelivery.timeline.map((event, index) => {
-                const isLast = index === currentDelivery.timeline.length - 1;
-                const isFinal = isLast && ['delivered', 'collected', 'failed'].includes(event.status);
-                return (
-                  <div key={index} className="relative">
-                    <div className={`absolute -left-6 top-0 w-6 h-6 rounded-full flex items-center justify-center z-10 ${isFinal ? 'bg-white border-2 border-blue-600' : 'bg-white border-2 border-gray-200'}`}>
-                      <div className={`w-2 h-2 rounded-full ${isFinal ? 'bg-blue-600' : 'bg-gray-300'}`} />
-                    </div>
-                    <p className={`text-sm text-gray-900 capitalize ${isFinal ? 'font-semibold' : 'font-medium'}`}>{event.status.replace('_', ' ')}</p>
-                    {event.notes && <p className="text-sm text-gray-500 mt-0.5">{event.notes}</p>}
-                    <p className="text-xs text-gray-400 mt-0.5">{formatDateTime(event.timestamp)}</p>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="text-center py-6 text-gray-400">
-              <span className="material-symbols-outlined text-[32px] mb-1 block">timeline</span>
-              <div className="text-sm">No timeline events recorded</div>
-            </div>
-          )}
+          <DeliveryHistory history={history} variant="mobile" />
         </div>
 
         {/* Location Card */}
@@ -643,8 +499,8 @@ const DeliveryDetail = () => {
               <span className="material-symbols-outlined text-[20px]">photo_camera</span>
               <h2 className="text-[11px] font-semibold uppercase tracking-wider">Proof of Delivery</h2>
             </div>
-            {(currentDelivery?.proof?.images?.length > 0) && (
-              <span className="text-xs bg-gray-50 px-2 py-1 rounded-md text-gray-500">{currentDelivery.proof.images.length} Files</span>
+            {proofUrls.length > 0 && (
+              <span className="text-xs bg-gray-50 px-2 py-1 rounded-md text-gray-500">{proofUrls.length} Files</span>
             )}
           </div>
           {currentDelivery?.proof?.location?.lat != null && (
@@ -661,10 +517,10 @@ const DeliveryDetail = () => {
               </a>
             </div>
           )}
-          {currentDelivery?.proof?.images?.length > 0 || currentDelivery?.proof?.photoUrl ? (
+          {proofUrls.length > 0 ? (
             <div className="grid grid-cols-2 gap-3">
-              {(currentDelivery?.proof?.images || (currentDelivery?.proof?.photoUrl ? [currentDelivery.proof.photoUrl] : [])).map((imageEntry, index) => {
-                const resolvedUrl = resolveImageUrl(imageEntry);
+              {proofUrls.map((imageEntry, index) => {
+                const resolvedUrl = resolveDeliveryPhotoUrl(imageEntry);
                 if (!resolvedUrl) {
                   return (
                     <div key={`proof-m-${index}`} className="aspect-square rounded-lg border border-dashed border-gray-200 flex items-center justify-center text-xs text-gray-400">
@@ -761,10 +617,10 @@ const DeliveryDetail = () => {
                       <p className="text-xs text-gray-500 mb-1">Scheduled</p>
                       <p className="text-sm font-mono text-gray-900">{formatTime(currentDelivery.scheduledTime)}</p>
                     </div>
-                    {currentDelivery.deliveredTime && (
+                    {timing.completed !== null && (
                       <div>
                         <p className="text-xs text-gray-500 mb-1">Actual</p>
-                        <p className="text-sm font-mono text-gray-900 font-bold">{formatTime(currentDelivery.deliveredTime)}</p>
+                        <p className="text-sm font-mono text-gray-900 font-bold">{formatTime(timing.completed)}</p>
                       </div>
                     )}
                   </div>
@@ -976,7 +832,7 @@ const DeliveryDetail = () => {
                     <div>
                       <p className="text-sm font-medium text-gray-700 mb-2">Collection Photo</p>
                       <img
-                        src={resolveImageUrl(currentDelivery.collectionDetails.collectedPhotoUrl)}
+                        src={resolveDeliveryPhotoUrl(currentDelivery.collectionDetails.collectedPhotoUrl)}
                         alt="Collection proof"
                         className="w-full max-w-xs h-48 object-cover rounded-lg border border-gray-200"
                         referrerPolicy="no-referrer"
@@ -1018,10 +874,10 @@ const DeliveryDetail = () => {
               </div>
             )}
 
-            {currentDelivery?.proof?.images?.length > 0 || currentDelivery?.proof?.photoUrl ? (
+            {proofUrls.length > 0 ? (
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {(currentDelivery?.proof?.images || (currentDelivery?.proof?.photoUrl ? [currentDelivery.proof.photoUrl] : [])).map((imageEntry, index) => {
-                  const resolvedUrl = resolveImageUrl(imageEntry);
+                {proofUrls.map((imageEntry, index) => {
+                  const resolvedUrl = resolveDeliveryPhotoUrl(imageEntry);
                   if (!resolvedUrl) {
                     return (
                       <div
@@ -1033,17 +889,10 @@ const DeliveryDetail = () => {
                     );
                   }
 
-                  const originalUrl =
-                    typeof imageEntry === 'string'
-                      ? imageEntry
-                      : imageEntry?.url || imageEntry?.path || imageEntry?.location || resolvedUrl;
-                  const fallbackUrl = originalUrl ? resolveImageUrl(originalUrl) : '';
-                  const fullSizeUrl = fallbackUrl || resolvedUrl;
-
                   return (
                     <a
                       key={`proof-${index}`}
-                      href={fullSizeUrl}
+                      href={resolvedUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="aspect-square bg-gray-50 rounded border border-gray-200 overflow-hidden relative group"
@@ -1053,15 +902,7 @@ const DeliveryDetail = () => {
                         alt={`Delivery proof ${index + 1}`}
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                         referrerPolicy="no-referrer"
-                        onError={event => {
-                          const el = event.currentTarget;
-                          if (!el.dataset.fallbackAttempted && fallbackUrl && fallbackUrl !== resolvedUrl) {
-                            el.dataset.fallbackAttempted = 'true';
-                            el.src = fallbackUrl;
-                          } else {
-                            el.src = FALLBACK_IMAGE;
-                          }
-                        }}
+                        onError={event => { event.currentTarget.src = FALLBACK_IMAGE; }}
                       />
                       <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors flex items-center justify-center">
                         <span className="material-symbols-outlined text-white opacity-0 group-hover:opacity-100 drop-shadow-md">zoom_in</span>
@@ -1159,48 +1000,7 @@ const DeliveryDetail = () => {
           >
             <h3 className="text-lg font-semibold text-gray-900 mb-6">Tracking Timeline</h3>
 
-            {currentDelivery.timeline && currentDelivery.timeline.length > 0 ? (
-              <div className="relative">
-                <div className="absolute left-[11px] top-2 bottom-2 w-0.5 bg-gray-200" />
-                <div className="space-y-6 relative">
-                  {currentDelivery.timeline.map((event, index) => {
-                    const isLast = index === currentDelivery.timeline.length - 1;
-                    const isFinal = isLast && ['delivered', 'collected', 'failed'].includes(event.status);
-                    return (
-                      <div key={index} className="flex gap-4">
-                        <div className={`relative z-10 w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${
-                          isFinal
-                            ? 'bg-blue-600 text-white ring-4 ring-blue-100'
-                            : 'bg-white border-2 border-blue-600'
-                        }`}>
-                          {isFinal ? (
-                            <span className="material-symbols-outlined text-[14px]">check</span>
-                          ) : (
-                            <div className="w-2 h-2 rounded-full bg-blue-600" />
-                          )}
-                        </div>
-                        <div className="pt-0.5">
-                          <p className={`text-sm text-gray-900 capitalize ${isFinal ? 'font-bold' : 'font-medium'}`}>
-                            {event.status.replace('_', ' ')}
-                          </p>
-                          <p className={`font-mono text-[11px] mt-0.5 ${isFinal ? 'text-blue-600 font-medium' : 'text-gray-400'}`}>
-                            {formatDateTime(event.timestamp)}
-                          </p>
-                          {event.notes && (
-                            <p className="text-sm text-gray-500 mt-1">{event.notes}</p>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : (
-              <div className="text-center py-8 text-gray-400">
-                <span className="material-symbols-outlined text-[40px] mb-2 block">timeline</span>
-                <div className="text-sm">No timeline events recorded</div>
-              </div>
-            )}
+            <DeliveryHistory history={history} />
           </motion.div>
 
         </div>

@@ -1,5 +1,7 @@
 # Bag operations: stages 1–5
 
+For the delivery completion transaction, proof clocks, history reader and regression commands, use the [delivery evidence maintenance map](driver-audits/maintenance-map.md#delivery-evidence-from-assignment-through-completion).
+
 The combined Admin & Warehouse workspace is `/bags`. `/store-keeper` redirects
 there. Staff authentication and effective `bags` permissions remain in force.
 No database backfill or production deployment runs as part of this change.

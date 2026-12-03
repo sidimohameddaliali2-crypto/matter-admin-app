@@ -1,0 +1,55 @@
+/* Shared Matter desk sizing for workspace views and the original service tools. */
+.matter-service-shell {
+  --desk-navy:#102447; --desk-line:#dce2e8; --desk-muted:#586675; --desk-green:#bdf477;
+  --page-gutter:clamp(16px,2.1vw,34px);
+}
+.matter-service-shell .matter-support { width:100%; height:auto; min-height:100%; font-size:15px; background:white; }
+.matter-service-shell .matter-support:has(> .dense-ticket, > .captured-inbox) { height:100%; min-height:0; display:flex; flex-direction:column; }
+.matter-service-shell .matter-support > :is(.dense-ticket,.captured-inbox) { flex:1 1 auto; min-height:0; }
+.matter-service-shell .matter-support > .desk-fixture-banner { flex:none; margin:0; padding:4px var(--page-gutter); font-size:12px; }
+.matter-service-shell .matter-support :is(.overview-page,.tickets-page,.operations-page,.settings-page,.user-directory,.knowledge-base) { width:100%; max-width:none; margin:0; padding:20px var(--page-gutter) 28px; }
+.matter-service-shell .matter-support :is(.page-heading,.account-heading,.kb-heading) { margin:0 0 16px; padding:0 0 12px; border-bottom:1px solid var(--desk-line); }
+.matter-service-shell .matter-support :is(.page-heading,.account-heading,.kb-heading) h1 { font-size:clamp(22px,2vw,29px); line-height:1.2; font-weight:620; color:var(--desk-navy); letter-spacing:-.035em; }
+.matter-service-shell .matter-support :is(.page-heading,.account-heading,.kb-heading) p { font-size:14px; color:var(--desk-muted); margin:4px 0 0; }
+.matter-service-shell .matter-support :is(.metrics-row,.ticket-views,.ticket-toolbar,.directory-toolbar,.account-tabs) { margin-block:10px 14px; }
+.matter-service-shell .matter-support :is(.ticket-toolbar,.directory-toolbar) { gap:10px; flex-wrap:wrap; }
+.matter-service-shell .matter-support :is(.ticket-toolbar,.directory-toolbar) :is(input,select) { font-size:14px; min-height:36px; border-radius:6px; }
+.matter-service-shell .matter-support :is(.section-heading,.settings-section,.profile-section,.overview-lower) { margin-top:18px; }
+.matter-service-shell .matter-support :is(.section-heading,.settings-section,.profile-section) h2 { font-size:18px; color:var(--desk-navy); }
+.matter-service-shell .matter-support :is(.directory-table,.account-table,.support-table) { width:100%; font-size:14px; }
+.matter-service-shell .matter-support :is(.directory-table,.account-table,.support-table) :is(th,td) { padding:10px 12px; border-color:var(--desk-line); }
+.matter-service-shell .workspace-tickets td { height:56px; padding:7px 12px; }
+@media(min-width:900px) and (max-width:1023px) {
+  .matter-service-shell .workspace-tickets :is(th,td):not(:nth-child(2)):not(:nth-child(3)) { display:table-cell; }
+  .matter-service-shell .workspace-tickets th:nth-child(2) { width:32%; }
+}
+.matter-service-shell .matter-support .settings-section { max-width:none; padding-block:14px; }
+.matter-service-shell .matter-support .kb-search { max-width:none; width:100%; margin-bottom:18px; }
+.matter-service-shell .matter-support .kb-layout { gap:clamp(16px,2vw,32px); }
+.matter-service-shell .matter-support .kb-article { max-width:none; }
+.matter-service-shell .matter-support .kb-article-body { max-width:80ch; font-size:16px; }
+.matter-service-shell .captured-inbox .chat-message { font-size:15px; }
+.matter-service-shell .captured-inbox .inbox-context { padding:0 14px 16px; }
+.matter-service-shell .captured-inbox .desk-customer { padding:14px 0; }
+.matter-service-shell .captured-inbox .desk-customer h2 { font-size:15px; margin:0 0 7px; }
+.matter-service-shell .captured-inbox .desk-field { font-size:14px; }
+.matter-service-shell .matter-cs { width:100%; max-width:none; min-height:100%; padding:18px var(--page-gutter); border-radius:0; background:white; color:var(--desk-navy); --ink:#102447; --muted:#586675; --line:#dce2e8; --ivory:white; --lime:#bdf477; font-family:'Matter Helpdesk Inter',Inter,system-ui,sans-serif; font-size:15px; }
+.matter-service-shell .matter-cs .cs-header { position:static; border:0; border-bottom:1px solid var(--desk-line); border-radius:0; box-shadow:none; margin:0 0 16px; padding:0 0 14px; }
+.matter-service-shell .matter-cs .cs-heading-row { align-items:center; flex-wrap:wrap; gap:12px; }
+.matter-service-shell .matter-cs .cs-brand { display:none; }
+.matter-service-shell .matter-cs .cs-heading-row nav { display:flex; flex-wrap:wrap; justify-content:flex-start; gap:4px; }
+.matter-service-shell .matter-cs .cs-heading-row nav a { padding:6px 10px; border-radius:5px; }
+.matter-service-shell .matter-cs .cs-card { border-color:var(--desk-line); border-radius:7px; box-shadow:none; padding:16px; }
+.matter-service-shell .matter-cs h2 { color:var(--desk-navy); font-size:22px; letter-spacing:-.025em; }
+.matter-service-shell .matter-cs .cs-primary { background:var(--desk-navy); border-color:var(--desk-navy); color:white; }
+.matter-service-shell .matter-cs.cs-compact-inbox { padding:0; }
+@media(min-width:1001px) {
+  .matter-service-shell .matter-support .captured-inbox { display:grid; grid-template-columns:clamp(224px,19vw,326px) minmax(0,1fr) clamp(245px,22vw,336px); grid-template-rows:minmax(0,1fr); height:100%; }
+  .matter-service-shell .captured-inbox .inbox-context { display:block; grid-column:auto; overflow:auto; }
+}
+@media(max-width:740px) {
+  .matter-service-shell { --page-gutter:12px; }
+  .matter-service-shell .matter-support :is(.overview-page,.tickets-page,.operations-page,.settings-page,.user-directory,.knowledge-base) { padding:14px var(--page-gutter) 22px; }
+  .matter-service-shell .matter-support:has(> .dense-ticket, > .captured-inbox) { height:auto; display:block; }
+  .matter-service-shell .matter-cs .cs-card { padding:12px; }
+}

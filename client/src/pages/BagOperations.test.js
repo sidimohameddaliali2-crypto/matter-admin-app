@@ -60,6 +60,19 @@ test('audit review saves evidence without invoking a stock movement',async()=>{
   expect(api.put).toHaveBeenCalledWith('/bag-operations/reviews',expect.objectContaining({recordId:'b1',version:0,status:'open',note:'Confirm physical custody with the warehouse count.'}));
   expect(api.post).not.toHaveBeenCalled();
 });
+test('admin audit shows the recorded stock condition and driver for an unready bag use',async()=>{
+  data.bags[0].reasons=['used_before_ready'];
+  data.bags[0].conditionUseAudit={action:'accept',usedBy:'Receiving driver',preparedBy:'Dispatcher',
+    usedAt:'2026-11-30T05:00:00Z',previousState:'cleaning',condition:'fair',wasFlagged:false};
+  await click('Audit reviews');
+  expect(container.textContent).toContain('Used without ready-stock clearance');
+  await click('BAG-00001');
+  const detail=container.querySelector('[role="dialog"]');
+  expect(detail.textContent).toContain('Driver accepted · Receiving driver');
+  expect(detail.textContent).toContain('Recorded before use: Cleaning · Condition: fair');
+  expect(detail.textContent).toContain('Prepared by Dispatcher');
+  expect(api.post).not.toHaveBeenCalled();
+});
 test('read-only staff cannot save reviews or register stock',async()=>{
   data.canOperate=false;await click('Refresh');
   expect(button('Register a bag').disabled).toBe(true);

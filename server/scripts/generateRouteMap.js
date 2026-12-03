@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const check = process.argv.includes('--check');
+// Windows and Linux checkouts must produce the same source hashes and inventory.
+const readText = (file) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const modules = new Map();
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
 const join = (a, b) => `${a}/${b}`.replace(/\/+/g, '/').replace(/\/$/, '') || '/';
@@ -37,7 +39,7 @@ const files = (directory) =>
 
 function load(file) {
   if (modules.has(file)) return modules.get(file);
-  const source = readFileSync(path.join(root, file), 'utf8');
+  const source = readText(file);
   const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
   const record = {
     file,
@@ -407,7 +409,7 @@ const sourceDigests = Object.fromEntries(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([file, record]) => [file, createHash('sha256').update(record.source).digest('hex')]),
 );
-const guide = readFileSync(path.join(root, 'docs/traceability/README.md'), 'utf8');
+const guide = readText('docs/traceability/README.md');
 const areaSection =
   guide.split('## What the app areas mean')[1]?.split('## Data vocabulary')[0] || '';
 const areas = areaSection
@@ -472,7 +474,7 @@ for (const [file, body] of [
   ['docs/traceability/ROUTES.md', markdown],
 ]) {
   if (check) {
-    if (readFileSync(path.join(root, file), 'utf8') !== body)
+    if (readText(file) !== body)
       throw Error(`Route map is stale: ${file}. Run npm --prefix server run traceability:map`);
   } else writeFileSync(path.join(root, file), body);
 }

@@ -12,6 +12,8 @@ import CustomerChats from './CustomerChats';
 import CustomerReviews from './CustomerReviews';
 import { updateServiceFilterSearch, dubaiToday, serviceFiltersFromSearch, serviceFilterSearch, displayName, errorMessage, idOf, servicePath, unpack, useServiceResource } from '../../components/customerService/serviceUtils';
 import './customerService.css';
+import '../support/ticketDesk.css';
+import '../support/serviceDesk.css';
 
 const tabs = [['chats', 'Inbox'], ['problems', 'Follow-ups'], ['customers', 'Customers'], ['reviews', 'Reviews'], ['summary', 'Summary'], ['reporting', 'Reporting']];
 

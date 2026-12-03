@@ -1,3 +1,6 @@
+import {verifiedTicketUserId} from './customerServiceCloudDirectory.js';
+import {workspaceOperations} from './customerServiceWorkspaceReads.js';
+import {activeTopics,classifyFromCatalog,ticketTypeCatalog} from './customerServiceTicketTypes.js';
 import {ACTION_VERSION,TOPIC_ACTIONS} from '../config/customerServiceActions.js';
 import {validateWorkAction,applyWorkAction} from './customerServiceActions.js';
 import {DEFAULT_METRICS_CALENDAR,summarizeRequestMetrics,measureRequest,suggestRequest,validateMetricsCalendar} from './customerServiceRequestInsights.js';
@@ -15,7 +18,11 @@ import {messageDisplay} from './customerServiceInbox.js';
 import {serviceError,serviceId} from './customerServicePolicy.js';
 import {REQUEST_TOPICS,REQUEST_RULES,REQUEST_PERMISSIONS} from '../config/customerServiceRequests.js';
 import {REQUEST_TOPIC_TAGS,requestWorkflowTopic} from '../config/customerServiceTopicTags.js';
-import {requiredText,validDate,classifyRequest,validateResolution,validateRule,requestFlags,businessSeconds} from './customerServiceRequestPolicy.js';
+import {requiredText,validDate,validateResolution,validateRule,requestFlags,businessSeconds} from './customerServiceRequestPolicy.js';
+function validatedPriority(value) {
+ if (value === null || ['high','medium','low'].includes(value)) return value;
+ throw serviceError('Priority must be high, medium, low or unset.',400);
+}
 const fail=(m,status=400)=>{throw serviceError(m,status);};
 const id=v=>{if(!/^[a-f\d]{24}$/i.test(String(v||'')))fail('Invalid record reference.');return String(v);};
 const plain=v=>v?.toObject?v.toObject():v;
@@ -27,8 +34,8 @@ function checkReclassification(ctx,current,next){
 const canWork=(ctx,r)=>{if(!ctx.capabilities.assignRequests&&serviceId(r.ownerId)!==serviceId(ctx.actor._id))fail('Only the accountable owner or assignment authority may change this request.',403);};
 const cloudOnly=()=>{if(!cloudInbox()?.workflow)fail('Requests require the canonical Supabase workflow.',503);};
 async function splitReady(){return Boolean(cloudInbox()?.workflow&&await issueKeyMigrationReady(cloudInbox().store));}
-export async function requestDefinitions(){const available=await splitReady();return {topics:REQUEST_TOPIC_TAGS,legacyTopics:REQUEST_TOPICS,topicVersion:'2026-11-10.tags-1',actionVersion:ACTION_VERSION,actions:TOPIC_ACTIONS,rules:await policyDefinitions(),closureBasis:['customer_confirmed','verified_completion','closed_without_response'],nonCustomerTypes:{available:true},issuePicker:{available:true},multipleIssues:{available,reason:available?null:'The reviewed issue-key migration has not been applied to this database.'}};}
-export async function policyDefinitions(){const saved=await Rule.find({}).lean();return REQUEST_RULES.map(key=>{const r=saved.find(r=>r._id===key);return r?{...r.definition,id:key,version:r.version}:{id:key,active:false,reason:'Company policy and calendar not confirmed'};});}
+export async function requestDefinitions(){const [available,catalog]=await Promise.all([splitReady(),ticketTypeCatalog()]);return {topics:activeTopics(catalog.types),ticketTypes:catalog,legacyTopics:REQUEST_TOPICS,topicVersion:'2026-11-10.tags-1',actionVersion:ACTION_VERSION,actions:TOPIC_ACTIONS,rules:await policyDefinitions(),closureBasis:['customer_confirmed','verified_completion','closed_without_response'],nonCustomerTypes:{available:true},issuePicker:{available:true},multipleIssues:{available,reason:available?null:'The reviewed issue-key migration has not been applied to this database.'}};}
+export async function policyDefinitions(){const saved=await Rule.find({_id:{$in:REQUEST_RULES}}).lean();return REQUEST_RULES.map(key=>{const r=saved.find(r=>r._id===key);return r?{...r.definition,id:key,version:r.version}:{id:key,active:false,reason:'Company policy and calendar not confirmed'};});}
 async function messages(ids){return readCloudEvidence({_id:{$in:ids.map(id)}});}
 async function currentEvidence(records,{limit=2001}={}){
  const explicit=[...new Set(records.flatMap(r=>(r.evidenceMessageIds||[]).map(String)))];
@@ -49,10 +56,10 @@ async function splitRequest(ctx,session,{recordId,version,...input}){
  const originIssueKey=`split:${serviceId(parent._id)}:${input.splitKey.toLowerCase()}`;
  if(await Request.exists({originMessageId:parent.originMessageId,originIssueKey}))fail('This explicit split already exists. Reload the issue list.',409);
  const [message]=await validateEvidence(parent,[serviceId(parent.originMessageId)]);if(message.authorType!=='customer')fail('Split from an actual customer source message.');
- const reason=requiredText(input.reason,'Reason for a distinct issue'),title=requiredText(input.title,'Issue title',160),classification=classifyRequest(input.classification);
+ const reason=requiredText(input.reason,'Reason for a distinct issue'),title=requiredText(input.title,'Issue title',160),classification=await classifyFromCatalog(input.classification);
  if(!['complaint','inquiry'].includes(classification.kind))fail('A split customer issue requires Complaint or Inquiry and one topic.');
  const ownerId=id(input.ownerId);await eligibleOwner(ownerId,session);const now=new Date();
- const child=new mongoose.models.ServiceRequest({conversationId:parent.conversationId,customerName:parent.customerName,originMessageId:parent.originMessageId,originIssueKey,splitParentRequestId:parent._id,evidenceMessageIds:[parent.originMessageId],title,classification,excerpt:(message.text||`[${message.type||'attachment'}]`).slice(0,1000),receivedAt:message.sentAt,ownerId,assignedAt:now,nextAction:{action:requiredText(input.nextAction,'Next action'),dueAt:validDate(input.dueAt,'Next action due time')}});
+ const child=new mongoose.models.ServiceRequest({conversationId:parent.conversationId,customerName:parent.customerName,...(parent.user_id?{user_id:parent.user_id}:{}),originMessageId:parent.originMessageId,originIssueKey,splitParentRequestId:parent._id,evidenceMessageIds:[parent.originMessageId],title,classification,excerpt:(message.text||`[${message.type||'attachment'}]`).slice(0,1000),receivedAt:message.sentAt,ownerId,assignedAt:now,nextAction:{action:requiredText(input.nextAction,'Next action'),dueAt:validDate(input.dueAt,'Next action due time')}});
  child.history.push({event:'split_created',actorId:ctx.actor._id,at:now,reason,parentRequestId:parent._id,originMessageId:parent.originMessageId,originIssueKey,after:{title,classification,ownerId,nextAction:child.nextAction}});
  parent.version++;parent.history.push({event:'split_child',actorId:ctx.actor._id,at:now,reason,childRequestId:child._id,originMessageId:parent.originMessageId,originIssueKey});await parent.save();
  const [created]=await Request.create([plain(child)]);return plain(created);
@@ -96,8 +103,12 @@ export async function commandRequest({actor,requestId,id:recordId,version,operat
    const conversation=await cloudInbox().store.record('serviceconversations',message.conversationId);
    r=new mongoose.models.ServiceRequest({conversationId:message.conversationId,customerName:conversation?.customerName||'',originMessageId:message._id,originIssueKey,splitParentRequestId:splitParent?._id||null,evidenceMessageIds:[message._id],excerpt:(message.text||`[${message.type||'attachment'}]`).slice(0,1000),receivedAt:message.sentAt});
    if(conversationContext){r.contextScope='conversation';r.conversationContext=conversationContext;r.title=classificationOnly?input.classification.kind==='spam'?'Spam':input.classification.kind==='vendor'?'Vendor':'Spam / Vendor':requiredText(input.title,'Issue summary',160);r.receivedAt=conversationContext.startedAt;r.evidenceMessageIds=contextMessages.filter(m=>['customer','staff'].includes(m.authorType)&&!m.internalNote&&m.sourceMetadata?.nativeEvent?.kind!=='internal_note'&&m.sourceMetadata?.nativeContent?.kind!=='reaction').map(m=>m._id);}
+   const userId = await verifiedTicketUserId({store:cloudInbox().store,conversation});
+   if(input.user_id !== undefined && (!userId || userId !== input.user_id)) fail('Account linkage changed. Review the source conversation again.',409);
+   if(userId) r.user_id=userId;
+   if(input.priority !== undefined) r.priority=validatedPriority(input.priority);
    if(input.title!==undefined&&!classificationOnly)r.title=requiredText(input.title,'Issue title',160);
-   if(input.classification!==undefined)r.classification=classifyRequest(input.classification);
+   if(input.classification!==undefined)r.classification=await classifyFromCatalog(input.classification);
    if(input.ownerId&&!classificationOnly){await eligibleOwner(id(input.ownerId),session);r.ownerId=input.ownerId;r.assignedAt=new Date();}
    if(operation==='create'&&!classificationOnly)r.nextAction={action:requiredText(input.nextAction,'Next action'),dueAt:validDate(input.dueAt,'Next action due time')};
   }else{
@@ -116,7 +127,7 @@ export async function commandRequest({actor,requestId,id:recordId,version,operat
     if(input.reopen===true&&!r.ownerId&&input.ownerId){need(ctx,'assignRequests');await eligibleOwner(id(input.ownerId),session);r.ownerId=input.ownerId;r.assignedAt=now;}
     if(!r.ownerId)fail('An authorized person must confirm who handles this issue.');
     if(input.reopen===true&&r.status==='non_customer'){
-     const classification=classifyRequest(input.classification);
+     const classification=await classifyFromCatalog(input.classification);
      if(!['complaint','inquiry'].includes(classification.kind))fail('Reopen an excluded item as Complaint or Inquiry with one topic.');
      checkReclassification(ctx,r.classification,classification);r.classification=classification;
     }
@@ -145,7 +156,7 @@ export async function commandRequest({actor,requestId,id:recordId,version,operat
    }
    case 'assign':need(ctx,'assignRequests');requiredText(reason,'Ownership reason');await eligibleOwner(id(input.ownerId),session);r.ownerId=input.ownerId;r.assignedAt=now;r.reassignment=null;break;
    case 'request_transfer':r.reassignment={reason:requiredText(reason,'Reassignment reason'),requestedBy:actor._id,at:now,status:'pending'};break;
-   case 'classify':{const classification=classifyRequest(input.classification);checkReclassification(ctx,r.classification,classification);r.classification=classification;break;}
+   case 'classify':{const classification=await classifyFromCatalog(input.classification);checkReclassification(ctx,r.classification,classification);r.classification=classification;break;}
    case 'classify_suggestion':{
     if(!['accept','correct','reject'].includes(input.decision))fail('Choose Accept, Correct or Reject.');
     const {evidence,views}=await currentEvidence([r]);
@@ -153,10 +164,22 @@ export async function commandRequest({actor,requestId,id:recordId,version,operat
     const suggestion=current.candidates.find(candidate=>candidate.id===input.suggestionId);
     if(!suggestion||input.suggestionVersion!==current.version)fail('Suggestion evidence changed. Reload before deciding.',409);
     requiredText(reason,'Classification decision reason');
-    if(input.decision!=='reject'){const classification=classifyRequest(input.decision==='accept'?{kind:suggestion.kind,topic:suggestion.topic}:input.classification);checkReclassification(ctx,r.classification,classification);r.classification=classification;}
+    if(input.decision!=='reject'){const classification=await classifyFromCatalog(input.decision==='accept'?{kind:suggestion.kind,topic:suggestion.topic}:input.classification);checkReclassification(ctx,r.classification,classification);r.classification=classification;}
     r.history.push({event:'classification_assistance',actorId:actor._id,at:now,reason,decision:input.decision,suggestion:{id:suggestion.id,version:current.version,topic:suggestion.topic,kind:suggestion.kind,evidenceMessageIds:suggestion.evidenceMessageIds},acceptedClassification:input.decision==='reject'?null:r.classification});
     break;
    }
+   case 'link_operation': {
+    const {kind,messageId}=input;
+    const targetId=typeof input.targetId==='string'?input.targetId.toLowerCase():null;
+    if (!['delivery','collection','bag'].includes(kind) || typeof targetId!=='string' || typeof messageId!=='string') fail('Choose a record type, exact record ID and source message.');
+    if (!r.evidenceMessageIds?.some(m=>String(m)===messageId)) fail('Choose evidence already linked to this ticket.');
+    const scoped=await workspaceOperations({actor,profile:ctx.profile,ticket:r,kind,targetId:id(targetId)});
+    if (scoped.records.length!==1) fail('Operational record unavailable for this account.',404);
+    if (r.operationLinks?.some(link=>link.kind===kind && link.targetId===targetId)) fail('Record already linked.',409);
+    r.operationLinks=[...(r.operationLinks||[]),{kind,targetId,messageId,user_id:scoped.user_id,actorId:actor._id,at:now}];
+    break;
+   }
+   case 'priority': r.priority=validatedPriority(input.priority);break;
    case 'progress':r.nextAction={action:requiredText(input.action,'Next action'),dueAt:validDate(input.dueAt,'Due time')};r.waitingOn=input.waitingOn?requiredText(input.waitingOn,'Waiting team',100):'';if(r.waitingOn&&!['Delivery','Kitchen','Finance','Technical Support'].includes(r.waitingOn))fail('Choose Delivery, Kitchen, Finance or Technical Support.');r.status=r.waitingOn?'waiting':'open';requiredText(reason,'Progress note');break;
    case 'followup':{
     const responsible=id(input.responsibleId||r.ownerId);if(responsible!==serviceId(r.ownerId))need(ctx,'assignRequests');await eligibleOwner(responsible,session);
@@ -310,8 +333,16 @@ async function insightsFor(records){
   const metrics=measureRequest(r,evidence,{calendar,asOf,replyUseCounts:useCounts});
   if(r.contextScope==='conversation')metrics.coverage='Current captured conversation and explicitly linked evidence; source history may be incomplete';
   const tag=REQUEST_TOPIC_TAGS.find(t=>t.id===r.classification?.topic);
-  return {requestId:String(r._id),conversationId:String(r.conversationId),title:r.title,excerpt:r.excerpt,classification:r.classification||null,topicLabel:tag?.label||REQUEST_TOPICS.find(t=>t.id===r.classification?.topic)?.label||null,issueDetailLabel:tag?.includes.find(d=>d.id===r.classification?.subtopic)?.label||null,outcome:r.resolution?.outcomeLabel||null,outcomeGroup:r.resolution?.outcomeGroup||null,metrics,suggestions:suggestRequest(r,evidence)};
+  return {requestId:String(r._id),conversationId:String(r.conversationId),title:r.title,excerpt:r.excerpt,classification:r.classification||null,topicLabel:tag?.label||REQUEST_TOPICS.find(t=>t.id===r.classification?.topic)?.label||null,issueDetailLabel:r.classification?.typeSnapshot?.name||tag?.includes.find(d=>d.id===r.classification?.subtopic)?.label||null,outcome:r.resolution?.outcomeLabel||null,outcomeGroup:r.resolution?.outcomeGroup||null,metrics,suggestions:suggestRequest(r,evidence)};
  })};
+}
+export async function workspaceTicket({actor,requestId}) {
+ cloudOnly();
+ const ctx = await context(actor,null);
+ need(ctx,'view');
+ const record = await Request.findById(id(requestId)).lean();
+ if (!record || !(ctx.capabilities.supervise || ctx.capabilities.assignRequests || serviceId(record.ownerId) === serviceId(actor._id))) fail('Ticket unavailable in your scope.',404);
+ return {...record, flags:await flagsFor(record,await policyDefinitions(),new Date()), canWork:ctx.capabilities.assignRequests || serviceId(record.ownerId) === serviceId(actor._id)};
 }
 export async function getRequestInsights({actor,requestId}){
  cloudOnly();const ctx=await context(actor,null);need(ctx,'view');const r=await Request.findById(id(requestId)).lean();if(!r)fail('Request not found.',404);return {...await insightsFor([r]),canDecide:!['resolved','non_customer'].includes(r.status)&&(ctx.capabilities.assignRequests||serviceId(r.ownerId)===serviceId(actor._id))};

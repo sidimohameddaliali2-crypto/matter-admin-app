@@ -63,6 +63,6 @@ export function validateDispatcherHandover(input) {
     note,
     confirmed
   } = input || {};
-  if (typeof requestId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId) || typeof driverId !== 'string' || !/^[a-f0-9]{24}$/i.test(driverId) || confirmed !== true || !Array.isArray(bags) || !bags.length || bags.length > 500 || typeof note !== 'string' || note.length > 2000 || bags.some(b => !b || typeof b !== 'object' || typeof b.bagId !== 'string' || !b.bagId.trim() || b.bagId.length > 160 || !Number.isInteger(b.expectedVersion) || b.expectedVersion < 0)) return 'Confirm a receiving driver, 1–500 scanned bags, their versions, and a stable request ID.';
+  if (typeof requestId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId) || typeof driverId !== 'string' || !/^[a-f0-9]{24}$/i.test(driverId) || confirmed !== true || !Array.isArray(bags) || !bags.length || bags.length > 500 || typeof note !== 'string' || note.length > 2000 || bags.some(b => !b || typeof b !== 'object' || typeof b.bagId !== 'string' || !b.bagId.trim() || b.bagId.length > 160 || !Number.isInteger(b.expectedVersion) || b.expectedVersion < 0 || (b.physicalScan !== undefined && typeof b.physicalScan !== 'boolean'))) return 'Confirm a receiving driver, 1–500 scanned bags, their versions, and a stable request ID.';
   return null;
 }

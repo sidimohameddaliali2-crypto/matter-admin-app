@@ -3,6 +3,7 @@ import {cloudWorkflowModel} from '../services/customerServiceCloudWorkflow.js';
 const {Schema}=mongoose;
 const schema=new Schema({
  conversationId:{type:Schema.Types.ObjectId,required:true,index:true},customerName:String,
+ user_id:{type:String,maxlength:160},priority:{type:String,enum:['high','medium','low',null]},operationLinks:{type:[Schema.Types.Mixed],default:undefined},
  contextScope:{type:String,enum:['message','conversation']},conversationContext:Schema.Types.Mixed,
  originMessageId:{type:Schema.Types.ObjectId,required:true},originIssueKey:{type:String,required:true,default:'primary',maxlength:100},splitParentRequestId:{type:Schema.Types.ObjectId,default:null},evidenceMessageIds:[Schema.Types.ObjectId],
  title:{type:String,maxlength:160},feedback:{type:[Schema.Types.Mixed],default:[]},

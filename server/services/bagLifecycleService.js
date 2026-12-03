@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizeBagId,isStandardBagId } from './bagInventoryAudit.js';
+import { dispatcherStockBlock, isOutsideWarehouse } from './bagDispatchPolicy.js';
 export const BAG_STATES=['ready','packed','outbound','with_customer','collected','received','cleaning','quarantined','retired'];
 const id=v=>String(v?._id??v??'');
 const fault=(message,statusCode=409)=>Object.assign(new Error(message),{statusCode});
@@ -33,23 +34,50 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
   const set={}; const unset={}; let reassignment;
   const warehouse=()=>{if(!isWarehouse)throw fault('Warehouse receiving permission is required.',403);};
   const requireState=(...allowed)=>{if(!allowed.includes(state))throw fault(`Cannot ${action.replaceAll('_',' ')} a bag in ${state}.`);};
-  const clearAssignment=()=>{set.lastCustomer=bag.assignedTo?.customer||bag.lastCustomer||null;unset.assignedTo='';unset.currentDelivery='';unset.pendingHandover='';};
+  const clearAssignedHolder=()=>{set.lastCustomer=bag.assignedTo?.customer||bag.lastCustomer||null;unset.assignedTo='';unset.currentDelivery='';};
+  const clearAssignment=()=>{clearAssignedHolder();unset.pendingHandover='';};
   if(action==='observe_warehouse'){
     warehouse();requireState('legacy_unverified');if(!note||command.inspected!==true)throw fault('Confirm the physical bag and provide opening-count evidence.',400);
     if(bag.quantity!=null&&bag.quantity!==1)throw fault('This tag represents an unresolved quantity. Reconcile individual physical tags first.');
     set.lifecycleState=bag.condition==='poor'?'quarantined':'received';set.location='warehouse';set.status='maintenance';set.quantity=1;clearAssignment();
   }else if(action==='pack'){
-    // Owner (2026-11-23): dispatchers can prepare ready warehouse bags only;
-    // receipt, cleaning, repair and the receiving driver's acceptance stay separate.
-    if(actor.role!=='dispatcher')warehouse();requireState('ready');if(bag.location!=='warehouse')throw fault('Receive this bag at the warehouse before preparing a handover.');if(!command.driverId)throw fault('Select the receiving driver.',400);
-    if(bag.isFlagged||bag.condition==='poor')throw fault('Flagged or damaged stock cannot be dispatched.');
+    // A confirmed dispatcher scan can reconcile recorded custody and pack in one write.
+    if(actor.role!=='dispatcher')warehouse();
+    if(command.dispatcherHandover===true){
+      const blocked=dispatcherStockBlock(bag,command.physicalScan===true);
+      if(blocked)throw fault(blocked);
+      if(isOutsideWarehouse(bag)){
+        clearAssignedHolder();
+        set.location='warehouse';
+        reassignment={source:'dispatcher_scan',reason:'Physical dispatcher custody correction',
+          fromLocation:bag.location,fromDriver:bag.assignedTo?.driver||null,fromCustomer:bag.assignedTo?.customer||null,
+          fromDelivery:bag.currentDelivery||null,toDriver:command.driverId,scannedBy:actor._id};
+      }
+    }else{
+      requireState('ready');
+      if(bag.location!=='warehouse')throw fault('Receive this bag at the warehouse before preparing a handover.');
+      if(bag.isFlagged||bag.condition==='poor')throw fault('Flagged or damaged stock cannot be dispatched.');
+    }
+    if(!command.driverId)throw fault('Select the receiving driver.',400);
     set.lifecycleState='packed';set.status='assigned';set.pendingHandover={driver:command.driverId,preparedBy:actor._id,preparedAt:now,eventId:command.eventId};
   }else if(action==='accept'){
     requireState('packed');if(!isDriver||id(bag.pendingHandover?.driver)!==id(actor._id))throw fault('Only the nominated driver may accept this bag.',403);
     set.lifecycleState='outbound';set.location='driver';set.status='assigned';set.assignedTo={driver:actor._id,assignedBy:bag.pendingHandover.preparedBy,assignmentTime:now};unset.pendingHandover='';
   }else if(action==='cancel_handover'){
     warehouse();requireState('packed');if(!note)throw fault('Record why the prepared handover is cancelled.',400);
-    set.lifecycleState='ready';set.status='available';unset.pendingHandover='';
+    const preparedId=bag.pendingHandover?.eventId;
+    const prepared=preparedId?.startsWith('handover:')&&bag.history?.find(entry=>entry.eventId===preparedId&&entry.eventType==='pack');
+    const prior=prepared?.before;
+    if(prepared?.reassignment?.source==='dispatcher_scan'){
+      set.lifecycleState=bag.condition==='poor'||bag.isFlagged?'quarantined':'received';
+      set.status='maintenance';
+    }else if(prior){
+      if(prior.state==='legacy_unverified')unset.lifecycleState='';else set.lifecycleState=prior.state;
+      if(prior.status==null)unset.status='';else set.status=prior.status;
+    }else{
+      set.lifecycleState='ready';set.status='available';
+    }
+    unset.pendingHandover='';
   }else if(action==='deliver'){
     if(!isDriver||!command.customerId||!command.deliveryId)throw fault('An assigned driver, customer and delivery are required.',403);
     if(state==='with_customer'&&id(bag.currentDelivery)===id(command.deliveryId)&&bag.assignedTo?.customer?.customerId===command.customerId&&ownDriver)return {duplicate:true};
@@ -104,7 +132,7 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
     set.assignedTo={...bag.assignedTo,driver:actor._id};unset.pendingHandover='';
   }else throw fault('Unsupported bag movement.',400);
   set.verifiedAt=now;set.updatedAt=now;
-  return {set,unset,event:{eventId:command.eventId,fingerprint,eventType:action,status:set.status||bag.status,location:set.location||bag.location,lifecycleState:set.lifecycleState||state,assignedBy:{user:actor._id,name:actor.name||actor.role},assignedTo:action==='pack'?{driver:command.driverId}:set.assignedTo||bag.assignedTo,notes:note,reassignment,physicalScan:scannedDelivery,registeredFromScan:bag.unregistered===true,proofPhotoUrl:command.proofPhotoUrl||null,before:{state:bag.unregistered?'unregistered':state,status:bag.status,location:bag.location,isActive:bag.isActive,condition:bag.condition,isFlagged:bag.isFlagged,pendingHandover:bag.pendingHandover,quantity:bag.quantity??null,assignedTo:bag.assignedTo,currentDelivery:bag.currentDelivery},occurredAt,timestamp:now}};
+  return {set,unset,event:{eventId:command.eventId,fingerprint,eventType:action,status:'status' in unset?undefined:set.status||bag.status,location:set.location||bag.location,lifecycleState:'lifecycleState' in unset?'legacy_unverified':set.lifecycleState||state,assignedBy:{user:actor._id,name:actor.name||actor.role},assignedTo:action==='pack'?{driver:command.driverId}:set.assignedTo||bag.assignedTo,notes:note,reassignment,physicalScan:scannedDelivery,registeredFromScan:bag.unregistered===true,proofPhotoUrl:command.proofPhotoUrl||null,before:{state:bag.unregistered?'unregistered':state,status:bag.status,location:bag.location,isActive:bag.isActive,condition:bag.condition,isFlagged:bag.isFlagged,pendingHandover:bag.pendingHandover,quantity:bag.quantity??null,assignedTo:bag.assignedTo,currentDelivery:bag.currentDelivery},occurredAt,timestamp:now}};
 }
 
 export async function executeBagMovement(repository,bagId,command,actor) {

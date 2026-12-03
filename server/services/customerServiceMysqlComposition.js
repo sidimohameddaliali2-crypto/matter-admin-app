@@ -2,6 +2,19 @@
 // observation times. Only their explicit canonical Matter IDs may join.
 export function combineMysqlAndApiDirectories(mysql, api) {
  if(!Array.isArray(mysql?.customers)||mysql.report?.sourceCustomerTotal!==mysql.customers.length||!mysql.report.reconciled||!mysql.report.fullCustomerDirectory||!mysql.report.sourcePagesExhausted||!Number.isFinite(Date.parse(mysql.report.observedAt)))throw Error('Incomplete full customer source');
+ // subscription.user_id is independent source evidence. Matching an API
+ // customer_id label cannot override a contradictory database owner.
+ const subscriptionOwners = new Map();
+ for (const link of mysql.report.subscriptionCustomerLinks || []) {
+  if (typeof link.subscriptionId !== 'string' || !link.subscriptionId || typeof link.matterCustomerId !== 'string' || !link.matterCustomerId ||
+    (subscriptionOwners.has(link.subscriptionId) && subscriptionOwners.get(link.subscriptionId) !== link.matterCustomerId)) throw Error('Invalid database subscription ownership');
+  subscriptionOwners.set(link.subscriptionId, link.matterCustomerId);
+ }
+ for (const customer of api.customers) for (const subscription of customer.subscriptions || []) {
+  const owner = subscriptionOwners.get(subscription.id || subscription.subscriptionId);
+  if (owner !== undefined && (customer.matterCustomerId !== owner || customer.customerId !== 'matter:' + owner))
+   throw Error('API subscription ownership conflicts with the customer database; retain the last verified directory.');
+ }
  const customers=new Map(api.customers.map(c=>[c.customerId,structuredClone(c)]));
  const seen=new Set();
  for(const raw of mysql.customers){

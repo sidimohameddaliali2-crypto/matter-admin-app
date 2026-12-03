@@ -7,6 +7,41 @@ const input = () => {
   return { catalogue: { meals, source: 'Own workbook.xlsx' }, boards: { 'Main menu:Week 1': value }, week: 'Week 1', startDate: '2026-11-09', endDate: '2026-11-15' };
 };
 
+const variantInput = () => {
+  const name = 'MEXICAN GRILLED CHICKEN WITH SPRING SUCCOTASH';
+  const december = { ...meal('DEC1-016', 'Main meal'), name, day: 'DAY 2', components: [{ id: 'dec-p', type: 'Protein', name: 'Chicken', exclusions: [] }, { id: 'dec-v', type: 'Vegetable', name: 'Courgette,Carrot,Olives', exclusions: ['Olives'] }, { id: 'dec-g', type: 'Garnish', name: 'CHIVES', exclusions: [] }] };
+  const november = { ...meal('NOV3-026', 'Main meal'), name, day: 'DAY 3', components: [{ id: 'nov-p', type: 'Protein', name: 'Chicken', exclusions: [] }, { id: 'nov-v', type: 'Vegetable', name: 'Brussels Sprout,Caramelized Beetroot,Capsicum', exclusions: ['Capsicum'] }, { id: 'nov-g', type: 'Garnish', name: 'CORIANDER', exclusions: ['Coriander'] }] };
+  const placements = board(); placements[1][1] = [{ mealId: november.id, isMatterCore: true }];
+  return { ...input(), catalogue: { meals: [november, december] }, cycleId: 'DEC1', cycles: [{ id: 'DEC1', name: 'DEC1', meals: [{ mealId: december.id, sourceMealId: december.id, day: 'DAY 2' }, { mealId: november.id, sourceMealId: november.id, day: '' }], boards: { 'Main menu:Week 1': placements } }] };
+};
+
+test('a new dated copy stops at an unconfirmed same-name foreign variant without changing existing data', () => {
+  const options = variantInput(), before = JSON.stringify(options);
+  expect(() => importCycleMenu(options)).toThrow(/NOV3-026.*DEC1-016.*Check the recipe/);
+  expect(JSON.stringify(options)).toBe(before);
+});
+
+test('choosing the December recipe copies its own vegetables, garnish and dietary flags exactly', () => {
+  const options = variantInput(); options.cycles[0].boards['Main menu:Week 1'][1][1][0].mealId = 'DEC1-016';
+  const before = JSON.stringify(options), dish = importCycleMenu(options)[1].items[0];
+  expect(dish.veg).toBe('Courgette,Carrot,Olives'); expect(dish.garnish).toBe('CHIVES');
+  expect(dish.cycleMeal.id).toBe('DEC1-016'); expect(dish.cycleMeal.components[1].exclusions).toEqual(['Olives']);
+  expect(JSON.stringify(options)).toBe(before);
+});
+
+test('explicitly confirmed cross-cycle variants remain allowed and are never retargeted by their name', () => {
+  const options = variantInput(); options.cycles[0].boards['Main menu:Week 1'][1][1][0].recipeVariantConfirmed = true;
+  const before = JSON.stringify(options), dish = importCycleMenu(options)[1].items[0];
+  expect(dish.cycleMeal.id).toBe('NOV3-026'); expect(dish.garnish).toBe('CORIANDER'); expect(dish.veg).toContain('Brussels Sprout');
+  expect(JSON.stringify(options)).toBe(before);
+});
+
+test('legitimately shared canonical IDs are allowed even when their ID carries another cycle prefix', () => {
+  const options = variantInput(); options.catalogue.meals = [options.catalogue.meals[0]];
+  options.cycles[0].meals = [{ mealId: 'NOV3-026', sourceMealId: 'DEC1-016', day: 'DAY 2' }];
+  expect(importCycleMenu(options)[1].items[0].cycleMeal.cycleSource.sourceMealId).toBe('DEC1-016');
+});
+
 test('QTY and grams-per-piece follow the library meal into its dated menu snapshot', () => {
   const options = input();
   Object.assign(options.catalogue.meals[0], { qtyUnit: 'PCS', gramsPerPiece: 100 });

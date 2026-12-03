@@ -9,6 +9,24 @@ on:
       - 'server/middleware/reportingVercelIdentity*.js'
       - 'server/routes/externalReportingApi.js'
       - 'server/routes/deliveries.js'
+      - 'server/routes/deliveryChanges.js'
+      - 'server/services/deliveryHistory*.js'
+      - 'server/services/deliveryAssignmentOperation.js'
+      - 'server/services/applyDeliveryChange.js'
+      - 'server/services/deliveryBagMovements*.js'
+      - 'server/services/bagMovementStore*.js'
+      - 'server/services/deliveryCompletionFailure*.js'
+      - 'server/services/deliveryTimingHistory*.js'
+      - 'server/services/routeOptimizationService*.js'
+      - 'server/services/deliveryChangeFlag*.js'
+      - 'server/models/Bag.js'
+      - 'server/models/DeliveryChange.js'
+      - 'server/models/User.js'
+      - 'server/models/Vehicle.js'
+      - 'server/middleware/auth.js'
+      - 'server/routes/bags.js'
+      - 'server/utils/businessDate*.js'
+      - 'server/services/fleetAssignmentGuard.js'
       - 'server/routes/trackerEvidence.test.js'
       - 'server/models/Delivery.js'
       - 'server/models/ReportingOutbox.js'
@@ -21,7 +39,14 @@ on:
       - 'server/services/truckoomApiService.js'
       - 'server/services/truckoomLiveData*.js'
       - 'server/services/truckoomVisitSync*.js'
-      - 'server/services/truckoomVisitRules.js'
+      - 'server/services/truckoomVisitRules*.js'
+      - 'server/routes/truckoomTwoPins.test.js'
+      - 'server/routes/drivers.vehicles.test.js'
+      - 'server/routes/deliveryChangeDates.test.js'
+      - 'server/routes/timeEdit.test.js'
+      - 'server/routes/dispatcherAssignment.test.js'
+      - 'server/routes/dispatcherHandovers.test.js'
+      - 'server/services/deliveryOrder*.js'
       - 'server/observability/activityScope.js'
       - 'server/observability/activityTrackerVisit.test.js'
       - 'server/services/vehicleLocationCapture*.js'
@@ -39,7 +64,41 @@ on:
       - 'client/src/components/dispatcher/DispatcherFleet.js'
       - 'client/src/components/drivers/EditDriverModal*.js'
       - 'client/src/components/deliveries/TrackerVisitCard*'
+      - 'client/src/components/deliveries/DeliveryDetailModal*'
+      - 'client/src/components/deliveries/DeliveryHistory*'
+      - 'client/src/components/deliveries/useDeliveryHistory.js'
+      - 'client/src/components/deliveries/popupHistoryWorker.js'
+      - 'client/src/components/deliveries/deliveryEvidenceFormatting.js'
+      - 'client/src/utils/deliveryWindow*'
+      - 'client/src/utils/saveDeliveryAssignment*'
+      - 'client/src/utils/offlineSync*'
+      - 'client/src/pages/DeliveryDetail.js'
+      - 'client/src/pages/LiveTracking*'
       - 'client/src/pages/DispatcherWorkspace.js'
+      - 'client/src/pages/Deliveries*'
+      - 'client/src/pages/Collections*'
+      - 'client/src/pages/DispatcherDesktop.js'
+      - 'client/src/pages/DispatcherMobile.js'
+      - 'client/src/components/dispatcher/DispatcherActions.js'
+      - 'client/src/components/DispatcherMapAssignModal.jsx'
+      - 'client/src/components/DriverRouteMap2GIS.jsx'
+      - 'client/src/components/ManualOrderModal.jsx'
+      - 'client/src/components/RouteOptimizationModal.jsx'
+      - 'client/src/utils/saveRoutePlan*'
+      - 'client/src/utils/offlineStorage*'
+      - 'client/src/store/slices/deliverySlice*'
+      - 'client/src/pages/DriverMobile.js'
+      - 'client/src/utils/businessTime*'
+      - 'client/src/utils/deliveryTimingModel*'
+      - 'client/src/pages/DeliveryFiltersActivity.test.js'
+      - 'client/src/components/CustomControlsActivity.test.js'
+      - 'client/package*.json'
+      - 'server/tests/deliveryEvidence.browser.cjs'
+      - '.github/scripts/delivery-evidence-checks.sh'
+      - 'docs/driver-audits/maintenance-map.md'
+      - 'docs/traceability/ROUTES.md'
+      - 'docs/traceability/routes.json'
+      - 'server/scripts/generateRouteMap.js'
       - 'client/src/pages/DispatcherWorkspace.test.js'
       - 'client/src/pages/FleetManagement.js'
       - 'server/package*.json'
@@ -57,17 +116,22 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.1'
-      - name: Verify Vercel reporting authentication
-        run: node --test server/middleware/reportingVercelIdentity.test.js
-      - name: Verify protected reporting operator settings and rollback
-        run: node --test server/scripts/reporting-source-operator.test.mjs
-      - name: Verify fleet pairing rules, signed reviews and retry admission
-        run: node --test server/services/fleetDispatch.test.js server/services/fleetDispatchWorker.test.js
+      - name: Verify the integrated code under test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The default checkout is shallow. Read the actual commit headers.
+          parents=$(git cat-file -p HEAD | sed '/^$/q' | sed -n 's/^parent //p')
+          test "$parents" = "$(printf '%s\n%s' "$BASE_SHA" "$PR_HEAD_SHA")"
+          git show -s --format='commit=%H tree=%T' HEAD | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'base=%s head=%s\n' "$BASE_SHA" "$PR_HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify reporting identity, operator settings and fleet pairing
+        run: bash .github/scripts/delivery-evidence-checks.sh identity
       - name: Check whether the dispatcher client changed
         id: client_files
         env:
@@ -75,7 +139,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --jq '.[].filename')
-          if grep -qE '^client/(public/service-worker\.js|src/components/(dispatcher/DispatcherFleet|drivers/EditDriverModal(\.test)?)\.js|src/components/deliveries/TrackerVisitCard\.(jsx|test\.js)|src/pages/(DispatcherWorkspace(\.test)?|FleetManagement)\.js)$' <<< "$files"; then
+          if grep -qE '^(client/|server/tests/deliveryEvidence\.browser\.cjs$|\.github/(workflows/reporting-vercel-identity-checks\.yml|scripts/delivery-evidence-checks\.sh)$)' <<< "$files"; then
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
   reporting-mongo:
@@ -84,7 +148,6 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -92,37 +155,9 @@ jobs:
       - name: Install server test dependencies
         working-directory: server
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Start disposable MongoDB replica set
-        run: |
-          docker run -d --name reporting-mongo -p 127.0.0.1:27017:27017 mongo:7.0 --bind_ip_all --replSet reporting
-          for i in {1..30}; do
-            if docker exec reporting-mongo mongosh --quiet --eval 'quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)'; then break; fi
-            sleep 2
-          done
-          docker exec reporting-mongo mongosh --quiet --eval 'quit(rs.initiate({_id:"reporting",members:[{_id:0,host:"127.0.0.1:27017"}]}).ok === 1 ? 0 : 1)'
-          for i in {1..30}; do
-            if docker exec reporting-mongo mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'; then exit 0; fi
-            sleep 2
-          done
-          exit 1
-      - name: Verify source writes, rollback, GPS and webhook receipts
-        working-directory: server
-        env:
-          REPORTING_TEST_MONGO_URI: mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true
-          TRACKER_AUDIT_TEST_MONGO_URI: mongodb://127.0.0.1:27017/tracker_audit_test_reporting_ci?directConnection=true
-        run: node --test services/reportingOutbox.test.js services/reportingOutbox.integration.test.js services/retainedVehiclePlayback.test.js services/truckoomHistoryService.test.js services/matterDeliveryInsert.test.js services/truckoomVisitSync.test.js services/truckoomLiveData.test.js services/vehicleLocationCapture.test.js observability/activityTrackerVisit.test.js
-      - name: Verify the Dispatch save, legacy readers and transactional fleet receipts
-        working-directory: server
-        env:
-          REPORTING_TEST_MONGO_URI: mongodb://127.0.0.1:27017/driver_reports_ci?directConnection=true
-        run: node --test --test-concurrency=1 routes/dispatcherFleet.integration.test.js
-      - name: Verify existing dispatch, delivery ordering and completion fixtures
-        working-directory: server
-        run: node --test routes/dispatcherAssignment.test.js routes/dispatcherHandovers.test.js services/deliveryOrder.test.js services/deliveryCompletionFailure.test.js
-      - name: Verify bound fleet proof and preserved capture admission
-        working-directory: server
-        run: node --test services/fleetProofReceipt.test.js routes/trackerEvidence.test.js services/vehicleLocationCaptureStore.test.js
-      - name: Verify the current route inventory
+      - name: Verify delivery and reporting transactions in a fresh replica set
+        run: bash .github/scripts/delivery-evidence-checks.sh server
+      - name: Verify the generated route inventory
         working-directory: server
         run: npm run traceability:check
   dispatcher-client:
@@ -133,17 +168,33 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24.22.1'
-      - name: Verify the dispatcher workspace and build with fleet enabled
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci --no-audit --no-fund
+      - name: Verify dispatcher, delivery and offline client behavior
+        run: bash .github/scripts/delivery-evidence-checks.sh client
+      - name: Build the production client
         working-directory: client
         env:
           CI: 'false'
           REACT_APP_DISPATCH_FLEET_ENABLED: '1'
+          REACT_APP_API_URL: /api
+          REACT_APP_SOCKET_URL: /
+        run: npm run build
+      - name: Exercise the built client in Chrome with anonymous fixtures
         run: |
-          npm ci --no-audit --no-fund
-          CI=true npm test -- --watchAll=false --runInBand --runTestsByPath src/pages/DispatcherWorkspace.test.js src/components/drivers/EditDriverModal.test.js src/components/deliveries/TrackerVisitCard.test.js
-          npm run build
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
+          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
+          EVIDENCE_SCREENSHOT_DIR="$RUNNER_TEMP/delivery-screens" node server/tests/deliveryEvidence.browser.cjs
+      - name: Retain anonymous browser screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: delivery-evidence-screens
+          path: ${{ runner.temp }}/delivery-screens/*.png
+          if-no-files-found: error
+          retention-days: 7

@@ -178,7 +178,7 @@ test('an open collection can be assigned from this page with its current revisio
   await click(button('Assign driver'));
   await change('#collection-assign-driver', 'driver-1');
   await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt });
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt, operationId: expect.any(String) });
   expect(container.textContent).toContain('Collection driver assigned.');
 });
 
