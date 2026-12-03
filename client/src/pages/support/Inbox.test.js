@@ -83,8 +83,14 @@ test('a mismatched account never supplies a user_id to the ticket form', async (
   expect(container.querySelector('.desk-customer-name a')).toBeNull();
   expect(container.textContent).not.toContain('user_id 0008');
   await act(async () => container.querySelector('[data-create-ticket]').click());
-  expect(container.querySelector('form').textContent).toContain('without an account link');
-  expect(api.post).not.toHaveBeenCalled();
+  api.post.mockResolvedValue(data({ _id: 'new-ticket' }));
+  const form = container.querySelector('form');
+  await act(async () => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).toHaveBeenCalledTimes(1);
+  const [url, payload] = api.post.mock.calls[0];
+  expect(url).toBe('/customer-service/requests');
+  expect(payload.messageId).toBe(sourceMessage._id);
+  expect(payload).not.toHaveProperty('user_id');
 });
 
 test('an account change preserves the open ticket notes and blocks submitting them under another user', async () => {
