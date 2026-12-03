@@ -30,7 +30,7 @@ try {
  await mongoose.connect(process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI,{dbName,autoIndex:false,serverSelectionTimeoutMS:5000});
  assert.equal(mongoose.connection.name,dbName);assert.ok((await mongoose.connection.db.admin().command({hello:1})).setName);
  for(const model of Object.values(mongoose.models).filter(model => model.modelName === 'User' || model.modelName.startsWith('Service'))){await model.createCollection();await model.createIndexes();}
- const users=await User.create(['Media supervisor','Unassigned reviewer'].map((name,i)=>({email:`media-${i}@fixture.invalid`,password:randomUUID(),role:'admin',isActive:true,profile:{firstName:name,lastName:'Fixture'}})));
+ const users=await User.create(['Media supervisor','Unassigned reviewer'].map((name,i)=>({email:`media-${i}@fixture.invalid`,password:randomUUID(),role:'admin',permissionsConfigured:true,permissions:{customer_service:true},isActive:true,profile:{firstName:name,lastName:'Fixture'}})));
  await Staff.create(users.map((user,i)=>({userId:user._id,displayName:user.profile.firstName,mode:i?'reviewer':'supervisor',enabled:true,availableMinutes:i?60:0})));
  const messages=['audio','image'].map((type,i)=>({externalMessageId:`media-${type}`,externalConversationId:'media-thread',customerName:'Fictional media customer',authorType:'customer',authorName:'Fictional customer',type,text:'',sentAt:new Date(Date.now()+i).toISOString()}));
  const batch={source:'gallabox',scope:'fixture-account:fixture-channel',messages,actor:users[0]};

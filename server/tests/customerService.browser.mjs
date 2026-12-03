@@ -36,7 +36,7 @@ try {
     await model.createCollection();
     await model.createIndexes();
   }
-  const users=await User.create(['Salek QA','Koko QA','Adrien QA','Responder QA'].map((name,i)=>({email:`browser-${i}@fixture.invalid`,password:randomUUID(),role:'admin',isActive:true,profile:{firstName:name,lastName:'Fixture'}})));
+  const users=await User.create(['Salek QA','Koko QA','Adrien QA','Responder QA'].map((name,i)=>({email:`browser-${i}@fixture.invalid`,password:randomUUID(),role:'admin',permissionsConfigured:true,permissions:{customer_service:true},isActive:true,profile:{firstName:name,lastName:'Fixture'}})));
   await Staff.create(users.map((u,i)=>({userId:u._id,displayName:u.profile.firstName,mode:i===2?'supervisor':'reviewer',enabled:i!==3,availableMinutes:i<2?120:0,externalAuthorIds:i===3?['gallabox:fixture-account:fixture-channel:original-agent']:[]})));
   await Customer.create({customerId:'CUST-QA',firstName:'Example',lastName:'Customer'});
   await DirectoryState.create({key:'matter_customer_directory',activeGeneration:'browser-fixture',status:'ready',lastSuccessfulAt:new Date(),sourceObservedAt:new Date(),report:{coverage:'fixture'}});

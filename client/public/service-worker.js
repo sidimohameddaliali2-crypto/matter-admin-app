@@ -11,6 +11,7 @@ const isDriverAuditPath = pathname => pathname === '/driver-audit-view'
   || pathname === '/api/session' || pathname === '/api/session/refresh'
   || pathname.startsWith('/api/reporting/')
   || pathname.startsWith('/report-data/') || pathname.startsWith('/report-assets/');
+const isCustomerServiceApi = pathname => /^\/api\/customer-service(?:-capture)?(?:\/|$)/i.test(pathname);
 const isDeliveryHistoryPath = pathname => /\/api\/deliveries\/[^/]+\/history\/?$/i.test(pathname);
 const isDispatcherFleetPath = pathname => /^\/api\/dispatcher-fleet(?:\/|$)/i.test(pathname);
 const isKitchenComponentsPath = pathname => /^\/api\/menus\/[^/]+\/kitchen-components\/?$/.test(pathname);
@@ -61,7 +62,7 @@ self.addEventListener('activate', (event) => {
       const requests = await cache.keys();
       await Promise.all(requests.filter(request => {
         const url = new URL(request.url);
-        return url.origin === location.origin && (isDriverAuditPath(url.pathname) || isDispatcherFleetPath(url.pathname) || isDeliveryHistoryPath(url.pathname)
+        return url.origin === location.origin && (isDriverAuditPath(url.pathname) || isCustomerServiceApi(url.pathname) || isDispatcherFleetPath(url.pathname) || isDeliveryHistoryPath(url.pathname)
           || url.pathname.startsWith('/api/traceability/') || isKitchenComponentsPath(url.pathname));
       }).map(request => cache.delete(request)));
       console.log('[Service Worker] Claiming clients');
@@ -81,6 +82,14 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (isDriverAuditPath(url.pathname)) return;
+  if (isCustomerServiceApi(url.pathname)) {
+    // Staff permissions and case data must be checked on each request.
+    event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => new Response(
+      JSON.stringify({ success: false, offline: true, message: 'Connect to access Customer Service.' }),
+      { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
+    )));
+    return;
+  }
   if (isDeliveryHistoryPath(url.pathname) || isDispatcherFleetPath(url.pathname) || url.pathname.startsWith('/api/traceability/')) {
     event.respondWith(fetch(request, { cache: 'no-store' }));
     return;

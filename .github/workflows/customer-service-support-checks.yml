@@ -10,6 +10,7 @@ on:
       - 'client/src/components/customerService/**'
       - 'client/src/components/Layout.js'
       - 'client/src/App.js'
+      - 'client/public/service-worker.js'
       - 'client/package*.json'
       - 'server/routes/customerService*.js'
       - 'server/services/customerService*.js'
