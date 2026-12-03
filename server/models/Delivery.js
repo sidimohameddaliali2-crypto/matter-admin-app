@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { driverScheduleFilter } from '../services/driverScheduleVisibility.js';
 import { MATTER_IMPORT_IDENTITIES } from '../config/matterImportIdentity.js';
 import { sanitizeDeliveryAddressEdit } from '../services/deliveryAddressEdit.js';
 import { completionTiming } from '../utils/businessDate.js';
@@ -509,49 +510,9 @@ deliverySchema.methods.updateStatus = async function (status, notes, location, {
 };
 
 deliverySchema.statics.getDriverTodaysDeliveries = function (driverId) {
-  // Use environment variable for timezone offset (UAE = UTC+4 = 240 minutes)
-  const TIMEZONE_OFFSET_MINUTES = parseInt(process.env.LOCAL_TIMEZONE_OFFSET_MINUTES || '240', 10);
-  const uaeOffset = TIMEZONE_OFFSET_MINUTES * 60 * 1000; // Convert to milliseconds
-  
-  const nowUTC = new Date();
-  const nowUAE = new Date(nowUTC.getTime() + uaeOffset);
-  
-  // Get today's date string in UAE timezone (YYYY-MM-DD)
-  const todayStringUAE = nowUAE.toISOString().split('T')[0];
-  
-  // Convert UAE midnight to UTC for database query
-  const uaeMidnight = new Date(todayStringUAE + 'T00:00:00.000Z');
-  const startOfDay = new Date(uaeMidnight.getTime() - uaeOffset); // Convert back to UTC
-  let endOfDay = new Date(startOfDay.getTime() + 24 * 60 * 60 * 1000 - 1); // 23:59:59 UTC
-
-  // Env-based controls for next-day visibility
-  const ENABLE_EARLY_NEXT_DAY = String(process.env.ENABLE_EARLY_NEXT_DAY || '1') === '1';
-  const NEXT_DAY_AVAILABLE_HOUR = parseInt(process.env.NEXT_DAY_AVAILABLE_HOUR || '16', 10);
-
-  // If enabled and local time >= cutoff hour, include tomorrow's deliveries as available
-  // Extend the query window to end of tomorrow
-  //
-  // IMPORTANT: nowUAE's epoch already encodes UAE wall-clock time as if it
-  // were UTC (that's what the +uaeOffset shift above is for — same trick
-  // used for todayStringUAE/startOfDay). It must be read with getUTCHours()
-  // here, not getHours() — getHours() additionally applies the SERVER
-  // PROCESS's own OS timezone on top, which silently breaks this check on
-  // any server not literally configured for TZ=UTC. That's exactly why this
-  // "show tomorrow's deliveries after 4pm" feature wasn't actually kicking
-  // in: this server isn't running in UTC, so the old getHours() read was
-  // several hours off from the real UAE hour and rarely/never crossed the
-  // NEXT_DAY_AVAILABLE_HOUR threshold — drivers only saw next-day deliveries
-  // once real UAE midnight passed and they became "today" outright.
-  if (ENABLE_EARLY_NEXT_DAY && nowUAE.getUTCHours() >= NEXT_DAY_AVAILABLE_HOUR) {
-    endOfDay = new Date(startOfDay.getTime() + 48 * 60 * 60 * 1000 - 1); // end of tomorrow (UTC)
-  }
-
   return this.find({
     driver: driverId,
-    scheduledTime: {
-      $gte: startOfDay,
-      $lte: endOfDay
-    },
+    ...driverScheduleFilter(),
     status: { $in: ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed', 'collected'] }
   }).sort({ routeOrder: 1, scheduledTime: 1 });
 };

@@ -1,0 +1,105 @@
+name: Repair legacy collection scheduler
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Inspect first; apply only after reviewing the source and a quiet restart window
+        type: choice
+        default: inspect
+        options: [inspect, apply]
+      expected_inspection:
+        description: Exact inspection SHA-256 from the reviewed inspect run (apply only)
+        type: string
+      quiet_window_reference:
+        description: Owner-confirmed drained restart window reference (apply only)
+        type: string
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Verify and prepare the reviewed operator
+        id: operator
+        env:
+          MODE: ${{ inputs.mode }}
+          EXPECTED_INSPECTION: ${{ inputs.expected_inspection }}
+          QUIET_WINDOW_REFERENCE: ${{ inputs.quiet_window_reference }}
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/collection-job-repair.test.mjs
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import { createHash } from 'node:crypto';
+          const code = fs.readFileSync('.github/scripts/collection-job-repair.mjs');
+          if (code.length > 48 * 1024) throw Error('Operator exceeds transfer bound');
+          const mode = process.env.MODE;
+          if (!['inspect', 'apply'].includes(mode)) throw Error('Invalid mode');
+          if (mode === 'apply' && (!/^[a-f0-9]{64}$/.test(process.env.EXPECTED_INSPECTION || '') || !/^[a-zA-Z0-9][a-zA-Z0-9 .:_/-]{7,159}$/.test(process.env.QUIET_WINDOW_REFERENCE || ''))) throw Error('Reviewed inspection and quiet window are required');
+          const request = Buffer.from(JSON.stringify({mode, expectedInspection:process.env.EXPECTED_INSPECTION, quietWindowReference:process.env.QUIET_WINDOW_REFERENCE})).toString('base64');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `code=${code.toString('base64')}\nsha256=${createHash('sha256').update(code).digest('hex')}\nrequest=${request}\n`);
+          NODE
+      - name: Repair only the legacy collection job
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
+        env:
+          DO_APP_PATH: ${{ secrets.DO_APP_PATH }}
+          REPAIR_CODE: ${{ steps.operator.outputs.code }}
+          REPAIR_SHA256: ${{ steps.operator.outputs.sha256 }}
+          REPAIR_REQUEST: ${{ steps.operator.outputs.request }}
+        with:
+          host: ${{ secrets.DO_HOST }}
+          username: ${{ secrets.DO_USER }}
+          key: ${{ secrets.DO_SSH_KEY }}
+          passphrase: ${{ secrets.DO_SSH_PASSPHRASE }}
+          command_timeout: 10m
+          envs: DO_APP_PATH,REPAIR_CODE,REPAIR_SHA256,REPAIR_REQUEST
+          script: |
+            set -eu
+            umask 077
+            node --input-type=module <<'NODE'
+            import fs from 'node:fs/promises';
+            import path from 'node:path';
+            import { createHash } from 'node:crypto';
+            import { pathToFileURL } from 'node:url';
+            let ops;
+            try {
+              const code = Buffer.from(process.env.REPAIR_CODE, 'base64');
+              if (code.length > 48 * 1024 || createHash('sha256').update(code).digest('hex') !== process.env.REPAIR_SHA256) throw Error('Operator integrity failure');
+              const appRoot = await fs.realpath(process.env.DO_APP_PATH);
+              const apiRoot = path.join(appRoot, '.api');
+              const apiStat = await fs.lstat(apiRoot);
+              if(!apiStat.isDirectory() || apiStat.isSymbolicLink() || apiStat.uid !== process.getuid() || apiStat.mode & 0o077) throw Error('Unsafe API state directory');
+              const directory = path.join(apiRoot, 'collection-job-operators');
+              await fs.mkdir(directory, {mode:0o700}).catch(e => {if(e.code !== 'EEXIST') throw e;});
+              const stat = await fs.lstat(directory);
+              if(!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid() || stat.mode & 0o077) throw Error('Unsafe operator directory');
+              const file = path.join(directory, process.env.REPAIR_SHA256 + '.mjs');
+              await fs.writeFile(file, code, {mode:0o600,flag:'wx'}).catch(e => {if(e.code !== 'EEXIST') throw e;});
+              const fileStat = await fs.lstat(file);
+              if(!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.uid !== process.getuid() || fileStat.mode & 0o077) throw Error('Unsafe stored operator');
+              if(createHash('sha256').update(await fs.readFile(file)).digest('hex') !== process.env.REPAIR_SHA256) throw Error('Stored operator differs');
+              const {hostOperations,repairCollectionJob} = await import(pathToFileURL(file));
+              const request = JSON.parse(Buffer.from(process.env.REPAIR_REQUEST, 'base64').toString('utf8'));
+              ops = await hostOperations(appRoot);
+              console.log(JSON.stringify(await repairCollectionJob({...request,ops})));
+            } catch (error) {
+              console.error('Collection repair stopped. ' + (error.safeMessage || 'Inspect private host state.') + ' Preserve private backups before recovery.');
+              process.exitCode = 1;
+            } finally {if(ops) await ops.close();}
+            NODE

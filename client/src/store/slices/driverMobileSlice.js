@@ -47,9 +47,24 @@ export const fetchDriverDeliveries = createAsyncThunk(
           params: {
             dateFrom: dateFrom.toISOString(),
             dateTo: dateTo.toISOString(),
-            limit: 5000
+            driverFeed: '1',
+            limit: 500,
+            page: 1
           }
         });
+        const fallbackData = response.data?.data;
+        if (Array.isArray(fallbackData?.deliveries)) {
+          const all = [...fallbackData.deliveries];
+          const pages = Number(fallbackData.pagination?.pages || 1);
+          for (let page = 2; page <= pages; page += 1) {
+            const next = await api.get('/deliveries', { params: {
+              dateFrom: dateFrom.toISOString(), dateTo: dateTo.toISOString(), driverFeed: '1', limit: 500, page
+            } });
+            if (!Array.isArray(next.data?.data?.deliveries)) throw new Error('Could not load the complete driver feed.');
+            all.push(...next.data.data.deliveries);
+          }
+          response = { ...response, data: { ...response.data, data: { ...fallbackData, deliveries: all } } };
+        }
       }
       
       console.log('📦 API Response:', response);

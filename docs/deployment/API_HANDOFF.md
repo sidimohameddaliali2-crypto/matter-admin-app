@@ -44,6 +44,64 @@ job behavior or a new API/job contract requires a separate compatible worker
 release plan. Keep schema changes backward-compatible with all retained writers
 and readers. No destructive migration or worker-code replacement is performed.
 
+## Manual retirement of the obsolete collection mover
+
+On 4 December 2026, fourteen live collection histories recorded an automatic
+4 → 5 December move at Dubai midnight despite the released module being disabled.
+The retained legacy process can still hold its old timer in memory. A web
+deployment does not retire that timer. Do not treat app deployment success as
+job-owner acceptance or silently reverse the affected customer bookings.
+
+The separate **Repair legacy collection scheduler** workflow is manual, main-only,
+production-gated, and serialized with application deployment. Normal web releases
+still never restart the job owner. The workflow requires the existing host SSH
+deployment credentials; this change does not add accounts or access. Its operator
+is transferred with an exact digest rather than depending on the old checkout.
+
+1. Run `inspect`. Verify exactly one legacy owner, its PID/PM2 registration,
+   current source fingerprint and job hash, and the settled web release. Review
+   the printed source manifest/configuration hashes and executable/cwd/interpreter
+   identity. The full private snapshot (including args/environment) is saved at
+   `.api/collection-job-inspections/<inspectionId>.private.json`; secret values
+   never enter workflow output. Review this host-private receipt as needed.
+   Review the **actual legacy source**, startup configuration and report/import/GPS job
+   behavior before approving its restart. The source fingerprint excludes
+   dependencies, runtime/private data, environment files and ecosystem config;
+   configuration is fingerprinted separately. There is no install, pull, reset,
+   source-worker pause, report-store change or customer-record write.
+2. Arrange and record an owner-confirmed **quiet restart window** after async
+   imports, reporting emission, provider calls and other in-flight work have
+   drained. This is an operational prerequisite: API readiness, no OS child
+   process and a typed window reference do **not** prove async jobs drained.
+   Only a direct server or the expected npm → shell → Node startup chain is
+   eligible. Additional child work blocks the repair. The restart interrupts this single job owner briefly and runs its ordinary
+   startup hooks. Keep source/builder controls and original evidence unchanged.
+3. Immediately run `apply` with that exact `inspectionSha256` and the quiet-window
+   reference. Drift in the process, source/configuration or gateway requires a
+   fresh inspection/review. The gateway must serve a healthy managed web release
+   with no traffic left on port 5000. A pending handoff or retirement blocks repair.
+4. The operator saves and verifies a private source backup, the configuration
+   files and PM2 snapshot under `.api/collection-job-repairs/<backupId>/`. It
+   replaces only `server/jobs/moveUncollectedCollections.js` with compatible
+   disabled exports, preserving its permissions, then rechecks other source
+   bytes, process/configuration and gateway. Only the captured PM2 registration
+   is restarted, without environment replacement, scaling or automatic retry.
+   The source file is disabled even if it was already disabled on disk: the
+   restart is what clears the previously registered in-memory timer.
+5. Require a new PID, the same registration/startup configuration and disabled
+   source, and ready database/socket/configured-reader dependencies. The web
+   release and gateway must remain unchanged. A completed private receipt and
+   sanitized result identify the backup and before/after PIDs. If any stage fails,
+   retain backups and investigate; never automatically restore the active mover.
+
+After the web visibility change and separate repair are applied, verify the
+actual driver feed before/after both Dubai midnight boundaries. Unfinished
+assigned collections must stay visible with their original date. Check collected,
+no-bag, cancelled and archived exclusions, offline confirmation and the installed
+Android client. Also verify real GPS/import/outbox continuity after the restart;
+source/runtime tests and API health do not establish that live evidence. Existing
+misdated requests still need explicit staff review and audited rescheduling.
+
 ## One-time qualification and setup, not performed by this change
 
 1. For a new installation, keep the current app serving and automation paused

@@ -1,4 +1,26 @@
-import { driverScheduleLabel, driverHistoryInstant, driverCompletionInstant, driverOutcomeLabel, formatDriverTime, formatDriverDateOnly, driverHistoryStart, isDriverStopTerminal } from './driverCollectionPresentation';
+import { driverScheduleLabel, driverHistoryInstant, driverCompletionInstant, driverOutcomeLabel, formatDriverTime, formatDriverDateOnly, driverHistoryStart, isDriverStopTerminal, isDriverScheduleVisible } from './driverCollectionPresentation';
+
+test('a December 4 collection remains visible before and after midnight, including overdue work', () => {
+  const stop = { type: 'Collection', status: 'assigned', scheduledTime: '2026-12-03T20:00:00Z' };
+  for (const clock of ['2026-12-03T19:59:59Z', '2026-12-03T20:00:00Z', '2026-12-04T19:59:59Z', '2026-12-04T20:00:00Z', '2026-12-05T02:00:00Z']) {
+    expect(isDriverScheduleVisible(stop, new Date(clock))).toBe(true);
+  }
+  expect(driverScheduleLabel(stop)).toBe('Dec 4, 2026 · Dubai · No fixed time');
+});
+
+test('only unfinished unarchived collections carry over, without showing future stops early', () => {
+  const stop = { type: 'Collection', status: 'assigned', scheduledTime: '2026-12-03T20:00:00Z' };
+  const now = new Date('2026-12-04T20:01:00Z');
+  for (const status of ['pending', 'assigned', 'on_route', 'picked_up', 'failed']) expect(isDriverScheduleVisible({ ...stop, status }, now)).toBe(true);
+  for (const status of ['collected', 'completed', 'delivered', 'cancelled']) expect(isDriverScheduleVisible({ ...stop, status }, now)).toBe(false);
+  expect(isDriverScheduleVisible({ ...stop, status: 'collected' }, now, { pendingSync: true })).toBe(true);
+  expect(isDriverScheduleVisible({ ...stop, status: 'cancelled' }, now, { pendingSync: true })).toBe(false);
+  expect(isDriverScheduleVisible({ ...stop, type: 'Delivery' }, now)).toBe(false);
+  expect(isDriverScheduleVisible({ ...stop, collectionArchive: { archivedAt: now } }, now)).toBe(false);
+  expect(isDriverScheduleVisible({ ...stop, scheduledTime: '2026-12-05T20:00:00Z' }, now)).toBe(false);
+  expect(isDriverScheduleVisible({ ...stop, scheduledTime: null }, now)).toBe(false);
+  expect(isDriverScheduleVisible(stop, new Date('2026-12-03T19:59:59Z'), { earlyNextDay: false })).toBe(false);
+});
 test('date-only collection buckets show the Dubai date without a midnight appointment', () => {
   const collection = { type: 'Collection', scheduledTime: '2026-12-03T20:00:00Z' };
   expect(driverScheduleLabel(collection)).toBe('Dec 4, 2026 · Dubai · No fixed time');

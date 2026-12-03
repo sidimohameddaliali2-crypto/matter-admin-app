@@ -4,6 +4,11 @@ on:
     paths:
       - '.github/workflows/reporting-vercel-identity-checks.yml'
       - '.github/workflows/deploy-digitalocean.yml'
+      - '.github/workflows/collection-job-repair.yml'
+      - '.github/scripts/collection-job-repair*.mjs'
+      - 'server/services/driverScheduleVisibility*.js'
+      - 'client/src/utils/driverCollectionPresentation*'
+      - 'client/src/store/slices/driverMobileSlice*'
       - 'server/scripts/reporting-source-operator*.mjs'
       - 'server/middleware/apiKeyAuth.js'
       - 'server/middleware/reportingVercelIdentity*.js'

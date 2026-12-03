@@ -1,5 +1,20 @@
 const validDate = value => value && Number.isFinite(new Date(value).getTime()) ? new Date(value) : null;
 export const isDriverStopTerminal = status => ['delivered', 'completed', 'collected', 'cancelled'].includes(status);
+export function isDriverScheduleVisible(delivery, now = new Date(), options = {}) {
+  if (!delivery || (delivery.type === 'Collection' && delivery.collectionArchive?.archivedAt)) return false;
+  const offset = (options.offsetMinutes ?? 240) * 60000;
+  const local = new Date(now.getTime() + offset);
+  const start = Date.parse(`${local.toISOString().slice(0, 10)}T00:00:00Z`) - offset;
+  const early = (options.earlyNextDay ?? true) && local.getUTCHours() >= (options.nextDayHour ?? 16);
+  const end = start + (early ? 2 : 1) * 86400000 - 1;
+  return [delivery.scheduledTime, delivery.scheduledDate, delivery.deliveryDate].some(value => {
+    const date = validDate(value)?.getTime();
+    if (date === undefined) return false;
+    const unfinished = ['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(delivery.status)
+      || (options.pendingSync && delivery.status !== 'cancelled');
+    return (date >= start && date <= end) || (delivery.type === 'Collection' && unfinished && date < start);
+  });
+}
 export function formatDriverTime(value) {
   const date = validDate(value);
   return date ? date.toLocaleTimeString('en-US', { timeZone: 'Asia/Dubai', hour: 'numeric', minute: '2-digit', hour12: true }) : 'Time not set';
