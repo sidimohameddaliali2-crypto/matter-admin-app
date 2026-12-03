@@ -46,15 +46,6 @@ jobs:
   support-client:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    services:
-      postgres:
-        image: postgres:16
-        ports:
-          - 65436:5432
-        env:
-          POSTGRES_USER: gallabox_test
-          POSTGRES_PASSWORD: isolated-ci-only
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 15
     defaults:
       run:
         working-directory: client
@@ -85,24 +76,48 @@ jobs:
         run: |
           npm ci --prefix server --ignore-scripts --no-audit --no-fund
           npm install --prefix "$RUNNER_TEMP/support-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
-      - name: Start an isolated MongoDB replica for transactional tests
+          echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/support-browser/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Start PostgreSQL on loopback and an isolated MongoDB replica
+        id: fixtures
         run: |
+          pg_bin="$(pg_config --bindir)"
+          pg_data="$RUNNER_TEMP/support-postgres"
+          "$pg_bin/initdb" -D "$pg_data" -U gallabox_test --auth=trust
+          "$pg_bin/pg_ctl" -D "$pg_data" -l "$RUNNER_TEMP/support-postgres.log" -o "-p 65436 -h 127.0.0.1 -k $RUNNER_TEMP" -w start
+          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 65436 -U gallabox_test -d postgres -c 'CREATE ROLE anon; CREATE ROLE authenticated;'
+          echo 'CUSTOMER_SERVICE_TEST_ISOLATED=true' >> "$GITHUB_ENV"
+          echo 'CUSTOMER_SERVICE_CLOUD_TEST=true' >> "$GITHUB_ENV"
+          echo 'CUSTOMER_SERVICE_TEST_MONGODB_URI=mongodb://127.0.0.1:27017/matter_service_test?replicaSet=support-ci' >> "$GITHUB_ENV"
           docker run -d --name support-mongo -p 127.0.0.1:27017:27017 mongo:7 mongod --replSet support-ci --bind_ip_all
           timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "db.adminCommand({ping:1}).ok" >/dev/null 2>&1; do sleep 2; done'
           docker exec support-mongo mongosh --quiet --eval 'rs.initiate({_id:"support-ci",members:[{_id:0,host:"127.0.0.1:27017"}]})'
           timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 2; done'
-      - name: Run Customer Service database and compiled browser journeys
+      - name: Run Customer Service database journeys
+        working-directory: .
+        run: node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
+      - name: Exercise the compiled support workspace on desktop and mobile
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         working-directory: .
         env:
-          CUSTOMER_SERVICE_TEST_ISOLATED: 'true'
-          CUSTOMER_SERVICE_CLOUD_TEST: 'true'
-          CUSTOMER_SERVICE_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/matter_service_test?replicaSet=support-ci
-          PGPASSWORD: isolated-ci-only
+          SUPPORT_PREVIEW_SCENARIO: dense
+          SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
+        run: node server/tests/supportWorkspace.browser.mjs
+      - name: Exercise the original staff inbox, review, reporting and follow-up workflows
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        run: node server/tests/customerService.browser.mjs
+      - name: Check media presentation and service-worker isolation
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
         run: |
-          export PLAYWRIGHT_MODULE="$RUNNER_TEMP/support-browser/node_modules/playwright-core/index.mjs"
-          export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
-          node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
-          SUPPORT_PREVIEW_SCENARIO=dense node server/tests/supportWorkspace.browser.mjs
-          node server/tests/customerService.browser.mjs
           node server/tests/customerServiceMedia.browser.mjs
           node server/tests/customerServiceCache.browser.mjs
+      - name: Retain fictional workspace screenshots
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: customer-service-browser
+          path: ${{ runner.temp }}/support-screens
+          if-no-files-found: ignore
+          retention-days: 7
