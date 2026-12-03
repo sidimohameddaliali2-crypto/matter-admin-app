@@ -26,7 +26,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
   verify-cleanup:
-    if: github.head_ref == 'codex/comment-ratchet-20261204'
+    if: startsWith(github.head_ref, 'codex/comment-ratchet-')
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -40,11 +40,14 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
       - run: node --test server/services/apiRuntimeEnv.test.js
-      - run: node server/scripts/generateRouteMap.js
+      - run: npm --prefix server run traceability:check
+      - run: python3 -m venv "$RUNNER_TEMP/baseline"
+      - run: "$RUNNER_TEMP/baseline/bin/pip install -r scripts/comment-lint-requirements.txt"
+      - run: '"$RUNNER_TEMP/baseline/bin/python" scripts/comment_lint.py --inventory --ref "$BASE" --output "$RUNNER_TEMP/base-comments.jsonl"'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: generated-route-map
-          path: |
-            docs/traceability/routes.json
-            docs/traceability/ROUTES.md
-          retention-days: 1
+          name: comment-baseline
+          path: ${{ runner.temp }}/base-comments.jsonl
+          retention-days: 7

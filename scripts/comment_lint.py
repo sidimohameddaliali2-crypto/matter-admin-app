@@ -61,12 +61,23 @@ def comment_nodes(source, lang):
             if parent and parent.type == "jsx_expression" and parent.named_child_count == 1:
                 left, right = parent.start_byte, parent.end_byte
             yield start, end, left, right
-        elif lang == "workflow" and kind == "block_scalar" and node.parent.type == "block_mapping_pair":
-            key = node.parent.child_by_field_name("key")
+        elif lang == "workflow" and kind == "block_scalar":
+            pair = node.parent
+            while pair is not None and pair.type == "block_node":
+                pair = pair.parent
+            key = pair.child_by_field_name("key") if pair and pair.type == "block_mapping_pair" else None
             if key is not None and key.text == b"run":
                 body = source.find(b"\n", start, end) + 1
                 if body > start:
-                    for bounds in comment_nodes(source[body:end], "bash"):
+                    shell = "bash"
+                    for sibling in pair.parent.named_children:
+                        sibling_key = sibling.child_by_field_name("key")
+                        if sibling_key and sibling_key.text == b"shell":
+                            value = sibling.child_by_field_name("value")
+                            shell_name = value.text.decode().strip("'\"").split()[0] if value and value.text else ""
+                            shell = {"pwsh": "powershell", "powershell": "powershell",
+                                     "python": "python", "python3": "python"}.get(shell_name, "bash")
+                    for bounds in comment_nodes(source[body:end], shell):
                         yield tuple(body + value for value in bounds)
         elif kind == "raw_text" and lang == "html":
             tag = node.parent.type
