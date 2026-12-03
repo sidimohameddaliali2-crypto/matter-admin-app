@@ -17,6 +17,7 @@ on:
       - 'server/models/Service*.js'
       - 'server/config/customerService*.js'
       - 'server/scripts/supportWorkspaceLocalPreview.js'
+      - 'server/scripts/customerServiceSyncFromLocal.js'
       - 'server/tests/supportWorkspace.browser.mjs'
       - 'server/tests/supportWorkspaceLocalPreview.test.js'
       - 'server/tests/customerService*'
