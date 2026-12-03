@@ -1,4 +1,5 @@
 import { collectionCompletion } from '../services/collectionCompletion.js';
+import { driverScheduleFilter } from '../services/driverScheduleVisibility.js';
 import { collectionAssignmentDateError } from '../services/collectionAssignmentDate.js';
 import { finishedHistoryDateFilter } from '../services/collectionHistoryDates.js';
 import { recordReportingDeliveryChanges, saveReportingDelivery, updateReportingDelivery, withReportingEvents } from '../services/reportingOutbox.js';
@@ -761,6 +762,11 @@ router.get('/', async (req, res) => {
     // Drivers can only see their own deliveries
     if (req.user.role === 'driver') {
       query.driver = req.user._id;
+      // The older date-range fallback must retain the same unfinished collections.
+      if (req.query.driverFeed === '1') {
+        delete query.scheduledTime;
+        query.$and = [...(query.$and || []), driverScheduleFilter()];
+      }
     }
 
     const deliveries = await Delivery.find(query)

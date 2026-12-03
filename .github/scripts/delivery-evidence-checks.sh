@@ -18,6 +18,7 @@ require_complete_server_tests() {
 
 case "${1:-}" in
   identity)
+    node --test .github/scripts/collection-job-repair.test.mjs
     node --test --test-reporter=tap server/middleware/reportingVercelIdentity.test.js \
       server/scripts/reporting-source-operator.test.mjs server/services/fleetDispatch.test.js \
       server/services/fleetDispatchWorker.test.js | tee "$results/server.tap"
@@ -48,6 +49,7 @@ case "${1:-}" in
       routes/dispatcherFleet.integration.test.js services/deliveryHistory.test.js services/deliveryHistory.integration.test.js \
       services/bagMovementStore.test.js utils/businessDate.test.js routes/deliveryChangeDates.test.js routes/timeEdit.test.js services/deliveryTimingHistory.test.js \
       routes/dispatcherAssignment.test.js routes/dispatcherHandovers.test.js services/routeOptimizationService.test.js \
+      services/driverScheduleVisibility.test.js services/collectionCompletion.test.js \
       services/deliveryOrder.test.js services/deliveryCompletionFailure.test.js services/fleetProofReceipt.test.js \
       routes/trackerEvidence.test.js routes/truckoomTwoPins.test.js routes/drivers.vehicles.test.js \
       services/vehicleLocationCaptureStore.test.js | tee "$results/server.tap"
@@ -61,6 +63,7 @@ case "${1:-}" in
       src/components/deliveries/TrackerVisitCard.test.js src/components/deliveries/DeliveryDetailModal.test.js \
       src/utils/deliveryWindow.test.js src/utils/businessTime.test.js src/utils/deliveryTimingModel.test.js \
       src/store/slices/deliverySlice.test.js src/utils/offlineSync.test.js src/utils/saveDeliveryAssignment.test.js src/utils/saveRoutePlan.test.js \
+      src/utils/driverCollectionPresentation.test.js src/store/slices/driverMobileSlice.visibility.test.js \
       src/pages/Collections.test.js src/pages/LiveTracking.test.js src/pages/Deliveries.driverVehicle.test.js \
       src/pages/Deliveries.matterImport.test.js src/pages/DeliveryFiltersActivity.test.js src/components/CustomControlsActivity.test.js
     node -e 'const r=require(process.argv[1]); console.log(`Client tests: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests} skipped, ${r.numTodoTests} todo`); if (!r.success || !r.numTotalTests || r.numPassedTests !== r.numTotalTests || r.numPassedTestSuites !== r.numTotalTestSuites) process.exitCode=1' "$results/jest.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"

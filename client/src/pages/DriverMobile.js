@@ -42,7 +42,7 @@ import {
 } from '../store/slices/driverMobileSlice';
 import { updateDriverLocation } from '../store/slices/driverSlice';
 import { queueCollectionCompletion } from '../utils/collectionCompletion';
-import { formatDriverTime, formatDriverDate, formatDriverDateOnly, driverScheduleLabel, driverHistoryInstant, driverCompletionInstant, driverOutcomeLabel, driverHistoryStart, isDriverStopTerminal } from '../utils/driverCollectionPresentation';
+import { formatDriverTime, formatDriverDate, formatDriverDateOnly, driverScheduleLabel, driverHistoryInstant, driverCompletionInstant, driverOutcomeLabel, driverHistoryStart, isDriverStopTerminal, isDriverScheduleVisible } from '../utils/driverCollectionPresentation';
 import { uploadPhoto } from '../utils/fileUpload';
 import { requestCameraHandsetFix } from '../utils/cameraHandsetFix';
 import { storePhotoOffline, queueDeliveryUpdate, getPendingCount } from '../utils/offlineStorage';
@@ -582,37 +582,13 @@ const DriverMobile = () => {
   const EARLY_NEXT_DAY_ENABLED = String(process.env.REACT_APP_ENABLE_EARLY_NEXT_DAY || '1') === '1';
   const NEXT_DAY_AVAILABLE_HOUR = parseInt(process.env.REACT_APP_NEXT_DAY_AVAILABLE_HOUR || '16', 10);
 
-  const isDeliveryForToday = useCallback((delivery) => {
-    if (!delivery) return false;
-    
-    const now = new Date();
-    const offsetMs = LOCAL_TZ_OFFSET_MINUTES * 60 * 1000;
-    const nowLocal = new Date(now.getTime() + offsetMs);
-    const targetDayString = nowLocal.toISOString().split('T')[0];
-    const localMidnight = new Date(targetDayString + 'T00:00:00.000Z');
-    const todayStart = new Date(localMidnight.getTime() - offsetMs);
-    let todayEnd = new Date(todayStart.getTime() + 24 * 60 * 60 * 1000 - 1);
-
-    if (EARLY_NEXT_DAY_ENABLED && nowLocal.getUTCHours() >= NEXT_DAY_AVAILABLE_HOUR) {
-      todayEnd = new Date(todayStart.getTime() + 48 * 60 * 60 * 1000 - 1);
-    }
-
-    const isTodayOrFuture = (value) => {
-      if (!value) return false;
-      const parsedDate = new Date(value);
-      if (Number.isNaN(parsedDate.getTime())) {
-        return false;
-      }
-      // Show if scheduled for today (including early morning times like 3am)
-      const isInRange = parsedDate >= todayStart && parsedDate <= todayEnd;
-      return isInRange;
-    };
-
-    return [
-      delivery.scheduledTime,
-      delivery.scheduledDate,
-      delivery.deliveryDate
-    ].some(isTodayOrFuture);
+  const isDeliveryForToday = useCallback((delivery, pendingSync = false) => {
+    return isDriverScheduleVisible(delivery, new Date(), {
+      offsetMinutes: LOCAL_TZ_OFFSET_MINUTES,
+      earlyNextDay: EARLY_NEXT_DAY_ENABLED,
+      nextDayHour: NEXT_DAY_AVAILABLE_HOUR,
+      pendingSync
+    });
   }, []);
 
   // Optimized delivery filtering with multiple memoization stages
@@ -626,7 +602,7 @@ const DriverMobile = () => {
     return deliveries.filter(delivery => {
       if (!delivery) return false;
       // Offline stops remain visible until the server acknowledges completion.
-      if (deliverySyncStatus[delivery._id]) return isDeliveryForToday(delivery);
+      if (deliverySyncStatus[delivery._id]) return isDeliveryForToday(delivery, true);
       if (completedDeliveries.has(delivery._id)) return false;
       const isTerminalStatus = isDriverStopTerminal(delivery?.status);
       return !isTerminalStatus && isDeliveryForToday(delivery);
