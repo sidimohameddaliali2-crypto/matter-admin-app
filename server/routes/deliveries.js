@@ -26,7 +26,7 @@ import DeliveryChange from '../models/DeliveryChange.js';
 import Bag from '../models/Bag.js';
 import User, { effectivePermissions } from '../models/User.js';
 import Customer from '../models/Customer.js';
-import { protect, authorize, admin } from '../middleware/auth.js'; // Fixed import
+import { protect, authorize, admin } from '../middleware/auth.js';
 import { upload, handleUploadError } from '../middleware/upload.js';
 import { getUploadToSpaces } from '../config/spaces.js';
 import { detectAreaFromAddress } from '../config/areas.js';

@@ -3,7 +3,7 @@ name: delete-comment
 description: Audit and remove Matter source comments, file concrete debt, preserve decisions in ADRs, and verify the comment ratchet.
 ---
 
-Run from the repository root. Use the requested path as the review scope. The lint check applies across the repository.
+Run from the repository root. Use the requested path as the review scope. The lint check applies across the repository. Branches beginning with `codex/comment-ratchet-` also run the comment-only verification job and publish a base inventory in CI.
 
 1. Record the base commit. In a Python environment with the pinned dependencies from `scripts/comment-lint-requirements.txt`, run `python scripts/comment_lint.py --inventory --ref HEAD --output /tmp/matter-comments.jsonl`. Each JSON row contains a path, comment positions (one-based line and zero-based UTF-8 byte offsets), and physical lines occupied entirely by comments. Use the base file at those offsets. Group continuation lines when they explain the same choice.
 2. Compare each comment with its implementation and callers. Delete a **Tautology** when the code already says the same thing. Delete a **Stale** comment once the source or history establishes the mismatch. For an **Excuse**, identify the actual compromise, search the repository issues, and link an existing issue or file one when authorized before deleting the comment. For a **Decision Record**, preserve the rationale, constraints and consequences in a focused document under `docs/adr/`, then remove the original prose.

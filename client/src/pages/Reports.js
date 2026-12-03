@@ -41,7 +41,6 @@ const Reports = () => {
   const dispatch = useDispatch();
   const { reportData, isLoading } = useSelector(state => state.report || {});
   
-  // FIXED: Proper date initialization
   const [dateRange, setDateRange] = useState(() => {
     const end = new Date();
     end.setHours(23, 59, 59, 999); // End of day
@@ -289,7 +288,6 @@ const Reports = () => {
     dispatch(fetchReportData(dateRange));
   };
 
-  // Add this function inside your Reports component, before the return statement
 const handleExport = async (format) => {
   try {
     console.log(`📤 Exporting ${format} report...`);

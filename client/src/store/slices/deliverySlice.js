@@ -70,7 +70,6 @@ export const fetchDeliveries = createAsyncThunk(
 
       // Set appropriate limit based on dateRange
       if (dateRange === 'all') {
-        // For analytics, we need ALL deliveries, so use a high limit or no limit
         queryParams.append('limit', (limit || 5000).toString());
       } else {
         // For filtered date ranges, use default limit
@@ -279,7 +278,7 @@ export const fetchAllDeliveries = createAsyncThunk(
   'deliveries/fetchAllDeliveries',
   async (_, { rejectWithValue }) => {
     try {
-      const response = await api.get('/deliveries?limit=1000'); // Adjust limit as needed
+      const response = await api.get('/deliveries?limit=1000');
       return response.data.data || response.data;
     } catch (error) {
       return rejectWithValue(error.response?.data || { message: 'Failed to fetch deliveries' });

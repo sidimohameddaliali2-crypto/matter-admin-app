@@ -1011,7 +1011,6 @@ const DriverMobile = () => {
       alert(`Task completed! ${returnedBags.length} bag(s) returned successfully.`);
       setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
       
-      // Delay fetch to ensure completed state is applied first
       setTimeout(() => {
         dispatch(fetchDriverDeliveries());
       }, 500);
@@ -1053,7 +1052,6 @@ const DriverMobile = () => {
       alert('Purchase task completed successfully!');
       setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
       
-      // Delay fetch to ensure completed state is applied first
       setTimeout(() => {
         dispatch(fetchDriverDeliveries());
       }, 500);
@@ -1118,7 +1116,6 @@ const DriverMobile = () => {
       setFeedback({ scanError: '', scanSuccess: 'Bag collection task completed successfully!', isUploading: false });
       setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
       
-      // Delay fetch to ensure completed state is applied first
       setTimeout(() => {
         dispatch(fetchDriverDeliveries());
       }, 500);
@@ -1840,7 +1837,6 @@ const DriverMobile = () => {
         // Add to completed deliveries and fade out
         setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
         
-        // Refresh deliveries list after a delay to ensure completed state is applied first
         setTimeout(() => {
           dispatch(fetchDriverDeliveries());
         }, 500);

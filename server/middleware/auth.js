@@ -99,5 +99,4 @@ export const checkPermission = (permission) => {
   };
 };
 
-// If you need an authenticate function, you can alias protect as authenticate
 export const authenticate = protect;

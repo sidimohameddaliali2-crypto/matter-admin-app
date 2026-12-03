@@ -1078,8 +1078,6 @@ const Customers = () => {
 
 
 
-  // Handle create customer form submission
-  // REMOVED - No longer needed
   
   // Handle Excel file upload
   const handleEmailsUpload = async (event) => {

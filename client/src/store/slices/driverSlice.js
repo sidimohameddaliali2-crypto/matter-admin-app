@@ -223,7 +223,6 @@ const driverSlice = createSlice({
   },
 });
 
-// Add this async thunk to your existing driverSlice
 export const fetchDriverLocations = createAsyncThunk(
   'drivers/fetchDriverLocations',
   async (_, { rejectWithValue }) => {

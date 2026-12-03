@@ -25,6 +25,17 @@ jobs:
       - run: python scripts/comment_lint.py --base "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+      - name: Inventory the original comments for a cleanup
+        if: startsWith(github.head_ref, 'codex/comment-ratchet-')
+        run: python scripts/comment_lint.py --inventory --ref "$BASE" --output "$RUNNER_TEMP/base-comments.jsonl"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: startsWith(github.head_ref, 'codex/comment-ratchet-')
+        with:
+          name: comment-baseline
+          path: ${{ runner.temp }}/base-comments.jsonl
+          retention-days: 7
   verify-cleanup:
     if: startsWith(github.head_ref, 'codex/comment-ratchet-')
     runs-on: ubuntu-24.04
@@ -41,13 +52,3 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
       - run: node --test server/services/apiRuntimeEnv.test.js
       - run: npm --prefix server run traceability:check
-      - run: python3 -m venv "$RUNNER_TEMP/baseline"
-      - run: "$RUNNER_TEMP/baseline/bin/pip install -r scripts/comment-lint-requirements.txt"
-      - run: '"$RUNNER_TEMP/baseline/bin/python" scripts/comment_lint.py --inventory --ref "$BASE" --output "$RUNNER_TEMP/base-comments.jsonl"'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: comment-baseline
-          path: ${{ runner.temp }}/base-comments.jsonl
-          retention-days: 7

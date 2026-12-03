@@ -120,7 +120,6 @@ const deliveryChangeSlice = createSlice({
         state.error = action.payload?.message;
       })
       .addCase(processPendingChanges.fulfilled, (state, action) => {
-        // You might want to refresh the changes list here
         console.log('Processed pending changes:', action.payload);
       });
   }

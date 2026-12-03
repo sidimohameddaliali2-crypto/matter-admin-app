@@ -3,7 +3,6 @@ import EventDetailModal from './EventDetailModal';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const DayEventsModal = ({ isOpen, events = [], onClose, onEventClick }) => {
-  // local focus state no longer required; parent will show detail
   if (!isOpen) return null;
 
   const handleClick = (evt) => {

@@ -159,7 +159,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
   }
 };
 
-// In the row processing, add GPS link parsing:
 if (row['GPS Link']) {
   const coords = parseGPSFromLink(row['GPS Link']);
   if (coords) {

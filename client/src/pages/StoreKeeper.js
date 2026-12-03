@@ -116,7 +116,6 @@ const StoreKeeper = () => {
     console.log('✅ Collected bag:', bagId, 'Total:', scannedBagsRef.current.length);
     
     setMessage({ type: 'success', text: `✓ ${bagId} (${scannedBagsRef.current.length} scanned)` });
-    // playSuccessSound(); // Disabled sound
     return true;
   }, []);
 
@@ -244,10 +243,6 @@ const StoreKeeper = () => {
         }
       }
 
-      // Play success sound after all assignments
-      // if (successCount > 0) {
-      //   playSuccessSound(); // Disabled sound
-      // }
 
       // No need to fetch all bags - we fetch on-demand when scanning
       
@@ -373,10 +368,6 @@ const StoreKeeper = () => {
         }
       }
 
-      // Play success sound after all returns
-      // if (successCount > 0) {
-      //   playSuccessSound(); // Disabled sound
-      // }
 
       // No need to fetch all bags - we fetch on-demand when scanning
       
@@ -412,13 +403,6 @@ const StoreKeeper = () => {
   // DON'T fetch all bags on mount - we now fetch only what we need on-demand
   // This prevents loading 10k bags and freezing the page
   
-  // Optional: Log bags state when it changes (for debugging)
-  // useEffect(() => {
-  //   console.log('📦 Bags state updated:', {
-  //     count: bags.length,
-  //     sample: bags.slice(0, 5).map(b => ({ id: b.bagId, status: b.status }))
-  //   });
-  // }, [bags]);
 
   // Save companies to localStorage whenever they change
   useEffect(() => {

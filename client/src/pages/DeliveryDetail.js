@@ -122,7 +122,6 @@ const DeliveryDetail = () => {
     setStoredLocation(null);
   }, [currentDelivery, id]);
 
-  // rendering logic moved down to the final return so helper functions can be declared above
 
   // Format date and time in the fixed business timezone (Dubai) — not the
   // viewer's own device timezone, which can differ from where deliveries
