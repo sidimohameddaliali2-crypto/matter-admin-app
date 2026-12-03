@@ -670,6 +670,39 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
     assert.equal((await workspaceTickets({ actor, profile, filters: { user_id: '7', view: 'all' } })).tickets.length, 0);
   });
 
+  await t.test('a delegated assigner can attach source-proven identity when assigning to someone else', async () => {
+    const delegateId = String(new ObjectId());
+    await db.query("INSERT INTO gallabox_private.staff_directory VALUES($1,'fictional','delegate','Assigner','delegate@fixture.invalid',true,now())", [delegateId]);
+    await db.query("INSERT INTO gallabox_private.staff_login(provider,subject,staff_id,evidence) VALUES('matter',$1,$1,'fixture')", [delegateId]);
+    const delegateProfile = await Staff.create({ userId: delegateId, enabled: true, mode: 'reviewer', grants: ['assignRequests'] });
+    const { user: delegate } = await createExistingAppStaffAuth({
+      resolve: resolveStaffLogin, authenticate: async () => ({ ...subject, _id: delegateId })
+    }).authenticate('Bearer fictional');
+    const readCustomer = () => cloudCustomerContext({ store, actor: delegate, profile: delegateProfile, customerId: 'matter:0007' });
+    await assert.rejects(readCustomer(), e => e.statusCode === 403);
+    const id = new ObjectId();
+    await seed('servicemessages', { _id: id, ...source, conversationId: cid, externalMessageId: 'delegated-handoff',
+      authorType: 'customer', type: 'text', text: 'Synthetic delegated handoff', sentAt: new Date() });
+    await assert.rejects(create(id, { actor: reviewer }), e => e.statusCode === 403);
+    await assert.rejects(create(id, { actor: delegate, user_id: '7' }), e => e.statusCode === 409);
+    const ticket = await create(id, { actor: delegate, ownerId: staffId });
+    assert.equal(ticket.user_id, '0007');
+    assert.equal(String(ticket.ownerId), staffId);
+    await assert.rejects(readCustomer(), e => e.statusCode === 403);
+    const history = await workspaceTickets({ actor, profile, filters: { user_id: '0007', view: 'all' } });
+    assert.ok(history.tickets.some(row => row.id === String(ticket._id)));
+
+    const unverified = new ObjectId(), unverifiedMessage = new ObjectId();
+    await seed('serviceconversations', { ...source, _id: unverified, customerId: 'matter:0008',
+      externalConversationId: 'unverified-handoff', sourceMetadata: { externalContactId: 'unmatched-delegated-contact' } });
+    await seed('servicemessages', { _id: unverifiedMessage, ...source, conversationId: unverified, externalMessageId: 'unverified-handoff-message',
+      authorType: 'customer', type: 'text', text: 'Synthetic unverified handoff', sentAt: new Date() });
+    await assert.rejects(create(unverifiedMessage, { actor: delegate, user_id: '0008' }), e => e.statusCode === 409);
+    const sourceOnly = await create(unverifiedMessage, { actor: delegate });
+    assert.ok(!sourceOnly.user_id);
+    assert.equal(String(sourceOnly.originMessageId), String(unverifiedMessage));
+  });
+
   await t.test('customer history includes resolved tickets and bounded source conversations without widening staff access', async () => {
     const existing = await workspaceTickets({ actor, profile, filters: { user_id: '0007', view: 'all' } });
     for (let i = 0; i < 51; i++) await seed('servicerequests', {

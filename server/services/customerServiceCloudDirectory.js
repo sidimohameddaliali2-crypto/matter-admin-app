@@ -3,7 +3,7 @@ import {getServiceCapabilities,serviceId,serviceError} from './customerServicePo
 import {getScopedServiceIssues} from './customerServiceWorkflow.js';
 import {captureRange} from './customerServiceCaptureFormat.js';
 import {SERVICE_CATEGORY_IDS} from '../config/customerServiceCategories.js';
-import {verifiedSourceAccountRecords} from './customerServiceAccountIdentity.js';
+import {verifiedSourceAccount,verifiedSourceAccountRecords} from './customerServiceAccountIdentity.js';
 const table='gallabox_private.inbox_record';
 const subscriptions=rows=>(rows||[]).map(s=>({subscriptionId:s.id||s.subscriptionId||'',status:s.status||'',planName:s.plan?.name||s.planName||'',startDate:s.start||s.startDate||'',endDate:s.end||s.endDate||''}));
 // Only the reconciled MySQL users.id observation establishes the upstream user key.
@@ -24,6 +24,22 @@ function scope(actor,profile,filters){
 }
 async function snapshot(store){const manifest=await store.query(`SELECT body FROM ${table} WHERE kind='servicecustomerdirectorystates' AND body->>'key'='matter_customer_directory' LIMIT 1;`);return {generation:manifest?.activeGeneration||'__unavailable__',source:{state:manifest?.activeGeneration?(manifest.status==='ready'?'available':'stale'):'unavailable',message:'Saved canonical customer directory',coverage:manifest?.report?.coverage||'unknown',observedAt:manifest?.sourceObservedAt||manifest?.lastSuccessfulAt||null,automaticSupabaseSync:manifest?.report?.automaticRefresh?.supabase===true}};}
 async function unchanged(store,before){if((await snapshot(store)).generation!==before.generation)throw serviceError('Customer directory refreshed. Reload to see the current snapshot.',409);}
+function currentCustomer(store,customerId,snap) {
+ return store.query(`SELECT body FROM ${table} WHERE kind='servicecustomers' AND body->>'customerId'=${lit(customerId)} AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} LIMIT 1;`);
+}
+
+// Creation can precede the first assignment. This internal lookup returns only
+// the proven ticket key and never authorizes a customer profile read.
+export async function verifiedTicketUserId({store,conversation}) {
+ const identity = await verifiedSourceAccount({store,conversation});
+ if (!identity) return null;
+ const snap = await snapshot(store);
+ if (snap.source.state !== 'available') return null;
+ const customer = await currentCustomer(store,identity.customerId,snap);
+ await unchanged(store,snap);
+ return customer ? upstreamUserId(customer) : null;
+}
+
 async function resolvedScope(store,cte,customerId){
  // Recover an older blank anchor only after the ordinary assignment scope has
  // admitted that exact thread. A matching source contact narrows the candidates;
@@ -90,7 +106,7 @@ export async function cloudCustomerContext({store,actor,profile,customerId,filte
  if(!caps.supervise&&!await store.query(`SET LOCAL jit=off; ${cte} SELECT EXISTS(SELECT 1 FROM customer_scoped);`))
   throw serviceError('Only your assigned customer records are available.',403);
  const snap=await snapshot(store);
- const customer=await store.query(`SELECT body FROM ${table} WHERE kind='servicecustomers' AND body->>'customerId'=${lit(customerId)} AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} LIMIT 1;`);
+ const customer=await currentCustomer(store,customerId,snap);
  if(!customer)throw serviceError('Customer not found in the current directory.',404);
  const related=await getScopedServiceIssues({actor,profile,filters,customerId});
  // Reuse the same staff-scoped customer relation. These are captured source

@@ -2,6 +2,7 @@
 // All accounts, provider media and operational records come from the disposable
 // fixture. No production environment, collector or external mutation is loaded.
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -307,6 +308,68 @@ try {
   await page.getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).first().waitFor();
   await shot('legacy-inbox-desktop');
   console.log('PASS: an open saved request appears in the Reporting outcome drilldown and opens its original captured Inbox conversation.');
+  // A fresh verified contact has no tickets or review assignments. The
+  // delegated assigner can create its first ticket without a profile read.
+  const delegate = await sessionFor('delegate');
+  const freshCustomer = 'Fictional first-ticket customer';
+  const subject = 'First delegated delivery inquiry';
+  const scope = { source: 'gallabox', scope: 'fixture:channel' };
+  const customerId = 'matter:0042';
+  const externalContactId = 'first-delegated-contact';
+  const observed = new Date();
+  await preview.seed('servicecustomers', { customerId, matterCustomerId: '0042', name: freshCustomer,
+    active: true, generation: 'fictional', sourceObservedAt: observed, sourceStates: { nutritionDatabase: { state: 'available' } } });
+  await preview.seed('servicesourcecontacts', { ...scope, customerId, externalContactId, matchState: 'matched' });
+  const freshConversation = new mongoose.Types.ObjectId();
+  await preview.seed('serviceconversations', { _id: freshConversation, ...scope, customerId, customerName: freshCustomer,
+    externalConversationId: 'first-delegated-thread', lastMessageAt: observed,
+    sourceMetadata: { externalContactId, identityMatch: { kind: 'current_contact', method: 'exact_email' }, providerInbox: { status: 'open' } } });
+  const freshMessage = await preview.seed('servicemessages', { ...scope, conversationId: freshConversation,
+    externalMessageId: 'first-delegated-message', authorType: 'customer', authorName: freshCustomer,
+    sentAt: observed, type: 'text', text: 'Please check my first scheduled delivery.' });
+  const profilePath = '/customers/' + encodeURIComponent(customerId) + '/context';
+  const originalHistory = await api('/workspace/tickets?user_id=0042&view=all');
+  assert.equal(originalHistory.status, 200);
+  assert.equal(originalHistory.body.data.tickets.length, 0);
+  assert.equal((await api(profilePath, delegate)).status, 403);
+  const delegatedContext = await staffContext(delegate);
+  const delegatedPage = await delegatedContext.newPage();
+  delegatedPage.on('pageerror', error => pageErrors.push(error.message));
+  await delegatedPage.goto(root + '/inbox?conversation=' + freshConversation + '&message=' + freshMessage);
+  await delegatedPage.locator('[data-message-id="' + freshMessage + '"]').getByRole('button', { name: 'Create ticket', exact: true }).click();
+  const firstIntake = delegatedPage.locator('form.support-form');
+  await firstIntake.getByLabel('Subject', { exact: true }).fill(subject);
+  await firstIntake.getByLabel(/^Kind/).selectOption('inquiry');
+  await firstIntake.getByLabel(/^Topic/).selectOption('tag_delivery');
+  await firstIntake.getByLabel(/^Issue detail/).selectOption('late_delivery');
+  await firstIntake.getByLabel(/^Assigned to/).selectOption(delegate.user._id);
+  await firstIntake.getByLabel('Next action', { exact: true }).fill('Check the scheduled delivery date');
+  await firstIntake.getByLabel('Due in Dubai', { exact: true }).fill(nextDay + 'T10:00');
+  const firstSaved = delegatedPage.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/customer-service/requests');
+  await firstIntake.getByRole('button', { name: 'Create ticket', exact: true }).click();
+  const firstResponse = await firstSaved;
+  assert.equal(firstResponse.status(), 200, await firstResponse.text());
+  assert.equal(Object.hasOwn(firstResponse.request().postDataJSON(), 'user_id'), false);
+  const firstTicket = (await firstResponse.json()).data;
+  assert.equal(firstTicket.originMessageId, freshMessage);
+  assert.equal(firstTicket.ownerId, delegate.user._id);
+  assert.equal(firstTicket.user_id, '0042');
+  await delegatedPage.waitForURL(root + '/tickets/' + firstTicket._id);
+  await delegatedPage.reload();
+  const inspector = delegatedPage.getByLabel('Ticket information');
+  await inspector.getByText('0042', { exact: true }).waitFor();
+  await inspector.getByRole('link', { name: freshCustomer, exact: true }).click();
+  await delegatedPage.getByRole('navigation', { name: 'Account sections' }).getByRole('button', { name: 'Tickets', exact: true }).click();
+  const historyLink = delegatedPage.locator('.account-table').getByRole('link', { name: subject, exact: true });
+  await historyLink.waitFor();
+  await delegatedPage.reload();
+  await historyLink.waitFor();
+  assert.equal(await historyLink.getAttribute('href'), '/customer-service/workspace/tickets/' + firstTicket._id);
+  assert.equal(await delegatedPage.locator('.account-table tbody tr').count(), 1);
+  assert.equal((await api(profilePath, reviewer)).status, 403);
+  assert.equal((await api('/customers/matter%3A0007/context', delegate)).status, 403);
+  await delegatedContext.close();
+  console.log('PASS: first delegated Inbox ticket, omitted browser User ID, persisted 0042, customer ticket history after reload, and unrelated profile access denied.');
   assert.deepEqual(pageErrors, []);
   // The existing app-wide form observer also tries its local capture endpoint.
   // This fixture leaves that unrelated endpoint unmounted; it is not audit

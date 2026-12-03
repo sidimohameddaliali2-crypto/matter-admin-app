@@ -63,22 +63,23 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   configureCloudInbox({ store, workflow: true, reader: createCloudInboxReader(store), hosted: true });
   cloudConfigured = true;
   const ObjectId = mongoose.Types.ObjectId;
-  const leadId = String(new ObjectId()), reviewerId = String(new ObjectId()), deniedId = String(new ObjectId());
+  const leadId = String(new ObjectId()), reviewerId = String(new ObjectId()), deniedId = String(new ObjectId()), delegateId = String(new ObjectId());
   const designDemo = process.env.SUPPORT_PREVIEW_SCENARIO === 'dense';
   const customerName = designDemo ? 'Amina Karim' : 'Fictional customer';
   const leadName = designDemo ? 'Maya Reed' : 'Fictional lead';
-  const subjects = new Map([leadId, reviewerId, deniedId].map((id, i) => [id, {
+  const subjects = new Map([leadId, reviewerId, deniedId, delegateId].map((id, i) => [id, {
     _id: id, isActive: true, role: 'admin', serviceOnly: true, permissionsConfigured: true,
-    profile: { firstName: [leadName, 'Fictional reviewer', 'Denied account'][i], lastName: '' },
+    profile: { firstName: [leadName, 'Fictional reviewer', 'Denied account', 'Fictional assigner'][i], lastName: '' },
     email: 'fixture-' + i + '@example.invalid', permissions: {
       customer_service: i !== 2, deliveries: true, bags: true,
       ...(designDemo && i === 0 ? { dashboard: true, customers: true, subscription: true, users: true } : {})
     }
   }]));
-  for (const [i, id] of [leadId, reviewerId].entries()) {
+  const fixtureGrants = new Map([[leadId, ['closeSensitive', 'approveExceptions']], [reviewerId, []], [delegateId, ['assignRequests']]]);
+  for (const [i, id] of [...fixtureGrants.keys()].entries()) {
     await db.query("INSERT INTO gallabox_private.staff_directory VALUES($1,'fictional',$2,$3,$4,true,now())", [id, 'agent-' + i, subjects.get(id).profile.firstName, subjects.get(id).email]);
     await db.query("INSERT INTO gallabox_private.staff_login(provider,subject,staff_id,evidence) VALUES('matter',$1,$1,'fictional-local')", [id]);
-    await Staff.create({ userId: id, enabled: true, mode: i === 0 ? 'supervisor' : 'reviewer', grants: i === 0 ? ['closeSensitive', 'approveExceptions'] : [], displayName: subjects.get(id).profile.firstName });
+    await Staff.create({ userId: id, enabled: true, mode: id === leadId ? 'supervisor' : 'reviewer', grants: fixtureGrants.get(id), displayName: subjects.get(id).profile.firstName });
   }
   User.findById = id => ({ select: async () => subjects.get(String(id)) || null });
   process.env.JWT_SECRET = randomUUID();
@@ -156,7 +157,8 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   app.set('supportWorkspaceFixture', true);
   app.set('customerServiceAuth', auth);
   // This endpoint exists only in this explicitly isolated loopback process.
-  app.get('/__preview/session', (req, res) => { const id = req.query.role === 'reviewer' ? reviewerId : req.query.role === 'denied' ? deniedId : leadId; res.set('Cache-Control', 'no-store').json({ token: jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '1h' }), user: subjects.get(id), ticketId: String(ticket._id), conversationId: String(cid), olderConversationId: String(oldCid), user_id: '0007', messageId: String(mid), cancellationMessageId: String(cancellationMessage), imageId: String(imageId), deliveryId: String(deliveryId) }); });
+  const fixtureSessions = new Map([['reviewer', reviewerId], ['denied', deniedId], ['delegate', delegateId]]);
+  app.get('/__preview/session', (req, res) => { const id = fixtureSessions.get(req.query.role) || leadId; res.set('Cache-Control', 'no-store').json({ token: jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '1h' }), user: subjects.get(id), ticketId: String(ticket._id), conversationId: String(cid), olderConversationId: String(oldCid), user_id: '0007', messageId: String(mid), cancellationMessageId: String(cancellationMessage), imageId: String(imageId), deliveryId: String(deliveryId) }); });
   app.get('/__preview/ticket', (_req, res) => res.redirect('/customer-service/workspace/tickets/' + ticket._id));
   if (designDemo) app.get('/customer-service/workspace/tickets/6b118c3252c9e4674c99e351', (_req, res) => res.redirect('/__preview/ticket'));
   app.get('/api/auth/me', async (req, res) => { try { await auth.authenticate(req.headers.authorization); const id = jwt.verify(req.headers.authorization.slice(7), process.env.JWT_SECRET).id; res.json({ success: true, data: { user: subjects.get(id) } }); } catch { res.status(401).json({ success: false, message: 'Staff sign-in required.' }); } });

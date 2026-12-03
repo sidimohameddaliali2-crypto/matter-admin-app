@@ -89,7 +89,7 @@ test.each([
     }
   }
 );
-test('a failed account lookup still permits an evidence-only ticket', async () => {
+test('a failed account read still permits ticket intake from its source message', async () => {
   const conversation = {
     _id: 'fixture-conversation',
     customerId: 'matter:0007',
@@ -123,7 +123,7 @@ test('a failed account lookup still permits an evidence-only ticket', async () =
   expect(container.querySelector('.desk-customer-name a')).toBeNull();
   await act(async () => container.querySelector('[data-create-ticket]').click());
   expect(container.querySelector('form').textContent).toContain(
-    'This ticket will retain the source message without an account link.'
+    'This ticket will keep the source message. A verified account will be linked when you save.'
   );
   expect(api.post).not.toHaveBeenCalled();
 });

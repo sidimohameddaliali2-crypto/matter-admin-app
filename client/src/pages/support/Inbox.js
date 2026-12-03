@@ -95,8 +95,7 @@ function CreateTicket({ userId, message, definitions, owners, cancel }) {
       <h2>Create ticket</h2>
       {!userId && (
         <p>
-          Account unresolved. This ticket will retain the source message without
-          an account link.
+          This ticket will keep the source message. A verified account will be linked when you save.
         </p>
       )}
       {accountChanged && <p role="alert">The account link changed while this form was open. Keep your notes and review the account before starting this ticket again.</p>}
