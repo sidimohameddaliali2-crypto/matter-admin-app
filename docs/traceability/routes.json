@@ -134,7 +134,7 @@
     "server/routes/communications.js": "b6c3000c7caed7f84f28b9359d12daaf36673e9fe0854e9a1a32a9871ec8f42b",
     "server/routes/customers.js": "943c2bc1d0ac361b40959b3440295c1620f1633ab14b0e4c10ba8dd45cb0029f",
     "server/routes/customerService.js": "97019d92b8c9063490d89e8a7d26b57b10ef8d550f9962cfa5a6eb8c81b67290",
-    "server/routes/customerServiceCustomers.js": "73bc48df6eaa13aff06286cd085d7e218b37fd8c7ec0a2673ea9621fe04e1067",
+    "server/routes/customerServiceCustomers.js": "b579cbe935f80b9ad46264efdcf6fd48f1cbcdef66266c112c69ca28a3dba3b1",
     "server/routes/customerServiceData.js": "445314d6ea500fed82d5bad8c90477e2f77d0b88a16fa8e44df75d5f5530c392",
     "server/routes/customerServiceGallabox.js": "be4c4acdb13d8c5e1a6396e4bfce473871d16bb9d6723aca96b0a10910a5e709",
     "server/routes/customerServiceMedia.js": "859ce650109cba321179faac0a7dd8c2f54bc1a0a5001a78ea908abb9400abd7",
@@ -432,7 +432,8 @@
         "success"
       ],
       "requestKeys": [
-        "params.id"
+        "params.id",
+        "query.conversationOffset"
       ],
       "referencedCalls": [
         "Conversation.find",

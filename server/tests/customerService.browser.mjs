@@ -163,8 +163,9 @@ try {
   await intake.getByRole('button',{name:'Close customer context',exact:true}).click();
   await intake.getByRole('button',{name:'Unmatched conversations',exact:true}).click();
   await intake.getByRole('row').filter({hasText:'Example customer 4'}).getByRole('button',{name:'View captured chats',exact:true}).click();
-  await intake.getByRole('button',{name:'View captured conversation',exact:true}).click();
-  await intake.getByText('Automatic source message',{exact:true}).waitFor();
+  const customerContext = intake.getByRole('dialog',{name:'Customer context'});
+  await customerContext.getByRole('button',{name:'View conversation',exact:true}).click();
+  await customerContext.getByRole('region',{name:'Selected conversation'}).getByText('Automatic source message',{exact:true}).waitFor();
   console.log('PASS: automatic timer capture, persisted sync status after reload, actual customer directory, unmatched contact and original message visible through full UI.');
 
 } finally {
