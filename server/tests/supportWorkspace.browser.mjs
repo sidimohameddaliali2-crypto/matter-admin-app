@@ -73,10 +73,10 @@ try {
   await page.getByRole('heading', { name: 'Today’s work' }).waitFor();
   await shot('overview-desktop');
   const desktopMenu = page.locator('#desktop-navigation');
-  if (await desktopMenu.getAttribute('inert') !== null) {
-    await page.getByRole('button', { name: 'Open menu', exact: true }).click();
-  }
+  const openMenu = page.getByRole('button', {name:'Open menu', exact:true});
   for (const section of ['Tickets', 'Users', 'Operations', 'Knowledge base', 'Settings']) {
+    // Reloading a customer profile restores the shell's collapsed default.
+    if (await openMenu.isVisible()) await openMenu.click();
     await desktopMenu.getByRole('link', { name: section, exact: true }).and(desktopMenu.locator('a[href^="/customer-service/workspace/"]')).click();
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
     if (section === 'Users') {
