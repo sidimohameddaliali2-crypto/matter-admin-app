@@ -2,7 +2,15 @@
 
 Workspace Users searches the published Nutrition roster, including eligible users with no subscriptions. Profile and ticket views read the same subscription API as Customer Management using the verified User ID. The directory status filter uses a complete API index cached for up to 30 seconds. Opening or refreshing a profile performs a new lookup. Source errors leave the account and its ticket history available.
 
-When `CUSTOMER_SERVICE_LIVE_NUTRITION_ROSTER=true`, workspace search and account profiles read the same unfiltered, paginated list as Nutrition Admin's Customers page. The server uses the existing Nutrition integration's `CUSTOMER_SERVICE_NUTRITION_COOKIE` and current `CUSTOMER_SERVICE_NUTRITION_ACTION`. Activate this mode only with a renewable service-owned session authorized for that list. The action may change when Nutrition Admin releases a new build. An expired session, an invalid action or an incomplete roster returns an unavailable response. The server shares successful reads for one minute. An open Users view checks again each minute and on focus. Search uses the permanent row ID, including for people without subscriptions. Captured contact evidence still governs ticket linkage.
+## Hosted roster candidate
+
+The Customer Service reader behind `CUSTOMER_SERVICE_LIVE_NUTRITION_ROSTER=true` uses the same server-side Matter API client and bearer configuration as Customer Management. Each web process shares a complete roster read for one minute. An open Users view checks again each minute and on focus. Search and profile history use the permanent Nutrition User ID. A ticket link also requires the existing contact evidence and staff permission. Failed or incomplete reads return an unavailable response.
+
+The proposed Nutrition API contract is `GET /api/v1/customers?page=1&page_size=100`. The provider must expose the eligible population behind **All Customers**, including people with no subscription history. Use stable User ID ordering and exclude deleted and anonymized users before pagination and counting. Grant the existing Matter integration read access to this resource. Return `customer_id` (the permanent User ID), `name`, `email`, `phone`, and the two null lifecycle fields `deleted_at` and `anonymized_at`. Use the subscription API's `data` array and `meta` envelope with `page`, `page_size`, `total_records`, `total_pages`, and `next_page`. An empty roster has zero pages. The last page has a null next page.
+
+Production activation requires a successful read from the deployed Nutrition API using the existing server token. Compare the roster count and a recent registration with All Customers. Verify the registration has no subscription history, appears in workspace Users, and still opens by its exact User ID on reload without running the local publisher.
+
+## Published directory
 
 For the published directory mode, run the operator on the machine that already has authorized read-only access to Matter Nutrition. It uses the existing local MySQL reader to capture one repeatable-read snapshot of eligible users, subscription ownership and import evidence. It reads the paginated subscription API and verifies the subscription details and owners. Gallabox capture runs separately.
 

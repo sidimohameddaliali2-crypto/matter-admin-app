@@ -7,7 +7,6 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHostedNutritionRoster } from '../services/customerServiceHostedRoster.js';
-import { readNutritionCustomerDirectory } from '../services/customerServiceNutritionDirectory.js';
 import { startSupportWorkspaceLocalPreview } from '../scripts/supportWorkspaceLocalPreview.js';
 
 assert.equal(process.env.CUSTOMER_SERVICE_TEST_ISOLATED, 'true');
@@ -20,20 +19,19 @@ const dense = process.env.SUPPORT_PREVIEW_SCENARIO === 'dense';
 const customerName = dense ? 'Amina Karim' : 'Fictional customer';
 let rosterTime = Date.now();
 const registrations = [];
-function registerFixture(id, fullName) {
-  registrations.push({id, fullName, accountStatus: 'active', deletedAt: null,
-    hasActiveSubscription: false, email: id + '@example.invalid'});
+function registerFixture(id, name) {
+  registrations.push({customer_id: id, name, email: id + '@example.invalid', phone: null,
+    deleted_at: null, anonymized_at: null});
   rosterTime += 60001;
 }
 registerFixture('0007', customerName);
-const nutritionRoster = createHostedNutritionRoster(() => readNutritionCustomerDirectory({
-  env: {CUSTOMER_SERVICE_NUTRITION_COOKIE: 'session=fictional', CUSTOMER_SERVICE_NUTRITION_ACTION: '0'.repeat(40)},
-  pageSize: 100, rosterEligibility: true, clock: () => new Date(rosterTime),
-  fetchImpl: async () => {
-    const payload = {data: registrations, currentPage: 1, lastPage: 1, perPage: 100, total: registrations.length};
-    return new Response('0:{"a":"$@1"}\n1:' + JSON.stringify(payload) + '\n', {headers: {'content-type': 'text/x-component'}});
-  }
-}), {clock: () => rosterTime});
+const nutritionRoster = createHostedNutritionRoster({
+  clock: () => rosterTime,
+  list: async ({page, pageSize}) => ({
+    data: registrations.slice((page - 1) * pageSize, page * pageSize),
+    meta: {page, page_size: pageSize, total_pages: 1, total_records: registrations.length, next_page: null}
+  })
+});
 const preview = await startSupportWorkspaceLocalPreview({ port: 0, nutritionRoster });
 const root = preview.url + '/customer-service/workspace';
 let browser;

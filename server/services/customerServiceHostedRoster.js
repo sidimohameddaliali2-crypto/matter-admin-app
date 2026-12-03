@@ -1,39 +1,56 @@
-import {readNutritionCustomerDirectory} from './customerServiceNutritionDirectory.js';
 import {serviceError} from './customerServicePolicy.js';
 
 const unavailable = () => serviceError('The live Nutrition customer roster is unavailable. Please retry.', 503);
+const pageSize = 100;
+const maxAccounts = 10000;
 
-// Activation selects the existing Nutrition Customers integration. Its session
-// and action belong to the hosted read-only service and are managed upstream.
-export function configuredNutritionRoster(env, {fetchImpl = fetch} = {}) {
-  if (env.CUSTOMER_SERVICE_LIVE_NUTRITION_ROSTER !== 'true') return null;
-  return createHostedNutritionRoster(() => {
-    if (!env.CUSTOMER_SERVICE_NUTRITION_ACTION) throw unavailable();
-    return readNutritionCustomerDirectory({env, fetchImpl, pageSize: 100, rosterEligibility: true,
-      signal: AbortSignal.timeout(30000)});
-  });
+async function listCustomerRoster(options) {
+  const {default: matter} = await import('./matterApiService.js');
+  return matter.listCustomerRoster(options);
 }
 
-export function createHostedNutritionRoster(load, {clock = Date.now, ttlMs = 60000} = {}) {
+export function configuredNutritionRoster(env, options) {
+  if (env.CUSTOMER_SERVICE_LIVE_NUTRITION_ROSTER !== 'true') return null;
+  return createHostedNutritionRoster(options);
+}
+
+function rosterField(value, limit) {
+  if (value === null) return '';
+  if (typeof value !== 'string' || value.length > limit) throw unavailable();
+  return value.trim();
+}
+
+export function createHostedNutritionRoster({list = listCustomerRoster, clock = Date.now, ttlMs = 60000} = {}) {
   let cached, expiresAt = 0, retryAt = 0, pending;
   async function refresh() {
-    const {customers, report} = await load();
-    if (!Array.isArray(customers) || report?.source !== 'nutrition_admin_customers' ||
-        report.reconciled !== true || report.fullAdminCustomerDirectory !== true || report.sourcePagesExhausted !== true ||
-        !Number.isFinite(Date.parse(report.observedAt)) || report.sourceCustomerTotal !== customers.length ||
-        report.uniqueCustomers !== customers.length) throw unavailable();
+    const signal = AbortSignal.timeout(30000);
     const accounts = new Map();
-    for (const customer of customers) {
-      if (customer.eligibleForAutomaticMatching === false) continue;
-      const id = customer.matterCustomerId;
-      if (customer.eligibleForAutomaticMatching !== true || typeof id !== 'string' || !/^[0-9]{1,120}$/.test(id) ||
-          customer.customerId !== 'matter:' + id || accounts.has(customer.customerId)) throw unavailable();
-      accounts.set(customer.customerId, {key: customer.customerId, customerId: customer.customerId, user_id: id,
-        name: customer.name || 'Name not recorded', email: customer.email || '', phone: customer.phone || '',
-        source: report.source, sourceObservedAt: report.observedAt});
+    const observedAt = new Date(clock()).toISOString();
+    let total;
+    for (let page = 1; ; page++) {
+      const {data, meta} = await list({page, pageSize, signal});
+      if (!Array.isArray(data) || meta?.page !== page || meta.page_size !== pageSize ||
+          !Number.isSafeInteger(meta.total_records) || meta.total_records < 0 || meta.total_records > maxAccounts ||
+          (total !== undefined && total !== meta.total_records)) throw unavailable();
+      total = meta.total_records;
+      const pages = Math.ceil(total / pageSize);
+      if (meta.total_pages !== pages || data.length !== Math.min(pageSize, Math.max(0, total - (page - 1) * pageSize)) ||
+          (page < pages ? meta.next_page !== page + 1 : meta.next_page !== null)) throw unavailable();
+      for (const row of data) {
+        const id = typeof row?.customer_id === 'number' && Number.isSafeInteger(row.customer_id)
+          ? String(row.customer_id) : row?.customer_id;
+        if (typeof id !== 'string' || !/^[0-9]{1,120}$/.test(id) || /^0+$/.test(id) ||
+            row.deleted_at !== null || row.anonymized_at !== null) throw unavailable();
+        const customerId = 'matter:' + id;
+        if (accounts.has(customerId)) throw unavailable();
+        accounts.set(customerId, {key: customerId, customerId, user_id: id,
+          name: rosterField(row.name, 200) || 'Name not recorded', email: rosterField(row.email, 320),
+          phone: rosterField(row.phone, 80), source: 'nutrition_customer_api', sourceObservedAt: observedAt});
+      }
+      if (page >= pages) break;
     }
     cached = {accounts, source: {state: 'available', message: 'Nutrition customer roster',
-      coverage: report.coverage, observedAt: report.observedAt}};
+      coverage: 'eligible_nutrition_registrations', observedAt}};
     expiresAt = clock() + ttlMs;
     return cached;
   }

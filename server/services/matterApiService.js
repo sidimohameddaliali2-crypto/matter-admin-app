@@ -191,6 +191,17 @@ class MatterApiService {
     }), 'matter-nutrition');
   }
 
+  async listCustomerRoster({ page = 1, pageSize = 100, signal } = {}) {
+    if (this.baseURL?.replace(/\/$/, '') !== 'https://backend-v2.matternutrition.xyz/api/v1') {
+      throw new Error('Nutrition roster API origin is not configured.');
+    }
+    const response = await readMatterGet(this.client(), '/customers', {
+      params: { page, page_size: pageSize },
+      signal, maxRedirects: 0, maxContentLength: 1024 * 1024
+    });
+    return response.data;
+  }
+
   /**
    * List subscriptions, optionally filtered by email/customerId/renewal date and paginated.
    */
