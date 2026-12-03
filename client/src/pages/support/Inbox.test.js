@@ -123,6 +123,20 @@ test('a fresher conversation identity cannot be paired with an older confirmed a
   expect(api.post).not.toHaveBeenCalled();
 });
 
+test('a revoked conversation match hides the cached subscription context and blocks the existing intake', async () => {
+  jest.useFakeTimers();
+  await act(async () => root.render(<Inbox {...fixtureProps} />));
+  await act(async () => container.querySelector('[data-create-ticket]').click());
+  expect(container.querySelector('.desk-plans')).not.toBeNull();
+  payloads['/conversations/chat-a'].conversation = { ...conversation, customerId: account.customerId, sourceAccountMatched: false };
+  await act(async () => jest.advanceTimersByTime(15000));
+  expect(container.querySelector('.desk-plans')).toBeNull();
+  expect(container.querySelector('.desk-customer-name a')).toBeNull();
+  expect(container.querySelector('form button.primary').disabled).toBe(true);
+  expect(api.get.mock.calls.filter(([url]) => url.endsWith('/account'))).toHaveLength(1);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
 test('media uses its original message thread, native text is rendered and linked tickets keep their exact identity', async () => {
   payloads['/conversations/chat-a'].messages = [{
     ...sourceMessage, _id: 'audio-a', conversationId: 'original-thread', externalMessageId: 'provider-a',

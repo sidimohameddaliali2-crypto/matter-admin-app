@@ -563,6 +563,8 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
       _id: anchor, ...source, externalConversationId: 'older-same-contact',
       customerName: 'Older captured label', sourceMetadata: { externalContactId: 'contact-A' }
     });
+    const isUnlinked = async () => (await reader.list({ actor, profile, filters: { identity: 'unlinked' } }))
+      .conversations.some(row => row._id === String(anchor) && row.customerId === null);
     const resolved = await verifiedWorkspaceAccount({ actor, profile, conversationId: String(anchor) });
     assert.equal(resolved.user_id, '0007');
     const groupedDetail = (await reader.detail({ actor, profile, conversationId: String(anchor) })).conversation;
@@ -623,6 +625,7 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
         assert.equal((await cloudCustomerDirectory({ store, actor: reviewer, profile: ownerProfile })).total, 0);
         await assert.rejects(cloudCustomerContext({ store, actor: reviewer, profile: ownerProfile, customerId: 'matter:0007' }), e => e.statusCode === 403);
         const ambiguous = await cloudCustomerDirectory({ store, actor: reviewer, profile: ownerProfile, view: 'unmatched' });
+        assert.equal(await isUnlinked(), true);
         assert.equal(ambiguous.total, 1, 'one captured contact group remains one unmatched row despite ambiguous source records');
         assert.equal(ambiguous.counts.unmatchedContacts, 1);
         assert.equal(ambiguous.records[0].matchState, 'ambiguous');
@@ -644,11 +647,13 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
       await seed('serviceconversations', { _id: conflictId, ...source, customerId, sourceMetadata: { externalContactId: 'contact-A', ...metadata } });
       assert.equal(await verifiedWorkspaceAccount({ actor, profile, conversationId: String(anchor) }), null);
       assert.equal((await reader.detail({ actor, profile, conversationId: String(anchor) })).conversation.sourceAccountMatched, false);
+      assert.equal(await isUnlinked(), true);
       await db.query("DELETE FROM gallabox_private.inbox_record WHERE kind='serviceconversations' AND id=$1", [String(conflictId)]);
     }
     const contacts = await store.query("SELECT json_agg(body) FROM gallabox_private.inbox_record WHERE kind='servicesourcecontacts' AND body->>'externalContactId'='contact-A'");
     const overrideId = new ObjectId();
     await seed('servicecommands', { _id: overrideId, kind: 'contact.link', result: { contactId: String(contacts[0]._id), version: 1, operation: 'link', customerId: 'matter:0007' } });
+    assert.equal(await isUnlinked(), true);
     assert.equal(await verifiedWorkspaceAccount({ actor, profile, conversationId: String(anchor) }), null, 'even a same-account navigation override is not operational proof');
     await db.query("DELETE FROM gallabox_private.inbox_record WHERE kind='servicecommands' AND id=$1", [String(overrideId)]);
     await db.query("DELETE FROM gallabox_private.inbox_record WHERE kind='serviceconversations' AND id=$1", [String(anchor)]);

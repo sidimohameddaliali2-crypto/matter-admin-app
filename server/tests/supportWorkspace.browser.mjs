@@ -84,6 +84,41 @@ try {
     }
     if (section === 'Tickets') await page.getByRole('table').getByText('User ID 0007', { exact: true }).first().waitFor();
   }
+  const typeName = 'Fictional delivery investigation';
+  await page.getByRole('button', { name: 'Add type', exact: true }).click();
+  let typeForm = page.getByRole('dialog', { name: 'Add ticket type' });
+  await typeForm.getByLabel('Name', { exact: true }).fill(typeName);
+  await typeForm.getByLabel('Topic / group').selectOption('tag_delivery');
+  const templates = typeForm.getByLabel('Reviewed workflow template');
+  const templateValue = await templates.locator('option').nth(1).getAttribute('value');
+  await templates.selectOption(templateValue);
+  await typeForm.getByRole('button', { name: 'Save type' }).click();
+  const typeRow = page.getByRole('row').filter({ has: page.getByRole('cell', { name: typeName, exact: true }) });
+  await typeRow.getByRole('cell', { name: 'Active', exact: true }).waitFor();
+  await typeRow.getByRole('button', { name: 'Edit ' + typeName }).click();
+  typeForm = page.getByRole('dialog', { name: 'Edit ticket type' });
+  await typeForm.getByLabel('Active', { exact: true }).uncheck();
+  await typeForm.getByRole('button', { name: 'Save type' }).click();
+  await typeRow.getByRole('cell', { name: 'Archived', exact: true }).waitFor();
+  await page.reload();
+  await page.getByLabel('Find a ticket type').fill(typeName);
+  await typeRow.getByRole('cell', { name: 'Archived', exact: true }).waitFor();
+  if (await desktopMenu.getAttribute('inert') !== null) await page.getByRole('button', {name:'Open menu',exact:true}).click();
+  await desktopMenu.getByRole('link', { name: 'Operations', exact: true }).click();
+  const ticketSelect = page.getByLabel('Support ticket');
+  await ticketSelect.selectOption(session.ticketId);
+  const deliveries = page.getByRole('row').filter({hasText:session.deliveryId});
+  await deliveries.getByText('delivered', {exact:true}).waitFor();
+  if (dense) await deliveries.getByText('Linked', {exact:true}).waitFor();
+  for (const kind of ['Collections', 'Bags']) {
+    await page.getByRole('button', {name:kind, exact:true}).click();
+    await page.getByText('No matching records for this verified account.', {exact:true}).waitFor();
+  }
+  const firstPage = await api('/customers/matter%3A0007/context');
+  assert.equal(firstPage.status, 200);
+  assert.equal(firstPage.body.data.conversationOffset, 0);
+  assert.equal((await api('/customers/matter%3A0007/context?conversationOffset=invalid')).status, 400);
+
   await desktopMenu.getByRole('link', { name: 'Inbox', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search conversations' }).waitFor();
   await desktopMenu.getByRole('button', { name: 'Collapse menu' }).click();
@@ -220,12 +255,21 @@ try {
   await page.locator('.chat-header').getByText(/user_id 0007/).waitFor();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'No mobile Inbox overflow.');
   await shot('inbox-mobile');
+  await page.getByRole('button',{name:'Open menu',exact:true}).click();
+  const mobileMenu = page.getByRole('dialog');
+  await mobileMenu.getByRole('link',{name:'Tickets',exact:true}).click();
+  await page.getByRole('heading',{name:'Tickets',exact:true}).waitFor();
+  assert.equal(await mobileMenu.count(),0,'Mobile navigation closes after changing views.');
+  await page.getByLabel('Search tickets').fill('Delivery at the old address');
+  await page.getByRole('link',{name:'Delivery at the old address',exact:true}).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),'Mobile filtered ticket list fits.');
+  console.log('PASS: ticket type creation and archival after reload, verified delivery and empty collection/bag records, account history first page and invalid offset, native mobile menu and ticket search.');
   assert.deepEqual(pageErrors, []);
   // The existing app-wide form observer also tries its local capture endpoint.
   // This fixture leaves that unrelated endpoint unmounted; it is not audit
   // persistence evidence and cannot reach an external system.
   const businessMutations = mutations.filter(path => path !== '/api/traceability/capture');
-  assert.ok(businessMutations.every(path => /^\/api\/customer-service\/requests(?:\/[^/]+\/commands)?$/.test(path)), 'Only support business commands were sent: ' + JSON.stringify([...new Set(businessMutations)]));
+  assert.ok(businessMutations.every(path => path === '/api/customer-service/requests/definitions/ticket-types' || /^\/api\/customer-service\/requests(?:\/[^/]+\/commands)?$/.test(path)), 'Only support business commands were sent: ' + JSON.stringify([...new Set(businessMutations)]));
   console.log('PASS: compiled desktop/mobile workspace, exact 0007 identity, old grouped anchor, media decode, subscription history, source-linked intake, persisted progress and guided cancellation records, reload, resolved history, sibling preservation, reassignment and independent staff session, denied access, reopen, and no provider/operational mutations.');
   console.log('LIMITS: synthetic account and operational data; Google font CSS uses system fallback, service worker blocked. No live identity, cancellation execution, provider delivery, deployment, physical-device or staff acceptance is established.');
 } finally {

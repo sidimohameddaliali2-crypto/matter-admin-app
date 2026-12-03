@@ -56,6 +56,7 @@ export function Load({ state }) {
 export function verifiedContext(conversation, context, confirmed) {
   if (
     !conversation ||
+    conversation.sourceAccountMatched === false ||
     conversation.identityConflict ||
     conversation.groupingUnverified ||
     conversation.linkOverride ||
