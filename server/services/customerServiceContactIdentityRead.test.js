@@ -104,6 +104,44 @@ test('canonical contact recovery uses complete published account evidence withou
     }
   });
 
+  await t.test('repeated current and historical identifiers for one account retain its exact identity', async () => {
+    await reset();
+    await put('servicecustomers', { ...customer, telephone: customer.phone, whatsappNumber: contact.phone,
+      profileObservations: Array.from({ length: 50 }, () => ({ phone: customer.phone, email: customer.email })),
+      deliveryProfiles: Array.from({ length: 50 }, () => ({ phone: contact.phone, email: customer.email })) });
+    const result = await identity();
+    assert.equal(result.customerId, customerId);
+    assert.equal(result.matchedBy, 'email_and_phone');
+    assert.equal(await verifiedTicketUserId({ store, conversation }), '0099');
+  });
+
+  await t.test('shared current or historical identifiers still veto a match when the other owner is ineligible', async () => {
+    for (const field of ['phone', 'email']) {
+      for (const extra of [{ [field]: customer[field] }, { profileObservations: [{ [field]: customer[field] }] },
+        { deliveryProfiles: [{ [field]: customer[field] }] }]) {
+        await reset();
+        await put('servicecustomers', { ...customer, _id: '000000000000000000000098',
+          customerId: 'matter:0098', matterCustomerId: '0098', phone: '', email: '',
+          eligibleForAutomaticMatching: false, ...extra });
+        await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+          nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 1 } } });
+        assert.equal(await identity(), null, field + ': ' + JSON.stringify(extra));
+      }
+    }
+  });
+
+  await t.test('an identifier without a canonical owner cannot establish identity or replace a verified owner', async () => {
+    await reset();
+    await put('servicecustomers', { ...customer, email: '' });
+    await put('servicecustomers', { ...customer, _id: '000000000000000000000098',
+      customerId: null, matterCustomerId: null, phone: '' });
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 1 } } });
+    assert.equal((await identity()).customerId, customerId, 'the current phone retains its sole canonical owner');
+    await put('servicesourcecontacts', { ...contact, phone: '' });
+    assert.equal(await identity(), null, 'an email with no canonical owner cannot supply an account');
+  });
+
   await t.test('disagreeing phone and email cannot select either account', async () => {
     await reset();
     await put('servicecustomers', { ...customer, email: '' });
@@ -134,6 +172,13 @@ test('canonical contact recovery uses complete published account evidence withou
     assert.equal(await identity(), null);
     await reset();
     await put('servicecustomers', { ...customer, _id: '000000000000000000000033' });
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } } });
+    assert.equal(await identity(), null);
+    await put('servicecustomers', { ...customer, _id: '000000000000000000000033',
+      sourceStates: { nutritionDatabase: { state: 'unavailable' } } });
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 1 } } });
     assert.equal(await identity(), null);
     await reset();
     await put('servicesourcecontacts', { ...contact, phone: '', email: '', name: customer.name });

@@ -20,6 +20,7 @@ export function canonicalContactIdentityCtes() {
     HAVING count(*)=1
   ), account_roster AS MATERIALIZED (
     SELECT r.body, r.body->>'customerId' customer_id, d.manifest,
+      count(*) OVER (PARTITION BY r.body->>'customerId') customer_record_count,
       jsonb_typeof(r.body->'matterCustomerId')='string'
       AND nullif(r.body->>'matterCustomerId','') IS NOT NULL
       AND r.body->>'customerId'='matter:' || (r.body->>'matterCustomerId')
@@ -38,12 +39,12 @@ export function canonicalContactIdentityCtes() {
       AND manifest#>>'{report,uniqueCustomers}'=(SELECT count(*)::text FROM account_roster)
       AND manifest#>>'{report,nutritionDatabaseRead,sourceCustomerTotal}'=(SELECT count(*)::text FROM account_roster WHERE eligible)
   ), account_profiles AS (
-    SELECT customer_id,eligible,body profile,true current_profile FROM account_roster
-    UNION ALL SELECT customer_id,eligible,jsonb_build_object('phone',body->'telephone'),true FROM account_roster
-    UNION ALL SELECT customer_id,eligible,jsonb_build_object('phone',body->'whatsappNumber'),true FROM account_roster
-    UNION ALL SELECT customer_id,eligible,p,false FROM account_roster
+    SELECT customer_id,eligible AND customer_record_count=1 eligible,body profile,true current_profile FROM account_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,jsonb_build_object('phone',body->'telephone'),true FROM account_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,jsonb_build_object('phone',body->'whatsappNumber'),true FROM account_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,p,false FROM account_roster
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(body->'profileObservations')='array' THEN body->'profileObservations' ELSE '[]'::jsonb END) p
-    UNION ALL SELECT customer_id,eligible,p,false FROM account_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,p,false FROM account_roster
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(body->'deliveryProfiles')='array' THEN body->'deliveryProfiles' ELSE '[]'::jsonb END) p
   ), account_identifiers AS MATERIALIZED (
     SELECT customer_id,eligible,current_profile,'phone' kind,${normalizedPhone("profile->>'phone'")} value FROM account_profiles
@@ -55,17 +56,22 @@ export function canonicalContactIdentityCtes() {
   ), account_contact_identifiers AS (
     SELECT contact_id,'phone' kind,${normalizedPhone("body->>'phone'")} value FROM account_contacts
     UNION ALL SELECT contact_id,'email',${normalizedEmail("body->>'email'")} FROM account_contacts
+  ), account_identifier_owners AS MATERIALIZED (
+    SELECT kind,value,min(customer_id) customer_id,count(DISTINCT customer_id) owner_count,
+      bool_or(eligible AND current_profile) primary_match
+    FROM account_identifiers WHERE value IS NOT NULL GROUP BY kind,value
   ), account_identifier_matches AS (
     SELECT c.contact_id,min(r.customer_id) customer_id,
-      bool_or(r.eligible AND r.current_profile) primary_match,
+      bool_or(r.primary_match) primary_match,
       string_agg(DISTINCT c.kind, '_and_' ORDER BY c.kind) matched_by
-    FROM account_contact_identifiers c JOIN account_identifiers r ON r.kind=c.kind AND r.value=c.value
-    WHERE c.value IS NOT NULL GROUP BY c.contact_id HAVING count(DISTINCT r.customer_id)=1
+    FROM account_contact_identifiers c JOIN account_identifier_owners r ON r.kind=c.kind AND r.value=c.value
+    WHERE c.value IS NOT NULL GROUP BY c.contact_id
+      HAVING bool_and(r.owner_count<=1) AND count(DISTINCT r.customer_id)=1
   ), account_latest_links AS (
     SELECT DISTINCT ON(body#>>'{result,contactId}') body->'result' decision FROM ${table}
     WHERE kind='servicecommands' AND body->>'kind'='contact.link'
     ORDER BY body#>>'{result,contactId}',(body#>>'{result,version}')::bigint DESC
-  ), canonical_contact_matches AS (
+  ), canonical_contact_matches AS MATERIALIZED (
     SELECT c.contact_id,c.body->>'scope' scope,c.body->>'externalContactId' external_contact_id,m.customer_id,
       c.body->>'observedAt' contact_observed_at,
       coalesce(d.manifest->>'sourceObservedAt',d.manifest->>'lastSuccessfulAt') directory_observed_at,
@@ -82,8 +88,6 @@ export function canonicalContactIdentityCtes() {
       AND coalesce(c.body->'reviewedNativeSenderProof','null'::jsonb)='null'::jsonb
       AND (nullif(c.body->>'customerId','') IS NULL OR c.body->>'customerId'=m.customer_id)
       AND (l.decision IS NULL OR l.decision->>'operation'='revert')
-      AND EXISTS(SELECT 1 FROM account_roster r WHERE r.customer_id=m.customer_id AND r.eligible)
-      AND (SELECT count(*) FROM account_roster r WHERE r.customer_id=m.customer_id)=1
       AND NOT EXISTS(SELECT 1 FROM ${table} t WHERE t.kind='serviceconversations' AND t.body->>'source'='gallabox'
         AND t.body->>'scope'=c.body->>'scope' AND t.body#>>'{sourceMetadata,externalContactId}'=c.body->>'externalContactId'
         AND (coalesce(t.body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb)

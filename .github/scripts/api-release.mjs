@@ -16,6 +16,28 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const stop = code => { throw Object.assign(new Error(code), { safeCode: code }); };
 const absent = error => { if (error.code === 'ENOENT') return null; throw error; };
 const readJson = async file => { const bytes = await fs.readFile(file).catch(absent); return bytes === null ? null : JSON.parse(bytes); };
+export function customerServiceReadFailure(error) {
+  const phases = ['health_boundary', 'staff_context', 'inbox_open', 'inbox_unlinked', 'customer_directory'];
+  const codes = ['HEALTH_BOUNDARY_FAILED', 'STAFF_CONTEXT_UNAVAILABLE', 'READ_FAILED', 'READ_BUDGET_EXCEEDED'];
+  const number = value => Number.isSafeInteger(value) && value >= 0;
+  for (const line of String(error?.stderr || '').slice(0, 16384).split('\n')) {
+    let value;
+    try { value = JSON.parse(line).customerServiceReadFailure; } catch { continue; }
+    if (!value || !phases.includes(value.phase) || !codes.includes(value.code)) continue;
+    const result = { phase: value.phase, code: value.code };
+    for (const name of ['elapsedMs', 'budgetMs']) if (number(value[name])) result[name] = value[name];
+    if (/^[A-Z0-9]{5}$/.test(value.databaseCode || '')) result.databaseCode = value.databaseCode;
+    for (const name of ['healthStatus', 'serviceStatus'])
+      if (Number.isInteger(value[name]) && value[name] >= 100 && value[name] <= 599) result[name] = value[name];
+    for (const name of ['healthSuccess', 'databaseConnected'])
+      if (typeof value[name] === 'boolean') result[name] = value[name];
+    result.checks = (Array.isArray(value.checks) ? value.checks : []).filter(check => check && phases.slice(2).includes(check.name)
+      && ['elapsedMs', 'count', 'returned'].every(name => number(check[name]))).slice(0, 3)
+      .map(({ name, elapsedMs, count, returned }) => ({ name, elapsedMs, count, returned }));
+    return result;
+  }
+  return { phase: 'verification_process', code: 'FAILED' };
+}
 const privateDirectory = async directory => {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
   const stat = await fs.lstat(directory);
@@ -173,10 +195,24 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
     const ops = {
       recordPending: record => writeJson(pendingFile, { version: 1, ...record, websiteMode, startedAt: new Date().toISOString() }),
       start: async () => { await pm2(['start', processFile]); await pm2(['save']); },
-      ready: selected => eventually(async () => {
-        const body = await controlRequest(selected.socketPath);
-        return body.releaseId === selected.releaseId && body.ready && body.backgroundJobs === false && body.socketBusReady && !body.draining;
-      }),
+      ready: async selected => {
+        await eventually(async () => {
+          const body = await controlRequest(selected.socketPath);
+          return body.releaseId === selected.releaseId && body.ready && body.backgroundJobs === false && body.socketBusReady && !body.draining;
+        });
+        try {
+          const verification = await run(process.execPath, [path.join(releaseRoot, 'server/scripts/customerServiceDeploy.js'), '--verify'], {
+            cwd: sharedRoot, env: { ...process.env, ...config.apps[0].env, MATTER_API_PORT: String(selected.port) },
+            timeout: 120000, maxBuffer: 16384,
+          });
+          const result = JSON.parse(verification.stdout.trim());
+          if (result.canonicalReadChecksReady !== true) stop('CUSTOMER_SERVICE_READS_FAILED');
+          console.log(JSON.stringify({ customerServiceReadChecks: result.checks, perReadBudgetMs: result.perReadBudgetMs }));
+        } catch (error) {
+          console.error(JSON.stringify({ customerServiceReadFailure: customerServiceReadFailure(error) }));
+          stop('CUSTOMER_SERVICE_READS_FAILED');
+        }
+      },
       switchTraffic: (to, from) => gateway('switch', to, from),
       restoreTraffic: async (prior, next) => {
         const actual = (await gateway('status')).port;

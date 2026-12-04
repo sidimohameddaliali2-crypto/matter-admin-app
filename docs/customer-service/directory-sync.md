@@ -2,7 +2,7 @@
 
 ## Current account-read candidate, 4 December 2026
 
-**CHANGE PREPARED, Asia/Dubai.** The candidate on `codex/support-inbox-customer-links-20261204` adds read-time account recovery against the existing canonical Supabase directory. It has not been deployed. The direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). Engineering verification is separate from MC-012 operating acceptance and MC-014 measured staff benefit. See the [workspace routing and account states](support-workspace.md#current-candidate-4-december-2026).
+**CHANGE PREPARED, Asia/Dubai.** The 4 December implementation adds read-time account recovery against the existing canonical Supabase directory. Its first release exposed a read-capacity regression; the prepared follow-up preserves these matching rules while eliminating repeated whole-roster and account-proof scans. Current deployment and authenticated recovery receipts belong to the maintained Matter Change Register. The original direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). Engineering verification is separate from MC-012 operating acceptance and MC-014 measured staff benefit. See the [workspace routing, account states and capacity checks](support-workspace.md#current-candidate-4-december-2026).
 
 ### Three independent source clocks
 
@@ -17,6 +17,8 @@ Publishing the roster does not rewrite `servicesourcecontacts` or captured conve
 Automatic recovery requires exactly one ready manifest, its successful observation and active generation, full-directory/reconciled/source-pages-exhausted flags, and source/customer totals that agree with the published roster. A numeric or inconsistent upstream account key cannot supply authority. The exact string `user_id` is preserved, including leading zeros. Reviewed proof, an active manual link/unlink override, duplicate contact rows, conflicting identifiers and stale or reassigned thread evidence block new automatic recovery.
 
 This is a read-only match. It does not change source contact rows, messages, existing proof, worker ownership or historical tickets. The inbox applies the same identity before counting/filtering/pagination. Scoped customer discovery and ticket/operation checks retain the existing staff authorization and reject a directory-generation change during the request. A match on an assigned conversation does not expose its unassigned sibling conversations.
+
+Identifier ownership is aggregated once per normalized phone or email before contact matching. An identifier shared by multiple accounts still blocks recovery, including collisions with historical or ineligible profiles. This avoids expanding every contact against every matching alias. The capacity fixture covers both unique identifiers and large shared-identifier groups, with exact results, a query-work limit and unchanged source records.
 
 ### Unavailable and unmatched are different results
 
