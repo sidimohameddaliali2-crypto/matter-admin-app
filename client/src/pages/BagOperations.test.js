@@ -60,6 +60,48 @@ test('audit review saves evidence without invoking a stock movement',async()=>{
   expect(api.put).toHaveBeenCalledWith('/bag-operations/reviews',expect.objectContaining({recordId:'b1',version:0,status:'open',note:'Confirm physical custody with the warehouse count.'}));
   expect(api.post).not.toHaveBeenCalled();
 });
+const exception=(overrides={})=>({subjectKey:`movement:${'a'.repeat(64)}`,kind:'movement_exception',bagId:'BAG-99999',status:'open',version:3,note:'',assignedTo:null,
+  attempt:{action:'collect',deliveryId:'507f1f77bcf86cd799439013',scanCode:'BAG_99999',acquisition:'camera',scannedAt:'2026-12-01T05:01:00Z',occurredAt:'2026-12-01T05:02:00Z',receivedAt:'2026-12-02T05:00:00Z',reason:'Scanned label has no inventory record.',photoUrl:'https://example.test/original.jpg'},...overrides});
+test('unknown-label movement exceptions remain visible with original delivery and separate evidence times',async()=>{
+  data.movementReviews=[exception({reportedBy:'Recorded driver'})];await click('Refresh');await click('Audit reviews');
+  const section=container.querySelector('[aria-label="Movement exceptions"]');
+  expect(section.textContent).toContain('BAG-99999');expect(section.textContent).toContain('Scanned label has no inventory record.');
+  expect(section.textContent).toContain('Reported by: Recorded driver');
+  expect(section.textContent).toContain('Reported action: 1 Dec 2026');expect(section.textContent).toContain('Server received: 2 Dec 2026');
+  expect(section.querySelector('a[href="/deliveries/507f1f77bcf86cd799439013"]').textContent).toBe('Original delivery');
+  expect(section.querySelector('a[href="https://example.test/original.jpg"]').textContent).toBe('Original proof photo');
+  expect(data.bags.some(b=>b.bagId==='BAG-99999')).toBe(false);expect(api.post).not.toHaveBeenCalled();
+});
+test('an unknown-label review submits its existing subject and version without a bag record or movement',async()=>{
+  data.movementReviews=[exception()];await click('Refresh');await click('Audit reviews');await click('Review BAG-99999');
+  expect(api.get.mock.calls.some(([url])=>url.includes('/bags/'))).toBe(false);
+  await fill(container.querySelector('textarea'),'Check the original label with the receiving warehouse.');await click('Save review');
+  expect(api.put).toHaveBeenCalledWith('/bag-operations/reviews',{subjectKey:exception().subjectKey,status:'open',assignedTo:null,note:'Check the original label with the receiving warehouse.',version:3});
+  expect(api.post).not.toHaveBeenCalled();expect(container.textContent).toContain('Review evidence saved.');
+});
+test('a stale movement review keeps the evidence note open and never reports a custody correction',async()=>{
+  data.movementReviews=[exception()];await click('Refresh');await click('Audit reviews');await click('Review BAG-99999');
+  api.put.mockRejectedValueOnce({response:{status:409,data:{message:'Another reviewer changed the case. Refresh before saving.'}}});
+  await fill(container.querySelector('textarea'),'Preserve this staff note for review.');await click('Save review');
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();expect(container.querySelector('textarea').value).toBe('Preserve this staff note for review.');
+  expect(container.querySelector('[role="alert"]').textContent).toContain('Another reviewer');
+  expect(container.textContent).not.toContain('Review evidence saved.');expect(api.post).not.toHaveBeenCalled();
+});
+test('read-only staff can inspect movement exceptions but cannot save a review',async()=>{
+  data.movementReviews=[exception()];data.canOperate=false;await click('Refresh');await click('Audit reviews');await click('Review BAG-99999');
+  await fill(container.querySelector('textarea'),'Read-only note');expect(button('Save review').disabled).toBe(true);expect(api.put).not.toHaveBeenCalled();
+});
+test('movement cases are paged and search resets the movement page',async()=>{
+  data.movementReviews=Array.from({length:31},(_,i)=>exception({subjectKey:`movement:${i.toString(16).padStart(64,'0')}`,bagId:`BAG-${String(90000+i)}`}));
+  await click('Refresh');await click('Audit reviews');
+  const section=()=>container.querySelector('[aria-label="Movement exceptions"]');
+  expect(section().querySelectorAll('tbody tr')).toHaveLength(30);
+  await act(async()=>container.querySelector('[aria-label="Next movement reviews"]').click());
+  expect(section().querySelectorAll('tbody tr')).toHaveLength(1);expect(section().textContent).toContain('BAG-90030');
+  await fill(container.querySelector('[aria-label="Search bags"]'),'90001');
+  expect(section().querySelectorAll('tbody tr')).toHaveLength(1);expect(section().textContent).toContain('BAG-90001');
+  expect(section().textContent).toContain('Page 1 of 1');
+});
 test('admin audit shows the recorded stock condition and driver for an unready bag use',async()=>{
   data.bags[0].reasons=['used_before_ready'];
   data.bags[0].conditionUseAudit={action:'accept',usedBy:'Receiving driver',preparedBy:'Dispatcher',

@@ -164,7 +164,9 @@ const deliverySchema = new mongoose.Schema({
   },
   collectionDetails: {
     attemptedAt: Date,
-    completionReceipt: { eventId: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, noBagsAvailable: Boolean, occurredAt: Date, receivedAt: Date },
+    completionReceipt: { eventId: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, noBagsAvailable: Boolean, occurredAt: Date, receivedAt: Date, fingerprint: String },
+    syncReview: { eventId: String, fingerprint: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, receivedAt: Date,
+      bagExceptions: [{ _id: false, subjectKey: String, bagId: String, action: String, reason: String, status: String }] },
     manualReport: { identity: String, eventId: String, businessDate: String, outcome: String, occurredAt: Date, timePrecision: String, sourceUrl: String, reason: String, photoMissingReason: String, photoSha256: String, recordedAt: Date, recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, recordedByName: String, driverName: String, previousScheduledTime: Date, previousDriver: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, previousStatus: String },
     bagIds: [String],
     collectedAt: Date,
@@ -246,6 +248,7 @@ deliveryType: {
     handsetFix: { type: new mongoose.Schema({version:Number,observedAt:Date,accuracyMetres:Number,sha256:String}, { _id: false }), default:undefined },
   }, { _id: false }) },
     
+  bagMovementExceptions: [{ _id: false, subjectKey: String, bagId: String, action: String, reason: String, status: String }],
   completionFailure: {
     at:Date,
     driver:{type:mongoose.Schema.Types.ObjectId,ref:'User'},

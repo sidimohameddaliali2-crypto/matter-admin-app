@@ -10,6 +10,7 @@ import Delivery from '../models/Delivery.js';
 import DeliveryChange from '../models/DeliveryChange.js';
 import Handoff from '../models/Handoff.js';
 import Bag from '../models/Bag.js';
+import BagReviewCase from '../models/BagReviewCase.js';
 import User from '../models/User.js';
 import deliveryRoutes from '../routes/deliveries.js';
 import deliveryChangeRoutes from '../routes/deliveryChanges.js';
@@ -32,7 +33,7 @@ test('delivery history through authorized routes on a disposable replica databas
     await mongoose.disconnect();
   });
   assert.deepEqual(await inspectReportingMongoTopology(), { topology: 'replica_set', supported: true, writable: true });
-  for (const model of [Delivery, DeliveryChange, Handoff, Bag, User]) await model.createCollection();
+  for (const model of [Delivery, DeliveryChange, Handoff, Bag, BagReviewCase, User]) await model.createCollection();
 
   const env = { JWT_SECRET: requestSecret, MATTER_REPORTING_CAPTURE_ENABLED: '0' };
   for (const [key, value] of Object.entries(env)) {

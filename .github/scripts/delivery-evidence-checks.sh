@@ -50,7 +50,10 @@ case "${1:-}" in
       services/driverScheduleVisibility.test.js services/collectionCompletion.test.js \
       services/deliveryOrder.test.js services/deliveryCompletionFailure.test.js services/fleetProofReceipt.test.js \
       routes/trackerEvidence.test.js routes/truckoomTwoPins.test.js routes/drivers.vehicles.test.js \
-      services/vehicleLocationCaptureStore.test.js | tee "$results/server.tap"
+      services/vehicleLocationCaptureStore.test.js services/driverLocationIngest.test.js \
+      services/deliveryPhotoUpload.test.js services/driverBagRouteReview.test.js \
+      services/driverSync.integration.test.js services/driverCollectionSubmission.test.js \
+      routes/driverLocationFreshness.test.js routes/bagOperations.test.js | tee "$results/server.tap"
     require_complete_server_tests
     ;;
   client)
@@ -63,6 +66,7 @@ case "${1:-}" in
       src/store/slices/deliverySlice.test.js src/utils/offlineSync.test.js src/utils/saveDeliveryAssignment.test.js src/utils/saveRoutePlan.test.js \
       src/utils/driverCollectionPresentation.test.js src/store/slices/driverMobileSlice.visibility.test.js \
       src/pages/Collections.test.js src/pages/LiveTracking.test.js src/pages/Deliveries.driverVehicle.test.js \
+      src/pages/BagOperations.test.js src/utils/driverLocationEvidence.test.js \
       src/pages/Deliveries.matterImport.test.js src/pages/DeliveryFiltersActivity.test.js src/components/CustomControlsActivity.test.js
     node -e 'const r=require(process.argv[1]); console.log(`Client tests: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests} skipped, ${r.numTodoTests} todo`); if (!r.success || !r.numTotalTests || r.numPassedTests !== r.numTotalTests || r.numPassedTestSuites !== r.numTotalTestSuites) process.exitCode=1' "$results/jest.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     ;;

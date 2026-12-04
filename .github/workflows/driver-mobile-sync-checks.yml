@@ -1,0 +1,38 @@
+name: Driver mobile and server contract
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'client/src/pages/BagOperations*'
+      - '.github/workflows/driver-mobile-sync-checks.yml'
+      - '.github/scripts/driver-mobile-e2e.sh'
+permissions:
+  contents: read
+concurrency:
+  group: driver-mobile-contract-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  driver-software-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: backend
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: sidimohameddaliali2-crypto/matter-android-app-
+          # Exact paired source. Advance this only with reviewed mobile contract changes.
+          ref: b59bdc93651eb54c8a678b59ee18d3505d10b686
+          path: android
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: backend/server
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+        working-directory: android
+      - name: Exercise login, offline replay, collection custody and staff receipts
+        run: bash backend/.github/scripts/driver-mobile-e2e.sh "$GITHUB_WORKSPACE/android"

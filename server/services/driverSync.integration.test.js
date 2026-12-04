@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import Delivery from '../models/Delivery.js';
+import Bag from '../models/Bag.js';
+import User from '../models/User.js';
+import { createDriverSyncFixture } from '../testing/driverSyncFixture.js';
+
+const uri = process.env.REPORTING_TEST_MONGO_URI;
+test('driver login, worklist, proof, collection custody and receipts through real HTTP and Mongo', { skip: !uri, timeout: 120000 }, async t => {
+  const fixture = await createDriverSyncFixture({ uri });
+  t.after(() => fixture.close());
+  let info = fixture.info;
+  const request = async (path, { method = 'GET', body, token = info.driverA.token } = {}) => {
+    const multipart = body instanceof FormData;
+    const response = await fetch(fixture.base + path, { method,
+      headers: { ...(token && { authorization: `Bearer ${token}` }), ...(body && !multipart && { 'content-type': 'application/json' }) },
+      body: body && (multipart ? body : JSON.stringify(body)) });
+    return { status: response.status, body: await response.json() };
+  };
+  const reset = async () => { info = await fixture.seed(); };
+  const photoBody = (clientId = 'photo:fixture:original.jpg', orderId = info.collection.id, bytes = 'synthetic-photo-bytes') => {
+    const form = new FormData(); form.append('image', new Blob([bytes], { type: 'image/jpeg' }), 'proof.jpg');
+    form.append('clientId', clientId); form.append('orderId', orderId); return form;
+  };
+  const upload = async (clientId, orderId, bytes) => request('/api/upload/delivery-photo', { method: 'POST', body: photoBody(clientId, orderId, bytes) });
+  const payload = (photoUrl = 'https://photos.example.invalid/fixture.jpg', overrides = {}) => ({
+    eventId: 'fixture:collection:001', operationId: 'fixture:collection:001',
+    occurredAt: info.occurredAt, expectedScheduledTime: info.collection.scheduledTime, photoUrl, bagIds: [info.bagId],
+    proof: { type: 'bag_collection', photoUrl, images: [photoUrl], timestamp: info.occurredAt,
+      photoSource: 'camera', photoCapturedAt: info.occurredAt, location: { lat: 25.1, lng: 55.2 },
+      cameraBinding: { orderId: info.collection.id, actorId: info.driverA.id, capturedAt: info.occurredAt },
+      handsetFix: { version: 1, observedAt: info.occurredAt, accuracyMetres: 10 },
+      scannedBags: [info.bagId], bagAcquisitions: [{ orderId: info.collection.id, bagId: info.bagId, method: 'qr', scannedAt: info.occurredAt }] }, ...overrides,
+  });
+  const collect = (body, options = {}) => request(`/api/deliveries/${info.collection.id}/collect`, { method: 'POST', body, ...options });
+
+  await t.test('real login and cached-route source include unfinished previous-day collections', async () => {
+    const login = await request('/api/auth/login', { method: 'POST', token: null, body: { email: info.driverA.email, password: info.driverA.password } });
+    assert.equal(login.status, 200); assert.equal(login.body.data.user._id, info.driverA.id); assert.ok(login.body.data.token);
+    const feed = await request('/api/deliveries/driver/today');
+    assert.equal(feed.status, 200, JSON.stringify(feed.body));
+    const deliveries = feed.body.data?.deliveries || feed.body.deliveries || feed.body.data || feed.body;
+    assert.ok(Array.isArray(deliveries));
+    assert.ok(deliveries.some(row => row._id === info.collection.id && row.scheduledTime === info.collection.scheduledTime));
+    const foreign = await collect(payload(), { token: info.driverB.token });
+    assert.equal(foreign.status, 403);
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
+  });
+
+  await t.test('expired login cannot mutate work; fresh authentication resumes the original action', async () => {
+    await reset();
+    assert.equal((await collect(payload(), { token: info.driverA.expiredToken })).status, 401);
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
+    const result = await collect(payload()); assert.equal(result.status, 200, JSON.stringify(result.body));
+    const state = await fixture.state(), row = state.deliveries.find(item => String(item._id) === info.collection.id);
+    assert.equal(row.status, 'collected'); assert.equal(row.collectionDetails.collectedAt.toISOString(), info.occurredAt);
+    assert.equal(row.proof.photoCapturedAt.toISOString(), info.occurredAt);
+    assert.equal(row.fleetProofReceipt?.handsetFix?.observedAt?.toISOString(), info.occurredAt);
+    assert.equal(state.bags[0].location, 'driver'); assert.equal(state.bags[0].lifecycleState, 'collected');
+    assert.equal(state.bags[0].returnedAt, undefined, 'Collection must not invent warehouse receipt.');
+    assert.equal(row.collectionRefund?.status, undefined, 'Collection does not approve a refund.');
+  });
+
+  await t.test('photo upload response loss, retries and concurrency preserve one immutable object', async () => {
+    await reset();
+    await request('/__fixture__/fault', { method: 'POST', body: { method: 'POST', path: '/api/upload/delivery-photo', kind: 'drop-response' } });
+    await assert.rejects(upload());
+    const retries = await Promise.all([upload(), upload()]);
+    assert.ok(retries.every(item => item.status === 200));
+    assert.equal(retries[0].body.url, retries[1].body.url);
+    const state = await fixture.state(); assert.equal(state.uploadedObjects, 1); assert.equal(state.photoReceipts.length, 1);
+    assert.equal((await upload('photo:fixture:original.jpg', info.collection.id, 'different evidence')).status, 409);
+    const foreign = await request('/api/upload/delivery-photo', { method: 'POST', body: photoBody(), token: info.driverB.token });
+    assert.equal(foreign.status, 403);
+    fixture.objects.clear();
+    const repair = await upload(); assert.equal(repair.status, 200); assert.equal(repair.body.url, retries[0].body.url);
+    assert.equal(fixture.objects.size, 1);
+  });
+
+  await t.test('lost completion response and parallel retries do not duplicate custody or rewrite evidence clocks', async () => {
+    await reset();
+    const image = await upload(); assert.equal(image.status, 200);
+    const body = payload(image.body.url);
+    await request('/__fixture__/fault', { method: 'POST', body: { method: 'POST', path: `/api/deliveries/${info.collection.id}/collect`, kind: 'drop-response' } });
+    await assert.rejects(collect(body));
+    const original = (await fixture.state()).deliveries.find(row => String(row._id) === info.collection.id);
+    const replies = await Promise.all([collect(body), collect(body)]);
+    assert.ok(replies.every(reply => reply.status === 200 && reply.body.duplicate));
+    const state = await fixture.state(), row = state.deliveries.find(item => String(item._id) === info.collection.id);
+    assert.equal(state.bags[0].history.filter(event => event.eventType === 'collect').length, 1);
+    assert.equal(row.timeline.filter(event => event.status === 'collected').length, 1);
+    assert.equal(+row.collectionDetails.completionReceipt.receivedAt, +original.collectionDetails.completionReceipt.receivedAt);
+    assert.equal(+row.proof.receivedAt, +original.proof.receivedAt);
+    assert.equal((await collect({ ...body, photoUrl: 'https://photos.example.invalid/changed.jpg' })).status, 409);
+  });
+
+  await t.test('an already queued legacy /complete collection reaches the same guarded collection transition', async () => {
+    await reset();
+    const reply = await request(`/api/deliveries/${info.collection.id}/complete`, { method: 'POST', body: payload() });
+    assert.equal(reply.status, 200, JSON.stringify(reply.body));
+    assert.equal(reply.body.data.delivery.status, 'collected');
+    assert.equal((await fixture.state()).bags[0].history.length, 1);
+  });
+
+  await t.test('unknown bag evidence is durable, visible to staff and keeps the collection open on retry', async () => {
+    await reset();
+    const body = payload(); body.bagIds = ['BAG-99999']; body.proof.scannedBags = ['BAG-99999'];
+    const first = await collect(body); assert.equal(first.status, 409, JSON.stringify(first.body));
+    assert.equal(first.body.collectionOpen, true); assert.equal(first.body.bagExceptions.length, 1);
+    assert.equal((await collect(body)).status, 409);
+    const state = await fixture.state(); assert.equal(state.reviews.length, 1); assert.equal(state.bags.length, 1); assert.equal(state.bags[0].custodyVersion, 1);
+    assert.equal(state.deliveries.find(row => String(row._id) === info.collection.id).status, 'assigned');
+    const workspace = await request('/api/bag-operations', { token: info.admin.token });
+    assert.equal(workspace.status, 200, JSON.stringify(workspace.body));
+    assert.equal(workspace.body.data.movementReviews.length, 1);
+    const review = workspace.body.data.movementReviews[0];
+    const saved = await request('/api/bag-operations/reviews', { method: 'PUT', token: info.admin.token,
+      body: { subjectKey: review.subjectKey, status: 'in_review', version: review.version, note: 'Synthetic reviewer checks original tag.', assignedTo: null } });
+    assert.equal(saved.status, 200, JSON.stringify(saved.body));
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
+  });
+
+  await t.test('stale schedule, reassignment and mismatched camera binding cannot close a collection', async () => {
+    await reset();
+    assert.equal((await collect(payload(undefined, { expectedScheduledTime: new Date().toISOString() }))).status, 409);
+    const wrongCamera = payload(); wrongCamera.proof.cameraBinding.actorId = info.driverB.id;
+    assert.equal((await collect(wrongCamera)).status, 409);
+    await Delivery.updateOne({ _id: info.collection.id }, { $set: { driver: info.driverB.id } });
+    assert.equal((await collect(payload())).status, 403);
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
+  });
+
+  await t.test('explicit no-bag result records an attempt without a pickup or stock mutation', async () => {
+    await reset();
+    const result = await collect({ eventId: 'fixture:no-bags:001', noBagsAvailable: true, occurredAt: info.occurredAt, expectedScheduledTime: info.collection.scheduledTime });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    assert.equal(result.body.data.delivery.status, 'completed');
+    assert.equal(result.body.data.delivery.collectionDetails.noBagsAvailable, true);
+    assert.equal(result.body.data.delivery.collectionDetails.collectedAt, null);
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
+  });
+
+  await t.test('legacy status and assignment endpoints preserve open bag tasks and return food exceptions', async () => {
+    for (const endpoint of ['status', 'bag-assignment']) for (const bagTask of [true, false]) {
+      await reset();
+      const row = await Delivery.create({ type: bagTask ? 'Task' : 'Delivery', ...(bagTask && { taskType: 'Bag Collection' }),
+        status: 'assigned', driver: info.driverA.id, customerId: 'fixture-legacy-customer', customerName: 'Synthetic Legacy Stop', scheduledTime: new Date() });
+      const proof = { photoUrl: 'https://photos.example.invalid/legacy.jpg', timestamp: info.occurredAt,
+        ...(bagTask ? { type: 'bag_collection', scannedBags: ['BAG-99999'] } : { returnedBags: ['BAG-99999'] }) };
+      const response = await request(`/api/deliveries/${row._id}/${endpoint}`, { method: 'PATCH', body: { status: 'delivered', operationId: `fixture:legacy:${endpoint}:${bagTask}`, proof } });
+      assert.equal(response.status, bagTask ? 409 : 200, JSON.stringify(response.body));
+      assert.equal(response.body.bagExceptions.length, 1);
+      assert.equal((await Delivery.findById(row._id).lean()).status, bagTask ? 'assigned' : 'delivered');
+      assert.equal((await fixture.state()).reviews.length, 1);
+    }
+  });
+
+  await t.test('recorded GPS batches acknowledge only the original owner and never refresh the live position', async () => {
+    await reset();
+    const points = Array.from({ length: 100 }, (_, i) => ({ clientId: `fixture:point:${i}`, runId: 'fixture:run:001',
+      latitude: 25 + i / 10000, longitude: 55, accuracy: 10, recordedAt: new Date(Date.parse(info.occurredAt) - i * 1000).toISOString() }));
+    const path = `/api/drivers/${info.driverA.id}/locations`;
+    assert.equal((await request(path, { method: 'POST', body: { points }, token: info.driverB.token })).status, 403);
+    const first = await request(path, { method: 'POST', body: { points } }); assert.equal(first.status, 200); assert.equal(first.body.data.acknowledgedClientIds.length, 100);
+    assert.equal((await request(path, { method: 'POST', body: { points } })).status, 200);
+    const state = await fixture.state(); assert.equal(state.locations.length, 100);
+    assert.equal(+state.locations.find(row => row.clientId === points[0].clientId).recordedAt, Date.parse(points[0].recordedAt));
+    const driver = await User.findById(info.driverA.id).lean(); assert.equal(driver.location?.lastUpdated, undefined);
+    const mixed = await request(path, { method: 'POST', body: { points: [{ ...points[0], latitude: 24 }, { ...points[0], clientId: 'fixture:new:point' }] } });
+    assert.equal(mixed.status, 200); assert.deepEqual(mixed.body.data.acknowledgedClientIds, ['fixture:new:point']);
+    assert.deepEqual(mixed.body.data.conflictingClientIds, [points[0].clientId]);
+  });
+});

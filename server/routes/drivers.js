@@ -9,8 +9,11 @@ import { mapWithLimit } from '../utils/concurrency.js';
 import { fleetChanged, fleetError, fleetRoster, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
 import { withFleetAssignmentWrite } from '../services/fleetAssignmentGuard.js';
 import { trackerAliasFilter, trackerField } from '../services/fleetDispatchStore.js';
+import { postDriverLocations, observedTime } from '../services/driverLocationIngest.js';
 
 const router = express.Router();
+
+router.post('/:id/locations', protect, postDriverLocations);
 
 router.get('/', protect, async (req, res) => {
   try {
@@ -120,7 +123,9 @@ router.get('/locations', protect, async (req, res) => {
           ? {
               latitude,
               longitude,
-              lastUpdated: driver.location?.lastUpdated || driver.updatedAt || driver.createdAt,
+              lastUpdated: driver.location?.lastUpdated || null,
+              recordedAt: driver.location?.recordedAt || null,
+              receivedAt: driver.location?.receivedAt || null,
               address
             }
           : null
@@ -146,8 +151,8 @@ router.get('/:id/location', protect, async (req, res) => {
     if (!driver) {
       return res.status(404).json({ success: false, message: 'Driver not found' });
     }
-    const latitude = Number(driver.location?.latitude);
-    const longitude = Number(driver.location?.longitude);
+    const latitude = driver.location?.latitude == null ? NaN : Number(driver.location.latitude);
+    const longitude = driver.location?.longitude == null ? NaN : Number(driver.location.longitude);
     const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude);
     const address = hasCoordinates
       ? driver.location?.address || (await addressForDriver(driver._id, latitude, longitude)) || null
@@ -157,7 +162,8 @@ router.get('/:id/location', protect, async (req, res) => {
       data: {
         driverId: String(driver._id),
         location: hasCoordinates
-          ? { latitude, longitude, lastUpdated: driver.location?.lastUpdated || null, address }
+          ? { latitude, longitude, lastUpdated: driver.location?.lastUpdated || null,
+              recordedAt: driver.location?.recordedAt || null, receivedAt: driver.location?.receivedAt || null, address }
           : null
       }
     });
@@ -174,37 +180,41 @@ router.put('/:id/location', protect, async (req, res) => {
     const canUpdate =
       req.user.role === 'super_admin' ||
       req.user.role === 'admin' ||
-      req.user.id === driverId;
+      (req.user.role === 'driver' && String(req.user.id || req.user._id) === String(driverId));
 
     if (!canUpdate) {
       return res.status(403).json({ message: 'You do not have permission to update this driver location' });
     }
 
-    const normalizedLocation = normalizeDriverLocationPayload(req.body);
+    const receivedAt = new Date();
+    const normalizedLocation = normalizeDriverLocationPayload(req.body, receivedAt);
 
     if (!normalizedLocation) {
-      return res.status(400).json({ message: 'Valid latitude and longitude are required' });
+      return res.status(400).json({ message: 'Valid coordinates and the original GPS observation timestamp are required. Check the phone clock.' });
     }
 
-    const driver = await User.findOneAndUpdate(
-      { _id: driverId, role: 'driver' },
+    let driver = await User.findOneAndUpdate(
+      { _id: driverId, role: 'driver', $or: [
+        { 'location.lastUpdated': { $lt: normalizedLocation.recordedAt } },
+        { 'location.lastUpdated': null },
+      ] },
       {
         $set: {
-          location: {
-            ...normalizedLocation,
-            lastUpdated: normalizedLocation.lastUpdated || new Date()
-          }
+          location: normalizedLocation
         }
       },
       { new: true, select: '_id email profile isActive kpi location' }
     );
 
-    if (!driver) {
-      return res.status(404).json({ message: 'Driver not found' });
-    }
+    const accepted = Boolean(driver);
+    if (!driver) driver = await User.findOne({ _id: driverId, role: 'driver' })
+      .select('_id email profile isActive kpi location').lean();
+    if (!driver) return res.status(404).json({ message: 'Driver not found' });
 
     res.json({
       success: true,
+      accepted,
+      ...(accepted ? {} : { message: 'A newer or identical GPS observation is already stored. The current position was preserved.' }),
       driverId: driver._id,
       driver,
       location: driver.location
@@ -689,7 +699,7 @@ router.get('/debug/deliveries', protect, admin, async (req, res) => {
   }
 });
 
-function normalizeDriverLocationPayload(payload = {}) {
+export function normalizeDriverLocationPayload(payload = {}, receivedAt = new Date()) {
   if (!payload || typeof payload !== 'object') return null;
 
   const source = payload.coords || payload.location || payload;
@@ -697,12 +707,17 @@ function normalizeDriverLocationPayload(payload = {}) {
   const rawLat = source.latitude ?? source.lat;
   const rawLng = source.longitude ?? source.lng;
 
-  const latitude = rawLat !== undefined && rawLat !== null ? Number(rawLat) : null;
-  const longitude = rawLng !== undefined && rawLng !== null ? Number(rawLng) : null;
+  const number = value => (typeof value === 'number' || typeof value === 'string' && value.trim()) ? Number(value) : NaN;
+  const latitude = number(rawLat);
+  const longitude = number(rawLng);
 
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+  if (!Number.isFinite(latitude) || Math.abs(latitude)>90 || !Number.isFinite(longitude) || Math.abs(longitude)>180) {
     return null;
   }
+  const suppliedTime = payload.recordedAt ?? payload.timestamp ?? source.recordedAt ?? source.timestamp;
+  const recordedAt = typeof suppliedTime === 'number' && Number.isFinite(suppliedTime) && suppliedTime>0
+    ? new Date(suppliedTime) : observedTime(suppliedTime);
+  if (!recordedAt || !Number.isFinite(+recordedAt) || +recordedAt>+receivedAt+5*60_000) return null;
 
   return {
     latitude,
@@ -712,11 +727,11 @@ function normalizeDriverLocationPayload(payload = {}) {
     speed: source.speed ?? null,
     altitude: source.altitude ?? null,
     address: payload.address ?? source.address ?? payload.formattedAddress ?? null,
-    lastUpdated: payload.timestamp
-      ? new Date(payload.timestamp)
-      : source.timestamp
-        ? new Date(source.timestamp)
-        : new Date()
+    // lastUpdated remains the observed clock for existing map clients. Receipt
+    // time is independent and never makes a delayed fix appear live.
+    lastUpdated: recordedAt,
+    recordedAt,
+    receivedAt,
   };
 }
 

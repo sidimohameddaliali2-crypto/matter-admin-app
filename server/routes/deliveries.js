@@ -1,4 +1,4 @@
-import { collectionCompletion } from '../services/collectionCompletion.js';
+import { collectionCompletionResponse } from '../services/driverCollectionCompletion.js';
 import { driverScheduleFilter } from '../services/driverScheduleVisibility.js';
 import { collectionAssignmentDateError } from '../services/collectionAssignmentDate.js';
 import { finishedHistoryDateFilter } from '../services/collectionHistoryDates.js';
@@ -2015,19 +2015,7 @@ router.post('/:id/collect', authorize(['driver', 'admin', 'super_admin', 'dispat
       const source = req.file.location || req.file.path || '';
       photoUrl = /^https:\/\//.test(source) ? source : req.file.filename ? `/uploads/${req.file.filename}` : source.replace(/\\/g, '/').replace(/^.*?(uploads\/)/, '/$1');
     }
-    const result = await withReportingEvents(async (session, enqueue) => {
-      const record = await Delivery.findById(req.params.id).session(session ?? null).lean();
-      if (!record) throw Object.assign(new Error('Collection not found.'), { statusCode: 404 });
-      const result = collectionCompletion(record, { ...req.body, photoUrl }, req.user);
-      if (result.duplicate) return { delivery: record, duplicate: true };
-      const delivery = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt,
-        status: record.status, driver: record.driver, 'collectionArchive.archivedAt': null }, result.update, { session, new: true, runValidators: true });
-      if (!delivery) throw Object.assign(new Error('The collection changed. Refresh your route before retrying.'), { statusCode: 409 });
-      await recordReportingDeliveryChanges(session, enqueue, [record._id], Delivery.collection);
-      return { delivery, duplicate: false };
-    });
-    if (!result.duplicate) req.app.get('io')?.emit('delivery:updated', result.delivery);
-    return res.json({ success: true, message: result.delivery.collectionDetails?.noBagsAvailable ? 'No-bag attempt recorded.' : 'Collection recorded.', duplicate: result.duplicate, data: { delivery: result.delivery } });
+    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl });
   } catch (error) {
     return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not confirm the collection. Keep the proof and retry.' });
   }
@@ -2044,6 +2032,14 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const normalizedLocation = normalizeLocationPayload(location);
 
     const requesterId = getUserId(req.user);
+    // Older installed apps have Collection actions queued against /complete.
+    // Delegate to the canonical guarded transition, never the meal-delivery state machine.
+    const kind = await Delivery.findById(deliveryId).select('type').lean();
+    if (kind?.type === 'Collection') {
+      const file = req.files?.[0];
+      const photoUrl = req.body.photoUrl || file?.location || (file?.filename ? `/uploads/${file.filename}` : undefined);
+      return await collectionCompletionResponse(req, res, { ...req.body, photoUrl });
+    }
 
     const proofImages = req.files ? req.files.map(file => file.filename) : [];
 
@@ -2089,18 +2085,26 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
 
       const existingBag = ['delivered', 'returned'].includes(delivery.bagAssignment?.status)
         ? undefined : delivery.bagAssignment?.bagId || delivery.bag?.bagId;
-      await recordDeliveryBagMovements(delivery, {
+      delivery.bagMovementExceptions = await recordDeliveryBagMovements(delivery, {
         ...req.body, status: 'delivered', proof: bodyProof,
+        operationId: req.body.operationId || req.get('Idempotency-Key') || cameraKey,
         bagId: req.body.bagId || bodyProof.bagId || existingBag,
       }, req.user, transaction);
 
       delivery.completionFailure = undefined;
+      if (delivery.bagMovementExceptions.length && (delivery.taskType === 'Bag Collection' || bodyProof.type === 'bag_collection')) {
+        await delivery.save({ session: transaction.session });
+        return;
+      }
       await delivery.updateStatus('delivered', notes || 'Delivery completed', normalizedLocation || location, {
         actor: deliveryHistoryActor(req.user), operationId, session: transaction.session,
       });
       await User.findByIdAndUpdate(req.user._id, { 'profile.status': 'available' }, { session: transaction.session });
     });
-    if (replayed) return res.json({ success: true, message: 'Delivery completed successfully', data: { delivery } });
+    const bagExceptions = delivery.bagMovementExceptions || [];
+    if (bagExceptions.length && delivery.status !== 'delivered') return res.status(409).json({ success: false,
+      message: 'Bag evidence saved for review. This collection remains open.', bagExceptions, collectionOpen: true, data: { delivery } });
+    if (replayed) return res.json({ success: true, message: 'Delivery completed successfully', bagExceptions, data: { delivery } });
 
     recalculateDriverKPI(req.user._id).catch(error => {
       console.warn('KPI recalculate failed (caught):', error?.message || error);
@@ -2122,6 +2126,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     res.json({
       success: true,
       message: 'Delivery completed successfully',
+      bagExceptions, collectionOpen: false,
       data: { delivery }
     });
   } catch (error) {
@@ -2140,7 +2145,13 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
   }
 });
 
-router.post('/return-bag',async(req,res)=>{try{const result=await legacyBagReturn(req.body.bagId||req.body.bagQRCode,req.body,req.user);res.json({success:true,data:result.bag,message:'Collection recorded; warehouse receipt is separate.'});}catch(e){res.status(e.statusCode||400).json({success:false,message:e.message});}});
+router.post('/return-bag', async (req, res) => {
+  try {
+    const result = await legacyBagReturn(req.body.bagId || req.body.bagQRCode, req.body, req.user);
+    res.json({ success: true, data: result.bag, bagExceptions: result.bagExceptions, collectionOpen: false,
+      message: result.bagExceptions.length ? 'Bag evidence saved for staff review; custody was not changed.' : 'Collection recorded; warehouse receipt is separate.' });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not save the bag action. Keep it and retry.' }); }
+});
 
 
 // @desc    Get driver's today deliveries
@@ -2229,12 +2240,6 @@ router.patch('/:id/bag-assignment', async (req, res) => {
     const operationId = deliveryOperationId(req.user, 'bag-assignment', req.get('Idempotency-Key') || req.body.operationId || cameraKey);
     const { delivery } = await saveDriverDeliveryAction(req.params.id, req.user, operationId, 'delivered', async (delivery, transaction) => {
       authorizedDeliveryId = delivery._id;
-      delivery.status = 'delivered';
-      const deliveredTime = new Date();
-      delivery.deliveredTime = deliveredTime;
-
-      Object.assign(delivery, completionTiming(delivery.scheduledTime, deliveredTime));
-
       delivery.completionFailure = undefined;
       if (proof) {
         const previousPhoto = primaryProofPhoto(delivery.proof);
@@ -2244,7 +2249,17 @@ router.patch('/:id/bag-assignment', async (req, res) => {
           handsetLocation: normalizeLocationPayload(proof.location) });
       }
 
-      await recordDeliveryBagMovements(delivery, { ...req.body, status: delivery.status }, req.user, transaction);
+      delivery.bagMovementExceptions = await recordDeliveryBagMovements(delivery, {
+        ...req.body, status: 'delivered', operationId: req.body.operationId || req.get('Idempotency-Key') || cameraKey,
+      }, req.user, transaction);
+      if (delivery.bagMovementExceptions.length && (delivery.taskType === 'Bag Collection' || proof?.type === 'bag_collection')) {
+        await delivery.save({ session: transaction.session });
+        return;
+      }
+      delivery.status = 'delivered';
+      const deliveredTime = new Date();
+      delivery.deliveredTime = deliveredTime;
+      Object.assign(delivery, completionTiming(delivery.scheduledTime, deliveredTime));
       delivery.timeline.push(deliveryHistoryEvent('delivered', {
         actor: req.user, operationId,
         notes: bagId ? `Delivery completed with bag ${bagId}` : 'Delivery completed',
@@ -2252,7 +2267,10 @@ router.patch('/:id/bag-assignment', async (req, res) => {
       await delivery.save({ session: transaction.session });
     });
 
-    res.json(delivery);
+    const bagExceptions = delivery.bagMovementExceptions || [];
+    if (bagExceptions.length && delivery.status !== 'delivered') return res.status(409).json({ success: false,
+      message: 'Bag evidence saved for review. This collection remains open.', bagExceptions, collectionOpen: true, data: { delivery } });
+    res.json({ ...delivery.toObject(), bagExceptions, collectionOpen: false });
   } catch (error) {
     console.error('Error updating delivery with bag assignment:', error);
     if (authorizedDeliveryId && error.statusCode !== 409) {
@@ -2278,29 +2296,6 @@ router.patch('/:id/status', async (req, res) => {
     const operationId = deliveryOperationId(req.user, `status:${status}`, req.get('Idempotency-Key') || req.body.operationId || cameraKey);
     const { delivery, replayed } = await saveDriverDeliveryAction(req.params.id, req.user, operationId, status, async (delivery, transaction) => {
       authorizedDeliveryId = delivery._id;
-
-      delivery.status = status;
-
-      if (status === 'delivered') {
-        const deliveredTime = new Date();
-        delivery.deliveredTime = deliveredTime;
-        delivery.completedAt = deliveredTime;
-
-        Object.assign(delivery, completionTiming(delivery.scheduledTime, deliveredTime));
-      } else if (status === 'completed') {
-        const completedTime = new Date();
-        delivery.completedAt = completedTime;
-        delivery.deliveredTime = delivery.deliveredTime || completedTime;
-        delivery.deliveryType = 'on-time';
-        delivery.lateMinutes = 0;
-        delivery.earlyMinutes = 0;
-      } else {
-        delivery.deliveryType = 'on-time';
-        delivery.lateMinutes = 0;
-        delivery.earlyMinutes = 0;
-        delivery.completedAt = undefined;
-        if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
-      }
 
       if (proof) {
         const previousPhoto = primaryProofPhoto(delivery.proof);
@@ -2331,7 +2326,34 @@ router.patch('/:id/status', async (req, res) => {
       }
 
       delivery.completionFailure=undefined;
-      await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user,transaction);
+      delivery.bagMovementExceptions = await recordDeliveryBagMovements(delivery, {
+        ...req.body, status, operationId: req.body.operationId || req.get('Idempotency-Key') || cameraKey,
+      }, req.user, transaction);
+      if (delivery.bagMovementExceptions.length && (delivery.taskType === 'Bag Collection' || proof?.type === 'bag_collection')) {
+        await delivery.save({ session: transaction.session });
+        return;
+      }
+
+      delivery.status = status;
+      if (status === 'delivered') {
+        const deliveredTime = new Date();
+        delivery.deliveredTime = deliveredTime;
+        delivery.completedAt = deliveredTime;
+        Object.assign(delivery, completionTiming(delivery.scheduledTime, deliveredTime));
+      } else if (status === 'completed') {
+        const completedTime = new Date();
+        delivery.completedAt = completedTime;
+        delivery.deliveredTime = delivery.deliveredTime || completedTime;
+        delivery.deliveryType = 'on-time';
+        delivery.lateMinutes = 0;
+        delivery.earlyMinutes = 0;
+      } else {
+        delivery.deliveryType = 'on-time';
+        delivery.lateMinutes = 0;
+        delivery.earlyMinutes = 0;
+        delivery.completedAt = undefined;
+        if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
+      }
 
       delivery.timeline.push(deliveryHistoryEvent(status, {
         actor: req.user, operationId,
@@ -2341,8 +2363,11 @@ router.patch('/:id/status', async (req, res) => {
       await delivery.save({ session: transaction.session });
     });
     await delivery.populate('driver');
+    const bagExceptions = delivery.bagMovementExceptions || [];
+    if (bagExceptions.length && delivery.status !== status) return res.status(409).json({ success: false,
+      message: 'Bag evidence saved for review. This collection remains open.', bagExceptions, collectionOpen: true, data: { delivery } });
     if (replayed) {
-      return res.json({ success: true, message: 'Delivery status updated successfully', delivery: delivery.toObject() });
+      return res.json({ success: true, message: 'Delivery status updated successfully', bagExceptions, collectionOpen: false, delivery: delivery.toObject() });
     }
 
     if (['delivered', 'completed', 'failed'].includes(status) && requesterId) {
@@ -2356,6 +2381,7 @@ router.patch('/:id/status', async (req, res) => {
     res.json({
       success: true,
       message: 'Delivery status updated successfully',
+      bagExceptions, collectionOpen: false,
       delivery: delivery.toObject()
     });
   } catch (error) {
