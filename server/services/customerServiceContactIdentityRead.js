@@ -56,12 +56,17 @@ export function canonicalContactIdentityCtes() {
   ), account_contact_identifiers AS (
     SELECT contact_id,'phone' kind,${normalizedPhone("body->>'phone'")} value FROM account_contacts
     UNION ALL SELECT contact_id,'email',${normalizedEmail("body->>'email'")} FROM account_contacts
+  ), account_identifier_owners AS MATERIALIZED (
+    SELECT kind,value,min(customer_id) customer_id,count(DISTINCT customer_id) owner_count,
+      bool_or(eligible AND current_profile) primary_match
+    FROM account_identifiers WHERE value IS NOT NULL GROUP BY kind,value
   ), account_identifier_matches AS (
     SELECT c.contact_id,min(r.customer_id) customer_id,
-      bool_or(r.eligible AND r.current_profile) primary_match,
+      bool_or(r.primary_match) primary_match,
       string_agg(DISTINCT c.kind, '_and_' ORDER BY c.kind) matched_by
-    FROM account_contact_identifiers c JOIN account_identifiers r ON r.kind=c.kind AND r.value=c.value
-    WHERE c.value IS NOT NULL GROUP BY c.contact_id HAVING count(DISTINCT r.customer_id)=1
+    FROM account_contact_identifiers c JOIN account_identifier_owners r ON r.kind=c.kind AND r.value=c.value
+    WHERE c.value IS NOT NULL GROUP BY c.contact_id
+      HAVING bool_and(r.owner_count<=1) AND count(DISTINCT r.customer_id)=1
   ), account_latest_links AS (
     SELECT DISTINCT ON(body#>>'{result,contactId}') body->'result' decision FROM ${table}
     WHERE kind='servicecommands' AND body->>'kind'='contact.link'

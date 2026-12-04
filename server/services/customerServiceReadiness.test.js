@@ -55,7 +55,13 @@ test('deployment readiness executes real read paths using an existing linked mem
     assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows,before);
 
     await db.exec('UPDATE gallabox_private.staff_login SET active=false');
-    await assert.rejects(verifyCanonicalCustomerServiceReads({store}),/existing active linked staff membership/);
+    await assert.rejects(verifyCanonicalCustomerServiceReads({store}),error => {
+      assert.match(error.message,/existing active linked staff membership/);
+      assert.equal(error.customerServiceReadFailure.phase,'staff_context');
+      assert.equal(error.customerServiceReadFailure.code,'STAFF_CONTEXT_UNAVAILABLE');
+      assert.deepEqual(error.customerServiceReadFailure.checks,[]);
+      return true;
+    });
     assert.equal(cloudInbox(),previous);
   } finally { configureCloudInbox(null); }
 });
@@ -72,6 +78,47 @@ test('a real read error fails readiness without exposing source details or retai
   await assert.rejects(verifyCanonicalCustomerServiceReads({store}),error => {
     assert.equal(error.databaseCode,'57014');
     assert.equal(error.message,'Customer-service canonical read verification failed: inbox_open (57014).');
+    assert.equal(error.customerServiceReadFailure.phase,'inbox_open');
+    assert.equal(error.customerServiceReadFailure.code,'READ_FAILED');
+    assert.equal(error.customerServiceReadFailure.databaseCode,'57014');
+    assert.equal(error.customerServiceReadFailure.budgetMs,15000);
+    assert.deepEqual(error.customerServiceReadFailure.checks,[]);
+    assert(!JSON.stringify(error.customerServiceReadFailure).includes('private'));
+    return true;
+  });
+  assert.equal(cloudInbox(),null);
+});
+
+test('failed later reads retain only completed counts and sanitized SQLSTATE', async () => {
+  let calls = 0;
+  const actor = {_id:'000000000000000000000001',isActive:true,role:'viewer'};
+  const store = {query:async () => {
+    if (++calls === 1) return {actor,profile:{userId:actor._id,enabled:true,mode:'supervisor'}};
+    if (calls === 2) return {matchedCount:0,groups:[],issues:[],last:[],blind:[]};
+    throw Object.assign(new Error('secret SQL and customer details'),{databaseCode:'private-value'});
+  }};
+  await assert.rejects(verifyCanonicalCustomerServiceReads({store,now:()=>100}),error => {
+    assert.deepEqual(error.customerServiceReadFailure,{
+      phase:'inbox_unlinked',code:'READ_FAILED',elapsedMs:0,budgetMs:15000,
+      checks:[{name:'inbox_open',elapsedMs:0,count:0,returned:0}],
+    });
+    assert(!JSON.stringify(error).includes('secret'));
+    return true;
+  });
+  assert.equal(cloudInbox(),null);
+});
+
+test('the existing read budget fails closed with a separate prerequisite phase receipt', async () => {
+  let clock = 0;
+  const actor = {_id:'000000000000000000000001',isActive:true,role:'viewer'};
+  const store = {query:async () => {
+    clock = 15000;
+    return {actor,profile:{userId:actor._id,enabled:true,mode:'supervisor'}};
+  }};
+  await assert.rejects(verifyCanonicalCustomerServiceReads({store,now:()=>clock}),error => {
+    assert.deepEqual(error.customerServiceReadFailure,{
+      phase:'staff_context',code:'READ_BUDGET_EXCEEDED',elapsedMs:15000,budgetMs:15000,checks:[],
+    });
     return true;
   });
   assert.equal(cloudInbox(),null);

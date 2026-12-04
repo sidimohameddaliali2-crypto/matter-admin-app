@@ -129,4 +129,43 @@ test('large saved inbox and customer reads retain exact identities without quadr
   for (const [index, sql] of reads.slice(directoryStart).entries())
     await assertReadBudget(sql, `customer directory read ${index + 1}`);
   assert.deepEqual(await fingerprint(), before, 'all source JSON records remain unchanged');
+
+  const collisionCustomers = 2000;
+  await db.exec(`
+    UPDATE gallabox_private.inbox_record
+      SET body=body || jsonb_build_object('phone','971509999999','email','shared@fixture.invalid')
+      WHERE kind='servicecustomers' AND id IN (SELECT 'customer:'||i FROM generate_series(1,${collisionCustomers}) i);
+    UPDATE gallabox_private.inbox_record
+      SET body=body || jsonb_build_object('phone','971509999999','email','shared@fixture.invalid')
+      WHERE kind='servicesourcecontacts' AND id IN (SELECT 'contact:'||i FROM generate_series(1,${collisionCustomers}) i);
+    UPDATE gallabox_private.inbox_record
+      SET body=body || jsonb_build_object('customerName','Shared identifier contact '||(body#>>'{sourceMetadata,externalContactId}'))
+      WHERE kind='serviceconversations' AND body#>>'{sourceMetadata,externalContactId}' IN
+        (SELECT 'native-'||i FROM generate_series(1,${collisionCustomers}) i);
+    UPDATE gallabox_private.inbox_record SET payload=body::text;
+    ANALYZE gallabox_private.inbox_record;
+  `);
+  const collisionBefore = await fingerprint();
+  assert.equal(collisionBefore.n, totalRecords);
+  for (const identity of [undefined, 'unlinked']) {
+    const result = await reader.list({ actor, profile,
+      filters: { source: 'native', status: 'open', q: 'Shared identifier contact', identity, limit: 50 } });
+    const sql = reads.at(-1);
+    assert.equal(result.matchedCount, collisionCustomers);
+    assert.equal(result.hasMore, true);
+    assert.deepEqual(result.conversations.map(row => [row._id, row.customerId, row.threadCount]),
+      Array.from({ length: 50 }, (_, offset) => [id(collisionCustomers - offset), null, 2]));
+    await assertReadBudget(sql, identity ? 'shared-identifier unlinked inbox' : 'shared-identifier inbox');
+  }
+  const collisionDirectoryStart = reads.length;
+  const collisionDirectory = await cloudCustomerDirectory({ store, actor, profile, rosterOnly: true,
+    subscriptionSource: { index: async () => ({ source: { state: 'available' }, byUser: new Map() }) } });
+  assert.equal(collisionDirectory.total, customers);
+  assert.deepEqual(collisionDirectory.records.map(row => [row.user_id, row.matchState]),
+    Array.from({ length: 50 }, (_, index) => [userId(index + 1), 'no_linked_conversations']));
+  assert.deepEqual(collisionDirectory.counts, { directoryCustomers: customers, linkedCustomers: customers - collisionCustomers,
+    unmatchedContacts: collisionCustomers + 10, unmatchedConversations: (collisionCustomers + 10) * 2 });
+  for (const [index, sql] of reads.slice(collisionDirectoryStart).entries())
+    await assertReadBudget(sql, `shared-identifier customer directory read ${index + 1}`);
+  assert.deepEqual(await fingerprint(), collisionBefore, 'shared-identifier reads leave all source JSON unchanged');
 });
