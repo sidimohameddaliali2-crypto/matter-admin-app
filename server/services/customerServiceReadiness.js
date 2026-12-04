@@ -1,17 +1,20 @@
 import {createHash} from 'node:crypto';
 import {cloudInbox, configureCloudInbox} from './customerServiceCloudStore.js';
-import {createCloudInboxReader} from './customerServiceCloudInbox.js';
+import {createCloudInboxReader,cloudInboxSourceGroupSql} from './customerServiceCloudInbox.js';
 import {cloudCustomerDirectory} from './customerServiceCloudDirectory.js';
+import {canonicalContactIdentityCtes} from './customerServiceContactIdentityRead.js';
 import {getServiceCapabilities} from './customerServicePolicy.js';
-import {compactReadPlan,compactReadPopulation,populationFields} from './customerServiceReadPlan.js';
+import {compactReadPlan,compactReadComponents} from './customerServiceReadPlan.js';
 
 const budgetMs = 15000;
 const diagnosticBudgetMs = 3000;
-const populationKinds=populationFields.slice(0,-2);
-const populationSql=`SELECT jsonb_build_object(${populationKinds.map(kind=>`'${kind}',count(*) FILTER(WHERE kind='${kind}')`).join(',')},
-  'profileObservationElements',coalesce(sum(CASE WHEN kind='servicecustomers' AND jsonb_typeof(body->'profileObservations')='array' THEN jsonb_array_length(body->'profileObservations') ELSE 0 END),0),
-  'deliveryProfileElements',coalesce(sum(CASE WHEN kind='servicecustomers' AND jsonb_typeof(body->'deliveryProfiles')='array' THEN jsonb_array_length(body->'deliveryProfiles') ELSE 0 END),0))
-  FROM gallabox_private.inbox_record WHERE kind IN(${populationKinds.map(kind=>`'${kind}'`).join(',')});`;
+const componentQueries=()=>[
+  {name:'canonical_contact_matches',fields:['count'],sql:`WITH ${canonicalContactIdentityCtes()}
+    SELECT jsonb_build_object('count',count(*),'manifestComplete',EXISTS(SELECT 1 FROM account_roster_complete)) FROM canonical_contact_matches;`},
+  {name:'source_groups',fields:['count','bodyBytes','threadCount'],sql:`WITH source_groups AS MATERIALIZED (${cloudInboxSourceGroupSql('native')})
+    SELECT jsonb_build_object('count',count(*),'bodyBytes',coalesce(sum(pg_column_size(anchor)),0),
+      'threadCount',coalesce(sum(cardinality(ids)),0)) FROM source_groups;`},
+];
 
 export async function explainReadFailure({store,sql,now=Date.now}) {
   const started=now(),result={querySha256:createHash('sha256').update(sql).digest('hex'),available:false,budgetMs:diagnosticBudgetMs};
@@ -45,15 +48,31 @@ export async function explainReadFailure({store,sql,now=Date.now}) {
     Object.assign(result,{available:true,...metrics,maxPlanRows,...counts,...compactReadPlan(nodes),jitPresent:Boolean(document.JIT&&typeof document.JIT==='object')});
     if(['on','off'].includes(document.Settings?.jit))result.jitSettingOff=document.Settings.jit==='off';
     clearTimeout(timer);
-    result.populationAvailable=false;
-    const remaining=Math.floor(diagnosticBudgetMs-(now()-started));
-    if(remaining>0)try{
-      const population=await Promise.race([
-        store.query(`SET LOCAL statement_timeout=${Math.max(1,remaining)}; ${populationSql}`,{write:false,timeoutMs:Math.max(1,remaining),maxBytes:8192}),
-        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Diagnostic budget exceeded.')),Math.max(1,remaining));}),
-      ]);
-      if(now()-started<diagnosticBudgetMs){const values=compactReadPopulation(population);if(values){result.population=values;result.populationAvailable=true;}}
-    }catch(error){const code=error.databaseCode||error.code;if(/^[A-Z0-9]{5}$/.test(code||''))result.populationDatabaseCode=code;}
+    const components=[];
+    for(const probe of componentQueries()){
+      const remaining=Math.min(diagnosticBudgetMs,Math.floor(diagnosticBudgetMs-(now()-started)));
+      if(remaining<=0)break;
+      const componentStarted=now(),component={name:probe.name,status:'unavailable',elapsedMs:0,budgetMs:remaining};
+      try{
+        const value=await Promise.race([
+          store.query(`SET LOCAL statement_timeout=${remaining}; SET LOCAL jit=off; ${probe.sql}`,{write:false,timeoutMs:remaining,maxBytes:8192}),
+          new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error('Diagnostic budget exceeded.'),{readCode:'READ_BUDGET_EXCEEDED'})),remaining);}),
+        ]);
+        if(now()-started>=diagnosticBudgetMs)component.status='timed_out';
+        else if(value&&probe.fields.every(field=>Number.isSafeInteger(value[field])&&value[field]>=0)
+          &&(probe.name!=='canonical_contact_matches'||typeof value.manifestComplete==='boolean')){
+          component.status='complete';
+          for(const field of probe.fields)component[field]=value[field];
+          if(probe.name==='canonical_contact_matches')component.manifestComplete=value.manifestComplete;
+        }
+      }catch(error){
+        const code=error.databaseCode||error.code;
+        if(/^[A-Z0-9]{5}$/.test(code||''))component.databaseCode=code;
+        if(code==='57014'||error.readCode==='READ_BUDGET_EXCEEDED'||now()-started>=diagnosticBudgetMs)component.status='timed_out';
+      }finally{clearTimeout(timer);component.elapsedMs=Math.max(0,now()-componentStarted);}
+      components.push(component);
+    }
+    result.components=compactReadComponents(components);
   }catch(error){
     const code=error.databaseCode||error.code;if(/^[A-Z0-9]{5}$/.test(code||''))result.databaseCode=code;
   }finally{clearTimeout(timer);}

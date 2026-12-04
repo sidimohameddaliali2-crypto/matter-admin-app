@@ -59,6 +59,26 @@ test('canonical contact recovery uses complete published account evidence withou
     assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
   });
 
+  await t.test('a wide publication report does not multiply roster row width or alter verified account evidence', async () => {
+    await reset();
+    const widths = () => query(`WITH ${canonicalContactIdentityCtes()} SELECT jsonb_build_object(
+      'roster',(SELECT max(pg_column_size(r)) FROM account_roster r),
+      'matching',(SELECT max(pg_column_size(r)) FROM account_matching_roster r))`);
+    const narrowWidths = await widths();
+    const expected = await matches();
+    const subscriptionCustomerLinks = Array.from({ length: 3000 }, (_, index) => ({
+      subscriptionId: String(index + 1).padStart(6, '0'), matterCustomerId: '0099'
+    }));
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, subscriptionCustomerLinks } } });
+    assert.ok(await query("SELECT octet_length(body::text)>150000 FROM gallabox_private.inbox_record WHERE kind='servicecustomerdirectorystates'"));
+    const before = (await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows;
+    assert.deepEqual(await widths(), narrowWidths, 'global publication evidence must not be copied into each customer row');
+    assert.deepEqual(await matches(), expected);
+    assert.equal(await verifiedTicketUserId({ store, conversation }), '0099');
+    assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
+  });
+
   await t.test('recovery happens before inbox counts, unlinked filtering and pagination', async () => {
     await reset();
     await put('serviceconversations', { ...conversation, _id: '000000000000000000000022',
@@ -207,6 +227,37 @@ test('canonical contact recovery uses complete published account evidence withou
     }
     await reset(); await put('servicecustomerdirectorystates', { ...manifest, _id: '000000000000000000000044' });
     assert.equal(await identity(), null);
+  });
+
+  await t.test('incomplete populations skip identifier processing and restoring completeness retains the same proof', async () => {
+    await reset();
+    const before = (await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows;
+    const expected = await matches();
+    assert.equal(expected.length, 1);
+    for (const report of [{}, { ...manifest.report, uniqueCustomers: 2 },
+      { ...manifest.report, nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } }]) {
+      await put('servicecustomerdirectorystates', { ...manifest, report });
+      const explained = (await db.query(`EXPLAIN (ANALYZE, FORMAT JSON) WITH ${canonicalContactIdentityCtes()}
+        SELECT count(*) FROM canonical_contact_matches`)).rows[0]['QUERY PLAN'][0].Plan;
+      const plans = new Map();
+      const visit = node => {
+        if (node['Subplan Name']) plans.set(node['Subplan Name'], node);
+        for (const child of node.Plans || []) visit(child);
+      };
+      visit(explained);
+      for (const name of ['account_profiles', 'account_identifiers', 'account_identifier_owners']) {
+        const plan = plans.get('CTE ' + name);
+        assert.ok(plan, name + ' must be present in the actual execution plan');
+        assert.equal(plan['Actual Rows'] * plan['Actual Loops'], 0, name + ' must process no rows before population completeness is established');
+      }
+      if (!report.nutritionDatabaseRead) {
+        assert.equal(plans.get('CTE account_roster')['Actual Loops'], 0, 'a missing completeness report does not need a roster scan');
+      }
+      assert.deepEqual(await matches(), []);
+    }
+    await put('servicecustomerdirectorystates', manifest);
+    assert.deepEqual(await matches(), expected);
+    assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
   });
 
   await t.test('explicit link or unlink decisions block recovery, a recorded revert restores eligibility', async () => {

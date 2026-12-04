@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handoffApi } from './api-handoff.mjs';
 import { customerServiceReadFailure } from './api-release.mjs';
-import {compactReadPlan,populationFields} from '../../server/services/customerServiceReadPlan.js';
+import {compactReadPlan,compactReadComponents,populationFields} from '../../server/services/customerServiceReadPlan.js';
 
 const candidate = { releaseId: 'new', role: 'web', port: 35001 };
 const previous = { releaseId: 'old', role: 'web', port: 35000 };
@@ -92,4 +92,29 @@ test('structural plan and population receipts retain the bounded fixed schema in
   const unavailable=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{querySha256:'b'.repeat(64),available:true,populationAvailable:true,population:{...population,servicecustomers:'private'},populationDatabaseCode:'57014'}}})});
   assert.equal(unavailable.diagnostic.populationAvailable,false);assert.equal(unavailable.diagnostic.population,undefined);
   assert.equal(unavailable.diagnostic.populationDatabaseCode,'57014');
+});
+
+test('component timings retain only fixed names, bounded budgets and numeric read results',()=>{
+  const components=[
+    {name:'canonical_contact_matches',status:'complete',elapsedMs:120,budgetMs:2900,count:0,manifestComplete:false,sql:'private',customerId:'private'},
+    {name:'source_groups',status:'timed_out',elapsedMs:2782,budgetMs:2780,databaseCode:'57014',count:999,body:'private'},
+  ];
+  const expected=[
+    {name:'canonical_contact_matches',status:'complete',elapsedMs:120,budgetMs:2900,count:0,manifestComplete:false},
+    {name:'source_groups',status:'timed_out',elapsedMs:2782,budgetMs:2780,databaseCode:'57014'},
+  ];
+  assert.deepEqual(compactReadComponents(components),expected);
+  const parsed=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_BUDGET_EXCEEDED',elapsedMs:15004,budgetMs:15000,
+    diagnostic:{querySha256:'c'.repeat(64),available:true,elapsedMs:3003,budgetMs:3000,components},checks:[]}})});
+  assert.deepEqual(parsed.diagnostic.components,expected);assert.equal(parsed.budgetMs,15000);
+  assert(!JSON.stringify(parsed).includes('private'));
+  assert.deepEqual(compactReadComponents([
+    {name:'private',status:'complete',elapsedMs:1,budgetMs:3000,count:1},
+    {...components[0],budgetMs:3001}, {...components[0],budgetMs:0},
+    {...components[0],count:1.5}, {...components[0],elapsedMs:-1},
+    {...components[0],status:'private'}, {name:'source_groups',status:'complete',elapsedMs:20,budgetMs:2000,count:1,bodyBytes:500},
+  ]),[]);
+  const source={name:'source_groups',status:'complete',elapsedMs:20,budgetMs:2000,count:1,bodyBytes:500,threadCount:27};
+  assert.deepEqual(compactReadComponents([source,source]),[source]);
+  assert.deepEqual(compactReadComponents(null),[]);
 });
