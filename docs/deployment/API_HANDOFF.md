@@ -73,8 +73,11 @@ is transferred with an exact digest rather than depending on the old checkout.
    imports, reporting emission, provider calls and other in-flight work have
    drained. This is an operational prerequisite: API readiness, no OS child
    process and a typed window reference do **not** prove async jobs drained.
-   Only a direct server or the expected npm → shell → Node startup chain is
-   eligible. Additional child work blocks the repair. The restart interrupts this single job owner briefly and runs its ordinary
+   The retained root-directory `npm start --prefix server` registration and
+   server-directory `npm start` are both supported, along with a direct server.
+   Only the expected npm → optional shell → Node startup chain is eligible;
+   the application's actual working directory must be `server`. Additional
+   child work blocks the repair. The restart interrupts this single job owner briefly and runs its ordinary
    startup hooks. Keep source/builder controls and original evidence unchanged.
 3. Immediately run `apply` with that exact `inspectionSha256` and the quiet-window
    reference. Drift in the process, source/configuration or gateway requires a
@@ -88,7 +91,10 @@ is transferred with an exact digest rather than depending on the old checkout.
    is restarted, without environment replacement, scaling or automatic retry.
    The source file is disabled even if it was already disabled on disk: the
    restart is what clears the previously registered in-memory timer.
-5. Require a new PID, the same registration/startup configuration and disabled
+5. Require a new launcher PID, termination of the previous application's exact
+   PID/start identity, and exclusive ownership of the port-5000 listener by the
+   newly qualified application. A healthy response from an orphan old process
+   cannot certify repair. Keep the same registration/startup configuration and disabled
    source, and ready database/socket/configured-reader dependencies. The web
    release and gateway must remain unchanged. A completed private receipt and
    sanitized result identify the backup and before/after PIDs. If any stage fails,
@@ -101,6 +107,17 @@ no-bag, cancelled and archived exclusions, offline confirmation and the installe
 Android client. Also verify real GPS/import/outbox continuity after the restart;
 source/runtime tests and API health do not establish that live evidence. Existing
 misdated requests still need explicit staff review and audited rescheduling.
+
+The PR gate runs `.github/scripts/collection-job-repair.integration.test.mjs`
+on Linux with real PM2 6.0.14/npm and anonymous loopback services. It exercises
+both startup layouts, proves a source patch alone leaves the loaded timer active,
+then verifies the restart stops it while another fixture job continues. It also
+rejects health from an unrelated listener. These fixtures never repair a live
+process. The replica database fixture in `deliveryHistory.integration.test.js`
+checks both collection outcomes and idempotent retries with reporting on/off.
+The driver recovers authorized Collection rows referenced by unresolved local
+queue items, so a committed outcome with a lost response remains visible until
+acknowledged, even after the normal overdue feed stops returning that terminal row.
 
 ## One-time qualification and setup, not performed by this change
 

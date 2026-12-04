@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import { requireDeliveryConfirmation } from '../../utils/deliveryConfirmation';
 import api from '../../utils/api';
+import { getQueueItemsByStatus } from '../../utils/offlineStorage';
 
 const LOCAL_TZ_OFFSET_MINUTES = parseInt(process.env.REACT_APP_LOCAL_TIMEZONE_OFFSET_MINUTES || '240', 10);
 const EARLY_NEXT_DAY_ENABLED = String(process.env.REACT_APP_ENABLE_EARLY_NEXT_DAY || '1') === '1';
@@ -83,6 +84,28 @@ export const fetchDriverDeliveries = createAsyncThunk(
       } else if (response.data && typeof response.data === 'object') {
         deliveries = [response.data];
       }
+
+      // A server commit with a lost response removes an overdue stop from the
+      // active feed. Recover its authorized row until the original queued result
+      // is acknowledged, so its retry/status remains visible after refresh.
+      let queuedAttempts = [], queueWarning = null;
+      try { queuedAttempts = (await Promise.all(['pending', 'syncing', 'failed'].map(getQueueItemsByStatus))).flat(); }
+      catch { queueWarning = 'Could not check updates saved on this device. Refresh to retry before leaving this stop.'; }
+      const pendingCollections = [...new Set(queuedAttempts
+        .filter(item => item?.kind === 'collection_completion' && typeof item.deliveryId === 'string').map(item => item.deliveryId))];
+      const visibleIds = new Set(deliveries.map(delivery => String(delivery._id)));
+      for (const deliveryId of pendingCollections) {
+        if (visibleIds.has(String(deliveryId))) continue;
+        try {
+          const result = await api.get(`/deliveries/${encodeURIComponent(deliveryId)}`);
+          const delivery = result.data?.data?.delivery;
+          if (result.data?.success === true && String(delivery?._id) === String(deliveryId)
+            && delivery.type === 'Collection' && delivery.status !== 'cancelled' && !delivery.collectionArchive?.archivedAt) {
+            deliveries = [...deliveries, delivery];
+            visibleIds.add(String(deliveryId));
+          }
+        } catch { /* Reassigned/archived or unavailable rows stay in the sync summary; never infer access. */ }
+      }
       
       console.log(`📋 Found ${deliveries.length} deliveries for today`);
       
@@ -112,7 +135,7 @@ export const fetchDriverDeliveries = createAsyncThunk(
       // fallback doesn't, so this is simply empty on that path.
       const handoffs = Array.isArray(response.data?.data?.handoffs) ? response.data.data.handoffs : [];
 
-      return { deliveries: processedDeliveries, handoffs };
+      return { deliveries: processedDeliveries, handoffs, queueWarning };
     } catch (error) {
       console.error('❌ Error fetching driver deliveries:', error);
       return rejectWithValue(error.response?.data || { message: 'Failed to fetch deliveries' });
@@ -151,6 +174,7 @@ const driverMobileSlice = createSlice({
     currentDelivery: null,
     isLoading: false,
     error: null,
+    queueWarning: null,
     success: false
   },
   reducers: {
@@ -180,6 +204,7 @@ const driverMobileSlice = createSlice({
         state.isLoading = false;
         state.deliveries = action.payload.deliveries;
         state.handoffs = action.payload.handoffs || [];
+        state.queueWarning = action.payload.queueWarning || null;
         state.error = null;
         console.log('Redux state updated with deliveries:', action.payload.deliveries);
       })

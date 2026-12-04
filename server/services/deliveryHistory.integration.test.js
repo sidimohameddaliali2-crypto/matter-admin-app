@@ -575,6 +575,46 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.ok(stored.proof.receivedAt instanceof Date);
   });
 
+  await t.test('overdue assigned collections persist both outcomes through the real route and retry after a lost response', async () => {
+    const originalCapture = process.env.MATTER_REPORTING_CAPTURE_ENABLED;
+    try {
+      for (const capture of ['0', '1']) for (const noBagsAvailable of [false, true]) {
+        process.env.MATTER_REPORTING_CAPTURE_ENABLED = capture;
+        const scheduledTime = new Date(Date.now() - 2 * 86400000);
+        const row = await create({ type: 'Collection', driver: driverA, status: 'assigned', scheduledTime });
+        const body = { eventId: `collection-fixture-${randomUUID()}`, occurredAt: new Date().toISOString(),
+          expectedScheduledTime: scheduledTime.toISOString(), noBagsAvailable,
+          ...(noBagsAvailable ? {} : { photoUrl: 'https://example.invalid/original-collection.jpg' }) };
+        const feed = await request('/deliveries/driver/today', { subject: driverA });
+        assert.equal(feed.status, 200);
+        assert.ok(feed.json.data.deliveries.some(stop => stop._id === row.id));
+        assert.equal((await request(route(row) + '/collect', { subject: driverB, method: 'POST', body })).status, 403);
+        const outcome = await request(route(row) + '/collect', { subject: driverA, method: 'POST', body });
+        assert.equal(outcome.status, 200, JSON.stringify(outcome.json));
+        const stored = await Delivery.collection.findOne({ _id: row._id });
+        assert.equal(stored.status, noBagsAvailable ? 'completed' : 'collected');
+        assert.equal(stored.scheduledTime.toISOString(), scheduledTime.toISOString());
+        assert.equal(String(stored.driver), String(driverA));
+        assert.equal(stored.collectionDetails.noBagsAvailable, noBagsAvailable);
+        assert.equal(stored.collectionDetails.attemptedAt.toISOString(), body.occurredAt);
+        if (noBagsAvailable) assert.equal(stored.collectionDetails.collectedAt, null);
+        else assert.equal(stored.collectionDetails.collectedPhotoUrl, body.photoUrl);
+        const refreshed = await request('/deliveries/driver/today', { subject: driverA });
+        assert.ok(!refreshed.json.data.deliveries.some(stop => stop._id === row.id));
+        const recovered = await request(route(row), { subject: driverA });
+        assert.equal(recovered.status, 200);
+        assert.equal(recovered.json.data.delivery.status, stored.status);
+        const watermark = await readReportingWatermark();
+        const retry = await request(route(row) + '/collect', { subject: driverA, method: 'POST', body });
+        assert.equal(retry.status, 200); assert.equal(retry.json.duplicate, true);
+        assert.deepEqual(await Delivery.collection.findOne({ _id: row._id }), stored);
+        assert.equal(await readReportingWatermark(), watermark);
+        const changedOutcome = await request(route(row) + '/collect', { subject: driverA, method: 'POST', body: { ...body, noBagsAvailable: !noBagsAvailable } });
+        assert.equal(changedOutcome.status, 409);
+      }
+    } finally { process.env.MATTER_REPORTING_CAPTURE_ENABLED = originalCapture; }
+  });
+
   await t.test('Dubai overnight filters preserve exact boundary and millisecond classifications on old records', async () => {
     const scheduledTime = new Date('2026-01-14T20:05:00Z');
     const offsets = [-10800001, -10800000, 0, 1];

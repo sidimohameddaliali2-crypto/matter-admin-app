@@ -78,16 +78,19 @@ function healthyOwner(body) {
   return body.database === 'connected' && body.deployment?.role === 'legacy-jobs'
     && body.deployment.backgroundJobs === true && body.deployment.socketBusReady === true && body.deployment.ready === true;
 }
-export function qualifiesStartup({ script, args, sourceRoot, startCommand, execMode, instances }) {
+export function qualifiesStartup({ script, args, sourceRoot, cwd = sourceRoot, appRoot = path.dirname(sourceRoot), startCommand, execMode, instances }) {
   if (!['fork', 'fork_mode'].includes(execMode) || Number(instances || 1) !== 1) return false;
-  if (script === path.join(sourceRoot, 'server.js')) return true;
+  if (script === path.join(sourceRoot, 'server.js')) return cwd === sourceRoot;
   const argumentsList = Array.isArray(args) ? args : typeof args === 'string' ? args.trim().split(/\s+/) : [];
   return ['npm', 'npm-cli.js'].includes(path.basename(script || ''))
-    && argumentsList.length === 1 && argumentsList[0] === 'start' && startCommand === 'node server.js';
+    && startCommand === 'node server.js' && (
+      (cwd === sourceRoot && JSON.stringify(argumentsList) === '["start"]')
+      || (cwd === appRoot && JSON.stringify(argumentsList) === '["start","--prefix","server"]')
+    );
 }
-export async function qualifiedProcessTree(ownerPid, npmStartup, sourceRoot, readProcess) {
+export async function qualifiedProcessTree(ownerPid, npmStartup, sourceRoot, readProcess, ownerCwd = sourceRoot) {
   const root = await readProcess(ownerPid), nodes = [root];
-  requireThat(root.cwd === sourceRoot, 'Actual owner working directory differs');
+  requireThat(root.cwd === ownerCwd, 'Actual owner working directory differs');
   if (!npmStartup) {
     requireThat(root.children.length === 0, 'Legacy server has child work');
     return { applicationPid: ownerPid, nodes };
@@ -103,6 +106,18 @@ export async function qualifiedProcessTree(ownerPid, npmStartup, sourceRoot, rea
     && path.resolve(app.cwd, app.argv[1]) === path.join(sourceRoot, 'server.js') && app.cwd === sourceRoot
     && app.children.length === 0, 'Unexpected server child work');
   return { applicationPid: app.pid, nodes };
+}
+export function listenerInodes(contents, port) {
+  return contents.flatMap(content => content.trim().split('\n').slice(1)).map(line => line.trim().split(/\s+/))
+    .filter(fields => fields[3] === '0A' && Number.parseInt(fields[1]?.split(':').at(-1), 16) === port)
+    .map(fields => fields[9]);
+}
+export async function requireOldApplicationStopped(tree, readProcess) {
+  const original = tree.nodes.find(node => node.pid === tree.applicationPid);
+  let current;
+  try { current = await readProcess(original.pid); }
+  catch (error) { if (['ENOENT', 'ESRCH'].includes(error.code)) return; throw error; }
+  requireThat(current.startTicks !== original.startTicks || current.state === 'Z', 'Old application still runs; its timer may still be active');
 }
 export function inspectionFingerprint(snapshot) { return digest(snapshot.identity); }
 
@@ -141,8 +156,19 @@ export async function hostOperations(appRoot) {
     const stat = await fs.readFile(`${proc}/stat`, 'utf8');
     const children = (await fs.readFile(`${proc}/task/${pid}/children`, 'utf8')).trim();
     return { pid: Number(pid), startTicks: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19],
+      state: stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0],
       argv: (await fs.readFile(`${proc}/cmdline`, 'utf8')).split('\0').filter(Boolean),
       cwd: await fs.realpath(`${proc}/cwd`), children: children ? children.split(/\s+/).map(Number) : [] };
+  };
+  const requireListener = async (pid, port) => {
+    const tcp = await Promise.all(['tcp', 'tcp6'].map(name => fs.readFile(`/proc/net/${name}`, 'utf8')));
+    const listeners = listenerInodes(tcp, port);
+    const descriptors = await fs.readdir(`/proc/${pid}/fd`);
+    const links = await Promise.all(descriptors.map(fd => fs.readlink(`/proc/${pid}/fd/${fd}`).catch(error => {
+      if (error.code === 'ENOENT') return ''; throw error;
+    })));
+    const owned = new Set(links.map(link => /^socket:\[(\d+)\]$/.exec(link)?.[1]).filter(Boolean));
+    requireThat(listeners.length > 0 && listeners.every(inode => owned.has(inode)), 'Port 5000 is not owned exclusively by the qualified application');
   };
   const inspect = async () => {
     requireThat(!await fs.lstat(path.join(root, 'pending.json')).catch(absent), 'Pending API handoff');
@@ -157,21 +183,24 @@ export async function hostOperations(appRoot) {
     const owners = processes.filter(p => p.name === 'matter-delivery-api');
     requireThat(owners.length === 1 && owners[0].pm2_env.status === 'online' && owners[0].pid > 0, 'Exactly one online legacy job owner is required');
     const owner = owners[0], env = owner.pm2_env;
-    const sourceRoot = await fs.realpath(env.pm_cwd);
-    requireThat(sourceRoot === path.join(appRoot, 'server'), 'Unexpected legacy checkout');
+    const sourceRoot = await fs.realpath(path.join(appRoot, 'server'));
+    const ownerCwd = await fs.realpath(env.pm_cwd);
+    requireThat(sourceRoot === path.join(appRoot, 'server') && [appRoot, sourceRoot].includes(ownerCwd), 'Unexpected legacy checkout');
     const packageJson = await readJson(path.join(sourceRoot, 'package.json'));
     requireThat(qualifiesStartup({ script: env.pm_exec_path, args: env.args, sourceRoot,
-      startCommand: packageJson.scripts?.start, execMode: env.exec_mode, instances: env.instances }), 'Unqualified legacy startup path');
+      cwd: ownerCwd, appRoot, startCommand: packageJson.scripts?.start, execMode: env.exec_mode, instances: env.instances }), 'Unqualified legacy startup path');
     const files = await sourceFiles(sourceRoot);
     const configuration = {};
     for (const name of ['.env', '.env.local', 'ecosystem.config.cjs']) {
       const file = path.join(sourceRoot, name), stat = await fs.lstat(file).catch(absent);
       if (stat) { requireThat(stat.isFile() && !stat.isSymbolicLink(), 'Unsafe legacy configuration'); configuration[name] = hash(await fs.readFile(file)); }
     }
-    const tree = await qualifiedProcessTree(owner.pid, ['npm', 'npm-cli.js'].includes(path.basename(env.pm_exec_path)), sourceRoot, readProcess);
+    const tree = await qualifiedProcessTree(owner.pid, ['npm', 'npm-cli.js'].includes(path.basename(env.pm_exec_path)), sourceRoot, readProcess, ownerCwd);
     const startTicks = tree.nodes[0].startTicks;
     const ownerHealth = await health(5000), webHealth = await health(gateway.port);
     requireThat(healthyOwner(ownerHealth), 'Legacy job owner is not ready');
+    await requireListener(tree.applicationPid, 5000);
+    requireThat((await readProcess(tree.applicationPid)).startTicks === tree.nodes.find(node => node.pid === tree.applicationPid).startTicks, 'Application changed during inspection');
     requireThat(webHealth.database === 'connected' && webHealth.deployment?.ready && webHealth.deployment?.releaseId === current.candidate.releaseId, 'Serving web release is not ready');
     // Pin startup configuration without ever printing its secrets.
     const effectiveEnvironment = { ...(env.env || {}) };
@@ -179,9 +208,10 @@ export async function hostOperations(appRoot) {
     const runtime = { cwd: env.pm_cwd, script: env.pm_exec_path, args: env.args, interpreter: env.exec_interpreter,
       execMode: env.exec_mode, instances: env.instances, nodeArgs: env.node_args, environment: effectiveEnvironment };
     const processIdentity = { pmId: owner.pm_id, pid: owner.pid, startTicks, runtimeSha256: digest(runtime) };
-    const identity = { owner: processIdentity, processTreeSha256: digest(tree), sourceSha256: digest(files), configurationSha256: digest(configuration),
+    const treeIdentity = { ...tree, nodes: tree.nodes.map(({ state, ...node }) => node) };
+    const identity = { owner: processIdentity, processTreeSha256: digest(treeIdentity), sourceSha256: digest(files), configurationSha256: digest(configuration),
       gateway: { instanceId: gateway.instanceId, sha256: gateway.sha256, port: gateway.port }, webRelease: current.candidate.releaseId };
-    return { identity, files, configuration, sourceRoot, processes, runtime, ownerHealth, summary: {
+    return { identity, tree, files, configuration, sourceRoot, processes, runtime, ownerHealth, summary: {
       pid: owner.pid, pmId: owner.pm_id, sourceSha256: identity.sourceSha256,
       cwd: runtime.cwd, executable: runtime.script, interpreter: runtime.interpreter, argsSha256: digest(runtime.args),
       startTicks, applicationPid: tree.applicationPid, runtimeSha256: processIdentity.runtimeSha256, sourceManifest: files, configurationHashes: configuration,
@@ -195,14 +225,14 @@ export async function hostOperations(appRoot) {
       const parent = path.join(root, 'collection-job-inspections'); await privateDirectory(parent);
       const id = randomUUID();
       await privateJson(path.join(parent, `${id}.private.json`), { identity: before.identity, files: before.files,
-        configuration: before.configuration, runtime: before.runtime, observedAt: new Date().toISOString() });
+        configuration: before.configuration, runtime: before.runtime, tree: before.tree, observedAt: new Date().toISOString() });
       return id;
     },
     backup: async (before, quietWindowReference) => {
       const parent = path.join(root, 'collection-job-repairs'); await privateDirectory(parent);
       const id = randomUUID(), directory = path.join(parent, id); await privateDirectory(directory);
       backup = { id, directory };
-      await privateJson(path.join(directory, 'before.private.json'), { identity: before.identity, files: before.files, configuration: before.configuration, quietWindowReference, recordedAt: new Date().toISOString() });
+      await privateJson(path.join(directory, 'before.private.json'), { identity: before.identity, tree: before.tree, files: before.files, configuration: before.configuration, quietWindowReference, recordedAt: new Date().toISOString() });
       await privateJson(path.join(directory, 'pm2.private.json'), before.processes);
       for (const row of before.files) {
         const bytes = await fs.readFile(path.join(before.sourceRoot, row.name));
@@ -235,6 +265,7 @@ export async function hostOperations(appRoot) {
       for (let attempt = 0; attempt < 90; attempt++) {
         try {
           after = await inspect();
+          await requireOldApplicationStopped(before.tree, readProcess);
           requireThat(after.identity.owner.pid !== before.identity.owner.pid, 'Old process still running');
           requireThat(after.identity.owner.pmId === before.identity.owner.pmId && after.identity.owner.runtimeSha256 === before.identity.owner.runtimeSha256, 'Restart configuration changed');
           requireThat(after.identity.configurationSha256 === before.identity.configurationSha256 && digest(after.identity.gateway) === digest(before.identity.gateway)

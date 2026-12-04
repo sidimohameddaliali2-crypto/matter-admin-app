@@ -252,7 +252,7 @@ const DriverMobile = () => {
   const fileInputRef = useRef(null);
   const photoSelection = useRef(0);
   const { user } = useSelector(state => state.auth);
-  const { deliveries, handoffs = [], currentDelivery, isLoading, error } = useSelector(state => state.driverMobile);
+  const { deliveries, handoffs = [], currentDelivery, isLoading, error, queueWarning } = useSelector(state => state.driverMobile);
   const dispatch = useDispatch();
   const navigate = useNavigate();
   // Only gesture and scanner handlers use these helpers; GPS, hydration, sync
@@ -4948,6 +4948,7 @@ const DriverMobile = () => {
           {activeTab === 'deliveries' && (
             <div className="space-y-3">
               {/* Sync Status Summary */}
+              {queueWarning && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{queueWarning}</p>}
               <DriverSyncSummary syncStatus={deliverySyncStatus} isSyncing={isSyncing} onRetry={() => handleRetrySync()} />
               
               {isLoading && pendingDeliveries.filter(d => d.type !== 'Task').length === 0 ? (
