@@ -239,6 +239,7 @@ test('contradictory standalone clock provenance cannot mutate stock or create a 
     {acquisition:{method:'qr',scannedAt:occurredAt},scannedAt:new Date(Date.now()-60000).toISOString()},
     {acquisition:{method:'qr',scannedAt:'not-a-date'}},
     {acquisition:{method:'manual'},occurredAtSource:'manual_entry'},
+    ...['invalid',0,false,{unexpected:'clock'}].map(occurredAt=>({acquisition:{method:'manual'},occurredAt,occurredAtSource:'manual_entry'})),
   ]) await assert.rejects(()=>legacyBagReturn('BAG-0001',{eventId:'invalid-clock',...evidence},driver),error=>error.statusCode===400);
   assert.equal(writes.length,0);assert.equal(reviews.size,0);assert.equal(inventory.get('BAG-0001').location,'customer');
 });

@@ -121,7 +121,7 @@ function standaloneReturnEvidence(payload, now = new Date()) {
   if (nestedScan && topScan && +nestedScan !== +topScan) fail('Bag scan times disagree. Keep the original scan.');
   const scannedAt = nestedScan || topScan;
   if (scannedAt && method !== 'qr') fail('A manual or unknown bag acquisition cannot declare a QR scan time.');
-  const suppliedTime = date(payload.occurredAt || payload.capturedAt, 'Bag occurrence time');
+  const suppliedTime = date(payload.occurredAt ?? payload.capturedAt, 'Bag occurrence time');
   const occurredAt = suppliedTime || scannedAt;
   const requestedSource = payload.occurredAtSource;
   if (requestedSource != null && !['qr_scan', 'manual_entry', 'queue_submission', 'reported_time'].includes(requestedSource)) {
