@@ -23,6 +23,38 @@ test('account refresh reads all plans by the exact roster user ID and never reus
   assert.equal(calls,2);
 });
 
+test('empty account and directory reads accept both provider page-count conventions',async()=>{
+  for(const total_pages of [0,1]){
+    const calls=[];
+    const source=createSupportSubscriptionSource({clock:()=>Date.parse('2026-12-04T12:00:00Z'),list:async options=>{
+      calls.push(options);
+      return {success:true,data:[],meta:{page:1,page_size:100,total_records:0,total_pages,next_page:null}};
+    }});
+    assert.deepEqual(await source.account('0007'),{subscriptions:[],subscriptionSource:{state:'available',observedAt:'2026-12-04T12:00:00.000Z'}});
+    const index=await source.index();
+    assert.equal(index.byUser.size,0);
+    assert.deepEqual(index.source,{state:'available',observedAt:'2026-12-04T12:00:00.000Z'});
+    assert.deepEqual(calls,[{page:1,pageSize:100,customerId:'0007'},{page:1,pageSize:100,customerId:undefined}]);
+  }
+});
+
+test('empty-page compatibility still rejects extra pages, continuation and inconsistent counts',async()=>{
+  const empty={success:true,data:[],meta:{page:1,page_size:100,total_records:0,total_pages:1,next_page:null}};
+  for(const result of [
+    {...empty,meta:{...empty.meta,total_pages:2}},
+    {...empty,meta:{...empty.meta,next_page:2}},
+    {...empty,meta:{...empty.meta,total_records:1}},
+    {...empty,data:[plan('0007',1)]},
+    {...empty,data:[plan('0007',1)],meta:{...empty.meta,total_records:1,total_pages:0}}
+  ]){
+    const source=createSupportSubscriptionSource({list:async()=>result});
+    assert.deepEqual(await source.account('0007'),{subscriptions:[],subscriptionSource:{state:'unavailable',observedAt:null}});
+    const index=await source.index();
+    assert.equal(index.byUser.size,0);
+    assert.deepEqual(index.source,{state:'unavailable',observedAt:null});
+  }
+});
+
 test('owner mismatch, duplicate, upstream error and truncated page never mean zero subscriptions',async()=>{
   for(const result of [response([plan('7',1)]),response([plan('0007',1),plan('0007',1)]),response([],1,3),null]){
     const source=createSupportSubscriptionSource({list:async()=>result});

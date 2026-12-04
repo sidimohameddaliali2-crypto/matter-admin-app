@@ -24,7 +24,7 @@ export function createSupportSubscriptionSource({list = listMatterSubscriptions,
             (total !== undefined && total !== meta.total_records)) throw Error('Unverified subscription page.');
         total = meta.total_records;
         const pages = Math.ceil(total / pageSize);
-        if (meta.total_pages !== pages || data.length !== Math.min(pageSize, Math.max(0,total-(page-1)*pageSize)) ||
+        if ((meta.total_pages !== pages && !(total === 0 && meta.total_pages === 1)) || data.length !== Math.min(pageSize, Math.max(0,total-(page-1)*pageSize)) ||
             (page < pages ? meta.next_page !== page+1 : meta.next_page != null)) throw Error('Incomplete subscription list.');
         for (const row of data) {
           const owner = identifier(row.customer_id), id = identifier(row.subscription_id);

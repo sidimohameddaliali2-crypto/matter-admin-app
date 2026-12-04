@@ -38,6 +38,16 @@ The contact-read candidate does not depend on enabling PR #286 and does not clos
 
 Workspace Users searches the published Nutrition roster, including eligible users with no subscriptions. Profile and ticket views read the same subscription API as Customer Management using the verified User ID. The directory status filter uses a complete API index cached for up to 30 seconds. Opening or refreshing a profile performs a new lookup. Source errors leave the account and its ticket history available.
 
+An empty verified subscription response may report either zero pages or one empty
+page, as accepted by the existing Gallabox subscription reader. Both conventions
+mean an available source with no returned subscriptions. Extra pages, continuation
+links, inconsistent counts, duplicate subscriptions and mismatched exact customer
+IDs still make the source unavailable. This compatibility correction is covered
+by synthetic account and directory regressions. It does not prove the cause of a
+particular live account's unavailable result or establish provider completeness,
+and it neither links contacts nor changes customer records. The existing staff
+screen and journey remain applicable; release/provider acceptance stays separate.
+
 Run the operator on the machine that already has authorized read-only access to Matter Nutrition. It uses the existing local MySQL reader to capture one repeatable-read snapshot of eligible users, subscription ownership and import evidence. It reads the paginated subscription API and verifies the subscription details and owners. Gallabox capture runs separately.
 
 Sign in with the official Supabase CLI and link a private working directory to the existing Matter reporting project. Set `MATTER_DIRECTORY_SUPABASE_WORKDIR` to that working directory. Set `MATTER_DIRECTORY_API_CONFIG_PATH` to the existing private Matter API configuration file, or supply the existing `MATTER_API_BASE_URL` and `MATTER_API_TOKEN` to the operator. Keep all credentials on their owning machine.
