@@ -287,10 +287,10 @@ try {
   await page.reload();
   await page.getByRole('heading', { name: 'Account check unavailable', exact: true }).waitFor();
   assert.equal(await page.getByRole('heading', { name: 'Account not linked', exact: true }).count(), 0);
-  await page.getByText('Could you check which account my bag pickup belongs to?', { exact: true }).first().waitFor();
+  await page.locator('.chat-messages').getByText('Could you check which account my bag pickup belongs to?', { exact: true }).waitFor();
   await shot('account-unavailable-desktop');
   await page.unroute(unavailableRoute);
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Refresh conversation and account', exact: true }).click();
   await page.getByRole('heading', { name: 'Account not linked', exact: true }).waitFor();
   passed('a controlled account-read503 displays unavailable while saved messages remain visible; retry restores the genuine unlinked result.');
 
@@ -472,14 +472,14 @@ try {
   await page.waitForURL(url => url.pathname === '/customer-service/workspace/tools/chats');
   assert.equal(new URL(page.url()).searchParams.get('request'), cancellation._id);
   assert.equal(new URL(page.url()).searchParams.get('conversation'), session.conversationId);
-  await page.getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).first().waitFor();
+  await page.locator('.cs-inbox-transcript').getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).waitFor();
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).waitFor();
   assert.equal(await page.locator('.cs-inbox-list').count(), 0);
   assert.equal(await page.getByRole('textbox', { name: 'Search customer service', exact: true }).count(), 0);
   await shot('report-selected-conversation-desktop');
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
   await page.waitForURL(root + '/inbox?conversation=' + session.conversationId);
-  await page.locator('.chat-header').getByRole('heading', { name: customerName, exact: true }).waitFor();
+  await page.locator('.chat-header').getByRole('link', { name: customerName, exact: true }).waitFor();
   passed('an open saved request appears in Reporting; its legacy deep link opens selected conversation tools with request and conversation preserved, then returns to the canonical Inbox.');
   const delegate = await sessionFor('delegate');
   const freshCustomer = 'Fictional first-ticket customer';
