@@ -171,7 +171,7 @@ const Deliveries = () => {
   }, [selectedDate]);
 
   const onMatterImportComplete = useCallback(job => {
-    if (!job?.id || job.date !== selectedDateRef.current || handledMatterImportJobs.current.has(job.id)) return;
+    if (!job?.id || (job.scope !== 'all_future' && job.date !== selectedDateRef.current) || handledMatterImportJobs.current.has(job.id)) return;
     handledMatterImportJobs.current.add(job.id);
     fetchDeliveries(true);
   }, [fetchDeliveries]);

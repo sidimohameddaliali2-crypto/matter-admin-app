@@ -80,6 +80,20 @@ test('a saved pin that is implausibly far from the depot is not reused', async (
   });
 });
 
+test('matching address text cannot reuse a pin for a different provider address ID', async () => {
+  const cache = { lat: 25.11, lng: 55.22, address: 'Same building, Unit 3', addressId: '1', source: 'manual' };
+  await withStubs({ cache }, async calls => {
+    for (const addressId of ['2', null, undefined]) {
+      assert.equal(await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: cache.address, addressId }), null);
+    }
+    assert.deepEqual(await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: cache.address, addressId: '1' }), { lat: 25.11, lng: 55.22 });
+    assert.equal(calls.axiosGet, 0);
+  });
+  await withStubs({ cache: { ...cache, addressId: null } }, async () => {
+    assert.equal(await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: cache.address, addressId: '1' }), null);
+  });
+});
+
 test('the explicit geocode (dispatcher button) still works through geocodeAddress', async () => {
   await withStubs({}, async (calls) => {
     const r = await geocodeAddress('Villa 40, Jumeirah 1, Dubai');

@@ -47,7 +47,7 @@ test('a synchronized record is idempotent and exact subscription identity works 
 test('the write is guarded against completion or an edit during the Matter request; failed discovery writes nothing', async () => {
   const originals = { find: Delivery.find, customers: Customer.find, bulk: Delivery.bulkWrite, roster: matter.findSubscriptionsWithDeliveryOnDate };
   const writes = [];
-  Delivery.find = () => ({ lean: async () => [delivery] });
+  Delivery.find = () => ({ select() { return this; }, lean: async () => [delivery] });
   Customer.find = () => ({ select: () => ({ lean: async () => customers }) });
   Delivery.bulkWrite = async (ops) => { writes.push(...ops); return { modifiedCount: 1 }; };
   try {
@@ -57,12 +57,28 @@ test('the write is guarded against completion or an edit during the Matter reque
     assert.equal(filter.status, 'pending');
     assert.equal(filter.customerName, 'Saved name');
     assert.deepEqual(filter.scheduledTime, delivery.scheduledTime);
+    assert.equal(filter['proof.receivedAt'], null);
+    assert.deepEqual(filter['proof.images.0'], { $exists: false });
+    assert.deepEqual(filter['matterBookingObservations.0'], { $exists: false });
+    assert.deepEqual(filter['matterBookingLineage.0'], { $exists: false });
     matter.findSubscriptionsWithDeliveryOnDate = async () => { throw new Error('Incomplete roster'); };
     await assert.rejects(standardizeMatterDeliveries(date, { now }), /Incomplete roster/);
     assert.equal(writes.length, 1);
   } finally {
     Delivery.find = originals.find; Customer.find = originals.customers; Delivery.bulkWrite = originals.bulk; matter.findSubscriptionsWithDeliveryOnDate = originals.roster;
   }
+});
+
+test('automatic current/future page synchronization protects recorded proof even with the current-values option', () => {
+  for (const fields of [{ status: 'delivered' }, { status: 'completed' }, { status: 'cancelled' },
+    { proof: { photoUrl: 'https://fixture.invalid/proof.jpg' } }, { proof: { receivedAt: now } },
+    { proof: { photoCapturedAt: now } }, { proof: { images: ['https://fixture.invalid/proof.jpg'] } }]) {
+    assert.equal(planMatterDeliveryStandardization([{ ...delivery, ...fields }], customers, [subscription], date, now, { useCurrentValues: true }).updates.length, 0);
+  }
+  const observed = { ...delivery, matterBookingObservations: [{ subscriptionId: 'expired' }] };
+  const plan = planMatterDeliveryStandardization([observed], customers, [subscription], date, now, { useCurrentValues: true });
+  assert.equal(plan.updates.length, 0);
+  assert.equal(plan.unresolved[0].reason, 'booking-identity-change-requires-review');
 });
 
 test('explicit approval permits completed history using current Matter values and refreshes stored timing without changing actual completion', () => {

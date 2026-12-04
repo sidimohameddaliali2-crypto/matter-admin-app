@@ -148,8 +148,8 @@ const KitchenCounting = () => {
       let completed = 0, progressAt = Date.now();
       const enrichedSelections = await enrichSelectionsWithNutrition(api, rawSelections, nutritionCacheRef, {
         matterInputs: preparation.cached ? [] : preparation.data?.kitchenInputs,
-        productionScope: !preparation.cached && preparation.data?.rosterComplete === true
-          ? { complete: true, date: selectedDate, roster: preparation.data.kitchenRoster } : null,
+        productionScope: { complete: !preparation.cached && preparation.data?.rosterComplete === true,
+          date: selectedDate, roster: preparation.data?.kitchenRoster || [] },
         onEach: () => { completed++; if (current() && (completed === rawSelections.length || Date.now() - progressAt >= 100)) { progressAt = Date.now(); setLoadProgress({ done: completed, total: rawSelections.length }); } }
       });
 

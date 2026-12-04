@@ -1,6 +1,6 @@
 import { isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 import { captureSalesAllocation, hashSalesValue, normalizeSalesProfile } from './matterSalesCalculations.js';
-import { resolveMatterDeliveryAddress } from './matterSubscriptionContract.js';
+import { resolveMatterDeliveryForDate } from './matterSubscriptionContract.js';
 import { menuNutritionForDate } from './menuPlanSchedule.js';
 
 const basis = 'website-observed-deadline-v1';
@@ -14,23 +14,24 @@ const timeOf = value => {
 };
 
 export function websiteDeadlineSource(sub, observedAt, profile = normalizeSalesProfile(sub)) {
-  const address = resolveMatterDeliveryAddress(sub.customer_addresses).address;
   const paid = captureSalesAllocation(profile, observedAt);
   const payment = profile.payments?.[0];
   const days = new Map();
+  const datedDetails = new Map();
   for (const entry of Array.isArray(sub.delivery_schedule) ? sub.delivery_schedule : []) {
     const day = dateOf(entry?.date);
     if (!isDateKey(day)) continue;
     days.set(day, days.has(day) ? 'ambiguous' : entry.status);
+    const dated = resolveMatterDeliveryForDate(sub, day);
+    datedDetails.set(day, { addressId: id(dated.address?.id), windowId: id(dated.window?.id), time: timeOf(dated.window?.label) });
   }
   return {
     observedAt: new Date(observedAt).toISOString(), subscriptionId: profile.subscriptionId,
     matterCustomerId: profile.customerId, cycleStart: dateOf(sub.cycle_start_date), cycleEnd: dateOf(sub.cycle_end_date),
-    addressId: address?.status === 'active' ? id(address.id) : '', windowId: id(sub.delivery_window?.id),
-    time: sub.delivery_window?.timezone === 'Asia/Dubai' ? timeOf(sub.delivery_window.label) : null,
-    paid: ['active','paused','cancelled'].includes(profile.status)
+    addressId: '', windowId: '', time: null,
+    paid: ['active','paused','cancelled','scheduled'].includes(profile.status)
       && paid.state === 'captured' && profile.amountPaid > 0 && !!payment?.id,
-    pricingHash: profile.pricingHash, days, nextStart: dateOf(sub.upcoming_plan?.starting_date),
+    pricingHash: profile.pricingHash, days, datedDetails, nextStart: dateOf(sub.upcoming_plan?.starting_date),
   };
 }
 
@@ -42,6 +43,7 @@ export function salesWebsiteDeadlineSources(sub, observedAt, profile) {
 }
 
 export function observeWebsiteDeadline(source, serviceDate, fallbackReason = null) {
+  if (source?.datedDetails?.has(serviceDate)) source = { ...source, ...source.datedDetails.get(serviceDate) };
   if (!source || !isDateKey(serviceDate) || !source.subscriptionId || !source.matterCustomerId
     || !(Date.parse(source.observedAt) < Date.parse(serviceDate + 'T00:00:00+04:00'))) return null;
   let reason = fallbackReason || (source.unreadable ? 'website-deadline-detail-unreadable' : null);
@@ -76,7 +78,25 @@ export function bookingDeadlineEvidence(delivery) {
   const serviceDate = toBusinessDateKey(delivery.scheduledTime);
   const observations = delivery.matterBookingObservations ?? [];
   if (!observations.length) return { state: 'unverified', reason: 'no-pre-service-website-observation' };
-  if (!observations.every(row => row.serviceDate === serviceDate && row.subscriptionId === id(delivery.matterSubscriptionId)
+  const lineage = delivery.matterBookingLineage ?? [];
+  let subscriptionId = lineage[0]?.fromSubscriptionId ?? id(delivery.matterSubscriptionId);
+  const subscriptions = new Set([subscriptionId]);
+  let recordedAt = -Infinity;
+  for (const link of lineage) {
+    const clock = Date.parse(link.recordedAt);
+    if (link.source !== 'matter-direct-renewal-v1' || link.serviceDate !== serviceDate
+      || link.customerId !== id(delivery.customerId) || link.matterCustomerId !== id(delivery.matterCustomerId)
+      || !subscriptionId || link.fromSubscriptionId !== subscriptionId || !link.toSubscriptionId
+      || subscriptions.has(link.toSubscriptionId) || !Number.isFinite(clock) || clock < recordedAt
+      || !(Date.parse(link.observedAt) < Date.parse(serviceDate + 'T00:00:00+04:00'))) {
+      return { state: 'unverified', reason: 'website-order-identity-changed' };
+    }
+    subscriptions.add(link.toSubscriptionId);
+    subscriptionId = link.toSubscriptionId;
+    recordedAt = clock;
+  }
+  if (subscriptionId !== id(delivery.matterSubscriptionId)
+    || !observations.every(row => row.serviceDate === serviceDate && subscriptions.has(row.subscriptionId)
     && row.matterCustomerId === id(delivery.matterCustomerId) && row.customerId === id(delivery.customerId))) {
     return { state: 'unverified', reason: 'website-order-identity-changed' };
   }

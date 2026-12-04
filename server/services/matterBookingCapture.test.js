@@ -10,10 +10,11 @@ import { refreshMatterSales } from './matterSalesService.js';
 
 const date = '2026-12-01';
 const clock = '2026-11-30T12:00:00.000Z';
+const deliveryWindow = { label: 'By 6 AM', id: 4, timezone: 'Asia/Dubai' };
 const subscription = {
   subscription_id: 'subscription', customer_id: 'website-person', subscription_status: 'active',
-  customer_addresses: [{ id: 'address', status: 'active' }], delivery_schedule: [{ date, status: 'active' }],
-  delivery_window: { label: 'By 6 AM', id: 4, timezone: 'Asia/Dubai' }, currency: 'AED',
+  customer_addresses: [{ id: 'address', status: 'active' }], delivery_schedule: [{ date, status: 'active', address_id: 'address', delivery_window: deliveryWindow }],
+  delivery_window: deliveryWindow, currency: 'AED',
   total_deliveries: 20, cycle_start_date: '2026-11-15', cycle_end_date: '2026-12-15', gross_paid: 200,
   payments: [{ id: 'receipt', amount: 200, date: '2026-11-14', currency: 'AED', status: 'active' }],
 };
@@ -92,6 +93,7 @@ test('an unchanged later poll brackets a delayed revision without republishing s
   const writes = captureStore(t);
   const reading = (time, label) => observeWebsiteDeadline(websiteDeadlineSource({
     ...subscription, delivery_window: { ...subscription.delivery_window, label },
+    delivery_schedule: subscription.delivery_schedule.map(entry => ({ ...entry, delivery_window: { ...subscription.delivery_window, label } })),
   }, '2026-11-30T' + time + ':00.000Z'), date);
   const original = reading('08:00', 'By 6 AM');
   const changed = reading('10:00', 'By 7 AM');
@@ -116,7 +118,7 @@ test('an unchanged later poll brackets a delayed revision without republishing s
 
 test('only the importer asks the dated roster for a native website receipt', async t => {
   const future = '2099-02-01';
-  const sub = { ...subscription, cycle_end_date: '2099-02-28', delivery_schedule: [{ date: future, status: 'active' }] };
+  const sub = { ...subscription, cycle_end_date: '2099-02-28', delivery_schedule: [{ date: future, status: 'active', address_id: 'address', delivery_window: subscription.delivery_window }] };
   t.mock.method(matter, 'listAllSubscriptions', async () => [sub]);
   t.mock.method(matter, 'getSubscription', async () => ({ data: sub }));
   const ordinary = await matter.findSubscriptionsWithDeliveryOnDate(future);
@@ -125,6 +127,5 @@ test('only the importer asks the dated roster for a native website receipt', asy
   assert.equal(read.bookingObservation.end, '2099-02-01T02:00:00.000Z');
   assert.equal(read.bookingObservation.matterCustomerId, subscription.customer_id);
   matter.getSubscription = async () => ({ data: { ...sub, customer_id: 'different-person' } });
-  const [changed] = await matter.findSubscriptionsWithDeliveryOnDate(future, { includeBookingEvidence: true });
-  assert.equal(changed.bookingObservation, null);
+  await assert.rejects(() => matter.findSubscriptionsWithDeliveryOnDate(future, { includeBookingEvidence: true }), { code: 'INCOMPLETE_DELIVERY_ROSTER' });
 });

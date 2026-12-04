@@ -12,12 +12,15 @@ export async function ensureMatterDeliveryIdempotency() {
   }
 }
 
-export async function insertMatterDelivery(snapshot, serviceDate) {
+export async function insertMatterDelivery(snapshot, serviceDate, { beforeWrite } = {}) {
   const keys = matterImportIdentityKeys(snapshot, serviceDate);
   try {
     const delivery = { ...snapshot, ...keys };
-    if (reportingCaptureEnabled()) await saveReportingDelivery(new Delivery(delivery));
-    else await Delivery.create(delivery);
+    if (reportingCaptureEnabled()) await saveReportingDelivery(new Delivery(delivery), { beforeWrite });
+    else {
+      if (beforeWrite) await beforeWrite();
+      await Delivery.create(delivery);
+    }
     return true;
   } catch (error) {
     if (error.code === 11000 && Object.entries(keys).some(([field, key]) =>

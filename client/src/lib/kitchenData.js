@@ -244,7 +244,8 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
   const rosterIds = new Set((Array.isArray(productionScope?.roster) ? productionScope.roster : []).map(sub => String(sub.customer_id)));
   const freshMatches = rows => (rows || []).filter(input => {
     const age = Date.now() - Date.parse(input.source_fetched_at);
-    return age >= 0 && age < 180000;
+    const sourceDate = String(input.delivery_address_resolution?.entry?.date || '').slice(0, 10);
+    return age >= 0 && age < 180000 && (!productionScope?.date || sourceDate === productionScope.date);
   });
   return mapWithConcurrency(rawSelections, concurrency, async (entry) => {
     entry = { ...entry, kitchenProductionExcluded: false, kitchenExclusionDate: null };
@@ -273,7 +274,7 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
     const nutritionResponse = unique.size === 1
       ? { data: { success: true, data: [...unique.values()][0] } }
       : await api.get('/matter/subscriptions/kitchen-inputs', {
-        params: { email, subscriptionId, customerId: matterCustomerId }, timeout: 20000
+        params: { email, subscriptionId, customerId: matterCustomerId, ...(productionScope?.date && { date: productionScope.date }) }, timeout: 20000
       });
     if (nutritionResponse.data?.success === false) throw new Error('Matter inputs could not be verified.');
     const nutrition = nutritionResponse.data?.data;
@@ -319,6 +320,7 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
       dietaryRestrictions: Array.isArray(nutrition?.exclusions) ? nutrition.exclusions : null,
       allergyProfile: nutrition?.allergyProfile || null,
       ...(extended ? {
+        deliveryMetadataDate: String(nutrition?.delivery_address_resolution?.entry?.date || '').slice(0, 10) || null,
         deliveryAddress: nutrition?.delivery_address_resolution?.address || null,
         deliveryAddressStatus: nutrition?.delivery_address_resolution?.status || 'unresolved',
         deliveryAddressReason: nutrition?.delivery_address_resolution?.reason || 'missing-address-resolution',

@@ -43,7 +43,7 @@ test('dotted replacements become complete new nested values without old fields',
 
 async function queryHook(update, op = 'findOneAndUpdate') {
   const saved = Delivery.findOne;
-  Delivery.findOne = () => ({ select: () => ({ lean: async () => structuredClone(original) }) });
+  Delivery.findOne = () => ({ select() { return this; }, session() { return this; }, lean: async () => structuredClone(original) });
   try {
     const query = Delivery[op]({ _id: '6ae064b755d3bda765da0683' }, update);
     await new Promise((resolve, reject) => Delivery.schema.s.hooks.execPre(op, query, [], (error) => error ? reject(error) : resolve()));
@@ -60,7 +60,7 @@ test('dispatcher plain updates and uploaded $set updates both run the cleanup', 
 });
 test('save/validate cleans old address fields before applying zone rules', async () => {
   const saved = Delivery.findById;
-  Delivery.findById = () => ({ select: () => ({ lean: async () => structuredClone(original) }) });
+  Delivery.findById = () => ({ select() { return this; }, session() { return this; }, lean: async () => structuredClone(original) });
   try {
     const doc = Delivery.hydrate({ _id: '6ae064b755d3bda765da0683', ...original, customerId: 'C1', customerName: 'Test', scheduledTime: new Date(), company: 'Matter' });
     doc.address = 'School';
