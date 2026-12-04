@@ -88,7 +88,6 @@ test('dated reviews use real MongoDB CAS and atomic reporting, retaining IDs, pi
   assert.equal(published.arrivalEvidence.booking.effective.end, date + 'T03:00:00.000Z');
   assert.equal(await ReportingOutbox.countDocuments({ eventType: 'delivery.changed' }), 4);
 
-  // The ordinary page refresh must protect a photo arriving after its initial read.
   const pageId = new mongoose.Types.ObjectId();
   await Delivery.collection.insertOne({ ...rows[0], _id: pageId, customerId: 'page-race', matterCustomerId: '99', matterSubscriptionId: '99', matterImportKey: date + ':99' });
   const beforeRefresh = await Delivery.collection.findOne({ _id: pageId });
@@ -129,7 +128,6 @@ test('dated reviews use real MongoDB CAS and atomic reporting, retaining IDs, pi
   assert.equal(editedPin.delivery.matterSource.pinSource, 'internal-manual-same-address');
   assert.equal(editedPin.delivery.matterSource.pinAddressId, '2');
   assert.equal(editedPin.delivery.matterSource.pinAddress, 'New spelling');
-  // Simulate a pin saved by the pre-marker dispatcher workflow; its actual audit stays intact.
   await Delivery.collection.updateOne({ _id: manualId }, { $set: { matterSource: { pinSource: 'matter' } } });
   const manualSub = { ...roster[0], subscription_id: '300', customer_id: '300',
     delivery_schedule: [{ ...roster[0].delivery_schedule[0], delivery_window: { id: 8, label: 'By 8 AM', timezone: 'Asia/Dubai' } }] };
@@ -169,7 +167,6 @@ test('dated reviews use real MongoDB CAS and atomic reporting, retaining IDs, pi
   assert.equal(legacyResult.alreadyHadOtherDelivery, 1);
   assert.equal(await Delivery.collection.countDocuments({ matterCustomerId: '500' }), 1);
 
-  // Transaction setup/retries can resume after midnight even when planning happened before it.
   let midnightClock, resumedAt;
   const transaction = mongoose.connection.transaction.bind(mongoose.connection);
   t.mock.method(mongoose.connection, 'transaction', async (callback, options) => transaction(async session => {
@@ -236,7 +233,6 @@ test('dated reviews use real MongoDB CAS and atomic reporting, retaining IDs, pi
   assert.equal(predecessorImport.alreadyHadOtherDelivery, 1);
   assert.equal((await Customer.collection.findOne({ customerId: 'renewed-before-import' })).matterCustomerId, '9100');
 
-  // Exercise the actual driver/manual map endpoint, including its best-effort cache failure.
   const pinDates = ['9999-12-05', '9999-12-06'];
   const pinIds = pinDates.map(() => new mongoose.Types.ObjectId());
   const pinSources = pinDates.map(serviceDate => ({ ...roster[0], subscription_id: '953', customer_id: '953', delivery_date: serviceDate,
@@ -269,7 +265,6 @@ test('dated reviews use real MongoDB CAS and atomic reporting, retaining IDs, pi
     const plan = planMatterDeliveryReview(row, [pinSources[index]], pinDates[index], null, new Date(`9999-12-0${index + 4}T05:00:00Z`));
     assert.equal(plan.unchanged, true);
   }
-  // Raw legacy aliases must not route a driver to the previous destination after a dated move.
   const oldCoordinateAliases = { lat: 25.123, lng: 55.123, latitude: 25.123, longitude: 55.123,
     location: { lat: 25.123, lng: 55.123, type: 'Point', coordinates: [55.123, 25.123] },
     coordinates: [55.123, 25.123], mapsUrl: 'https://www.google.com/maps/@25.123,55.123,15z' };

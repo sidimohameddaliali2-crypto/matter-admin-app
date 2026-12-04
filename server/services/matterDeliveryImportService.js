@@ -138,7 +138,6 @@ export async function importMatterDeliveriesForDate(dateKey, { onProgress, asser
   const customerFor = sub => {
     const key = scope === 'all_future' && sub.customer_id != null ? `${sub.subscription_id}:${sub.customer_id}` : null;
     if (key && customerCache.has(key)) return Promise.resolve({ customer: customerCache.get(key), created: false });
-    // Keep heuristic customer matching/creation serial even while independent calendars import together.
     const operation = customerQueue.then(async () => {
       if (key && customerCache.has(key)) return { customer: customerCache.get(key), created: false };
       const match = await resolveCustomerMatch({ email: sub.email, phone: sub.phone, name: sub.name, subscriptionId: sub.subscription_id,
@@ -249,7 +248,6 @@ export async function importMatterDeliveriesForDate(dateKey, { onProgress, asser
       }
       await idempotencyReady;
       const { customer } = await customerFor(sub);
-      // Legacy/manual stops may exist even when their old customer profile no longer matches.
       {
         const existingOtherDelivery = await Delivery.findOne({
           ...(sub.customer_id == null ? { customerId: customer.customerId } : {
@@ -301,8 +299,6 @@ export async function importMatterDeliveriesForDate(dateKey, { onProgress, asser
     }
     const groups = [...calendars.values()];
     let next = 0, fatal;
-    // Dates for one customer stay serial; independent customers use four bounded workers.
-    // Drain every worker before surfacing lost ownership so no writes outlive the job.
     await Promise.all(Array.from({ length: Math.min(4, groups.length) }, async () => {
       while (!fatal && next < groups.length) {
         const group = groups[next++];

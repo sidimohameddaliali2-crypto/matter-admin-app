@@ -18,7 +18,6 @@ const order = { matterCustomerId: 'site-person', matterSubscriptionId: 'paid-sub
   customerId: 'order-person', scheduledTime: date + 'T02:00:00.000Z' };
 const observe = (overrides = {}, clock = captured) => {
   const value = { ...subscription, ...overrides };
-  // These cases intentionally vary the selected date's window alongside the route-day display.
   if (!Object.hasOwn(overrides, 'delivery_schedule') && Object.hasOwn(overrides, 'delivery_window')) {
     value.delivery_schedule = subscription.delivery_schedule.map(entry => ({ ...entry, delivery_window: overrides.delivery_window }));
   }

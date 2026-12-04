@@ -9,7 +9,6 @@ export function dueMatterReviews(now = new Date()) {
   }));
 }
 
-// Persist each slot before considering it queued. Unique keys deduplicate PM2/restart catch-up.
 export function createMatterReviewScheduler({ enqueue = (...args) => matterImportJobs.enqueue(...args), clock = () => new Date() } = {}) {
   const saved = new Set();
   let busy = false;

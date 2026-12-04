@@ -8,7 +8,6 @@ export function resolveMatterDeliveryAddress(addresses) {
   return { status: 'unresolved', reason: active.length ? 'multiple-active-addresses' : 'no-active-address', address: null };
 }
 
-// The subscription-level address/window describe the route day, not an arbitrary booking.
 export function resolveMatterDeliveryForDate(subscription, date) {
   const entries = (subscription?.delivery_schedule || []).filter(row => String(row?.date).slice(0, 10) === date);
   const entry = entries.length === 1 ? entries[0] : null;
@@ -18,7 +17,6 @@ export function resolveMatterDeliveryForDate(subscription, date) {
   if (entry.address_id == null) return unresolved('missing-dated-address');
   const addresses = (subscription.customer_addresses || []).filter(address => String(address.id) === String(entry.address_id));
   if (addresses.length !== 1) return unresolved(addresses.length ? 'duplicate-address-id' : 'dated-address-not-found');
-  // Deleted addresses are valid when the provider explicitly references them on this date.
   return { status: 'resolved', reason: 'dated-schedule', address: addresses[0],
     window: entry.delivery_window?.timezone === 'Asia/Dubai' ? entry.delivery_window : null, entry };
 }

@@ -80,7 +80,6 @@ test('all-future import discovers once and writes each finite scheduled date ide
   t.mock.method(Customer, 'findOne', () => ({ select: async () => ({ customerId: 'C-42', matterCustomerId: '42' }) }));
   t.mock.method(Delivery.collection, 'createIndex', async () => 'fixture-index');
   t.mock.method(Delivery, 'create', async row => { saved.push({ _id: `stop${saved.length}`, status: 'pending', ...row }); });
-  // Avoid the independent accounting sweep in this synthetic import.
   const onProgress = async progress => { if (progress.phase === 'finalizing') throw Object.assign(new Error('fixture stops before accounting'), { code: 'FIXTURE_FINALIZED' }); };
   await assert.rejects(() => importMatterDeliveriesForDate(date, { scope: 'all_future', clock: () => now, onProgress }), { code: 'FIXTURE_FINALIZED' });
   assert.equal(reads, 1);

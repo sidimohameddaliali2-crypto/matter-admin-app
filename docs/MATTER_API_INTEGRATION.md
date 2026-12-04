@@ -321,7 +321,10 @@ cannot supply that field, and ordinary delivery responses omit it. Blank provide
 names never erase an existing name. Other identity conflicts
 require dispatch review. Writes compare the operational revision, status,
 assignment and proof fields, and include reporting events in the same transaction
-when capture is enabled. Completed/in-progress/manual-cancelled stops remain
+when capture is enabled. Controlled review fields are cast before bulk/raw writes,
+avoiding free-text address hooks that could clear a provider-confirmed pin. Renewal
+identity changes and lineage appends remain atomic with reporting capture enabled
+or disabled. Completed/in-progress/manual-cancelled stops remain
 unchanged. The write callback rechecks tomorrow eligibility after awaited work
 and on transaction retries; a review that crosses Dubai midnight stops with an
 incomplete result and preserves the remaining stops. This release does not automatically restore a cancelled stop if the

@@ -73,7 +73,6 @@ export function planMatterDeliveryReview(delivery, roster, date, customer, now =
   for (const key of staleCoordinateKeys) unset[key] = 1;
   if (changedFields.some(key => ['address', 'addressId', 'gpsLocation', 'scheduledTime'].includes(key))) set.routeOptimizedAt = null;
   set.changeFlag = { active: true, changedAt: now, changedFields, note: fields.status === 'cancelled' ? 'Matter paused this delivery date.' : 'Matter date-specific delivery details updated.' };
-  // Compare the operational revision and completion fields at the write boundary.
   const filter = { _id: delivery._id, updatedAt: delivery.updatedAt ?? null, status: delivery.status,
     type: 'Delivery', company: delivery.company, customerId: delivery.customerId,
     matterCustomerId: delivery.matterCustomerId, matterSubscriptionId: delivery.matterSubscriptionId,
@@ -101,10 +100,7 @@ async function applyReviewPlan(plan, session, now) {
   if (toBusinessDateKey(plan.filter.scheduledTime) !== addDaysToDateKey(toBusinessDateKey(now), 1)) {
     throw Object.assign(new Error('Review date is no longer tomorrow; remaining deliveries unchanged.'), { code: 'MATTER_REVIEW_DATE_EXPIRED' });
   }
-  // Controlled updates also clear legacy coordinate aliases outside the current schema.
   if (!plan.lineage) return Delivery.bulkWrite([{ updateOne: { filter: plan.filter, update: plan.update } }], { strict: false, ...(session && { session }) });
-  // Cast the controlled operational fields, then append the server-only immutable
-  // lineage with the identity change in one document write, even without capture.
   const cast = new Delivery({ ...plan.update.$set, timeline: [plan.update.$push.timeline] }).toObject({ transform: false });
   const update = { ...plan.update,
     $set: { ...Object.fromEntries(Object.keys(plan.update.$set).map(key => [key, cast[key]])), updatedAt: now },
@@ -115,7 +111,6 @@ async function applyReviewPlan(plan, session, now) {
 
 export async function reviewMatterDeliveries(date, { onProgress, assertActive, clock = () => new Date(), io } = {}) {
   if (date !== addDaysToDateKey(toBusinessDateKey(clock()), 1)) return { date, complete: false, total: 0, message: 'Review date is no longer tomorrow; no deliveries changed.' };
-  // Discovery must finish successfully before any stop can be changed or cancelled.
   const roster = await matterApiService.findSubscriptionsWithDeliveryOnDate(date, { includePaused: true,
     includeBookingEvidence: reportingCaptureEnabled(), onProgress });
   const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(date);
@@ -124,7 +119,6 @@ export async function reviewMatterDeliveries(date, { onProgress, assertActive, c
   const customers = await Customer.find({ customerId: { $in: deliveries.map(row => row.customerId) } })
     .select('customerId matterCustomerId gpsLocation').lean();
   const byId = new Map(customers.map(row => [row.customerId, row]));
-  // Older dispatcher-map edits predate pin-source metadata, but have linked audit receipts.
   const receipts = await DeliveryChange.find({ status: 'applied', appliedToDelivery: { $in: deliveries.map(row => row._id) },
     'changes.gpsLocation.newValue': { $exists: true } })
     .select('_id status appliedToDelivery changes.gpsLocation').sort({ appliedAt: -1, _id: -1 }).lean();
@@ -144,8 +138,6 @@ export async function reviewMatterDeliveries(date, { onProgress, assertActive, c
       else {
         const changed = await withReportingEvents(async (session, enqueue) => {
           await assertActive?.();
-          // Provider snapshots already contain the explicit dated pin/address ID. Bulk casting
-          // avoids the free-text edit middleware clearing an unchanged, provider-confirmed pin.
           const saved = await applyReviewPlan(plan, session, clock());
           if (saved.modifiedCount) await recordReportingDeliveryChanges(session, enqueue, [delivery._id], Delivery.collection);
           return saved.modifiedCount;
