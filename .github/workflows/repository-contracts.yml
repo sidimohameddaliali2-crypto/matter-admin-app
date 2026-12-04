@@ -18,10 +18,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
-      - name: Verify offline repository contracts
-        run: >-
-          node --test server/tests/apiEnvironmentOrder.test.js
-          server/services/apiRuntimeEnv.test.js
-          server/services/geocoding.test.js
-          server/utils/businessDate.test.js
-      - run: npm --prefix server run traceability:check
+      - run: npm --prefix server run test:contracts
+        env:
+          TZ: America/Los_Angeles
