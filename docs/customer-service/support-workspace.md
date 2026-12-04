@@ -2,7 +2,7 @@
 
 ## Current candidate, 4 December 2026
 
-**CHANGE PREPARED, Asia/Dubai.** The candidate on `codex/support-inbox-customer-links-20261204` starts from main `6315e2879a61223aa5447d4959f865bcb5dc2cc4`. It removes the duplicate customer-service inbox entry and repairs account reads when the saved provider contact can be uniquely matched to the complete published Nutrition roster. It has not been deployed. MC-012 remains the end-to-end operating handoff. MC-014 staff adoption and measured benefit remain unverified.
+**CHANGE PREPARED, Asia/Dubai.** PR #306 introduced the single inbox and exact account recovery and reached production in main `f3c8345cd4596cc6fa2d9cd993dfe14d2f23d523`. On 4 December the owner reported that support data stopped loading; authenticated checks reproduced HTTP 504 responses from both conversation and customer-list reads. The prepared `codex/support-read-regression-20261204` fix removes repeated roster and account-proof work without changing the identity rules below. The maintained Matter Change Register holds the current deployment and live-recovery receipts. MC-014 staff adoption and measured benefit remain unverified.
 
 The current direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). The supplied screenshots establish two visible inboxes and an account-link warning during a bag enquiry. They do not establish the exact upstream account or the live cause of that warning. A request for bag collection does not require a current subscription, and a saved support outcome does not dispatch a collection, issue a refund or send a message.
 
@@ -37,6 +37,10 @@ The same matching rules run before inbox filtering and pagination, in permitted 
 Roster publication, provider contact capture and live subscription lookup have different clocks. [Directory refresh](directory-sync.md) explains the remaining new-registration gap and why [PR #286](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/286) is a separate provider dependency. This read repair does not make a source publication continuous or establish any particular real customer's identity.
 
 ### Verification and remaining gates
+
+Capacity coverage now uses the actual canonical Inbox and customer-directory SQL, tracked schema/indexes, 10,000 fictional accounts, 10,010 contacts, 20,020 conversations and 160,000 messages. It checks normal and Unlinked results, exact zero-prefixed IDs, unchanged source JSON and a bounded execution-plan row workload. Small identity fixtures alone do not establish usable read performance.
+
+The normal API handoff runs `customerServiceDeploy.js --verify` on the isolated candidate before switching traffic. In addition to public health and the signed-out authentication boundary, it executes Inbox, Unlinked and customer-directory reads using an existing active linked staff membership, read-only transactions and a 15-second budget per read path. It starts no publisher, grants no permissions and prints only counts and timings. A failed probe prevents cutover. After release, verify the actual signed-in staff pages, selected account and reload; readiness is not staff acceptance.
 
 The isolated regression cases cover exact provider evidence, incomplete rosters, duplicate and conflicting identifiers, historical-only identifiers, reviewed proof and overrides, leading-zero IDs, selected legacy links, failures and retry, permission-scoped history and directory-generation changes. Final suite and compiled-browser results belong to the current PR/readiness record. Earlier numbers below are dated evidence for earlier candidates and must not be promoted to this revision.
 

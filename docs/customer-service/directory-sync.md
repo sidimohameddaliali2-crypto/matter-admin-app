@@ -2,7 +2,7 @@
 
 ## Current account-read candidate, 4 December 2026
 
-**CHANGE PREPARED, Asia/Dubai.** The candidate on `codex/support-inbox-customer-links-20261204` adds read-time account recovery against the existing canonical Supabase directory. It has not been deployed. The direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). Engineering verification is separate from MC-012 operating acceptance and MC-014 measured staff benefit. See the [workspace routing and account states](support-workspace.md#current-candidate-4-december-2026).
+**CHANGE PREPARED, Asia/Dubai.** The 4 December implementation adds read-time account recovery against the existing canonical Supabase directory. Its first release exposed a read-capacity regression; the prepared follow-up preserves these matching rules while eliminating repeated whole-roster and account-proof scans. Current deployment and authenticated recovery receipts belong to the maintained Matter Change Register. The original direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). Engineering verification is separate from MC-012 operating acceptance and MC-014 measured staff benefit. See the [workspace routing, account states and capacity checks](support-workspace.md#current-candidate-4-december-2026).
 
 ### Three independent source clocks
 
