@@ -34,6 +34,55 @@ The specific contact in the 4 December screenshots still requires an authenticat
 
 The contact-read candidate does not depend on enabling PR #286 and does not close its provider gap. The canonical read validates the published manifest independently of that API flag. It now avoids profile expansion and identifier ownership work when the existing completeness check fails; it does not relax completeness or publish a replacement roster. The complete report is read from its one manifest row rather than copied into every account row during proof processing. Global subscription-link evidence remains in the source manifest and is unchanged. Newly registered users still require a subsequent authorized full roster publication. Captured unmatched contacts can then be evaluated against that new complete generation without altering original capture evidence. The source-enabled owner must verify a new account and a changed-subscription account against Nutrition Admin after any authorized publication.
 
+## Prepared hosted contact observation, 4 December 2026
+
+**CHANGE PREPARED; hosted activation blocked.** The repository's hosted-capture
+helper saves native conversations and messages but previously omitted their
+source-contact observations. The prepared correction obtains the current native
+contact with the existing bounded `GET contacts/{id}` reader during each selected
+capture job. That reader checks the exact account and contact ID. One scoped
+contact lookup is shared within a worker run, including failures, then discarded
+before the next run. The existing 12-job and 35-second selection limits remain.
+
+Only that complete current contact observation supplies the saved phone, email
+and multiplicity flags. Partial discovery fields and historical message sender
+phones cannot establish current contact authority. An empty current identifier
+clears a retained older value; multiple current values retain an ambiguity flag.
+Existing source-contact IDs, saved account IDs, reviewed proofs and staff link or
+unlink decisions are preserved. The observation is committed with its page through
+the existing hosted transaction and revision history. A failed or mismatched
+contact GET leaves that job's source records and page checkpoint intact for the
+existing retry path. Duplicate scoped source-contact rows also stop the job.
+
+Ordinary queued work can therefore populate a missing contact when the current
+provider record is available. The existing complete-roster and exact-identifier
+read proof must still pass before an account is linked. Recent/open discovery and
+the normal refresh schedule bound which contacts receive work; this change does
+not establish complete historical coverage or repair a particular live customer
+by itself.
+
+The scheduler targets the separately deployed Supabase `gallabox-capture` Edge
+Function. Its deployed source, entry point and version are not in this repository
+and have not been verified for this candidate. An API or web merge cannot activate
+the helper change. Before hosted activation, the source owner must provide the
+existing function package, verify its integration and provider contact-read
+permissions, and review the deployment through its existing publisher. Acceptance
+requires one ordinary captured contact and its exact account read, retained
+source/review history, and a failed-provider retry. No manual backfill, checkpoint
+reset or additional collector is part of this preparation.
+
+Local verification on 4 December used fictional provider responses and the tracked
+PostgreSQL schema in PGlite. The missing-contact cases failed before the correction.
+After the correction,
+`node --test services/customerServiceHostedCapture.test.js services/customerServiceGallabox.test.js`
+passed 37 tests with no failures or skips. These checks cover a missing contact on
+an already-saved message page, current versus historical phone precedence, empty
+and multiple current identifiers, partial discovery during a contact-read failure,
+exact account scope, collisions and retained reviewed decisions. The existing
+native PostgreSQL integration fixture also models the additional current-contact
+GET; running that fixture and activating the actual hosted function remain
+separate gates.
+
 ## Existing publication procedure
 
 Workspace Users searches the published Nutrition roster, including eligible users with no subscriptions. Profile and ticket views read the same subscription API as Customer Management using the verified User ID. The directory status filter uses a complete API index cached for up to 30 seconds. Opening or refreshing a profile performs a new lookup. Source errors leave the account and its ticket history available.
