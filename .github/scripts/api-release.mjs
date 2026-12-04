@@ -173,10 +173,23 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
     const ops = {
       recordPending: record => writeJson(pendingFile, { version: 1, ...record, websiteMode, startedAt: new Date().toISOString() }),
       start: async () => { await pm2(['start', processFile]); await pm2(['save']); },
-      ready: selected => eventually(async () => {
-        const body = await controlRequest(selected.socketPath);
-        return body.releaseId === selected.releaseId && body.ready && body.backgroundJobs === false && body.socketBusReady && !body.draining;
-      }),
+      ready: async selected => {
+        await eventually(async () => {
+          const body = await controlRequest(selected.socketPath);
+          return body.releaseId === selected.releaseId && body.ready && body.backgroundJobs === false && body.socketBusReady && !body.draining;
+        });
+        // Connection health alone did not catch the support read timeout. Exercise
+        // the candidate's canonical read paths before routing any staff traffic.
+        try {
+          const verification = await run(process.execPath, [path.join(releaseRoot, 'server/scripts/customerServiceDeploy.js'), '--verify'], {
+            cwd: sharedRoot, env: { ...process.env, ...config.apps[0].env, MATTER_API_PORT: String(selected.port) },
+            timeout: 120000, maxBuffer: 16384,
+          });
+          const result = JSON.parse(verification.stdout.trim());
+          if (result.canonicalReadChecksReady !== true) stop('CUSTOMER_SERVICE_READS_FAILED');
+          console.log(JSON.stringify({ customerServiceReadChecks: result.checks, perReadBudgetMs: result.perReadBudgetMs }));
+        } catch { stop('CUSTOMER_SERVICE_READS_FAILED'); }
+      },
       switchTraffic: (to, from) => gateway('switch', to, from),
       restoreTraffic: async (prior, next) => {
         const actual = (await gateway('status')).port;

@@ -134,6 +134,13 @@ test('canonical contact recovery uses complete published account evidence withou
     assert.equal(await identity(), null);
     await reset();
     await put('servicecustomers', { ...customer, _id: '000000000000000000000033' });
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } } });
+    assert.equal(await identity(), null);
+    await put('servicecustomers', { ...customer, _id: '000000000000000000000033',
+      sourceStates: { nutritionDatabase: { state: 'unavailable' } } });
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 1 } } });
     assert.equal(await identity(), null);
     await reset();
     await put('servicesourcecontacts', { ...contact, phone: '', email: '', name: customer.name });

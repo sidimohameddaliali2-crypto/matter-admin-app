@@ -7,10 +7,15 @@ import express from 'express';
 import User from '../models/User.js';
 import {configureCustomerServiceDeployment,customerServicePageGrant,verifyCustomerServiceRelease} from '../services/customerServiceDeployment.js';
 import {createCloudStore} from '../services/customerServiceCloudStore.js';
+import {verifyCanonicalCustomerServiceReads} from '../services/customerServiceReadiness.js';
 import {startCustomerServiceDestination} from '../services/customerServiceDestination.js';
 if(process.argv[2]==='--verify'){
- const port=Number(process.env.PORT||5000);if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid existing app port.');
- console.log(JSON.stringify(await verifyCustomerServiceRelease({origin:'http://127.0.0.1:'+port})));process.exit(0);
+ const port=Number(process.env.MATTER_API_PORT||process.env.PORT||5000);if(!Number.isInteger(port)||port<1||port>65535)throw Error('Invalid existing app port.');
+ const health=await verifyCustomerServiceRelease({origin:'http://127.0.0.1:'+port});
+ const store=createCloudStore({env:process.env});
+ try{console.log(JSON.stringify({...health,...await verifyCanonicalCustomerServiceReads({store})}));}
+ finally{await store.close();}
+ process.exit(0);
 }
 if(process.argv[2]!=='--apply')throw Error('Explicit --apply is required for release connection/page setup.');
 if(!process.env.MONGODB_URI)throw Error('Existing app database configuration must be present.');

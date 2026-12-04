@@ -69,12 +69,14 @@ async function resolvedScope(store,cte,customerId){
   const identity=groups.get(key);
   if(identity&&(customerId===undefined||identity.customerId===customerId))recovered.push({id:String(conversation._id),customerId:identity.customerId});
  }
- return `${cte}, ${canonicalContactIdentityCtes()}, recovered AS(
+ return `${cte}, ${canonicalContactIdentityCtes()}, canonical_contact_lookup AS MATERIALIZED (
+  SELECT coalesce(jsonb_object_agg(jsonb_build_array(scope,external_contact_id)::text,customer_id),'{}'::jsonb) customer_ids
+  FROM canonical_contact_matches), recovered AS(
   SELECT item->>'id' id,item->>'customerId' customer_id FROM jsonb_array_elements(${lit(JSON.stringify(recovered))}::jsonb) item
-  UNION SELECT s.id,m.customer_id FROM assigned s JOIN canonical_contact_matches m
-   ON s.body->>'source'='gallabox' AND s.body->>'scope'=m.scope
-   AND s.body#>>'{sourceMetadata,externalContactId}'=m.external_contact_id
-   WHERE coalesce(s.customer_id,'')='' AND NOT s.navigation_override),
+  UNION SELECT s.id,m.customer_ids->>(jsonb_build_array(s.body->>'scope',s.body#>>'{sourceMetadata,externalContactId}')::text)
+   FROM assigned s CROSS JOIN canonical_contact_lookup m
+   WHERE coalesce(s.customer_id,'')='' AND NOT s.navigation_override AND s.body->>'source'='gallabox'
+    AND m.customer_ids ? (jsonb_build_array(s.body->>'scope',s.body#>>'{sourceMetadata,externalContactId}')::text)),
   scoped AS(SELECT s.id,s.body,CASE WHEN COALESCE(s.customer_id,'')='' AND NOT s.navigation_override THEN COALESCE(r.customer_id,s.customer_id) ELSE s.customer_id END customer_id,
    s.navigation_override FROM assigned s LEFT JOIN recovered r ON r.id=s.id)`;
 }
