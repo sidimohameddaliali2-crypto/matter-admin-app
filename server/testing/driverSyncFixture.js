@@ -126,6 +126,11 @@ export async function createDriverSyncFixture({ uri, port = 0, compiledCollectio
   app.get('/__fixture__/info', (_req, res) => res.json(info));
   app.post('/__fixture__/reset', async (_req, res, next) => { try { res.json(await seed()); } catch (error) { next(error); } });
   app.get('/__fixture__/state', async (_req, res, next) => { try { res.json(await state()); } catch (error) { next(error); } });
+  app.get('/__fixture__/photo/:filename', (req, res) => {
+    const stored = objects.get('photos/' + req.params.filename);
+    if (!stored) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store').type(stored.ContentType).send(stored.Body);
+  });
   app.post('/__fixture__/fault', (req, res) => {
     const { method, path, kind, times = 1 } = req.body;
     if (!['drop-response', '503'].includes(kind) || typeof path !== 'string' || !path.startsWith('/api/')
