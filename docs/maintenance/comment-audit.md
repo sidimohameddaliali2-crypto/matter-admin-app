@@ -8,17 +8,17 @@ The remaining 494 tokens occupy 740 comment-only lines. They comprise 284 in pin
 
 The cleanup removed **9,989 physical comment-only source lines** across the two passes and the intervening provisioning repair. That figure compares 10,729 original lines with 740 retained lines. It excludes inline removals and additions to documentation, CI and tooling.
 
-The four original ADRs are linked below. The following records describe the remaining decisions and link back to their source context.
+The original decision excerpts are preserved at the audited revision. The shorter records contain the rationale that remains useful to maintainers.
 
-- [Release and recovery](../adr/0005-release-and-recovery.md)
-- [Driver audit evidence and resource limits](../adr/0006-driver-audit-evidence.md)
-- [Routing, handoffs and location evidence](../adr/0007-routing-and-location.md)
-- [Kitchen quantities and printed production data](../adr/0008-kitchen-production.md)
-- [Meal selection, subscriptions and partner orders](../adr/0009-meal-selection-and-orders.md)
-- [Delivery, bag custody and offline receipts](../adr/0010-delivery-and-offline-receipts.md)
-- [Staff access, support and communications](../adr/0011-staff-and-support.md)
-- [Imports, record identity and reconciliation](../adr/0012-imports-and-record-identity.md)
-- [Application and data contracts](../adr/0013-application-and-data-contracts.md)
+- [Release and recovery](../adr/0005-release-and-recovery.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0005-release-and-recovery.md))
+- [Driver audit evidence and resource limits](../adr/0006-driver-audit-evidence.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0006-driver-audit-evidence.md))
+- [Routing, handoffs and location evidence](../adr/0007-routing-and-location.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0007-routing-and-location.md))
+- [Kitchen quantities and printed production data](../adr/0008-kitchen-production.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0008-kitchen-production.md))
+- [Meal selection, subscriptions and partner orders](../adr/0009-meal-selection-and-orders.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0009-meal-selection-and-orders.md))
+- [Delivery, bag custody and offline receipts](../adr/0010-delivery-and-offline-receipts.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0010-delivery-and-offline-receipts.md))
+- [Staff access, support and communications](../adr/0011-staff-and-support.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0011-staff-and-support.md))
+- [Imports, record identity and reconciliation](../adr/0012-imports-and-record-identity.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0012-imports-and-record-identity.md))
+- [Application and data contracts](../adr/0013-application-and-data-contracts.md) ([original](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0013-application-and-data-contracts.md))
 
 The ledger links all 21 excuse comments to the relevant implementation issues. [The provisioning change](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/300) removed the last such comment and the credential defaults from both staff setup commands. Review of previously provisioned accounts belongs to [issue 298](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/issues/298).
 
@@ -40,4 +40,4 @@ The original comments occupied **10,729 physical lines that could disappear** if
 
 Each removed comment was checked in context. The ledger labels 6,112 retained classifications as pattern-assisted. Recheck those against their implementation before editing. The 181 retained annotations include route descriptions consumed by the traceability generator and typed documentation. Three rows preserve attribution. One comment remains on the same line as a sensitive literal pending [the provisioning repair](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/issues/298).
 
-Decisions migrated in this pass cover [API environment loading](../adr/0001-api-environment-loading.md), [Dubai report dates](../adr/0002-report-date-boundaries.md), [driver map location sources](../adr/0003-driver-map-location-sources.md), and [customer-event receipts](../adr/0004-customer-event-receipts.md). Implementation issues are linked by number in the ledger. Use the [delete-comment skill](../../.agents/skills/delete-comment/SKILL.md) for the next batch.
+Decisions migrated in this pass cover [API environment loading](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0001-api-environment-loading.md), [Dubai report dates](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/docs/adr/0002-report-date-boundaries.md), [driver map location sources](../adr/0003-driver-map-location-sources.md), and [customer-event receipts](../adr/0004-customer-event-receipts.md). Implementation issues are linked by number in the ledger. The [comment ratchet workflow](../../.github/workflows/comment-lint.yml) runs the inventory and comparison. [Repository contract tests](../../.github/workflows/repository-contracts.yml) check startup order and Dubai date boundaries.

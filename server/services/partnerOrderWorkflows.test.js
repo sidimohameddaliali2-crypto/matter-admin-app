@@ -15,6 +15,7 @@ import Waste from '../models/WasteLog.js';
 import { normalizePartnerLines, validatePartnerOrder, partnerUnitPrice } from './partnerOrderValidation.js';
 import { partnerReportScope } from './partnerReportScope.js';
 
+process.env.LOCAL_TIMEZONE_OFFSET_MINUTES = '240';
 delete process.env.BREVO_API_KEY;
 delete process.env.ORDER_NOTIFY_EMAIL;
 const { default: partnerRouter } = await import('../routes/partnerPortal.js');
@@ -234,8 +235,8 @@ for (const [path, body] of [
 
 test('deadline locking still prevents cancellation when reading orders no longer writes status', async t => {
   const f = fixtures(t);
-  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 9, 23, 16).getTime() });
-  f.order.deliveryDate = new Date(2026, 9, 26);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-10-23T12:00:00Z') });
+  f.order.deliveryDate = new Date('2026-10-26T00:00:00Z');
   assert.ok(f.order.deliveryDate - Date.now() > 48 * 60 * 60 * 1000);
   const response = await call(partnerRouter, 'post', '/orders/:id/cancel');
   assert.equal(response.code, 400);
