@@ -57,6 +57,15 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
       - run: node --test server/services/apiRuntimeEnv.test.js
       - run: npm --prefix server run traceability:check
+      - name: Generate the canonical route map for a stale cleanup branch
+        if: failure()
+        run: npm --prefix server run traceability:map
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: cleanup-route-map
+          path: docs/traceability
+          retention-days: 2
       - run: node --test .github/scripts/deployment-workflow.test.mjs .github/scripts/api-source.test.mjs
   verify-client:
     if: startsWith(github.head_ref, 'codex/comment-ratchet-')
