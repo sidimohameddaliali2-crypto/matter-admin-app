@@ -12,14 +12,30 @@ const phoneSuffix = (value, len = 9) => normalizePhoneDigits(value).slice(-len);
 const collapseWhitespace = (value) => String(value || '').trim().replace(/\s+/g, ' ');
 const normalizeName = (first, last) => collapseWhitespace([first, last].filter(Boolean).join(' ')).toLowerCase();
 
-export const MATCH_PROJECTION = 'customerId email firstName lastName phone company planStartDate cycleDuration amountPaid discount mealExclusion matterSubscriptionId gpsLocation';
+export const MATCH_PROJECTION = 'customerId email firstName lastName phone company planStartDate cycleDuration amountPaid discount mealExclusion matterSubscriptionId matterCustomerId gpsLocation';
 
-export async function resolveCustomerMatch({ email, phone, name, subscriptionId } = {}) {
+export async function resolveCustomerMatch({ email, phone, name, subscriptionId, matterCustomerId, replacesSubscriptionId } = {}) {
   let customer = null;
   let matchedBy = null;
 
-  if (subscriptionId && String(subscriptionId).trim()) {
+  if (matterCustomerId != null && String(matterCustomerId).trim()) {
+    const identity = String(matterCustomerId).trim();
+    customer = await Customer.findOne({ matterCustomerId: identity }).select(MATCH_PROJECTION);
+    if (customer) {
+      const other = await Customer.findOne({ matterCustomerId: identity, customerId: { $ne: customer.customerId } }).select('customerId');
+      if (other && other.customerId !== customer.customerId) throw new Error('Permanent Matter customer identity matches multiple internal customers.');
+      matchedBy = 'matterCustomerId';
+    }
+  }
+
+  if (!customer && subscriptionId && String(subscriptionId).trim()) {
     customer = await Customer.findOne({ matterSubscriptionId: String(subscriptionId).trim() }).select(MATCH_PROJECTION);
+    if (customer) matchedBy = 'manual';
+  }
+
+  if (!customer && matterCustomerId != null && replacesSubscriptionId != null
+    && String(replacesSubscriptionId).trim() && String(replacesSubscriptionId) !== String(subscriptionId)) {
+    customer = await Customer.findOne({ matterSubscriptionId: String(replacesSubscriptionId).trim() }).select(MATCH_PROJECTION);
     if (customer) matchedBy = 'manual';
   }
 
@@ -48,6 +64,9 @@ export async function resolveCustomerMatch({ email, phone, name, subscriptionId 
     if (customer) matchedBy = 'name';
   }
 
+  if (customer?.matterCustomerId && matterCustomerId != null && String(customer.matterCustomerId) !== String(matterCustomerId).trim()) {
+    throw new Error('Matched internal customer has a different permanent Matter identity.');
+  }
   return { customer, matchedBy };
 }
 

@@ -8,8 +8,8 @@ import { getNutritionForCustomerLink } from '../services/matterNutritionLookup.j
 import { resolveMenuAllergyProfile } from '../services/menuAllergyProfileService.js';
 import Delivery from '../models/Delivery.js';
 import Customer from '../models/Customer.js';
-import { isDateKey, getBusinessDayBounds, toBusinessDateKey } from '../utils/businessDate.js';
-import { resolveMatterDeliveryAddress, matterMealContract } from '../services/matterSubscriptionContract.js';
+import { isDateKey, getBusinessDayBounds, toBusinessDateKey, addDaysToDateKey } from '../utils/businessDate.js';
+import { resolveMatterDeliveryForDate, matterMealContract } from '../services/matterSubscriptionContract.js';
 import { compareMatterDelivery } from '../services/matterDeliveryComparison.js';
 import { buildMatterDeliverySnapshot } from '../services/matterDeliveryImportService.js';
 import { standardizeMatterDeliveriesForPage } from '../services/matterDeliveryStandardization.js';
@@ -56,13 +56,14 @@ router.get('/subscriptions', protect, async (req, res) => {
 
 router.get('/subscriptions/kitchen-inputs', protect, async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const { subscriptionId, customerId, email } = req.query;
+  const { subscriptionId, customerId, email, date } = req.query;
+  if (date != null && !isDateKey(date)) return res.status(400).json({ success: false, message: 'date must be YYYY-MM-DD' });
   if (![subscriptionId, customerId, email].some((value) => typeof value === 'string' && value.trim())
     || [subscriptionId, customerId, email].some((value) => value != null && typeof value !== 'string')) {
     return res.status(400).json({ success: false, message: 'A subscriptionId, customerId or email is required.' });
   }
   try {
-    const data = await matterApiService.getKitchenNutrition({ subscriptionId, customerId, email });
+    const data = await matterApiService.getKitchenNutrition({ subscriptionId, customerId, email, date });
     const allergyProfile = await resolveMenuAllergyProfile(data);
     res.json({ success: true, data: { ...data, allergyProfile } });
   } catch (error) {
@@ -151,11 +152,13 @@ router.get('/subscriptions/delivery-on-date', protect, async (req, res) => {
 
 router.post('/import-deliveries', protect, authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
-    const { date } = req.body || {};
+    const scope = req.body?.scope || 'date';
+    if (!['date', 'all_future'].includes(scope)) return res.status(400).json({ success: false, message: 'Invalid import scope.' });
+    const date = scope === 'all_future' ? addDaysToDateKey(toBusinessDateKey(new Date()), 1) : req.body?.date;
     if (!isDateKey(date)) {
       return res.status(400).json({ success: false, message: 'date is required, as YYYY-MM-DD' });
     }
-    const job = await matterImportJobs.enqueue(date, req.user._id);
+    const job = await matterImportJobs.enqueue(date, req.user._id, { scope });
     res.status(202).json({ success: true, data: job });
   } catch (error) {
     console.error('Matter API import-deliveries error:', error.response?.data || error.message);
@@ -164,8 +167,10 @@ router.post('/import-deliveries', protect, authorize(['admin', 'super_admin', 'd
 });
 
 router.get('/import-deliveries/status', protect, authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
+  const scope = req.query.scope || 'date';
+  if (!['date', 'all_future'].includes(scope)) return res.status(400).json({ success: false, message: 'Invalid import scope.' });
   if (!isDateKey(req.query.date)) return res.status(400).json({ success: false, message: 'A valid delivery date is required.' });
-  try { res.json({ success: true, data: await matterImportJobs.latest(req.query.date) }); }
+  try { res.json({ success: true, data: await matterImportJobs.latest(req.query.date, { scope }) }); }
   catch { res.status(503).json({ success: false, message: 'Import progress is temporarily unavailable. The job may still be running.' }); }
 });
 
@@ -231,7 +236,7 @@ router.get('/subscriptions/:id/delivery-comparison', protect, authorize(['dispat
     const sub = detail?.data;
     if (!sub || String(sub.subscription_id) !== req.params.id) return res.status(409).json({ success: false, message: 'Exact Matter subscription could not be verified.' });
     const fetchedAt = new Date().toISOString();
-    const addressResolution = resolveMatterDeliveryAddress(sub.customer_addresses);
+    const addressResolution = resolveMatterDeliveryForDate(sub, date);
     const customer = await Customer.findOne({ matterSubscriptionId: req.params.id }).select('customerId mealPerDay mealPlan gpsLocation');
     const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(date);
     const jobs = await Delivery.find({ type: 'Delivery', scheduledTime: { $gte: startOfDay, $lt: endOfDayExclusive },
@@ -242,7 +247,8 @@ router.get('/subscriptions/:id/delivery-comparison', protect, authorize(['dispat
     const meals = matterMealContract(sub);
     res.json({ success: true, data: {
       subscriptionId: req.params.id, serviceDate: date, source: 'matter', fetchedAt,
-      effectiveState: 'UNKNOWN', reason: 'Matter exposes the current address/window without a dated change contract.',
+      effectiveState: proposed?.scheduledTime ? 'dated-schedule' : 'UNKNOWN',
+      reason: proposed?.scheduledTime ? 'Matter schedule for the requested delivery date; comparison only.' : 'The requested date could not resolve an address and delivery time.',
       eligibility, addressResolution, mealContract: meals,
       profileComparison: customer ? { source: 'internal-customer-profile', mealsPerDay: customer.mealPerDay ?? null, planName: customer.mealPlan ?? null,
         conflict: customer.mealPerDay !== meals.mealsPerDay || customer.mealPlan !== meals.planName, action: 'review-only' } : { status: 'unlinked', action: 'review-only' },

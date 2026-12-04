@@ -2,17 +2,18 @@ import crypto from 'node:crypto';
 import MatterImportJob from '../models/MatterImportJob.js';
 import TrackerSyncLease from '../models/TrackerSyncLease.js';
 import { importMatterDeliveriesForDate } from './matterDeliveryImportService.js';
+import { reviewMatterDeliveries } from './matterDeliveryReviewService.js';
 
 const LEASE_MS = 2 * 60 * 1000;
 const LOCK = 'matter-delivery-import-worker';
 export function publicImportJob(job) {
   if (!job) return null;
-  const { _id, date, status, progress, result, message, createdAt, startedAt, finishedAt } = job;
-  return { id: String(_id), date, status, progress, result, message, createdAt, startedAt, finishedAt };
+  const { _id, date, kind, scope, status, progress, result, message, createdAt, startedAt, finishedAt } = job;
+  return { id: String(_id), date, kind, scope, status, progress, result, message, createdAt, startedAt, finishedAt };
 }
 
 export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerSyncLease,
-  runImport = importMatterDeliveriesForDate, clock = () => new Date() } = {}) {
+  runImport = importMatterDeliveriesForDate, runReview = reviewMatterDeliveries, clock = () => new Date() } = {}) {
   let working = false;
   const recover = async () => {
     await Job.updateMany({ status: 'running', leaseUntil: { $lte: clock() } }, {
@@ -21,20 +22,28 @@ export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerS
     });
   };
   return {
-    async enqueue(date, requestedBy) {
+    async enqueue(date, requestedBy, { scope = 'date', kind = 'import', scheduleKey } = {}) {
+      if (!['date', 'all_future'].includes(scope) || !['import', 'review'].includes(kind)) throw new Error('Invalid import scope or kind');
+      if (kind === 'review' && !scheduleKey) throw new Error('Scheduled reviews require a durable slot key');
+      const activeKey = kind === 'review' ? `review:${date}:${scheduleKey}` : scope === 'all_future' ? 'all_future' : date;
       await Job.init();
-      try { return publicImportJob((await Job.create({ date, activeKey: date, status: 'queued', requestedBy,
+      if (scope === 'all_future') await Job.collection.createIndex({ scope: 1, createdAt: -1 });
+      if (scheduleKey) await Job.collection.createIndex({ scheduleKey: 1 }, { unique: true, sparse: true });
+      try { return publicImportJob((await Job.create({ date, kind, scope, ...(scheduleKey && { scheduleKey }), activeKey, status: 'queued', requestedBy,
         progress: { phase: 'queued', completed: 0, total: 0 } })).toObject()); }
       catch (error) {
         if (error.code !== 11000) throw error;
-        const existing = await Job.findOne({ activeKey: date }).lean();
+        const existing = await Job.findOne(scheduleKey ? { scheduleKey } : { activeKey }).lean();
         if (!existing) throw error;
         return publicImportJob(existing);
       }
     },
-    async latest(date) { return publicImportJob(await Job.findOne({ date }).sort({ createdAt: -1 }).lean()); },
+    async latest(date, { scope = 'date' } = {}) {
+      return publicImportJob(await Job.findOne(scope === 'all_future' ? { scope, kind: { $ne: 'review' } }
+        : { date, scope: { $ne: 'all_future' }, kind: { $ne: 'review' } }).sort({ createdAt: -1 }).lean());
+    },
     async get(id) { return publicImportJob(await Job.findById(id).lean()); },
-    async tick() {
+    async tick({ io } = {}) {
       if (working) return;
       working = true;
       const owner = crypto.randomUUID();
@@ -81,7 +90,8 @@ export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerS
           });
           return progressQueue;
         };
-        const result = await runImport(job.date, { onProgress, assertActive: guard });
+        const run = job.kind === 'review' ? runReview : runImport;
+        const result = await run(job.date, { onProgress, assertActive: guard, scope: job.scope || 'date', clock, io });
         await guard();
         await Job.updateOne({ _id: job._id, owner, status: 'running' }, {
           $set: { status: result.complete === false ? 'incomplete' : 'completed', result, finishedAt: clock(),

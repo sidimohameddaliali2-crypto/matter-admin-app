@@ -14,6 +14,7 @@ function store() {
   const query = value => ({ lean: async () => clone(value), sort: () => ({ lean: async () => clone(value) }) });
   const match = (row, filter) => Object.entries(filter).every(([key, value]) => {
     if (key === '$or') return value.some(condition => match(row, condition));
+    if (value && typeof value === 'object' && '$ne' in value) return row[key] !== value.$ne;
     if (value && typeof value === 'object' && '$lte' in value) return +new Date(row[key]) <= +value.$lte;
     if (value && typeof value === 'object' && '$gt' in value) return +new Date(row[key]) > +value.$gt;
     return row[key] === value;
@@ -23,10 +24,11 @@ function store() {
     for (const key of Object.keys(update.$unset || {})) delete row[key];
   };
   const Job = {
+    collection: { createIndex: async () => 'scheduleKey_1' },
     init: async () => {},
     exists: async filter => rows.some(row => match(row, filter)) ? { _id: 'match' } : null,
     create: async data => {
-      if (rows.some(r => r.activeKey === data.activeKey)) throw Object.assign(new Error('duplicate'), { code: 11000 });
+      if (rows.some(r => r.activeKey === data.activeKey || (data.scheduleKey && r.scheduleKey === data.scheduleKey))) throw Object.assign(new Error('duplicate'), { code: 11000 });
       const row = { ...clone(data), _id: `job${rows.length + 1}`, createdAt: new Date() };
       rows.push(row);
       return { toObject: () => clone(row) };
@@ -80,6 +82,25 @@ test('repeated idle polls issue zero job or lease writes', async t => {
   const queued = await service.enqueue('2026-12-01');
   await service.tick();
   assert.equal((await service.get(queued.id)).status, 'completed');
+});
+
+test('future imports and dated reviews use the same worker lease but separate durable identities and status views', async () => {
+  const db = store();
+  const calls = [];
+  const jobs = createMatterImportJobs({ ...db,
+    runImport: async (date, options) => { calls.push(options.scope); return summary(); },
+    runReview: async date => { calls.push(`review:${date}`); return summary(); },
+  });
+  const future = await jobs.enqueue('2026-12-05', undefined, { scope: 'all_future' });
+  const slot = { kind: 'review', scheduleKey: 'matter-review:2026-12-04:9' };
+  const review = await jobs.enqueue('2026-12-05', undefined, slot);
+  assert.equal((await jobs.latest('2026-12-05')), null);
+  assert.equal((await jobs.latest('2026-12-05', { scope: 'all_future' })).id, future.id);
+  await jobs.tick(); await jobs.tick();
+  assert.deepEqual(calls, ['all_future', 'review:2026-12-05']);
+  assert.equal((await jobs.enqueue('2026-12-05', undefined, slot)).id, review.id);
+  assert.equal(db.rows.length, 2);
+  assert.equal(MatterImportJob.schema.indexes().find(([key]) => key.scheduleKey === 1)[1].unique, true);
 });
 
 test('enqueue is immediate and simultaneous clicks share one job without upstream or delivery writes', async () => {
@@ -246,6 +267,7 @@ test('real discovery reports page and calendar progress without relaxing complet
 
 test('index creation failure blocks the importer before new customer or delivery writes', async t => {
   const sub = { subscription_id: 'synthetic', name: 'Synthetic Customer', delivery_date: '2026-11-22',
+    delivery_schedule: [{ date: '2026-11-22', status: 'active', address_id: 1, delivery_window: { label: 'By 5 AM', timezone: 'Asia/Dubai' } }],
     customer_addresses: [{ id: 1, current_delivery_address: true, status: 'active', building: 'Synthetic Villa', unit: '1' }],
     delivery_window: { label: 'By 5 AM' } };
   t.mock.method(matterApi, 'findSubscriptionsWithDeliveryOnDate', async () => [sub]);
@@ -263,6 +285,7 @@ test('index creation failure blocks the importer before new customer or delivery
 
 test('an insert lost to a recovery worker counts as already imported, not another stop or a write failure', async t => {
   const sub = { subscription_id: 'synthetic', customer_id: 'synthetic-customer', name: 'Synthetic Customer', delivery_date: '2026-11-22',
+    delivery_schedule: [{ date: '2026-11-22', status: 'active', address_id: 1, delivery_window: { label: 'By 5 AM', timezone: 'Asia/Dubai' } }],
     customer_addresses: [{ id: 1, current_delivery_address: true, status: 'active', building: 'Synthetic Villa', unit: '1' }],
     delivery_window: { label: 'By 5 AM' } };
   t.mock.method(matterApi, 'findSubscriptionsWithDeliveryOnDate', async () => [sub]);
@@ -282,19 +305,23 @@ test('an insert lost to a recovery worker counts as already imported, not anothe
 
 test('interruption during finalization retains every saved write, existing and skip count', async t => {
   const makeSub = id => ({ subscription_id: id, customer_id: `M-${id}`, name: `Synthetic ${id}`, delivery_date: '2026-11-22',
+    delivery_schedule: [{ date: '2026-11-22', status: 'active', address_id: 1, delivery_window: { label: 'By 5 AM', timezone: 'Asia/Dubai' } }],
     customer_addresses: [{ id: 1, current_delivery_address: true, status: 'active', building: 'Synthetic Villa', unit: '1' }],
     delivery_window: { label: 'By 5 AM' } });
   const rows = ['created', 'existing', 'scheduled', 'no-address', 'no-window', 'write-failure'].map(makeSub);
   rows[3].customer_addresses = [];
-  rows[4].delivery_window = null;
+  rows[4].delivery_schedule[0].delivery_window = null;
   t.mock.method(matterApi, 'findSubscriptionsWithDeliveryOnDate', async () => rows);
   t.mock.method(Delivery, 'findOne', query => ({ select: async () => {
     if (query.matterSubscriptionId === 'existing') return { _id: 'previous', status: 'completed', customerName: 'Synthetic existing' };
-    if (query.customerId === 'C-scheduled') return { _id: 'manual', status: 'pending' };
+    if (query.customerId === 'C-scheduled' || query.$or?.some(row => row.customerId === 'C-scheduled')) return { _id: 'manual', status: 'pending' };
     return null;
   } }));
   t.mock.method(Delivery.collection, 'createIndex', async () => 'synthetic-index');
-  t.mock.method(Customer, 'findOne', query => ({ select: async () => ({ customerId: `C-${query.matterSubscriptionId}` }) }));
+  t.mock.method(Customer, 'findOne', query => ({ select: async () => query.customerId ? null : ({
+    customerId: `C-${query.matterCustomerId ? query.matterCustomerId.slice(2) : query.matterSubscriptionId}`,
+    matterCustomerId: query.matterCustomerId,
+  }) }));
   t.mock.method(Delivery, 'create', async row => { if (row.matterSubscriptionId === 'write-failure') throw new Error('Synthetic write failure'); });
   const db = store();
   const jobs = createMatterImportJobs({ ...db, runImport: (date, options) => importMatterDeliveriesForDate(date, {

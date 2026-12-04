@@ -13,6 +13,37 @@ const nutrition = {
 };
 const calculate = (customer) => calculateKitchenListEntry({ customer, selectedMeals: [{ date: '2026-10-20', mealType: 'main', mealName: 'Fixture' }] });
 
+test.each([null, '2026-10-22'])('dated kitchen fallback rejects route-day/other-date prepared metadata: %p', async sourceDate => {
+  const date = '2026-10-23';
+  const correct = { ...nutrition, delivery_address_resolution: { status: 'resolved', address: { id: 'dated-office' }, entry: { date } },
+    delivery_window: { label: 'By 7 AM', timezone: 'Asia/Dubai' } };
+  const api = { get: jest.fn().mockResolvedValue({ data: { success: true, data: correct } }) };
+  const prepared = { ...nutrition, customer_email: 'fixture@example.invalid', source_fetched_at: new Date().toISOString(),
+    delivery_address_resolution: { ...nutrition.delivery_address_resolution, ...(sourceDate && { entry: { date: sourceDate } }) } };
+  const [entry] = await enrichSelectionsWithNutrition(api, [{ ...raw, email: 'fixture@example.invalid' }], { current: new Map() }, {
+    extended: true, matterInputs: [prepared], productionScope: { complete: true, date, roster: [{ customer_id: 'customer' }] },
+  });
+  expect(api.get).toHaveBeenCalledWith('/matter/subscriptions/kitchen-inputs', { params: {
+    email: 'fixture@example.invalid', subscriptionId: 'fixture', customerId: 'customer', date,
+  }, timeout: 20000 });
+  expect(entry.deliveryAddress.id).toBe('dated-office');
+  expect(entry.deliveryWindow.label).toBe('By 7 AM');
+});
+
+test('matching dated preparation keeps unresolved destinations unresolved without borrowing the route-day address', async () => {
+  const date = '2026-10-23';
+  const prepared = { ...nutrition, customer_email: 'fixture@example.invalid', source_fetched_at: new Date().toISOString(),
+    delivery_address_resolution: { status: 'unresolved', reason: 'missing-dated-address', address: null, entry: { date } }, delivery_window: null };
+  const api = { get: jest.fn() };
+  const [entry] = await enrichSelectionsWithNutrition(api, [{ ...raw, email: 'fixture@example.invalid' }], { current: new Map() }, {
+    extended: true, matterInputs: [prepared], productionScope: { complete: true, date, roster: [{ customer_id: 'customer' }] },
+  });
+  expect(api.get).not.toHaveBeenCalled();
+  expect(entry.deliveryAddressStatus).toBe('unresolved');
+  expect(entry.deliveryAddress).toBe(null);
+  expect(entry.deliveryWindow).toBe(null);
+});
+
 test('a saved Matter account absent from a complete date roster needs no subscription lookup and keeps its identity', async () => {
   const api = { get: jest.fn() };
   const [entry] = await enrichSelectionsWithNutrition(api, [raw], { current: new Map() }, {

@@ -24,7 +24,8 @@ import matterRouter from '../routes/matterApi.js';
 
 const old = { id: 1, status: 'active', building: 'Old', current_delivery_address: false };
 const current = { id: 2, status: 'active', building: 'Current', current_delivery_address: true, street: 'Street', additional_details: 'Door instruction', category: 'Apartment', coordinates: { lat: 25, lng: 55 } };
-const sub = { customer_id: 'fixture-person', subscription_id: 'fixture', name: 'Fixture', customer_addresses: [old, current], delivery_window: { label: 'By 3 AM' }, plan: { name: 'Custom', meal_frequency: 3 }, snacks_per_day: 0, breakfast_included: false };
+const datedEntry = { date: '2026-10-20', status: 'active', address_id: 2, delivery_window: { id: 3, label: 'By 3 AM', timezone: 'Asia/Dubai' } };
+const sub = { customer_id: 'fixture-person', subscription_id: 'fixture', name: 'Fixture', customer_addresses: [old, current], delivery_schedule: [datedEntry], delivery_window: { label: 'By 3 AM' }, plan: { name: 'Custom', meal_frequency: 3 }, snacks_per_day: 0, breakfast_included: false };
 
 test('current address identity is shared by kitchen nutrition and delivery proposals', () => {
   const nutrition = buildNutritionResult(sub);
@@ -44,7 +45,8 @@ test('address ambiguity never falls back to order, primary status or completenes
   assert.equal(resolveMatterDeliveryAddress([{ ...old, current_delivery_address: true }, current]).reason, 'multiple-current-addresses');
   assert.equal(resolveMatterDeliveryAddress([]).reason, 'no-active-address');
   assert.equal(resolveMatterDeliveryAddress([old]).reason, 'single-active-address');
-  assert.equal(buildMatterDeliverySnapshot({ ...sub, customer_addresses: [old, { ...current, current_delivery_address: false }] }, '2026-10-20'), null);
+  assert.equal(buildMatterDeliverySnapshot({ ...sub, customer_addresses: [old, { ...current, current_delivery_address: false }] }, '2026-10-20').addressId, '2');
+  assert.equal(buildMatterDeliverySnapshot({ ...sub, delivery_schedule: [] }, '2026-10-20'), null);
 });
 
 test('missing, blank and unsupported address details remain distinguishable', () => {
@@ -155,7 +157,7 @@ test('bounded comparison route includes multiple linked orders and Dubai-day bou
   const original = { get: matter.getSubscription, customer: Customer.findOne, deliveries: Delivery.find, create: Delivery.create, update: Customer.updateOne };
   const handler = matterRouter.stack.find((layer) => layer.route?.path === '/subscriptions/:id/delivery-comparison').route.stack.at(-1).handle;
   const jobs = ['pending', 'on_route', 'delivered'].map((status, i) => ({ _id: `job-${i}`, status, addressId: 'old' }));
-  matter.getSubscription = async () => ({ data: { ...sub, delivery_schedule: [{ date: '2026-10-20', status: 'active' }] } });
+  matter.getSubscription = async () => ({ data: sub });
   Customer.findOne = (query) => { assert.deepEqual(query, { matterSubscriptionId: 'fixture' }); return { select: async () => ({ customerId: 'linked', mealPerDay: 2, mealPlan: 'Manual custom' }) }; };
   Delivery.find = (query) => {
     assert.equal(query.scheduledTime.$gte.toISOString(), '2026-10-19T20:00:00.000Z');
@@ -172,14 +174,17 @@ test('bounded comparison route includes multiple linked orders and Dubai-day bou
     assert.equal(res.body.data.profileComparison.conflict, true);
     assert.equal(res.body.data.deliveries.length, 3);
     assert.equal(res.body.data.eligibility, 'active');
-    assert.equal(res.body.data.effectiveState, 'UNKNOWN');
+    assert.equal(res.body.data.effectiveState, 'dated-schedule');
+    assert.equal(res.body.data.addressResolution.address.id, datedEntry.address_id);
+    assert.equal(res.body.data.addressResolution.entry.date, '2026-10-20');
+    assert.ok(!res.body.data.reason.includes('without a dated change contract'));
     assert.equal(res.body.data.deliveries[1].protected, true);
   } finally { matter.getSubscription = original.get; Customer.findOne = original.customer; Delivery.find = original.deliveries; Delivery.create = original.create; Customer.updateOne = original.update; }
 });
 
 
 test('missing delivery windows stay unknown rather than inventing a 6 AM target', () => {
-  assert.equal(buildMatterDeliverySnapshot({ ...sub, delivery_window: null }, '2026-10-20').scheduledTime, null);
+  assert.equal(buildMatterDeliverySnapshot({ ...sub, delivery_schedule: [{ ...datedEntry, delivery_window: null }] }, '2026-10-20').scheduledTime, null);
 });
 
 
@@ -212,7 +217,7 @@ test('preparation supplies Matter inputs with the same sweep and no repeated det
   const original = { list: matter.listAllSubscriptions, get: matter.getSubscription };
   let calls = 0;
   matter.listAllSubscriptions = async () => [{ ...sub, email: 'fixture@example.invalid', subscription_status: 'active', cycle_end_date: '2026-10-30' }];
-  matter.getSubscription = async () => { calls++; return { data: { ...sub, email: 'fixture@example.invalid', macros: { protein: 150, carbohydrates: 150, fat: null }, delivery_schedule: [{ date: '2026-10-22', status: 'active' }] } }; };
+  matter.getSubscription = async () => { calls++; return { data: { ...sub, email: 'fixture@example.invalid', macros: { protein: 150, carbohydrates: 150, fat: null }, delivery_schedule: [{ ...datedEntry, date: '2026-10-22' }] } }; };
   try {
     const rows = await matter.findSubscriptionsWithDeliveryOnDate('2026-10-22', { includeKitchenInputs: true });
     assert.equal(calls, 1);

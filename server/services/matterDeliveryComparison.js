@@ -1,3 +1,5 @@
+import { hasMatterCompletionEvidence } from './matterSubscriptionContract.js';
+
 export function compareMatterDelivery(delivery, proposed, { date, fetchedAt, addressResolution } = {}) {
   const conflicts = [];
   const fields = ['addressId', 'address', 'scheduledTime', 'zone', 'gpsLocation', 'addressDetails'];
@@ -10,12 +12,12 @@ export function compareMatterDelivery(delivery, proposed, { date, fetchedAt, add
   for (const field of fields) {
     const before = normalized(field, delivery[field]);
     const after = normalized(field, proposed[field]);
-    if (JSON.stringify(before) !== JSON.stringify(after)) conflicts.push({ field, before, after, source: 'matter', disposition: 'review', reason: 'Effective date and Internal overrides require review.' });
+    if (JSON.stringify(before) !== JSON.stringify(after)) conflicts.push({ field, before, after, source: 'matter', disposition: 'review', reason: 'Review the date-specific proposal and internal overrides before applying.' });
   }
   return {
     deliveryId: String(delivery._id), subscriptionId: proposed.matterSubscriptionId,
-    serviceDate: date, fetchedAt, source: 'matter', effectiveState: 'UNKNOWN',
-    addressResolution, protected: !['pending', 'assigned'].includes(delivery.status),
+    serviceDate: date, fetchedAt, source: 'matter', effectiveState: addressResolution?.reason === 'dated-schedule' && proposed.scheduledTime ? 'dated-schedule' : 'UNKNOWN',
+    addressResolution, protected: !['pending', 'assigned'].includes(delivery.status) || hasMatterCompletionEvidence(delivery),
     action: 'review-only', conflicts,
   };
 }

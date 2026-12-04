@@ -262,6 +262,107 @@ a 404, not a generic 500).
 
 ### Background delivery imports (2026-11-20)
 
+**Date-specific schedules (2026-12-04).** Import destinations come from each
+`delivery_schedule` entry's `address_id`, resolved against `customer_addresses`,
+and its own `delivery_window` in `Asia/Dubai`. An explicitly referenced deleted
+address remains usable. The subscription-level current address/window describe
+the route day and must not be substituted for missing date-specific values.
+Duplicate dates, ambiguous/missing address IDs and missing windows stay unresolved.
+Booking observations use the same dated values, retaining all original evidence.
+This applies to hourly sales/deadline captures as well as imports: a new read
+with missing dated fields remains unresolved and never falls back to route-day
+values. Already stored observations remain unchanged. Delivery-comparison
+resolution metadata uses the requested date and labels its proposal as dated.
+Date-specific kitchen inputs (including nested preparation metadata) use the same
+resolution and window. Kitchen fallback reads send the selected production date
+to `GET /api/matter/subscriptions/kitchen-inputs`; fresh preparation inputs from
+a different or unspecified date cannot substitute their route-day metadata.
+
+The POST also accepts `{ "scope": "all_future" }`. The server chooses tomorrow
+in Dubai as the first date and imports every finite active entry in current and
+paid upcoming schedules. It discovers the roster once, imports four independent
+customer calendars at a time, keeps each customer's dates and customer creation
+serial, and retains database-enforced subscription/customer/date uniqueness.
+Legacy/manual stop checks also run when an internal customer profile has to be
+created. Existing-stop name refreshes preserve recorded proof and compare the
+saved name, identity, operational revision and evidence fields at write time.
+It drains all workers before releasing ownership on interruption. The Deliveries
+control offers **Selected date** and **All future schedule dates**. Add
+`scope=all_future` to the status query to restore the latest whole-schedule job;
+the response includes `scope`, `kind` and the starting `date`. Normal date status
+queries exclude scheduled reviews and whole-schedule jobs. Saved comparisons
+and error examples are bounded to 100 each; totals remain complete.
+If a queued request starts after Dubai midnight, discovery advances to the next
+still-future day; `result.discoveryStart` records the actual start. Dates that
+become current during processing are skipped. Inserts and name corrections recheck
+eligibility after ownership checks and transaction setup, including transaction
+retries; an all-future job cannot change today's stop after crossing midnight.
+Matter v1.2 defines embedded
+`upcoming_plan` records as paid and explicitly omits unpaid/cancelled upcoming
+plans. Import eligibility follows that provider contract; booking payment
+evidence is verified separately from its financial fields.
+
+The retained background-job owner queues reviews for tomorrow at **09:00 and
+20:00 Dubai**, independently of the legacy 06:00 import setting. Set
+`MATTER_DELIVERY_REVIEWS_ENABLED=0` to disable these reviews. Each slot has a
+persistent unique `scheduleKey`; startup catches up elapsed slots for the current
+Dubai day, failed enqueueing is retried, and the common worker lease prevents
+overlapping imports/reviews. Only tomorrow's pending/assigned Matter stops with
+verified identities and no completion/photo evidence can change. Address, pin,
+time and name changes retain the assignment, set a change flag and append an
+old/new audit entry. An explicit paused schedule entry cancels the stop; an
+absent subscription/date or failed lookup never does. A verified direct renewal
+may update the subscription link for the same permanent customer while retaining
+the immutable original import keys and booking evidence. A server-only immutable
+`matterBookingLineage` entry is appended atomically with each verified direct
+renewal; reporting validates the customer/date and complete replacement chain,
+preserving original observations and their references. Normal delivery inputs
+cannot supply that field, and ordinary delivery responses omit it. Blank provider
+names never erase an existing name. Other identity conflicts
+require dispatch review. Writes compare the operational revision, status,
+assignment and proof fields, and include reporting events in the same transaction
+when capture is enabled. Controlled review fields are cast before bulk/raw writes,
+avoiding free-text address hooks that could clear a provider-confirmed pin. Renewal
+identity changes and lineage appends remain atomic with reporting capture enabled
+or disabled. Completed/in-progress/manual-cancelled stops remain
+unchanged. The write callback rechecks tomorrow eligibility after awaited work
+and on transaction retries; a review that crosses Dubai midnight stops with an
+incomplete result and preserves the remaining stops. This release does not automatically restore a cancelled stop if the
+customer later unpauses it; dispatch must review that case.
+Automatic page synchronization applies the same current/future completion/photo
+protections, including write-time proof checks. It defers identity changes on
+observed bookings to the verified review path. Identity-changing writes also
+require observation/lineage arrays to remain empty, so a concurrent first capture
+cannot be bypassed even when it preserves `updatedAt`. Dispatcher pin edits record
+their address binding transactionally. Reviews also recognize older map corrections
+from the latest linked GPS-change receipt and timeline, provided no subsequent
+address change occurred and the saved coordinates still match that receipt.
+Only valid pins for the same address ID and address text override Matter's pin.
+Driver/manual-map saves and propagation store that provenance on each delivery,
+so an absent or failed optional Customer pin cache cannot erase the correction.
+Pin propagation drops obsolete coordinate aliases. Dated destination/pin changes
+clear `location`, `coordinates`, `latitude`/`longitude`, `lat`/`lng` and `mapsUrl`
+alongside a superseded saved pin; the old values remain in the review timeline.
+Customer-cache reuse requires the same nonempty address text and matching address
+IDs (or both IDs absent for legacy rows). An unpinned new address therefore cannot
+fall back to a different provider address whose formatted text happens to match.
+Import matching checks permanent Matter customer identity before subscription or
+contact heuristics, rejects conflicting/duplicate permanent links, and checks the
+matched profile's legacy stops before creating a new customer/date obligation.
+When a legacy profile has no permanent link, an exact saved subscription link
+(including the provider's verified direct predecessor) or
+verified email match persists it with a guarded update before importing. Changed
+links and phone/name-only matches require review rather than claiming an identity
+or creating a replacement profile. Renewals can then retain that internal profile
+even when subscription/contact details change.
+The separately approved historical
+current-values override remains available without replacing booking identities.
+
+Releasing only the managed web/API does **not** update the retained import/GPS
+job owner. Schedule acceptance requires its separately approved release and live
+09:00/20:00 execution checks. Local fixtures and a one-time import do not prove
+those timers are active.
+
 `POST /api/matter/import-deliveries` accepts `{ "date": "2026-11-22" }`
 and now returns **202** with `{ success: true, data: { id, date, status,
 progress } }`. It queues a request rather than waiting for every subscription

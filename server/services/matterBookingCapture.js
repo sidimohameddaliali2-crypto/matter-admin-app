@@ -20,7 +20,7 @@ export async function appendWebsiteDeadline(delivery, observation) {
       [path]: { $not: { $elemMatch: { reference: record.reference, observedAt: record.observedAt } } },
     }, { $push: { [path]: { $each: [record], $sort: { observedAt: 1, reference: 1 } } } },
     { session, returnDocument: 'after', includeResultMetadata: false, projection: {
-      customerId: 1, matterSubscriptionId: 1, matterCustomerId: 1, scheduledTime: 1, addressId: 1, [path]: 1,
+      customerId: 1, matterSubscriptionId: 1, matterCustomerId: 1, scheduledTime: 1, addressId: 1, matterBookingLineage: 1, [path]: 1,
     } });
     if (!updated) return false;
     const previous = { ...updated, [path]: updated[path].filter(row =>

@@ -9,7 +9,7 @@ import { menuNutritionForDate } from './menuPlanSchedule.js';
 import { isDateKey } from '../utils/businessDate.js';
 import { readMatterGet } from './matterReadRetry.js';
 import { observeWebsiteDeadline, websiteDeadlineSource, withholdOverlappingWebsiteDeadlines } from './matterBookingDeadline.js';
-import { resolveMatterDeliveryAddress, matterMealContract, matterWeekendEnabled, matterDoubleDeliveryDates } from './matterSubscriptionContract.js';
+import { resolveMatterDeliveryAddress, resolveMatterDeliveryForDate, matterMealContract, matterWeekendEnabled, matterDoubleDeliveryDates } from './matterSubscriptionContract.js';
 
 const NUTRITION_CACHE_TTL_SECONDS = 15 * 60;
 
@@ -100,14 +100,14 @@ const canSupplyDelivery = (subscription, date) =>
   || (subscription.upcoming_plan && (!subscription.upcoming_plan.cycle_end_date
     || String(subscription.upcoming_plan.cycle_end_date).slice(0, 10) >= date));
 
-export const buildNutritionResult = (subscription, upcoming = false, parentSubscriptionId = null) => ({
+export const buildNutritionResult = (subscription, upcoming = false, parentSubscriptionId = null, serviceDate = null) => ({
   ...(subscription.next_subscription_starting_date && { next_subscription_starting_date: subscription.next_subscription_starting_date }),
   replaces_subscription_id: subscription.replaces_subscription_id ?? null,
   starting_date: subscription.starting_date ? String(subscription.starting_date).slice(0, 10) : null,
   is_upcoming_plan: upcoming,
   source_parent_subscription_id: parentSubscriptionId,
-  upcoming_plan: !upcoming && subscription.upcoming_plan ? buildNutritionResult(subscription.upcoming_plan, true, subscription.subscription_id) : null,
-  delivery_address_resolution: resolveMatterDeliveryAddress(subscription.customer_addresses),
+  upcoming_plan: !upcoming && subscription.upcoming_plan ? buildNutritionResult(subscription.upcoming_plan, true, subscription.subscription_id, serviceDate) : null,
+  delivery_address_resolution: serviceDate ? resolveMatterDeliveryForDate(subscription, serviceDate) : resolveMatterDeliveryAddress(subscription.customer_addresses),
   meal_contract: matterMealContract(subscription),
   double_delivery_dates: matterDoubleDeliveryDates(subscription),
   source_fetched_at: new Date().toISOString(),
@@ -130,7 +130,7 @@ export const buildNutritionResult = (subscription, upcoming = false, parentSubsc
   weekend_enabled: Array.isArray(subscription.delivery_schedule) ? matterWeekendEnabled(subscription) : null,
   cycle_end_date: subscription.cycle_end_date ? String(subscription.cycle_end_date).slice(0, 10) : null,
   customer_addresses: subscription.customer_addresses || [],
-  delivery_window: subscription.delivery_window || null,
+  delivery_window: serviceDate ? resolveMatterDeliveryForDate(subscription, serviceDate).window : subscription.delivery_window || null,
   exclusions: Array.isArray(subscription.exclusions) ? subscription.exclusions.map((ex) => ex.title).filter(Boolean) : null,
   allergens: normalizeMatterAllergens(subscription.allergens),
   customer_email: subscription.email ?? null,
@@ -317,10 +317,17 @@ class MatterApiService {
       else if (requestedEmail) {
         const list = await this.listSubscriptions({ email: requestedEmail, pageSize: 100 });
         if ((list?.data || []).length) {
-          const row = one(list);
-          if (normalize(row.email) !== requestedEmail) fail('Matter subscription email does not match the requested customer.');
-          subscription = await loadPrimary(row, list.data);
-          if (normalize(subscription.email) !== requestedEmail) fail('Matter subscription email does not match the requested customer.');
+          if (date) {
+            const ids = new Set(list.data.map(row => String(row.customer_id ?? '').trim()));
+            if (list.success === false || Number(list.meta?.total_pages || 1) !== 1 || ids.size !== 1 || ids.has('')
+              || list.data.some(row => normalize(row.email) !== requestedEmail)) fail('Matter email/customer identity is missing or ambiguous.');
+            subscription = await byCustomer([...ids][0]);
+          } else {
+            const row = one(list);
+            if (normalize(row.email) !== requestedEmail) fail('Matter subscription email does not match the requested customer.');
+            subscription = await loadPrimary(row, list.data);
+            if (normalize(subscription.email) !== requestedEmail) fail('Matter subscription email does not match the requested customer.');
+          }
         } else if (subscriptionId) {
           const legacy = await load(subscriptionId);
           subscription = await byCustomer(legacy.customer_id);
@@ -330,8 +337,12 @@ class MatterApiService {
         subscription = await byCustomer(legacy.customer_id);
       } else fail('A Matter customer ID or verified website email is required.');
       if (!String(subscription?.customer_id ?? '').trim()) fail('Permanent Matter customer ID is missing. Verify this account in Matter.');
-      const nutrition = buildNutritionResult(subscription);
-      return date ? menuNutritionForDate(nutrition, date) : nutrition;
+      const nutrition = buildNutritionResult(subscription, false, null, date || null);
+      if (!date) return nutrition;
+      const selected = menuNutritionForDate(nutrition, date);
+      if (!selected.active_delivery_dates?.includes(date) || (selected.starting_date && date < selected.starting_date)
+        || (selected.cycle_end_date && date > selected.cycle_end_date)) fail('Matter could not verify one active delivery for this customer/date.');
+      return selected;
     } catch (error) {
       if (!error.isAxiosError) throw error;
       const safe = new Error(describeMatterApiError(error) || 'Matter lookup failed. Please retry.');
@@ -380,8 +391,10 @@ class MatterApiService {
 
     do {
       const result = await this.listSubscriptions({ page, pageSize });
-      all.push(...(result?.data || []));
-      totalPages = result?.meta?.total_pages || 1;
+      if (!Array.isArray(result?.data)) throw new Error('Matter subscription page is incomplete');
+      all.push(...result.data);
+      totalPages = result?.meta?.total_pages ?? 1;
+      if (!Number.isSafeInteger(totalPages) || totalPages < page) throw new Error('Matter subscription pagination is incomplete');
       await onProgress?.({ phase: 'listing', completed: page, total: totalPages });
       page += 1;
     } while (page <= totalPages);
@@ -389,7 +402,7 @@ class MatterApiService {
     return all;
   }
 
-  async findSubscriptionsWithDeliveryInRange(startDateKey, endDateKey, { includeKitchenInputs = false, includeBookingEvidence = false, onProgress } = {}) {
+  async findSubscriptionsWithDeliveryInRange(startDateKey, endDateKey, { includeKitchenInputs = false, includeBookingEvidence = false, includePaused = false, onProgress } = {}) {
     const all = await this.listAllSubscriptions({ onProgress });
     const candidates = all.filter(sub => canSupplyDelivery(sub, startDateKey));
 
@@ -406,7 +419,8 @@ class MatterApiService {
     const details = (await boundedMap(candidates, CONCURRENCY, async (sub) => {
       try {
         const detail = (await this.getSubscription(sub.subscription_id))?.data;
-        if (!detail || (includeKitchenInputs && String(detail.subscription_id ?? '') !== String(sub.subscription_id))) {
+        if (!detail || String(detail.subscription_id ?? '') !== String(sub.subscription_id)
+          || (sub.customer_id != null && String(detail.customer_id ?? '') !== String(sub.customer_id))) {
           throw new Error('Matter subscription identity could not be verified');
         }
         const observedAt = includeBookingEvidence && sub.customer_id != null
@@ -437,15 +451,16 @@ class MatterApiService {
             const sub = version;
             const schedule = detail?.data?.delivery_schedule;
             if (!Array.isArray(schedule)) throw new Error('Delivery schedule is missing');
-            const deliveryDates = schedule
+            const deliveryDates = [...new Set(schedule
               .filter((entry) => {
-                const d = String(entry.date).slice(0, 10);
-                return entry.status === 'active' && d >= startDateKey && d <= endDateKey
+                const d = String(entry?.date).slice(0, 10);
+                if (!isDateKey(d)) throw new Error('Delivery schedule contains an invalid service date');
+                return (entry.status === 'active' || (includePaused && entry.status === 'paused')) && d >= startDateKey && d <= endDateKey
                   && (!version.starting_date || d >= String(version.starting_date).slice(0, 10))
                   && (!version.cycle_end_date || d <= String(version.cycle_end_date).slice(0, 10))
                   && (version.is_upcoming_plan || !nextStart || d < nextStart);
               })
-              .map((entry) => String(entry.date).slice(0, 10))
+              .map((entry) => String(entry.date).slice(0, 10)))]
               .sort();
             if (deliveryDates.length === 0) return [];
             let bookingSource = null;
@@ -456,21 +471,26 @@ class MatterApiService {
                   matterCustomerId: String(sub.customer_id), addressId: '', unreadable: true };
               }
             }
-            return deliveryDates.map((deliveryDate) => ({
+            return deliveryDates.map((deliveryDate) => {
+              const dated = resolveMatterDeliveryForDate(detail.data, deliveryDate);
+              return {
               ...(includeBookingEvidence && { bookingObservation: observeWebsiteDeadline(bookingSource, deliveryDate) }),
-              ...(includeKitchenInputs ? { kitchen_inputs: buildNutritionResult({ ...detail.data, email: detail.data.email || sub.email }, version.is_upcoming_plan === true, version.is_upcoming_plan ? root.subscription_id : null) } : {}),
+              ...(includeKitchenInputs ? { kitchen_inputs: buildNutritionResult({ ...detail.data, email: detail.data.email || sub.email }, version.is_upcoming_plan === true, version.is_upcoming_plan ? root.subscription_id : null, deliveryDate) } : {}),
               subscription_id: sub.subscription_id,
+              replaces_subscription_id: sub.replaces_subscription_id ?? null,
               customer_id: detail.data.customer_id ?? sub.customer_id,
               name: detail.data.name || sub.name,
               email: detail.data.email || sub.email,
               phone: detail.data.phone || '',
-              address: formatAddress(resolveMatterDeliveryAddress(detail.data.customer_addresses).address),
-              address_detail: resolveMatterDeliveryAddress(detail.data.customer_addresses).address,
-              address_resolution: resolveMatterDeliveryAddress(detail.data.customer_addresses),
+              address: formatAddress(dated.address),
+              address_detail: dated.address,
+              address_resolution: dated,
               source_fetched_at: new Date().toISOString(),
               source_updated_at: detail.data.updated_at ?? null,
               customer_addresses: detail.data.customer_addresses || [],
-              delivery_window: detail.data.delivery_window || null,
+              delivery_window: dated.window,
+              delivery_schedule: schedule.filter(entry => String(entry.date).slice(0, 10) === deliveryDate),
+              delivery_status: dated.entry?.status ?? null,
               meal_frequency: detail.data.plan?.meal_frequency ?? null,
               active_delivery_dates: activeDeliveryDates(detail.data),
               double_delivery_dates: matterDoubleDeliveryDates(detail.data),
@@ -484,7 +504,8 @@ class MatterApiService {
               renewal_due_date: sub.renewal_due_date ?? null,
               renewal_eligible: sub.renewal_eligible ?? null,
               delivery_date: deliveryDate
-            }));
+              };
+            });
           });
         } catch (error) {
           recordFailure(error, detail.subscription_id);
