@@ -67,7 +67,7 @@ test('expired, cancelled, future and invalid-date plans remain explicit errors',
   await assert.rejects(fixture({ now: () => new Date('2026-12-31T20:00:00Z') }).lookup(phone), { code: 'NO_CURRENT_SUBSCRIPTION' });
 });
 
-test('a shared 60-second in-memory directory avoids repeated scans but each result re-reads current details', async () => {
+test('a shared five-minute directory avoids repeated scans but each result re-reads current details', async () => {
   let clock = 1000, fullScans = 0, details = 0;
   const f = fixture({ clock: () => clock, matter: {
     listSubscriptions: async input => { if (!input.customerId) fullScans++; return page([current]); },
@@ -76,7 +76,7 @@ test('a shared 60-second in-memory directory avoids repeated scans but each resu
   await Promise.all([f.lookup(phone), f.lookup(phone)]);
   assert.equal(fullScans, 1); assert.equal(details, 3);
   await f.lookup(phone); assert.equal(fullScans, 1); assert.equal(details, 4);
-  clock += 60000; await f.lookup(phone); assert.equal(fullScans, 2);
+  clock += 300000; await f.lookup(phone); assert.equal(fullScans, 2);
 });
 
 test('changed detail phone invalidates discovery and cannot return a cached subscription ID', async () => {
@@ -113,7 +113,7 @@ test('unknown/missing phones and empty source return not found only after a comp
 test('source failure is not cached; an expired index is never used during a failed refresh', async () => {
   let clock = 1000, fail = false;
   const f = fixture({ clock: () => clock, matter: { getSubscription: async () => { if (fail) throw Error('private upstream error'); return { data: current }; } } });
-  await f.lookup(phone); clock += 60000; fail = true;
+  await f.lookup(phone); clock += 300000; fail = true;
   await assert.rejects(f.lookup(phone)); await assert.rejects(f.lookup(phone));
   fail = false; assert.equal((await f.lookup(phone)).subscription_id, '20');
 });
@@ -160,4 +160,54 @@ test('the scan is bounded to 1000 subscriptions and eight simultaneous details, 
   await assert.rejects(f.lookup(phone), { code: 'CUSTOMER_NOT_FOUND' }); assert.equal(maximum, 8);
   const controller = new AbortController(); controller.abort();
   const stopped = fixture(); await assert.rejects(stopped.lookup(phone, { signal: controller.signal })); assert.equal(stopped.calls.length, 0);
+});
+
+test('cold HTTP-mode lookups reply preparing promptly and share background discovery until ready', async () => {
+  let finish, reads = 0;
+  const waiting = new Promise(resolve => { finish = resolve; });
+  const f = fixture({ matter: { listSubscriptions: async () => { reads++; await waiting; return page([current]); } } });
+  for (let i = 0; i < 2; i++) await assert.rejects(f.lookup(phone, { waitForDirectory: false }), { code: 'LOOKUP_PREPARING', statusCode: 503 });
+  assert.equal(reads, 1);
+  finish(); await f.lookup.warm();
+  assert.equal((await f.lookup(phone, { waitForDirectory: false })).subscription_id, '20');
+});
+
+test('refresh keeps a valid complete index available, replaces it atomically and refuses expired fallback', async () => {
+  let clock = 1000, fail = false;
+  const f = fixture({ clock: () => clock, matter: { getSubscription: async () => { if (fail) throw Error('fixture failed'); return { data: current }; } } });
+  await f.lookup.warm();
+  fail = true; await assert.rejects(f.lookup.warm({ force: true })); fail = false;
+  assert.equal((await f.lookup(phone, { waitForDirectory: false })).subscription_id, '20');
+  fail = true; clock += 300000; await assert.rejects(f.lookup.warm({ force: true }));
+  await assert.rejects(f.lookup(phone, { waitForDirectory: false }), /fixture failed/);
+});
+
+test('closing the web lookup aborts refresh workers and prevents another scan', async () => {
+  let entered;
+  const began = new Promise(resolve => { entered = resolve; });
+  const f = fixture({ matter: { getSubscription: async (identifier, { signal }) => {
+    entered(); await new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  } } });
+  const warm = f.lookup.warm(); await began; f.lookup.close();
+  await assert.rejects(warm, { code: 'MATTER_UNAVAILABLE' });
+  await assert.rejects(f.lookup.warm(), { code: 'MATTER_UNAVAILABLE' });
+});
+
+test('a source scan lasting beyond 25 seconds completes outside the HTTP request and becomes usable', async () => {
+  let delayed = false;
+  const f = fixture({ matter: { listSubscriptions: async ({ signal }) => {
+    if (!delayed) {
+      delayed = true;
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, 26000);
+        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        signal.addEventListener('abort', abort, { once: true });
+      });
+    }
+    return page([current]);
+  } } });
+  await assert.rejects(f.lookup(phone, { waitForDirectory: false }), { code: 'LOOKUP_PREPARING' });
+  await f.lookup.warm();
+  assert.equal((await f.lookup(phone, { waitForDirectory: false })).subscription_id, '20');
+  f.lookup.close();
 });
