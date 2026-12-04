@@ -53,15 +53,36 @@ export function normalizeCollectionSubmission(input) {
       ...(input.bagAcquisitions && !proof.bagAcquisitions && { bagAcquisitions: input.bagAcquisitions }) } };
 }
 
+function doorCaptureInterval(input, id, actor) {
+  const { proof } = input;
+  const interval = proof.cameraCaptureInterval;
+  const zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+  const clock = value => typeof value === 'string' && zoned.test(value) ? Date.parse(value) : NaN;
+  const start = clock(interval?.startedAt), finish = clock(interval?.finishedAt);
+  if (!interval || interval.orderId !== String(id) || interval.actorId !== String(actor._id) ||
+      proof.photoSource !== 'camera' || proof.cameraBinding !== undefined || proof.photoCapturedAt !== undefined ||
+      proof.location !== undefined || proof.handsetFix !== undefined || input.location !== undefined ||
+      !input.eventId || !Number.isFinite(clock(input.expectedScheduledTime)) ||
+      !Number.isFinite(start) || !Number.isFinite(finish) || finish < start || finish - start > 60000 ||
+      finish > Date.now() + 60000 || proof.timestamp !== interval.finishedAt || input.occurredAt !== interval.finishedAt) {
+    throw fault('The door photo capture interval does not match this driver, collection and attempt.', 409);
+  }
+  return { orderId: interval.orderId, actorId: interval.actorId, startedAt: interval.startedAt, finishedAt: interval.finishedAt };
+}
+
 export async function completeDriverCollection(id, rawInput, actor, contract) {
   const input = normalizeCollectionSubmission(rawInput);
   if (actor.role !== 'driver' && input.bagIds.length) throw fault('Only the collecting driver can record bag custody.', 403);
   if (!cameraRequestMatches(input.proof, String(id), String(actor._id), [input.photoUrl])) throw fault('Camera proof does not match this collection submission.', 409);
   const strictNoBags = contract === 3 && (input.noBagsAvailable === true || input.noBagsAvailable === 'true');
-  let uploadId;
+  let uploadId, interval;
+  if (input.proof.cameraCaptureInterval !== undefined) {
+    if (!strictNoBags) throw fault('Door capture intervals require the versioned no-bag submission.', 400);
+    interval = doorCaptureInterval(input, id, actor);
+  }
   if (strictNoBags) {
     if (actor.role !== 'driver') throw fault('The assigned driver must record this camera attempt.', 403);
-    if (!input.photoUrl || !input.proof.cameraBinding) throw fault('Take a door photo with the camera before recording no bags.', 400);
+    if (!input.photoUrl || (!input.proof.cameraBinding && !interval)) throw fault('Take a door photo with the camera before recording no bags.', 400);
     uploadId = deliveryPhotoReceiptId(actor._id, input.photoClientId);
     if (input.proof.bagId || input.bagId || input.proof.bagAcquisitions?.length || input.bagAcquisitions?.length) {
       throw fault('A no-bag attempt cannot include collected bag labels.', 400);
@@ -72,17 +93,35 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
     if (!record) throw fault('Collection not found.', 404);
     const now = new Date();
     const result = collectionCompletion(record, input, actor, now);
-    if (strictNoBags && !await DeliveryPhotoReceipt.exists({
-      _id: uploadId, clientId: input.photoClientId, actor: actor._id, orderId: id, url: input.photoUrl, confirmedAt: { $ne: null },
-    }).session(session)) throw fault('The door photo upload does not match this driver and collection.', 409);
+    let upload;
+    if (strictNoBags) {
+      upload = await DeliveryPhotoReceipt.findOne({
+        _id: uploadId, clientId: input.photoClientId, actor: actor._id, orderId: id, url: input.photoUrl, confirmedAt: { $ne: null },
+      }).select('contentHash contentType size').session(session).lean();
+      if (!upload || (interval && (!/^[a-f0-9]{64}$/.test(upload.contentHash) || !/^image\//.test(upload.contentType) ||
+          !Number.isSafeInteger(upload.size) || upload.size < 1))) throw fault('The door photo upload does not match this driver and collection.', 409);
+    }
     if (result.duplicate) {
-      if (strictNoBags && (!record.collectionDetails.completionReceipt.fingerprint || !record.fleetProofReceipt)) {
-        throw fault('The original attempt has no matching camera receipt. Keep its original evidence.', 409);
+      if (strictNoBags) {
+        const originalCapture = interval && record.timeline?.find(event => event.operationId === input.eventId)?.newValues;
+        const matches = interval ? originalCapture?.photoClientId === input.photoClientId &&
+          originalCapture?.cameraCaptureInterval?.startedAt === interval.startedAt && originalCapture?.cameraCaptureInterval?.finishedAt === interval.finishedAt : record.fleetProofReceipt;
+        if (!record.collectionDetails.completionReceipt.fingerprint || !matches) {
+          throw fault('The original attempt has no matching camera receipt. Keep its original evidence.', 409);
+        }
       }
       return { delivery: record, duplicate: true, bagExceptions: [] };
     }
     if (strictNoBags && (record.collectionDetails?.syncReview?.eventId || record.proof?.returnedBags?.length)) {
       throw fault('This collection already has pickup evidence. Review it before recording another outcome.', 409);
+    }
+    if (interval) {
+      if (record.createdAt && Date.parse(interval.startedAt) < +new Date(record.createdAt) - 5 * 60000) {
+        throw fault('The door capture predates this collection.', 409);
+      }
+      Object.assign(result.update.$push.timeline.newValues, {
+        cameraCaptureInterval: interval, photoClientId: input.photoClientId,
+      });
     }
     const eventId = input.eventId || `legacy-collection:${id}`;
     const fingerprint = collectionInputFingerprint(input);
@@ -92,11 +131,12 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
       return { delivery: record, duplicate: true, bagExceptions: review.bagExceptions, collectionOpen: true };
     }
     const working = { ...record, proof: { ...savedCustodyFields(record.proof), ...submittedProofFields(input.proof),
-      timestamp: multipartProofTimestamp(input.proof, now) } };
+      timestamp: interval ? new Date(interval.finishedAt) : multipartProofTimestamp(input.proof, now) } };
     recordProofReceipt(working, input.proof, now, { actor,
       previousPhoto: primaryProofPhoto(record.proof), previousReceipt: record.fleetProofReceipt,
       handsetLocation: input.proof.location, replacedProof: true });
-    if (strictNoBags && !working.fleetProofReceipt) throw fault('The camera capture could not be bound to this attempt.', 409);
+    if (interval) delete working.proof.cameraCaptureInterval;
+    if (strictNoBags && !interval && !working.fleetProofReceipt) throw fault('The camera capture could not be bound to this attempt.', 409);
     const bagExceptions = await recordDeliveryBagMovements(working, { ...input, status: result.update.$set.status }, actor, { session, enqueue });
     const acceptedLabels = new Set(working.proof.returnedBags || []);
     const incomplete = input.incompleteIdentification === true || input.reportedQuantity > acceptedLabels.size;

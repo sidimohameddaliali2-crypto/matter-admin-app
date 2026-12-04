@@ -110,6 +110,39 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await Bag.findOne({ bagId: info.bagId }).lean()).custodyVersion, 1);
   });
 
+  await t.test('a delayed camera interval without EXIF preserves the original no-bag visit across HTTP replay', async () => {
+    await reset();
+    const photo = await upload('door:interval-without-exif');
+    assert.equal(photo.status, 200);
+    const finishedAt = info.occurredAt, startedAt = new Date(Date.parse(finishedAt) - 300).toISOString();
+    const interval = { orderId: info.collection.id, actorId: info.driverA.id, startedAt, finishedAt };
+    const body = { eventId: 'fixture:door:interval', noBagsAvailable: true, reportedQuantity: 0,
+      occurredAt: finishedAt, expectedScheduledTime: info.collection.scheduledTime,
+      photoClientId: photo.body.clientId, photoUrl: photo.body.url,
+      proof: { photoSource: 'camera', timestamp: finishedAt, cameraCaptureInterval: interval } };
+    const path = '/api/deliveries/' + info.collection.id + '/collect/v3';
+    const save = () => request(path, { method: 'POST', body });
+    const first = await save();
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.data.delivery.collectionDetails.completionReceipt.occurredAt, finishedAt);
+    const replay = await save();
+    assert.equal(replay.status, 200, JSON.stringify(replay.body));
+    assert.equal(replay.body.duplicate, true);
+    const row = await Delivery.findById(info.collection.id).select('+fleetProofReceipt').lean();
+    assert.equal(row.proof.photoUrl, photo.body.url);
+    assert.equal(row.proof.photoSource, 'camera');
+    assert.equal(row.proof.photoCapturedAt, undefined);
+    assert.equal(row.fleetProofReceipt, undefined);
+    assert.equal(row.proof.location?.lat, undefined);
+    assert.equal(row.proof.location?.lng, undefined);
+    assert.ok(+row.proof.receivedAt > Date.parse(finishedAt));
+    const events = row.timeline.filter(event => event.operationId === body.eventId);
+    assert.equal(events.length, 1);
+    assert.deepEqual(events[0].newValues.cameraCaptureInterval, interval);
+    assert.equal(events[0].newValues.photoClientId, photo.body.clientId);
+    assert.equal((await Bag.findOne({ bagId: info.bagId }).lean()).custodyVersion, 1);
+  });
+
   await t.test('a no-bag attempt cannot replace a partially accepted pickup under review', async () => {
     await reset();
     const pickup = payload(undefined, { reportedQuantity: 2, incompleteIdentification: true });

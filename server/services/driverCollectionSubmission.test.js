@@ -129,9 +129,9 @@ test('strict no-bag requires a camera capture from the assigned driver and a con
   const record = { _id: orderId, type: 'Collection', driver: actorId, status: 'assigned', scheduledTime: capturedAt };
   t.mock.method(Delivery, 'findById', () => ({ select() { return this; }, session() { return this; }, lean: async () => record }));
   let confirmed = false;
-  t.mock.method(DeliveryPhotoReceipt, 'exists', filter => {
+  t.mock.method(DeliveryPhotoReceipt, 'findOne', filter => {
     assert.deepEqual(filter, { _id: receiptId, clientId: photoClientId, actor: actorId, orderId, url, confirmedAt: { $ne: null } });
-    return { session: async value => { assert.equal(value, session); return confirmed ? { _id: receiptId } : null; } };
+    return { select() { return this; }, session(value) { assert.equal(value, session); return this; }, lean: async () => confirmed ? { _id: receiptId } : null };
   });
   const update = t.mock.method(Delivery, 'findOneAndUpdate', async () => record);
   const camera = t.mock.method(Delivery, 'updateOne', async () => ({ matchedCount: 1 }));
@@ -147,4 +147,73 @@ test('strict no-bag requires a camera capture from the assigned driver and a con
   assert.deepEqual(saved.proof.scannedBags, []);
   assert.equal(saved['collectionDetails.collectedAt'], null);
   assert.equal(camera.mock.calls[0].arguments[1].$set.fleetProofReceipt.actorId, actorId);
+});
+
+test('a door capture without EXIF binds the upload and observed camera interval across replay', async t => {
+  const actor = { _id: actorId, role: 'driver' };
+  const start = Date.now() - 7200000;
+  const iso = time => new Date(time).toISOString();
+  const interval = { actorId, orderId, startedAt: iso(start), finishedAt: iso(start + 1250) };
+  const data = { noBagsAvailable: true, eventId: 'door-interval-001', photoClientId: 'door-client-001',
+    photoUrl, expectedScheduledTime: iso(start - 3600000), occurredAt: interval.finishedAt,
+    proof: { photoUrl, photoSource: 'camera', timestamp: interval.finishedAt, cameraCaptureInterval: interval } };
+  const submit = (proof = {}, body = {}, contract = 3) => completeDriverCollection(orderId, {
+    ...data, ...body, proof: { ...data.proof, ...proof },
+  }, actor, contract);
+  const transaction = t.mock.method(mongoose.connection, 'transaction', callback => callback({}));
+  for (const change of [{ actorId: orderId }, { orderId: actorId }, { startedAt: 'bad' },
+    { startedAt: interval.startedAt.slice(0, -1) }, { startedAt: iso(start + 1300) }, { startedAt: iso(start - 60000) }]) {
+    await assert.rejects(submit({ cameraCaptureInterval: { ...interval, ...change } }), isFault(409, /interval/));
+  }
+  for (const change of [{ location: { lat: 1, lng: 2 } }, { handsetFix: {} }, { photoCapturedAt: interval.finishedAt },
+    { cameraBinding: cameraProof().cameraBinding }, { timestamp: interval.startedAt }, { photoSource: 'upload' }]) {
+    await assert.rejects(submit(change), error => error.statusCode === 409);
+  }
+  for (const change of [{ expectedScheduledTime: null }, { location: {} }, { occurredAt: iso(start) }]) {
+    await assert.rejects(submit({}, change), isFault(409, /interval/));
+  }
+  await assert.rejects(submit({}, {}, 2), isFault(400, /versioned/));
+  assert.equal(transaction.mock.callCount(), 0);
+  const record = { _id: orderId, type: 'Collection', driver: actorId, status: 'assigned', scheduledTime: data.expectedScheduledTime };
+  t.mock.method(Delivery, 'findById', () => ({ select() { return this; }, session() { return this; }, lean: async () => record }));
+  const upload = { contentHash: 'a'.repeat(64), contentType: 'image/jpeg', size: 800 };
+  t.mock.method(DeliveryPhotoReceipt, 'findOne', filter => {
+    assert.equal(filter._id, deliveryPhotoReceiptId(actorId, data.photoClientId));
+    assert.equal(filter.url, photoUrl);
+    assert.equal(filter.orderId, orderId);
+    assert.equal(filter.actor, actorId);
+    return { select() { return this; }, session() { return this; }, lean: async () => upload };
+  });
+  const update = t.mock.method(Delivery, 'findOneAndUpdate', async () => record);
+  t.mock.method(Delivery, 'updateOne', () => assert.fail('An interval must not produce a fleet receipt'));
+  const future = iso(Date.now() + 120000);
+  await assert.rejects(submit({ cameraCaptureInterval: { ...interval, startedAt: future, finishedAt: future }, timestamp: future },
+    { occurredAt: future }), isFault(409, /interval/));
+  await assert.rejects(submit({}, { expectedScheduledTime: iso(start + 86400000) }), isFault(409, /rescheduled/));
+  for (const [field, value] of [['contentHash', 'invalid'], ['contentType', 'text/plain'], ['size', 0]]) {
+    const original = upload[field];
+    upload[field] = value;
+    await assert.rejects(submit(), isFault(409, /upload/));
+    upload[field] = original;
+  }
+  assert.equal(update.mock.callCount(), 0);
+  assert.equal((await submit()).duplicate, false);
+  const { $set, $push } = update.mock.calls[0].arguments[1];
+  assert.equal($set.proof.photoSource, 'camera');
+  assert.equal($set.proof.photoCapturedAt, undefined);
+  assert.equal($set.proof.location, undefined);
+  assert.equal($set.proof.handsetFix, undefined);
+  assert.equal($set.proof.timestamp.toISOString(), interval.finishedAt);
+  assert.ok(+$set.proof.receivedAt > Date.parse(interval.finishedAt));
+  const receipt = $set['collectionDetails.completionReceipt'];
+  assert.equal(receipt.occurredAt.toISOString(), interval.finishedAt);
+  assert.deepEqual($push.timeline.newValues.cameraCaptureInterval, interval);
+  assert.equal($push.timeline.newValues.photoClientId, data.photoClientId);
+  assert.equal($push.timeline.newValues.photoContentHash, undefined);
+  Object.assign(record, { status: 'completed', collectionDetails: { completionReceipt: receipt }, timeline: [$push.timeline] });
+  assert.equal((await submit()).duplicate, true);
+  await assert.rejects(submit({ cameraCaptureInterval: { ...interval, startedAt: iso(start - 100) } }), isFault(409, /different result/));
+  record.timeline[0].newValues.photoClientId = 'a-different-upload';
+  await assert.rejects(submit(), isFault(409, /matching camera receipt/));
+  assert.equal(update.mock.callCount(), 1);
 });
