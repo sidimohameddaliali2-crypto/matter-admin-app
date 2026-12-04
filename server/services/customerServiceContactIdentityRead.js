@@ -1,0 +1,98 @@
+const table = 'gallabox_private.inbox_record';
+
+function normalizedPhone(value) {
+  const digits = `regexp_replace(btrim(${value}), '[^0-9]', '', 'g')`;
+  const international = `regexp_replace(${digits}, '^00', '')`;
+  const local = `CASE WHEN ${international} ~ '^05[0-9]{8}$' THEN '971' || substring(${international} FROM 2)
+    WHEN ${international} ~ '^97105[0-9]{8}$' THEN '971' || substring(${international} FROM 5)
+    ELSE ${international} END`;
+  return `CASE WHEN btrim(${value}) ~ '^[+0-9[:space:]().-]+$' AND (${local}) ~ '^[1-9][0-9]{7,14}$' THEN (${local}) END`;
+}
+
+function normalizedEmail(value) {
+  return `CASE WHEN btrim(${value}) ~ '^[^[:space:]@]+@[^[:space:]@]+[.][^[:space:]@]+$' THEN lower(btrim(${value})) END`;
+}
+
+export function canonicalContactIdentityCtes() {
+  return `account_directory AS MATERIALIZED (
+    SELECT (array_agg(body))[1] manifest FROM ${table}
+    WHERE kind='servicecustomerdirectorystates' AND body->>'key'='matter_customer_directory'
+    HAVING count(*)=1
+  ), account_roster AS MATERIALIZED (
+    SELECT r.body, r.body->>'customerId' customer_id, d.manifest,
+      jsonb_typeof(r.body->'matterCustomerId')='string'
+      AND nullif(r.body->>'matterCustomerId','') IS NOT NULL
+      AND r.body->>'customerId'='matter:' || (r.body->>'matterCustomerId')
+      AND coalesce(r.body->>'eligibleForAutomaticMatching','true')<>'false'
+      AND r.body#>>'{sourceStates,nutritionDatabase,state}'='available'
+      AND coalesce(r.body#>>'{sourceStates,nutritionDatabase,eligibleForAutomaticMatching}','true')<>'false' eligible
+    FROM ${table} r CROSS JOIN account_directory d
+    WHERE r.kind='servicecustomers' AND r.body->>'active'='true'
+      AND r.body->>'generation'=d.manifest->>'activeGeneration'
+      AND d.manifest->>'status'='ready' AND nullif(d.manifest->>'lastSuccessfulAt','') IS NOT NULL
+  ), account_roster_complete AS (
+    SELECT manifest FROM account_directory
+    WHERE manifest#>>'{report,nutritionDatabaseRead,fullCustomerDirectory}'='true'
+      AND manifest#>>'{report,nutritionDatabaseRead,reconciled}'='true'
+      AND manifest#>>'{report,nutritionDatabaseRead,sourcePagesExhausted}'='true'
+      AND manifest#>>'{report,uniqueCustomers}'=(SELECT count(*)::text FROM account_roster)
+      AND manifest#>>'{report,nutritionDatabaseRead,sourceCustomerTotal}'=(SELECT count(*)::text FROM account_roster WHERE eligible)
+  ), account_profiles AS (
+    SELECT customer_id,eligible,body profile,true current_profile FROM account_roster
+    UNION ALL SELECT customer_id,eligible,jsonb_build_object('phone',body->'telephone'),true FROM account_roster
+    UNION ALL SELECT customer_id,eligible,jsonb_build_object('phone',body->'whatsappNumber'),true FROM account_roster
+    UNION ALL SELECT customer_id,eligible,p,false FROM account_roster
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(body->'profileObservations')='array' THEN body->'profileObservations' ELSE '[]'::jsonb END) p
+    UNION ALL SELECT customer_id,eligible,p,false FROM account_roster
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(body->'deliveryProfiles')='array' THEN body->'deliveryProfiles' ELSE '[]'::jsonb END) p
+  ), account_identifiers AS MATERIALIZED (
+    SELECT customer_id,eligible,current_profile,'phone' kind,${normalizedPhone("profile->>'phone'")} value FROM account_profiles
+    UNION ALL SELECT customer_id,eligible,current_profile,'email',${normalizedEmail("profile->>'email'")} FROM account_profiles
+  ), account_contacts AS MATERIALIZED (
+    SELECT min(id) contact_id,(array_agg(body))[1] body FROM ${table}
+    WHERE kind='servicesourcecontacts'
+    GROUP BY body->>'scope',body->>'externalContactId' HAVING count(*)=1
+  ), account_contact_identifiers AS (
+    SELECT contact_id,'phone' kind,${normalizedPhone("body->>'phone'")} value FROM account_contacts
+    UNION ALL SELECT contact_id,'email',${normalizedEmail("body->>'email'")} FROM account_contacts
+  ), account_identifier_matches AS (
+    SELECT c.contact_id,min(r.customer_id) customer_id,
+      bool_or(r.eligible AND r.current_profile) primary_match,
+      string_agg(DISTINCT c.kind, '_and_' ORDER BY c.kind) matched_by
+    FROM account_contact_identifiers c JOIN account_identifiers r ON r.kind=c.kind AND r.value=c.value
+    WHERE c.value IS NOT NULL GROUP BY c.contact_id HAVING count(DISTINCT r.customer_id)=1
+  ), account_latest_links AS (
+    SELECT DISTINCT ON(body#>>'{result,contactId}') body->'result' decision FROM ${table}
+    WHERE kind='servicecommands' AND body->>'kind'='contact.link'
+    ORDER BY body#>>'{result,contactId}',(body#>>'{result,version}')::bigint DESC
+  ), canonical_contact_matches AS (
+    SELECT c.contact_id,c.body->>'scope' scope,c.body->>'externalContactId' external_contact_id,m.customer_id,
+      c.body->>'observedAt' contact_observed_at,
+      coalesce(d.manifest->>'sourceObservedAt',d.manifest->>'lastSuccessfulAt') directory_observed_at,
+      d.manifest->>'activeGeneration' directory_generation,m.matched_by
+    FROM account_contacts c JOIN account_identifier_matches m USING(contact_id)
+      CROSS JOIN account_roster_complete d LEFT JOIN account_latest_links l ON l.decision->>'contactId'=c.contact_id
+    WHERE m.primary_match AND c.body->>'origin'='gallabox_api'
+      AND nullif(c.body->>'scope','') IS NOT NULL
+      AND c.body->>'externalContactId' ~ '^[a-zA-Z0-9_-]{1,120}$'
+      AND c.body->>'observedAt' ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
+      AND c.body->>'matchState' IN ('pending','unmatched','matched')
+      AND coalesce(c.body->>'multiplePhones','false')='false' AND coalesce(c.body->>'multipleEmails','false')='false'
+      AND coalesce(c.body->'reviewedPhoneProof','null'::jsonb)='null'::jsonb
+      AND coalesce(c.body->'reviewedNativeSenderProof','null'::jsonb)='null'::jsonb
+      AND (nullif(c.body->>'customerId','') IS NULL OR c.body->>'customerId'=m.customer_id)
+      AND (l.decision IS NULL OR l.decision->>'operation'='revert')
+      AND EXISTS(SELECT 1 FROM account_roster r WHERE r.customer_id=m.customer_id AND r.eligible)
+      AND (SELECT count(*) FROM account_roster r WHERE r.customer_id=m.customer_id)=1
+      AND NOT EXISTS(SELECT 1 FROM ${table} t WHERE t.kind='serviceconversations' AND t.body->>'source'='gallabox'
+        AND t.body->>'scope'=c.body->>'scope' AND t.body#>>'{sourceMetadata,externalContactId}'=c.body->>'externalContactId'
+        AND (coalesce(t.body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb)
+          OR t.body#>>'{sourceMetadata,identityMatch,state}'='needs_revalidation'
+          OR (nullif(t.body->>'customerId','') IS NOT NULL AND t.body->>'customerId'<>m.customer_id)))
+  )`;
+}
+
+export async function canonicalContactPopulationAvailable(store) {
+  return store.query(`WITH ${canonicalContactIdentityCtes()}
+    SELECT EXISTS(SELECT 1 FROM account_roster_complete)`);
+}

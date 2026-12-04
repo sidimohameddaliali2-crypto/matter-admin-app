@@ -3,7 +3,9 @@ import {createRoot} from 'react-dom/client';
 import CustomerChats from './CustomerChats';
 import api from '../../utils/api';
 jest.mock('../../utils/api',()=>({__esModule:true,default:{get:jest.fn(),post:jest.fn(),patch:jest.fn()}}));
-jest.mock('react-router-dom',()=>({useLocation:()=>({pathname:'/customer-service/chats',search:''}),useNavigate:()=>jest.fn()}),{virtual:true});
+let mockLocation;
+const mockNavigate = jest.fn();
+jest.mock('react-router-dom',()=>({useLocation:()=>mockLocation,useNavigate:()=>mockNavigate}),{virtual:true});
 let mockWorkProps;
 jest.mock('../../components/customerService/RequestWork',()=>({__esModule:true,default:props=>{mockWorkProps=props;return null;},RequestQueues:()=>null}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
@@ -13,7 +15,7 @@ const response=data=>({data:{data}});
 const row=(id,name)=>({_id:id,customerName:name,lastMessageAt:'2026-11-06T10:00:00Z',lastMessage:{text:`Preview ${name}`}});
 const message=(id,text,time)=>({_id:id,text,authorType:'customer',sentAt:`2026-11-06T${time}:00Z`});
 const click=async text=>{const button=[...el.querySelectorAll('button')].find(b=>b.textContent.includes(text));expect(button).toBeTruthy();await act(async()=>button.click());};
-beforeEach(()=>{jest.useFakeTimers();jest.clearAllMocks();el=document.createElement('div');document.body.appendChild(el);root=createRoot(el);});
+beforeEach(()=>{jest.useFakeTimers();jest.clearAllMocks();mockLocation={pathname:'/customer-service/chats',search:''};el=document.createElement('div');document.body.appendChild(el);root=createRoot(el);});
 afterEach(async()=>{await act(async()=>root.unmount());el.remove();jest.useRealTimers();});
 test('staff can browse unmapped native chats and paginate without claiming a review',async()=>{
  api.get.mockImplementation(async(url,{params}={})=>response(url.endsWith('/conversations')?{conversations:params.cursor?[row('b','Second contact')]:[row('a','Unmapped contact')],nextCursor:params.cursor?null:'page2',hasMore:!params.cursor}:{conversation:row('a','Unmapped contact'),messages:[message('m','Customer question','10:00')],issues:[],actions:[]}));
@@ -151,4 +153,47 @@ test('the selected resolved issue can reopen from the exact later customer messa
  await click('Reopen this issue');expect(mockWorkProps.reopenRequestId).toBe('selected-issue');expect(mockWorkProps.reopenMessage._id).toBe('followup');expect(mockWorkProps.requestId).toBe('selected-issue');expect(api.post).not.toHaveBeenCalled();
  await act(async()=>mockWorkProps.onOverviewChange({requests:[issue],counts:{open:1,resolved:0},selectedId:'',adding:true}));expect(el.querySelector('[aria-label="Current issue summary"]')).toBeNull();
  await act(async()=>mockWorkProps.onOverviewChange({requests:[issue],counts:{open:1,resolved:0},selectedId:issue._id,adding:false}));expect(el.querySelector('[aria-label="Current issue summary"]')).not.toBeNull();
+});
+
+test('conversation-only tools read the selected thread without loading an inbox or unrelated work queues', async () => {
+  mockLocation = { pathname: '/customer-service/workspace/tools/chats', search: '?conversation=selected&request=saved-request' };
+  api.get.mockImplementation(async url => response(url.endsWith('/owners') ? { owners: [] } : url.endsWith('/capture-health') ? { fictional: true } : { conversation: { ...row('selected', 'Selected customer'), source: 'gallabox' }, messages: [message('source', 'Selected source evidence', '10:00')], issues: [], actions: [] }));
+  await act(async () => root.render(<CustomerChats {...props} conversationOnly />));
+  expect(el.querySelector('[aria-label="Conversations"]')).toBeNull();
+  expect(el.querySelector('[aria-label="Search customer service"]')).toBeNull();
+  expect(el.querySelector('[aria-label="Conversation queues"]')).toBeNull();
+  expect(el.textContent).not.toContain('My work & follow-ups');
+  expect(el.querySelector('.cs-mobile-back')).toBeNull();
+  expect(el.textContent).toContain('Selected source evidence');
+  expect(mockWorkProps.requestId).toBe('saved-request');
+  expect(mockWorkProps.conversationId).toBe('selected');
+  expect(api.get.mock.calls.map(([url]) => url)).not.toContain('/customer-service/conversations');
+  await act(async () => jest.advanceTimersByTime(5000));
+  expect(api.get.mock.calls.map(([url]) => url)).not.toContain('/customer-service/conversations');
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test('Review link opens the permitted source and customer-link review and can be dismissed', async () => {
+  mockLocation = { pathname: '/customer-service/workspace/tools/chats', search: '?conversation=selected&reviewLink=1' };
+  api.get.mockImplementation(async url => response(url.endsWith('/customer-link') ? { contactId: 'selected-contact', version: 1, history: [], sourceMatchState: 'unlinked' } : url.endsWith('/owners') ? { owners: [] } : url.endsWith('/capture-health') ? { fictional: true } : { conversation: { ...row('selected', 'Selected customer'), source: 'gallabox' }, messages: [{ ...message('source', 'Selected source evidence', '10:00'), source: 'gallabox' }], issues: [], actions: [] }));
+  await act(async () => root.render(<CustomerChats {...props} capabilities={{ ...props.capabilities, supervise: true }} conversationOnly />));
+  const diagnostics = el.querySelector('[aria-label="Source diagnostics"]');
+  expect(diagnostics.hidden).toBe(false);
+  expect(diagnostics.querySelector('details.cs-card').open).toBe(true);
+  expect(api.get.mock.calls.map(([url]) => url)).toContain('/customer-service/conversations/selected/customer-link');
+  await act(async () => el.querySelector('[aria-label="Close source diagnostics"]').click());
+  expect(diagnostics.hidden).toBe(true);
+  await click('Source diagnostics');
+  expect(diagnostics.hidden).toBe(false);
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test('a reviewLink URL never grants supervisor diagnostics to ordinary staff', async () => {
+  mockLocation = { pathname: '/customer-service/workspace/tools/chats', search: '?conversation=selected&reviewLink=1' };
+  api.get.mockImplementation(async url => response(url.endsWith('/owners') ? { owners: [] } : url.endsWith('/capture-health') ? { fictional: true } : { conversation: { ...row('selected', 'Selected customer'), source: 'gallabox' }, messages: [], issues: [], actions: [] }));
+  await act(async () => root.render(<CustomerChats {...props} conversationOnly />));
+  expect(el.querySelector('[aria-label="Source diagnostics"]').hidden).toBe(true);
+  expect(el.textContent).not.toContain('Review customer link');
+  expect(api.get.mock.calls.map(([url]) => url).some(url => url.endsWith('/customer-link'))).toBe(false);
+  expect(api.post).not.toHaveBeenCalled();
 });

@@ -1,6 +1,7 @@
 import {withConversationHistory,conversationSessions} from './customerServiceConversationHistory.js';
 import {conversationNavigationLink} from './customerServiceContactLinks.js';
 import {verifiedSourceAccount} from './customerServiceAccountIdentity.js';
+import {canonicalContactIdentityCtes} from './customerServiceContactIdentityRead.js';
 import {currentProviderInbox,inboxFilters} from './customerServiceProviderInbox.js';
 import {cloudSqlText as lit} from './customerServiceCloudStore.js';
 import {getServiceCapabilities,serviceError,serviceId} from './customerServicePolicy.js';
@@ -31,7 +32,7 @@ if(filters.q){if(typeof filters.q!=='string'||filters.q.length>200)throw service
   if(filters.categoryId){if(!SERVICE_CATEGORY_IDS.includes(filters.categoryId))throw serviceError('Choose a known category.',400);conditions.push(`EXISTS(SELECT 1 FROM ${table} i WHERE i.kind='serviceissues' AND i.body->>'conversationId'=ANY(ids) AND i.body->'categoryIds' ? ${lit(filters.categoryId)}) AND NOT EXISTS(SELECT 1 FROM ${table} i WHERE i.kind='serviceissues' AND i.body->>'conversationId'=ANY(ids) AND i.id IN (${blindSql(actor)}))`);}
   const matchingConditions=[...conditions];
   const boundary=decode(filters.cursor,'conversations');if(boundary)conditions.push(boundary.at===null?`(b->>'lastMessageAt' IS NULL AND b->>'_id'<${lit(boundary.id)})`:`(b->>'lastMessageAt'<${lit(boundary.at)} OR (b->>'lastMessageAt'=${lit(boundary.at)} AND b->>'_id'<${lit(boundary.id)}) OR b->>'lastMessageAt' IS NULL)`);
-  const result=await store.query(`WITH source_groups AS (
+  const result=await store.query(`WITH ${canonicalContactIdentityCtes()}, source_groups AS (
  SELECT (array_agg(body ORDER BY id))[1] || jsonb_build_object(
    'providerInbox',(array_agg(body#>'{sourceMetadata,providerInbox}' ORDER BY body#>>'{sourceMetadata,providerInbox,observedAt}' DESC NULLS LAST))[1],
    'lastMessageAt',max(body->>'lastMessageAt'),'threadCount',count(*),'groupCustomerIds',array_agg(DISTINCT body->>'customerId'),
@@ -56,9 +57,12 @@ if(filters.q){if(typeof filters.q!=='string'||filters.q.length>200)throw service
    WHEN g.anchor->>'source'='gallabox_history' THEN g.captured_id
    WHEN g.current_identity AND g.anchor->>'groupIdentityConflict'='false'
      AND c.customer_id=g.captured_id AND (l.contact_id IS NULL OR l.operation='revert') THEN g.captured_id
+   WHEN recovered.customer_id IS NOT NULL THEN recovered.customer_id
  END) b FROM source_groups g
  LEFT JOIN matched_contacts c ON c.scope=nullif(g.anchor->>'scope','') AND c.contact=nullif(g.anchor#>>'{sourceMetadata,externalContactId}','')
  LEFT JOIN latest_links l ON l.contact_id=c.contact_id
+ LEFT JOIN canonical_contact_matches recovered ON recovered.scope=g.anchor->>'scope'
+   AND recovered.external_contact_id=g.anchor#>>'{sourceMetadata,externalContactId}' AND g.anchor->>'source'='gallabox'
  ), matching AS(SELECT * FROM grouped ${matchingConditions.length?'WHERE '+matchingConditions.join(' AND '):''}), page AS(SELECT * FROM grouped ${conditions.length?'WHERE '+conditions.join(' AND '):''} ORDER BY b->>'lastMessageAt' DESC NULLS LAST,b->>'_id' DESC LIMIT ${limit+1}), selected AS(SELECT * FROM page LIMIT ${limit}), threads AS(SELECT unnest(ids) id FROM selected)
  SELECT jsonb_build_object('matchedCount',(SELECT count(*) FROM matching),'mineIdentityAvailable',${inbox.assignment==='mine'?`EXISTS(SELECT 1 FROM gallabox_private.staff_directory WHERE id=${lit(serviceId(actor._id))} AND active)`:'null'},'groups',${array('SELECT b || jsonb_build_object(\'threadIds\',ids) FROM page')},'issues',${array(`SELECT body FROM ${table} WHERE kind='serviceissues' AND body->>'conversationId' IN (SELECT id FROM threads) ORDER BY id`)},'last',${array(`SELECT DISTINCT ON (body->>'conversationId') body FROM ${table} WHERE kind='servicemessages' AND body->>'conversationId' IN (SELECT id FROM threads) AND body->>'authorType'='customer' ORDER BY body->>'conversationId',body->>'sentAt' DESC,id DESC`)},'blind',COALESCE((SELECT jsonb_agg(id) FROM (${blindSql(actor)}) r(id)),'[]'::jsonb));`);
   const blind=new Set(result.blind),hasMore=result.groups.length>limit,page=result.groups.slice(0,limit);
@@ -79,6 +83,6 @@ if(filters.q){if(typeof filters.q!=='string'||filters.q.length>200)throw service
   const resolvedAnchor=identity?{...result.anchor,customerId:identity.customerId}:result.anchor;
   const historyIssues=await withConversationHistory(result.issues,{store});
   const sessions=await conversationSessions(result.threads,historyIssues,{store});
-  return {sessions,conversation:{...navigation,sourceAccountMatched:Boolean(identity),...(identity?{navigationCustomerId:identity.customerId,identityConversationId:identity.identityConversationId}:{}),historyRecovery:recovery,...publicConversation({...resolvedAnchor,providerInbox:currentProviderInbox(result.threads),groupCustomerIds:result.threads.map(t=>t.customerId),groupIdentityConflict:result.threads.some(t=>t.sourceMetadata?.captureIdentityConflict)}),threadCount:result.threads.length,historyAnchorId:result.threads[0]._id},messages:page.reverse().map(publicMessage),issues:historyIssues.map(i=>({...blind?{_id:i._id,conversationId:i.conversationId,customerId:i.customerId,customerName:i.customerName,sourceRevision:i.sourceRevision,version:i.version,summary:'',categoryIds:[],outcome:'unknown',independentCalibration:true}:Object.fromEntries(Object.entries(i).filter(([k])=>k!=='sourceMetadata')),conversationHistory:i.conversationHistory,canCreateAction:!blind&&(caps.supervise||owned.has(i._id))})),actions,independentCalibration:blind,hasMore,nextCursor:hasMore?encode(`messages:${conversationId}`,page[0],'sentAt'):null,storage:'supabase'};
+  return {sessions,conversation:{...navigation,sourceAccountMatched:Boolean(identity),...(identity?{navigationCustomerId:identity.customerId,identityConversationId:identity.identityConversationId,...(identity.identityBasis?{identityBasis:identity.identityBasis,directoryObservedAt:identity.directoryObservedAt,contactObservedAt:identity.contactObservedAt}:{} )}:{}),historyRecovery:recovery,...publicConversation({...resolvedAnchor,providerInbox:currentProviderInbox(result.threads),groupCustomerIds:result.threads.map(t=>t.customerId),groupIdentityConflict:result.threads.some(t=>t.sourceMetadata?.captureIdentityConflict)}),threadCount:result.threads.length,historyAnchorId:result.threads[0]._id},messages:page.reverse().map(publicMessage),issues:historyIssues.map(i=>({...blind?{_id:i._id,conversationId:i.conversationId,customerId:i.customerId,customerName:i.customerName,sourceRevision:i.sourceRevision,version:i.version,summary:'',categoryIds:[],outcome:'unknown',independentCalibration:true}:Object.fromEntries(Object.entries(i).filter(([k])=>k!=='sourceMetadata')),conversationHistory:i.conversationHistory,canCreateAction:!blind&&(caps.supervise||owned.has(i._id))})),actions,independentCalibration:blind,hasMore,nextCursor:hasMore?encode(`messages:${conversationId}`,page[0],'sentAt'):null,storage:'supabase'};
  }
 };}

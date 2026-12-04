@@ -1,5 +1,49 @@
 # Support workspace review
 
+## Current candidate, 4 December 2026
+
+**CHANGE PREPARED, Asia/Dubai.** The candidate on `codex/support-inbox-customer-links-20261204` starts from main `6315e2879a61223aa5447d4959f865bcb5dc2cc4`. It removes the duplicate customer-service inbox entry and repairs account reads when the saved provider contact can be uniquely matched to the complete published Nutrition roster. It has not been deployed. MC-012 remains the end-to-end operating handoff. MC-014 staff adoption and measured benefit remain unverified.
+
+The current direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). The supplied screenshots establish two visible inboxes and an account-link warning during a bag enquiry. They do not establish the exact upstream account or the live cause of that warning. A request for bag collection does not require a current subscription, and a saved support outcome does not dispatch a collection, issue a refund or send a message.
+
+### One staff entry and preserved tools
+
+With the workspace enabled, **Customers → Support workspace → Inbox** is the single customer-service inbox. The separate **Customer service** sidebar item is removed. Overview, Tickets, Users, Operations, Knowledge base and Settings remain within the same workspace.
+
+| Existing entry or task | Prepared destination | Preserved context |
+| --- | --- | --- |
+| `/customer-service` or `/customer-service/chats` | `/customer-service/workspace/inbox` | Search parameters, selected conversation and URL fragment survive. The old `status=resolved` view maps to the closed inbox view. |
+| A selected conversation with `request` or `reviewLink=1` | `/customer-service/workspace/tools/chats` | The exact conversation/request opens its existing advanced tools. This page has no second conversation queue and returns to the selected workspace conversation. |
+| Legacy follow-up, customer history, review, summary or reporting links | The corresponding `/customer-service/workspace/tools/...` page | Existing filters, selected records and permissions remain in force. |
+| Settings → Review and source tools | Quality reviews, Customer service reporting, and permitted Sources and team settings | The existing implementations remain available. Their Inbox links return to the canonical workspace. |
+| Workspace feature disabled | Existing customer-service routes | The established feature-switch fallback remains available. |
+
+### Account matching and source failures
+
+The server first preserves the existing strict captured account proof. If that proof is absent, it may recover an account **during a read** from one original `gallabox_api` source-contact row with a valid observation, scope and native contact ID. Exact normalized phone/email evidence must identify one eligible account in the active, complete published Nutrition generation. Matching uses the current primary phone/email, telephone or WhatsApp number. Older profile and delivery identifiers can block a collision but cannot create a positive match on their own. A display name, message text, copied conversation label or subscription status cannot establish the account.
+
+Recovery requires the full-source completion and reconciliation flags plus matching roster counts. It retains the exact opaque `user_id`, including leading zeros. Duplicate contacts, conflicting identifiers, stale/reassigned thread evidence, explicit review proofs and active manual link/unlink decisions prevent the new automatic recovery. Existing narrowly reviewed proof remains in its established review flow. Recovery does not edit the original contact, conversation, messages, stored account proof or hosted capture worker. A changed directory generation fails the request so the client can retry against one coherent publication.
+
+The same matching rules run before inbox filtering and pagination, in permitted customer discovery, and in account checks used by tickets and operational reads. A recovered account enriches an already-permitted conversation. It does not grant access to unassigned sibling chats, bypass existing operation permissions or backfill historical tickets.
+
+| Inbox state | Meaning and staff response |
+| --- | --- |
+| Customer and Account ID shown | The current permitted read verified an exact account. Subscriptions remain separate records and may be absent or ended. |
+| Checking account | A verification read is still running. |
+| Account check unavailable | The source or account read failed, or a complete published roster could not be verified. Refresh and retry. This is not proof that the customer is absent or unlinked. |
+| Account needs review | Conflicting evidence, an explicit override or an unverified grouping needs the existing review flow. |
+| Account not linked | The completed available check could not establish a verified account for the contact. Permitted staff can still create a ticket from a captured customer message. |
+
+Roster publication, provider contact capture and live subscription lookup have different clocks. [Directory refresh](directory-sync.md) explains the remaining new-registration gap and why [PR #286](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/286) is a separate provider dependency. This read repair does not make a source publication continuous or establish any particular real customer's identity.
+
+### Verification and remaining gates
+
+The isolated regression cases cover exact provider evidence, incomplete rosters, duplicate and conflicting identifiers, historical-only identifiers, reviewed proof and overrides, leading-zero IDs, selected legacy links, failures and retry, permission-scoped history and directory-generation changes. Final suite and compiled-browser results belong to the current PR/readiness record. Earlier numbers below are dated evidence for earlier candidates and must not be promoted to this revision.
+
+The next gates are the final code review/PR, an approved deployment, authenticated checks of the reported contact and newly registered accounts, and a named staff trial with observed use and a compatible baseline. No live identity backfill, hosted-capture invocation, provider send or business action is part of this candidate. The shared review pack uses synthetic screenshots and marks the affected staff/release checks for retest.
+
+## Preserved preparation record, 3 December 2026
+
 **Change prepared, 3 December 2026, Asia/Dubai.** The repair candidate is on `codex/support-workspace-repair-20261203`, based on verified main `43b637647aefb543b343eb33f0387d26b61a96bc`. It repairs customer identity and connects the existing guided actions inside the approved workspace. The candidate is not deployed. Staff acceptance, live account reconciliation, operational execution adapters and measured benefit remain separate.
 
 The 3 December product requirement is a usable guided working standard. Existing staff adoption is not assumed. The owner-approved FAQ/rulebook remain the policy baseline; document approval does not establish implementation or adoption. The dated correction is F55 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). [MC-012](https://docs.google.com/document/d/1XDL9cxCQPqS0o0PHoa_nldj3mfpHu3rOH_nsW0ThLoc/edit) remains the end-to-end operating handoff; MC-014 requires observed staff use and benefit evidence.

@@ -4,6 +4,7 @@ import {getScopedServiceIssues} from './customerServiceWorkflow.js';
 import {captureRange} from './customerServiceCaptureFormat.js';
 import {SERVICE_CATEGORY_IDS} from '../config/customerServiceCategories.js';
 import {verifiedSourceAccount,verifiedSourceAccountRecords} from './customerServiceAccountIdentity.js';
+import {canonicalContactIdentityCtes} from './customerServiceContactIdentityRead.js';
 const table='gallabox_private.inbox_record';
 export function upstreamUserId(customer) {
  const value = customer.matterCustomerId;
@@ -30,6 +31,8 @@ export async function verifiedTicketUserId({store,conversation}) {
  const identity = await verifiedSourceAccount({store,conversation});
  if (!identity) return null;
  const snap = await snapshot(store);
+ if (identity.directoryGeneration && identity.directoryGeneration !== snap.generation)
+  throw serviceError('Customer directory refreshed. Reload to verify this account.',409);
  if (snap.source.state !== 'available') return null;
  const customer = await currentCustomer(store,identity.customerId,snap);
  await unchanged(store,snap);
@@ -66,7 +69,12 @@ async function resolvedScope(store,cte,customerId){
   const identity=groups.get(key);
   if(identity&&(customerId===undefined||identity.customerId===customerId))recovered.push({id:String(conversation._id),customerId:identity.customerId});
  }
- return `${cte}, recovered AS(SELECT item->>'id' id,item->>'customerId' customer_id FROM jsonb_array_elements(${lit(JSON.stringify(recovered))}::jsonb) item),
+ return `${cte}, ${canonicalContactIdentityCtes()}, recovered AS(
+  SELECT item->>'id' id,item->>'customerId' customer_id FROM jsonb_array_elements(${lit(JSON.stringify(recovered))}::jsonb) item
+  UNION SELECT s.id,m.customer_id FROM assigned s JOIN canonical_contact_matches m
+   ON s.body->>'source'='gallabox' AND s.body->>'scope'=m.scope
+   AND s.body#>>'{sourceMetadata,externalContactId}'=m.external_contact_id
+   WHERE coalesce(s.customer_id,'')='' AND NOT s.navigation_override),
   scoped AS(SELECT s.id,s.body,CASE WHEN COALESCE(s.customer_id,'')='' AND NOT s.navigation_override THEN COALESCE(r.customer_id,s.customer_id) ELSE s.customer_id END customer_id,
    s.navigation_override FROM assigned s LEFT JOIN recovered r ON r.id=s.id)`;
 }
@@ -92,17 +100,19 @@ export async function cloudCustomerDirectory({store,actor,profile,view='customer
  const records=rows.map(row=>{if(view==='customers'){const c=row.body,related=details.filter(i=>i.customerId===c.customerId);const userId=upstreamUserId(c);return {...fields(c),subscriptions:live?.byUser.get(userId)||[],subscriptionState:userId?live?.source.state||'unavailable':'unverified',issues:related,matchState:row.linked?'linked_identity_unverified':'no_linked_conversations'};}return {key:row.key,sourceContactId:row.contact_id,customerId:'',name:row.contact?.name||row.conversation.customerName||'Name not recorded',email:row.contact?.email||'',phone:row.contact?.phone||'',subscriptions:[],source:row.conversation.source,matchState:Number(row.contact_count)>1?'ambiguous':row.contact?.matchState==='matched'?'linked_identity_unverified':row.contact?.matchState||'unmatched',issues:details.filter(i=>row.conversation_ids.includes(String(i.conversationId)))};});
  await unchanged(store,snap);return {records,total,page:actualPage,pageSize,counts,source:snap.source,subscriptionSource:live?.source};
 }
-export async function cloudCustomerContext({store,actor,profile,customerId,filters={},conversationOffset=0,subscriptionSource}){
+export async function cloudCustomerContext({store,actor,profile,customerId,filters={},conversationOffset=0,subscriptionSource,expectedDirectoryGeneration}){
  if(!['string','number'].includes(typeof conversationOffset)||
   (typeof conversationOffset==='string'&&!/^\d+$/.test(conversationOffset))||
   !Number.isSafeInteger(Number(conversationOffset))||Number(conversationOffset)<0||Number(conversationOffset)>1000000)
   throw serviceError('Invalid conversation history page.',400);
  const offset=Number(conversationOffset),{caps,cte:assigned}=scope(actor,profile,filters);
+ const snap=await snapshot(store);
+ if(expectedDirectoryGeneration && snap.generation!==expectedDirectoryGeneration)
+  throw serviceError('Customer directory refreshed. Reload to verify this account.',409);
  const scoped=await resolvedScope(store,assigned,customerId);
  const cte=`${scoped}, customer_scoped AS(SELECT id,body,navigation_override FROM scoped WHERE customer_id=${lit(customerId)})`;
  if(!caps.supervise&&!await store.query(`SET LOCAL jit=off; ${cte} SELECT EXISTS(SELECT 1 FROM customer_scoped);`))
   throw serviceError('Only your assigned customer records are available.',403);
- const snap=await snapshot(store);
  const customer=await currentCustomer(store,customerId,snap);
  if(!customer)throw serviceError('Customer not found in the current directory.',404);
  const related=await getScopedServiceIssues({actor,profile,filters,customerId});

@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+import { canonicalContactIdentityCtes } from './customerServiceContactIdentityRead.js';
+import { verifiedSourceAccount } from './customerServiceAccountIdentity.js';
+import { verifiedTicketUserId } from './customerServiceCloudDirectory.js';
+import { createCloudInboxReader } from './customerServiceCloudInbox.js';
+
+const at = '2026-12-04T07:00:00.000Z';
+const cid = '000000000000000000000011';
+const contactId = '000000000000000000000012';
+const uid = '000000000000000000000099';
+const customerId = 'matter:0099';
+const source = { source: 'gallabox', scope: 'fixture:channel' };
+const conversation = { _id: cid, ...source, externalConversationId: 'native-chat', customerName: 'Untrusted display name',
+  lastMessageAt: at, sourceMetadata: { externalContactId: 'native-contact', providerInbox: { status: 'open' } } };
+const contact = { _id: contactId, scope: source.scope, externalContactId: 'native-contact', origin: 'gallabox_api',
+  observedAt: at, phone: '+971 (50) 111-2299', email: 'person@fixture.invalid', matchState: 'unmatched' };
+const customer = { _id: uid, customerId, matterCustomerId: '0099', active: true, generation: 'current',
+  name: 'Verified source name', email: 'person@fixture.invalid', phone: '0501112299', accountStatus: 'expired',
+  subscriptions: [], sourceStates: { nutritionDatabase: { state: 'available' } } };
+const manifest = { _id: '000000000000000000000010', key: 'matter_customer_directory', activeGeneration: 'current',
+  status: 'ready', sourceObservedAt: at, lastSuccessfulAt: at,
+  report: { uniqueCustomers: 1, nutritionDatabaseRead: { sourceCustomerTotal: 1, fullCustomerDirectory: true,
+    reconciled: true, sourcePagesExhausted: true } } };
+
+test('canonical contact recovery uses complete published account evidence without writing source records', async t => {
+  const db = new PGlite();
+  await db.waitReady;
+  t.after(() => db.close());
+  await db.exec('CREATE SCHEMA gallabox_private; CREATE TABLE gallabox_private.inbox_record(kind text,id text,body jsonb,PRIMARY KEY(kind,id));');
+  const put = (kind, body) => db.query('INSERT INTO gallabox_private.inbox_record VALUES($1,$2,$3) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body', [kind, String(body._id), body]);
+  const query = async sql => {
+    const result = (await db.exec(sql)).at(-1);
+    return result?.rows?.length ? Object.values(result.rows[0])[0] : null;
+  };
+  const store = { query, record: async (kind, id) => (await db.query('SELECT body FROM gallabox_private.inbox_record WHERE kind=$1 AND id=$2', [kind, id])).rows[0]?.body || null };
+  const reset = async () => {
+    await db.exec('TRUNCATE gallabox_private.inbox_record');
+    for (const [kind, body] of [['servicecustomerdirectorystates', manifest], ['servicecustomers', customer],
+      ['servicesourcecontacts', contact], ['serviceconversations', conversation]]) await put(kind, body);
+  };
+  const identity = () => verifiedSourceAccount({ store, conversation });
+  const matches = async () => (await db.query(`WITH ${canonicalContactIdentityCtes()} SELECT * FROM canonical_contact_matches`)).rows;
+  const actor = { _id: '000000000000000000000001', isActive: true, role: 'viewer' };
+  const profile = { userId: actor._id, enabled: true, mode: 'supervisor' };
+  const reader = createCloudInboxReader(store);
+
+  await t.test('a saved unmatched contact recovers the exact zero-prefixed user_id and leaves the source unchanged', async () => {
+    await reset();
+    const before = (await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows;
+    const result = await identity();
+    assert.equal(result.customerId, customerId);
+    assert.equal(result.identityBasis, 'published_directory_contact');
+    assert.equal(result.directoryGeneration, 'current');
+    assert.equal(result.directoryObservedAt, at);
+    assert.equal(result.contactObservedAt, at);
+    assert.equal(await verifiedTicketUserId({ store, conversation }), '0099');
+    assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
+  });
+
+  await t.test('recovery happens before inbox counts, unlinked filtering and pagination', async () => {
+    await reset();
+    await put('serviceconversations', { ...conversation, _id: '000000000000000000000022',
+      externalConversationId: 'missing-contact', lastMessageAt: '2026-12-04T06:00:00.000Z', sourceMetadata: { externalContactId: 'missing', providerInbox: { status: 'open' } } });
+    const all = await reader.list({ actor, profile, filters: { limit: 1 } });
+    assert.equal(all.matchedCount, 2);
+    assert.equal(all.conversations[0].customerId, customerId);
+    assert.equal(all.hasMore, true);
+    const unlinked = await reader.list({ actor, profile, filters: { identity: 'unlinked', limit: 1 } });
+    assert.equal(unlinked.matchedCount, 1);
+    assert.equal(unlinked.conversations[0].externalConversationId, 'missing-contact');
+    assert.equal(unlinked.hasMore, false);
+  });
+
+  await t.test('subscription status does not remove the verified account from support', async () => {
+    for (const accountStatus of ['active', 'paused', 'expired', 'cancelled', 'not_deleted_or_anonymized']) {
+      await reset();
+      await put('servicecustomers', { ...customer, accountStatus, subscriptions: [] });
+      assert.equal(await verifiedTicketUserId({ store, conversation }), '0099', accountStatus);
+    }
+  });
+
+  await t.test('current telephone and WhatsApp numbers can match, historical aliases cannot authorize a new link', async () => {
+    await reset();
+    await put('servicesourcecontacts', { ...contact, email: '' });
+    for (const field of ['telephone', 'whatsappNumber']) {
+      await put('servicecustomers', { ...customer, phone: '', email: '', [field]: '00971501112299' });
+      assert.equal((await identity()).customerId, customerId);
+    }
+    await put('servicecustomers', { ...customer, phone: '', email: '', profileObservations: [{ phone: customer.phone, email: customer.email }] });
+    assert.equal(await identity(), null);
+    await put('servicecustomers', { ...customer, phone: '', email: '', deliveryProfiles: [{ phone: customer.phone }] });
+    assert.equal(await identity(), null);
+  });
+
+  await t.test('another account or historical alias with the same identifier blocks a new match', async () => {
+    for (const extra of [{ phone: customer.phone }, { profileObservations: [{ phone: customer.phone }] }, { deliveryProfiles: [{ email: customer.email }] }]) {
+      await reset();
+      await put('servicecustomers', { ...customer, _id: '000000000000000000000098', customerId: 'matter:0098', matterCustomerId: '0098', phone: '', email: '', ...extra });
+      await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+        nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } } });
+      assert.equal(await identity(), null);
+    }
+  });
+
+  await t.test('disagreeing phone and email cannot select either account', async () => {
+    await reset();
+    await put('servicecustomers', { ...customer, email: '' });
+    await put('servicecustomers', { ...customer, _id: '000000000000000000000098', customerId: 'matter:0098', matterCustomerId: '0098', phone: '' });
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } } });
+    assert.equal(await identity(), null);
+  });
+
+  await t.test('provider provenance, observation time, ambiguity, conflicts and scoped reviews remain required', async () => {
+    for (const patch of [
+      { origin: 'gallabox_conversation_export' }, { origin: null }, { observedAt: null }, { observedAt: 'invalid' },
+      { matchState: 'conflict' }, { matchState: 'ambiguous' }, { matchState: 'reviewed_scoped' },
+      { multiplePhones: true }, { multipleEmails: true }, { reviewedPhoneProof: { state: 'reviewed' } },
+      { reviewedNativeSenderProof: { state: 'reviewed' } }, { customerId: 'matter:different' }, { scope: '' }
+    ]) {
+      await reset(); await put('servicesourcecontacts', { ...contact, ...patch });
+      assert.equal(await identity(), null, JSON.stringify(patch));
+    }
+  });
+
+  await t.test('missing or duplicate contacts, repeated canonical rows and names alone do not establish identity', async () => {
+    await reset();
+    await db.query('DELETE FROM gallabox_private.inbox_record WHERE kind=$1', ['servicesourcecontacts']);
+    assert.equal(await identity(), null);
+    await reset();
+    await put('servicesourcecontacts', { ...contact, _id: '000000000000000000000032' });
+    assert.equal(await identity(), null);
+    await reset();
+    await put('servicecustomers', { ...customer, _id: '000000000000000000000033' });
+    assert.equal(await identity(), null);
+    await reset();
+    await put('servicesourcecontacts', { ...contact, phone: '', email: '', name: customer.name });
+    assert.equal(await identity(), null);
+  });
+
+  await t.test('numeric, noncanonical, excluded or unavailable upstream identity never becomes a user_id', async () => {
+    for (const patch of [{ matterCustomerId: 99 }, { customerId: 'matter:99' }, { eligibleForAutomaticMatching: false },
+      { sourceStates: { nutritionDatabase: { state: 'retained' } } },
+      { sourceStates: { nutritionDatabase: { state: 'available', eligibleForAutomaticMatching: false } } },
+      { active: false }, { generation: 'previous' }]) {
+      await reset(); await put('servicecustomers', { ...customer, ...patch });
+      assert.equal(await identity(), null, JSON.stringify(patch));
+    }
+  });
+
+  await t.test('a stale, incomplete, count-mismatched or duplicate roster manifest cannot manufacture uniqueness', async () => {
+    for (const patch of [{ status: 'partial' }, { activeGeneration: 'previous' }, { lastSuccessfulAt: null },
+      { report: {} }, { report: { ...manifest.report, uniqueCustomers: 2 } },
+      { report: { ...manifest.report, nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } } },
+      { report: { ...manifest.report, nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, fullCustomerDirectory: false } } }]) {
+      await reset(); await put('servicecustomerdirectorystates', { ...manifest, ...patch });
+      assert.equal(await identity(), null, JSON.stringify(patch));
+    }
+    await reset(); await put('servicecustomerdirectorystates', { ...manifest, _id: '000000000000000000000044' });
+    assert.equal(await identity(), null);
+  });
+
+  await t.test('explicit link or unlink decisions block recovery, a recorded revert restores eligibility', async () => {
+    await reset();
+    const command = { _id: '000000000000000000000041', kind: 'contact.link', result: { contactId, version: 1 } };
+    for (const operation of ['link', 'unlink']) {
+      await put('servicecommands', { ...command, result: { ...command.result, operation, customerId } });
+      assert.equal(await identity(), null);
+      assert.equal((await reader.list({ actor, profile, filters: { identity: 'unlinked' } })).matchedCount, 1);
+    }
+    await put('servicecommands', { ...command, result: { ...command.result, operation: 'revert', customerId } });
+    assert.equal((await identity()).customerId, customerId);
+  });
+
+  await t.test('every thread in the native contact group must be free of contradictions', async () => {
+    for (const patch of [{ customerId: 'matter:other' }, { sourceMetadata: { externalContactId: 'native-contact', identityMatch: { state: 'needs_revalidation' } } },
+      { sourceMetadata: { externalContactId: 'native-contact', captureIdentityConflict: { reason: 'fixture' } } }]) {
+      await reset(); await put('serviceconversations', { ...conversation, _id: '000000000000000000000051', ...patch });
+      assert.equal(await identity(), null);
+      assert.equal((await matches()).length, 0);
+    }
+  });
+
+  await t.test('a generation change between contact resolution and account lookup requires retry', async () => {
+    await reset();
+    let switched = false;
+    const racing = { ...store, query: async sql => {
+      const result = await query(sql);
+      if (!switched && sql.includes("'identityBasis','published_directory_contact'")) {
+        switched = true;
+        await put('servicecustomerdirectorystates', { ...manifest, activeGeneration: 'new' });
+        await put('servicecustomers', { ...customer, generation: 'new' });
+      }
+      return result;
+    } };
+    await assert.rejects(verifiedTicketUserId({ store: racing, conversation }), error => error.statusCode === 409);
+    assert.equal(switched, true);
+  });
+});

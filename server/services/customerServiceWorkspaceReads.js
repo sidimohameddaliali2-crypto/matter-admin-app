@@ -11,6 +11,7 @@ import {
   serviceId
 } from './customerServicePolicy.js';
 import { verifiedSourceAccount } from './customerServiceAccountIdentity.js';
+import { canonicalContactPopulationAvailable } from './customerServiceContactIdentityRead.js';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
 
@@ -34,18 +35,27 @@ export async function verifiedWorkspaceAccount({
     !/^[a-f0-9]{24}$/i.test(conversationId)
   )
     throw serviceError('Invalid conversation reference.', 400);
+  const manifest = await store.query(`SELECT (array_agg(body))[1] FROM ${table}
+    WHERE kind='servicecustomerdirectorystates' AND body->>'key'='matter_customer_directory' HAVING count(*)=1`);
+  if (!manifest?.activeGeneration || manifest.status !== 'ready' || !Number.isFinite(Date.parse(manifest.lastSuccessfulAt)))
+    throw serviceError('The customer directory is unavailable. Saved messages are still available; retry the account check.', 503);
   const c = await store.record('serviceconversations', conversationId);
   const identity = await verifiedSourceAccount({ store, conversation: c });
-  if (!identity) return null;
+  if (!identity) {
+    if (!await canonicalContactPopulationAvailable(store))
+      throw serviceError('The customer directory is incomplete. Saved messages are still available; retry after the directory has synced.', 503);
+    return null;
+  }
   const data = await cloudCustomerContext({
     store,
     actor,
     profile,
-    customerId: identity.customerId
+    customerId: identity.customerId,
+    expectedDirectoryGeneration: identity.directoryGeneration
   });
-  return data.sourceState === 'available' && data.customer.user_id
-    ? data.customer
-    : null;
+  if (data.sourceState !== 'available')
+    throw serviceError('The customer directory is unavailable. Saved messages are still available; retry the account check.', 503);
+  return data.customer.user_id ? data.customer : null;
 }
 const views = ['open', 'mine', 'unassigned', 'waiting', 'resolved', 'overdue', 'all'];
 export async function workspaceTickets({ actor, profile, filters = {} }) {

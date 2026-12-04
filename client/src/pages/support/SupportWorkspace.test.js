@@ -123,7 +123,7 @@ test('a failed account read still permits ticket intake from its source message'
   expect(container.querySelector('.desk-customer-name a')).toBeNull();
   await act(async () => container.querySelector('[data-create-ticket]').click());
   expect(container.querySelector('form').textContent).toContain(
-    'This ticket will keep the source message. A verified account will be linked when you save.'
+    'This ticket keeps the source message. An account is attached only if its identity can be verified.'
   );
   expect(api.post).not.toHaveBeenCalled();
 });

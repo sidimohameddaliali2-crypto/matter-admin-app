@@ -9,6 +9,7 @@ on:
       - 'client/src/pages/customerService/**'
       - 'client/src/components/customerService/**'
       - 'client/src/components/Layout.js'
+      - 'client/src/components/Layout*.test.js'
       - 'client/src/App.js'
       - 'client/public/service-worker.js'
       - 'client/package*.json'
@@ -64,7 +65,7 @@ jobs:
           CI: 'true'
         run: >-
           npm test -- --watchAll=false --runInBand --runTestsByPath
-          src/components/Layout.test.js src/pages/support/*.test.js
+          src/components/Layout*.test.js src/pages/support/*.test.js
           src/pages/customerService/*.test.js src/components/customerService/*.test.js
       - name: Build with the workspace enabled
         env:
