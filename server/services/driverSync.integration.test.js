@@ -168,6 +168,45 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
 
+  await t.test('standalone manual return preserves the original clock and one custody event after a lost response', async () => {
+    await reset();
+    const path = `/api/bags/${info.bagId}/return`;
+    const body = { eventId: 'fixture:manual-return:001', acquisition: { method: 'manual' },
+      occurredAt: info.occurredAt, occurredAtSource: 'manual_entry' };
+    await request('/__fixture__/fault', { method: 'POST', body: { method: 'PATCH', path, kind: 'drop-response' } });
+    await assert.rejects(request(path, { method: 'PATCH', body }));
+    const original = (await fixture.state()).bags[0].history[0];
+    const retried = await request(path, { method: 'PATCH', body: { ...body, occurredAt: new Date().toISOString(), occurredAtSource: 'queue_submission' } });
+    assert.equal(retried.status, 200, JSON.stringify(retried.body));
+    const state = await fixture.state(), bag = state.bags[0];
+    assert.equal(bag.location, 'driver'); assert.equal(bag.lifecycleState, 'collected');
+    assert.equal(bag.history.length, 1); assert.deepEqual(bag.history[0], original);
+    assert.equal(original.acquisition, 'manual'); assert.equal(original.scannedAt, undefined);
+    assert.equal(original.occurredAt.toISOString(), info.occurredAt); assert.equal(original.occurredAtSource, 'manual_entry');
+    assert.ok(+original.timestamp > +original.occurredAt); assert.equal(bag.returnedAt, undefined);
+    const collection = state.deliveries.find(row => String(row._id) === info.collection.id);
+    assert.equal(collection.status, 'assigned'); assert.equal(collection.collectionRefund?.status, undefined);
+  });
+
+  await t.test('standalone unknown-label objects retain manual and QR evidence in one schema-validated review', async () => {
+    for (const method of ['manual', 'qr']) {
+      await reset();
+      const path = '/api/bags/BAG-99999/return';
+      const body = { eventId: `fixture:unknown-return:${method}`, acquisition: { method, ...(method === 'qr' && { scannedAt: info.occurredAt }) },
+        occurredAt: info.occurredAt, occurredAtSource: method === 'qr' ? 'qr_scan' : 'manual_entry' };
+      const first = await request(path, { method: 'PATCH', body });
+      assert.equal(first.status, 200, JSON.stringify(first.body)); assert.equal(first.body.bagExceptions.length, 1);
+      assert.equal((await request(path, { method: 'PATCH', body })).status, 200);
+      const state = await fixture.state(), attempt = state.reviews[0].attempt;
+      assert.equal(state.reviews.length, 1); assert.equal(state.bags[0].custodyVersion, 1);
+      assert.equal(attempt.acquisition, method); assert.equal(attempt.occurredAt.toISOString(), info.occurredAt);
+      assert.equal(attempt.occurredAtSource, body.occurredAtSource);
+      assert.equal(attempt.scannedAt?.toISOString(), method === 'qr' ? info.occurredAt : undefined);
+      const workspace = await request('/api/bag-operations', { token: info.admin.token });
+      assert.equal(workspace.body.data.movementReviews[0].attempt.occurredAtSource, body.occurredAtSource);
+    }
+  });
+
   await t.test('legacy status and assignment endpoints preserve open bag tasks and return food exceptions', async () => {
     for (const endpoint of ['status', 'bag-assignment']) for (const bagTask of [true, false]) {
       await reset();

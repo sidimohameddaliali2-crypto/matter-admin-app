@@ -50,8 +50,9 @@ const NAV_ITEMS = [
   { name: 'Complaints', href: '/complaints', icon: AlertTriangle, permission: 'complaints', group: 'Operations' },
 
   { name: 'Customers', href: '/customers', icon: User, permission: 'customers', group: 'Customers' },
-  { name: 'Customer service', href: '/customer-service/chats', icon: Users, permission: 'customer_service', group: 'Customers' },
-  ...(workspaceEnabled ? [{ name: 'Support workspace', href: workspaceRoot, permission: 'customer_service', group: 'Customers', workspace: true }] : []),
+  ...(workspaceEnabled
+    ? [{ name: 'Support workspace', href: workspaceRoot, permission: 'customer_service', group: 'Customers', workspace: true }]
+    : [{ name: 'Customer service', href: '/customer-service/chats', icon: Users, permission: 'customer_service', group: 'Customers' }]),
   { name: 'Customer Management', href: '/website-subscriptions', icon: Globe, permission: 'website_subscriptions', group: 'Customers' },
   { name: 'Subscription & Sales', href: '/subscription', icon: CreditCard, permission: 'subscription', group: 'Customers' },
   { name: 'Customer Analytics', href: '/customer-analytics', icon: LineChart, permission: 'customer_analytics', group: 'Customers' },

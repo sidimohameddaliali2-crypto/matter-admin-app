@@ -187,6 +187,62 @@ test('legacy bag returns preserve ambiguous label evidence without asserting cus
   assert.equal(reviews.size,1);assert.equal(writes.length,0);
 });
 
+test('standalone manual collection keeps its first recorded clock and never invents a QR scan or warehouse receipt',async()=>{
+  add('BAG-0001',{lifecycleState:'with_customer',location:'customer'});
+  const occurredAt=new Date(Date.now()-120000).toISOString();
+  const payload={eventId:'manual-return-clock',acquisition:{method:'manual'},occurredAt,occurredAtSource:'manual_entry'};
+  const first=await legacyBagReturn('BAG_0001',payload,driver);
+  assert.equal(first.bag.lifecycleState,'collected');assert.equal(first.bag.returnedAt,undefined);
+  const original=inventory.get('BAG-0001').history[0];
+  assert.equal(original.acquisition,'manual');assert.equal(original.scannedAt,undefined);
+  assert.equal(original.occurredAt.toISOString(),occurredAt);assert.equal(original.occurredAtSource,'manual_entry');
+  assert.equal(original.physicalScan,false);assert.ok(+original.timestamp>+original.occurredAt);
+  await legacyBagReturn('BAG-0001',{...payload,occurredAt:new Date().toISOString(),occurredAtSource:'queue_submission'},driver);
+  assert.equal(inventory.get('BAG-0001').history.length,1);
+  assert.deepEqual(inventory.get('BAG-0001').history[0],original);assert.equal(receipts.length,0);
+});
+
+test('legacy nested QR acquisition retains its actual scan clock; unclocked returns identify server receipt time',async()=>{
+  add('BAG-0001',{lifecycleState:'with_customer',location:'customer'});
+  const scannedAt=new Date(Date.now()-120000).toISOString();
+  await legacyBagReturn('BAG-0001',{eventId:'nested-qr-clock',acquisition:{method:'qr',scannedAt}},driver);
+  const event=inventory.get('BAG-0001').history[0];
+  assert.equal(event.acquisition,'qr');assert.equal(event.scannedAt.toISOString(),scannedAt);
+  assert.equal(event.occurredAt.toISOString(),scannedAt);assert.equal(event.occurredAtSource,'qr_scan');
+  add('BAG-0002',{lifecycleState:'with_customer',location:'customer'});
+  await legacyBagReturn('BAG-0002',{eventId:'unclocked-legacy-return'},driver);
+  const unclocked=inventory.get('BAG-0002').history[0];
+  assert.equal(unclocked.occurredAtSource,'server_received');assert.equal(+unclocked.occurredAt,+unclocked.timestamp);
+  assert.equal(unclocked.scannedAt,undefined);assert.equal(unclocked.acquisition,undefined);
+});
+
+test('unknown standalone bag reviews persist normalized manual provenance and immutable clocks through real schema validation',async()=>{
+  const occurredAt=new Date(Date.now()-120000).toISOString();
+  const payload={eventId:'unknown-manual-return',acquisition:{method:'manual'},occurredAt,occurredAtSource:'manual_entry'};
+  const first=await legacyBagReturn('BAG-9999',payload,driver);
+  assert.equal(first.bag,null);assert.equal(first.bagExceptions.length,1);
+  const original=[...reviews.values()][0];
+  await new BagReviewCase(original).validate();
+  assert.equal(original.attempt.acquisition,'manual');assert.equal(original.attempt.occurredAtSource,'manual_entry');
+  assert.equal(original.attempt.occurredAt.toISOString(),occurredAt);assert.equal(original.attempt.scannedAt,undefined);
+  assert.deepEqual(await legacyBagReturn('BAG-9999',{...payload,occurredAt:new Date().toISOString()},driver),first);
+  assert.equal(reviews.size,1);assert.equal(writes.length,0);assert.equal(receipts.length,0);
+  assert.deepEqual([...reviews.values()][0],original);
+});
+
+test('contradictory standalone clock provenance cannot mutate stock or create a misleading review',async()=>{
+  add('BAG-0001',{lifecycleState:'with_customer',location:'customer'});
+  const occurredAt=new Date(Date.now()-120000).toISOString();
+  for(const evidence of [
+    {acquisition:{method:'manual',scannedAt:occurredAt}},
+    {acquisition:{method:'manual'},occurredAt,occurredAtSource:'qr_scan'},
+    {acquisition:{method:'qr',scannedAt:occurredAt},scannedAt:new Date(Date.now()-60000).toISOString()},
+    {acquisition:{method:'qr',scannedAt:'not-a-date'}},
+    {acquisition:{method:'manual'},occurredAtSource:'manual_entry'},
+  ]) await assert.rejects(()=>legacyBagReturn('BAG-0001',{eventId:'invalid-clock',...evidence},driver),error=>error.statusCode===400);
+  assert.equal(writes.length,0);assert.equal(reviews.size,0);assert.equal(inventory.get('BAG-0001').location,'customer');
+});
+
 test('database failures and unauthorized legacy returns never become successful review receipts',async()=>{
   Bag.collection.findOne=async()=>{throw new Error('Storage unavailable');};
   await assert.rejects(()=>recordDeliveryBagMovements({_id:deliveryId,customerId:'C1',driver:driver._id},

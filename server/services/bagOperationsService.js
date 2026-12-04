@@ -25,7 +25,7 @@ export function movementReviewSummary(review,users=new Map()) {
     note:review.note||'',version:review.version,
     attempt:{action:attempt.action||'',deliveryId:attempt.delivery?String(attempt.delivery):'',
       scanCode:attempt.scanCode||'',acquisition:attempt.acquisition||'unknown',
-      scannedAt:attempt.scannedAt||null,occurredAt:attempt.occurredAt||null,
+      scannedAt:attempt.scannedAt||null,occurredAt:attempt.occurredAt||null,occurredAtSource:attempt.occurredAtSource||'unknown',
       receivedAt:attempt.receivedAt||null,reason:attempt.reason||'Evidence needs review',
       photoUrl:attempt.photoUrl||null},
   };

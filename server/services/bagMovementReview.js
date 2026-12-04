@@ -35,7 +35,9 @@ export async function recordBagMovementReview(bagId, command, actor, error, { se
         driver: actor.role === 'driver' ? actor._id : undefined, delivery: command.deliveryId || undefined,
         customerId: command.customerId, scanCode: command.scanCode || normalizeBagId(bagId),
         acquisition: command.acquisition || 'unknown', scannedAt: validDate(command.scannedAt),
-        occurredAt: validDate(command.occurredAt), receivedAt: now, reason: error.message,
+        occurredAt: validDate(command.occurredAt),
+        occurredAtSource: command.occurredAtSource || (command.occurredAt ? 'reported_time' : 'server_received'),
+        receivedAt: now, reason: error.message,
         photoUrl: command.proofPhotoUrl },
       history: [{ status: 'open', note: error.message, actor: actor._id, timestamp: now }] },
   }, { upsert: true, new: true, runValidators: true, session, timestamps: false }).lean();

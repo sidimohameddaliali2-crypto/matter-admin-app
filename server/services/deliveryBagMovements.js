@@ -105,6 +105,37 @@ export async function recordDeliveryBagMovements(delivery, payload, user, transa
   return bagExceptions;
 }
 
+function standaloneReturnEvidence(payload, now = new Date()) {
+  const raw = payload.acquisition;
+  const method = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw.method : raw;
+  const fail = message => { throw Object.assign(new Error(message), { statusCode: 400 }); };
+  if (raw != null && !['qr', 'manual', 'unknown'].includes(method)) fail('Provide a valid bag acquisition method.');
+  const date = (value, label) => {
+    if (value == null || value === '') return undefined;
+    const time = typeof value === 'string' || value instanceof Date ? new Date(value) : null;
+    if (!time || !Number.isFinite(+time) || +time > +now + 60_000) fail(`${label} is invalid. Check the device clock.`);
+    return time;
+  };
+  const nestedScan = date(raw && typeof raw === 'object' ? raw.scannedAt : undefined, 'Bag scan time');
+  const topScan = date(payload.scannedAt, 'Bag scan time');
+  if (nestedScan && topScan && +nestedScan !== +topScan) fail('Bag scan times disagree. Keep the original scan.');
+  const scannedAt = nestedScan || topScan;
+  if (scannedAt && method !== 'qr') fail('A manual or unknown bag acquisition cannot declare a QR scan time.');
+  const suppliedTime = date(payload.occurredAt || payload.capturedAt, 'Bag occurrence time');
+  const occurredAt = suppliedTime || scannedAt;
+  const requestedSource = payload.occurredAtSource;
+  if (requestedSource != null && !['qr_scan', 'manual_entry', 'queue_submission', 'reported_time'].includes(requestedSource)) {
+    fail('Provide a valid bag occurrence time source.');
+  }
+  if (requestedSource && !occurredAt) fail('A bag occurrence time source requires its original time.');
+  const occurredAtSource = occurredAt ? requestedSource || (suppliedTime ? 'reported_time' : 'qr_scan') : 'server_received';
+  if (occurredAtSource === 'qr_scan' && (method !== 'qr' || !scannedAt || +scannedAt !== +occurredAt)) {
+    fail('QR occurrence time must match the original scan.');
+  }
+  if (occurredAtSource === 'manual_entry' && method !== 'manual') fail('Manual entry time requires manual acquisition.');
+  return { acquisition: method === 'qr' || method === 'manual' ? method : undefined, scannedAt, occurredAt, occurredAtSource };
+}
+
 export async function legacyBagReturn(identifier, payload, user) {
   if (user.role !== 'driver' && (!['super_admin', 'admin', 'manager', 'store_keeper'].includes(user.role) || !effectivePermissions(user).bags)) {
     throw Object.assign(new Error('Bag movement access denied.'), { statusCode: 403 });
@@ -117,6 +148,7 @@ export async function legacyBagReturn(identifier, payload, user) {
     payload = { ...payload, customerId: delivery.customerId };
   }
   const reviewId = reviewOperationId(payload);
+  const evidence = standaloneReturnEvidence(payload);
   let bag, lookupError;
   try { bag = await findRegisteredBag(Bag.collection, identifier); }
   catch (error) {
@@ -130,8 +162,7 @@ export async function legacyBagReturn(identifier, payload, user) {
   const command = { action, eventId: payload.eventId || `legacy:${cycle}:${action}:${bagId}`,
     reviewOperationId: reviewId,
     note: payload.notes || payload.reason || `Physical ${action} recorded`, deliveryId: payload.deliveryId,
-    customerId: payload.customerId, occurredAt: payload.occurredAt || payload.capturedAt,
-    scanCode: identifier, acquisition: payload.acquisition, scannedAt: payload.scannedAt };
+    customerId: payload.customerId, scanCode: identifier, ...evidence };
   try {
     const priorReview = await findBagMovementReview(bagId, command, user);
     if (priorReview) return { bag: bag || null, bagExceptions: [priorReview] };

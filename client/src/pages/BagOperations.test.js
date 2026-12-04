@@ -72,6 +72,17 @@ test('unknown-label movement exceptions remain visible with original delivery an
   expect(section.querySelector('a[href="https://example.test/original.jpg"]').textContent).toBe('Original proof photo');
   expect(data.bags.some(b=>b.bagId==='BAG-99999')).toBe(false);expect(api.post).not.toHaveBeenCalled();
 });
+test('movement review distinguishes phone submission time from collection time and labels unknown originals',async()=>{
+  data.movementReviews=[exception({attempt:{...exception().attempt,acquisition:'manual',scannedAt:null,occurredAtSource:'queue_submission'}})];
+  await click('Refresh');await click('Audit reviews');
+  let section=container.querySelector('[aria-label="Movement exceptions"]');
+  expect(section.textContent).toContain('Saved on phone: 1 Dec 2026');
+  expect(section.textContent).not.toContain('Reported action:');
+  data.movementReviews=[exception({attempt:{...exception().attempt,occurredAt:null,occurredAtSource:'server_received'}})];
+  await click('Refresh');section=container.querySelector('[aria-label="Movement exceptions"]');
+  expect(section.textContent).toContain('Original action time: Not recorded');
+  expect(section.textContent).toContain('Server received: 2 Dec 2026');
+});
 test('an unknown-label review submits its existing subject and version without a bag record or movement',async()=>{
   data.movementReviews=[exception()];await click('Refresh');await click('Audit reviews');await click('Review BAG-99999');
   expect(api.get.mock.calls.some(([url])=>url.includes('/bags/'))).toBe(false);

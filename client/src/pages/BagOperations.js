@@ -29,9 +29,10 @@ const message=error=>error.response?.data?.message||error.message||'Please retry
 const Badge=({children,tone=''})=><span className={`bo-badge ${tone}`}>{children}</span>;
 
 function MovementEvidence({attempt={}}){
+  const timeLabel={qr_scan:'QR scan recorded',manual_entry:'Manual entry recorded',queue_submission:'Saved on phone',reported_time:'Reported action'}[attempt.occurredAtSource]||'Reported action';
   return <div>
     <strong>Attempt: {attempt.action?.replaceAll('_',' ')||'Not recorded'}</strong>
-    <small>Reported action: {date(attempt.occurredAt)} · Dubai</small>
+    <small>{attempt.occurredAtSource==='server_received'?'Original action time: Not recorded':`${timeLabel}: ${date(attempt.occurredAt)} · Dubai`}</small>
     <small>Scan: {date(attempt.scannedAt)} · {attempt.acquisition||'Source unknown'}</small>
     <small>Server received: {date(attempt.receivedAt)} · Dubai</small>
     {attempt.deliveryId&&<a href={`/deliveries/${encodeURIComponent(attempt.deliveryId)}`} target="_blank" rel="noreferrer">Original delivery</a>}

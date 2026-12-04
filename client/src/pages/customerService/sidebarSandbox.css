@@ -42,3 +42,7 @@
 @media(max-width:1150px){.cs-mobile-issue-summary{display:grid;gap:5px;flex:none;padding:8px 10px;max-height:170px;overflow:auto;border-bottom:1px solid #d8ddcf;background:#f5f7ee}.cs-mobile-issue-summary>strong{font-size:12px}.cs-mobile-issue-summary button{padding:6px 8px!important;gap:2px}.cs-mobile-issue-summary .cs-overview-title{font-size:13px}.cs-mobile-issue-summary button span{font-size:12px;line-height:1.35}}
 @media(min-width:1151px){.cs-compact-inbox .cs-sandbox-shell .cs-inbox-detail{grid-template-columns:minmax(0,1fr) clamp(330px,29vw,400px)}.cs-sandbox-shell .cs-context-tools{right:400px}.cs-sandbox-shell .cs-request-work{background:#fafaf6}.cs-qa-guide{right:420px}}
 @media(max-width:700px){.cs-qa-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;padding:7px 10px}.cs-qa-toolbar>strong{grid-column:1/-1;margin:0}.cs-qa-toolbar>strong span{display:inline;margin-left:8px}.matter-cs .cs-qa-toolbar>select{max-width:none;width:100%;min-width:0}.matter-cs .cs-qa-toolbar>button{width:100%}.cs-qa-guide{right:6px;width:calc(100vw - 20px)}.cs-sandbox-shell .cs-inbox-contact .cs-owner-line{white-space:normal}}
+.cs-tools-page.cs-compact-inbox{display:flex;flex-direction:column}
+.cs-tools-page.cs-compact-inbox>.cs-toolbar{flex:none;margin:0;padding:10px 16px;border-bottom:1px solid var(--line)}
+.cs-tools-page.cs-compact-inbox>.cs-chat-shell{flex:1;min-height:0;height:auto}
+.cs-compact-inbox .cs-conversation-tools>.cs-inbox{grid-template-columns:minmax(0,1fr)}

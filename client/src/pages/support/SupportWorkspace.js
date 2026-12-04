@@ -1,11 +1,11 @@
 import React from 'react';
 import { useSelector } from 'react-redux';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, Link } from 'react-router-dom';
 import {
   idOf,
   useServiceResource
 } from '../../components/customerService/serviceUtils';
-import { workspaceEnabled } from './navigation';
+import { workspaceEnabled, workspaceToolsRoot } from './navigation';
 import { Load } from './common';
 import Inbox from './Inbox';
 import TicketDetail from './TicketDetail';
@@ -34,6 +34,7 @@ function StaffWorkspace() {
       <>
         <Load state={me} />
         {me.data && <p>Active customer-service membership required.</p>}
+        {caps?.setup && <Link to={workspaceToolsRoot + '/summary'}>Set up customer service</Link>}
       </>
     );
   if (!me.data.supportWorkspace)
