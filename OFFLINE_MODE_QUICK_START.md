@@ -14,7 +14,7 @@ All offline functionality has been implemented:
 2. ✅ **Manifest** - PWA configuration for mobile installation
 3. ✅ **Registration** - Auto-loads on page visit
 4. ✅ **Offline UI** - Visual indicators for offline status
-5. ✅ **Documentation** - Complete guide in OFFLINE_MODE.md
+5. **Documentation** - See the [delivery evidence maintenance map](docs/driver-audits/maintenance-map.md).
 
 ---
 
@@ -268,7 +268,7 @@ Your offline mode is working correctly if:
 
 ## 📚 Full Documentation
 
-For detailed technical documentation, see: **OFFLINE_MODE.md**
+The [original offline design](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/OFFLINE_MODE.md) is historical. Use the [delivery evidence maintenance map](docs/driver-audits/maintenance-map.md) for current validation.
 
 Includes:
 - Architecture deep-dive
