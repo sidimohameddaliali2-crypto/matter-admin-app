@@ -35,6 +35,12 @@ Both direct readers use the vendor archive:
 
 Menu and asset uploads now read through the patched direct package. Styled exports continue to use the existing writer. The import error path does not fall back to that writer's old embedded reader. Synthetic workbook parity covers old, styled and new workbooks, leading-zero IDs, numeric date serials, Dubai-offset strings, original comments and provenance, hidden-sheet state, formulas, raw/formatted values and ArrayBuffer/Buffer input. Optional `cellStyles` or `cellNF` modes can return Date objects; current production readers do not enable those modes.
 
+## Service-date regression found by the required client gate
+
+The expanded gate runs in America/Los_Angeles. It exposed an existing MenuManagement bug: date-only values were converted through UTC midnight and then read as browser-local dates, shifting saved selections and edit-dialog groups to the previous day. The fix uses the existing Dubai business-time helper for source instants and keeps service-day ranges as calendar keys. It preserves original submitted timestamps and deadline policy values, including the inclusive last second of the specified deadline minute.
+
+The original 37-case suite passed in UTC but failed14 cases in Los Angeles. The corrected42-case suite passes in Dubai, UTC and Los Angeles. It covers date-only and explicit-offset inputs through the card, details, editing and same-day catalogue selection, plus spreadsheet DAY offsets across a browser daylight-saving change. The required client gate now has329 passing cases across23 suites, with no failures/skips, before its final hosted run.
+
 ## Required validation and limits
 
 [Delivery evidence checks](../../.github/scripts/delivery-evidence-checks.sh) include the actual S3 SDK transport, MCP/Zod/OAuth, history workbook and seed tests, plus the menu/asset UI regressions and parent-specific protocol checks. The photo transport fixture verifies original bytes/hash, stable object and receipt identity, missing-object repair, lost-response recovery, actual XML ACL errors and refusal to replace a permission-denied object. Its network fence allows only loopback. Synthetic credentials and objects never reach a provider.

@@ -390,12 +390,13 @@ test('an old menu response cannot replace the newly selected menu', async()=>{
   }finally{await act(async()=>root.unmount());node.remove();jest.clearAllMocks();}
 });
 
-test('menu browser loads saved choices without nutrition fan-out; opening a customer verifies current Matter details', async()=>{
+test.each(['2026-11-06', '2026-11-05T20:30:00.000Z', '2026-11-06T03:30:00+04:00'])('menu browser preserves the Dubai service date for %s without changing source evidence or fetching nutrition early', async savedDate=>{
   const date='2026-11-06';
-  const raw={_id:'person',firstName:'Saved',lastName:'Name',email:'person@example.invalid',matterCustomerId:'person',selectedMeals:[{date,mealName:'Chosen chicken',mealType:'main',quantity:2,remark:'veg'}]};
+  const raw={_id:'person',firstName:'Saved',lastName:'Name',email:'person@example.invalid',matterCustomerId:'person',selectedMeals:[{date:savedDate,mealName:'Chosen chicken',mealType:'main',quantity:2,remark:'veg'}]};
   const before=JSON.stringify(raw);
   api.get.mockImplementation(async(url)=>{
     if(url==='/menus')return{data:{success:true,data:[{_id:'menu',title:'Fixture menu',startDate:date,endDate:date,isPublished:true,selectionCount:1,meals:[]}]}};
+    if(url==='/menus/menu')return{data:{success:true,data:{_id:'menu',meals:[{date:savedDate,mealType:'main',items:[{_id:'alternative',mealName:'Same-day alternative'}]}]}}};
     if(url.endsWith('/selections'))return{data:{success:true,data:[raw]}};
     if(url.includes('kitchen-inputs'))return{data:{success:true,data:{customer_id:'person',customer_name:'Current Name',customer_email:raw.email,subscription_id:'sub',plan_name:'Custom',exclusions:[]}}};
     return{data:{success:true,data:{}}};
@@ -406,14 +407,84 @@ test('menu browser loads saved choices without nutrition fan-out; opening a cust
     await act(async()=>[...node.querySelectorAll('button')].find(b=>b.textContent==='View selections').click());
     expect(node.textContent).toContain('Saved Name');
     expect(node.textContent).toContain('Chosen chicken');
+    expect(node.textContent).toContain('Nov 6 — Nov 6, 2026');
+    expect(node.querySelector('.flex.gap-1.mb-5').firstElementChild.textContent).toBe('Fri0');
+    expect(node.textContent).toContain('Fri, Nov 6');
     expect(api.get.mock.calls.filter(([url])=>url.includes('kitchen-inputs'))).toHaveLength(0);
     await act(async()=>node.querySelector('[aria-label="Search customers"]').closest('div').querySelector('.cursor-pointer').click());
     expect(api.get.mock.calls.filter(([url])=>url.includes('kitchen-inputs'))).toHaveLength(1);
     expect(node.textContent).toContain('Current Name');
+    const detail = node.querySelector('.fixed.inset-0.bg-opacity-50');
+    expect(detail.textContent).toContain('Friday, November 6, 2026');
+    expect(detail.textContent).toContain('Chosen chicken');
+    await act(async () => [...detail.querySelectorAll('button')].find(button => button.textContent.trim() === 'Edit Selections').click());
+    expect(detail.textContent).toContain('Edit Meal Selections');
+    expect(detail.textContent).toContain('Fri, Nov 6');
+    expect(detail.textContent).not.toContain('Thu, Nov 5');
+    expect(detail.textContent).toContain('Chosen chicken');
+    await act(async () => detail.querySelector('.cursor-pointer.border-2').click());
+    expect(detail.textContent).toContain('Same-day alternative');
+    expect(detail.textContent).not.toContain('No items in menu for this day');
     expect(JSON.stringify(raw)).toBe(before);
+    expect(api.put).not.toHaveBeenCalled();
   }finally{await act(async()=>root.unmount());node.remove();jest.clearAllMocks();}
 });
 
+
+test.each([
+  ['2000-10-31T20:00:59.999Z', 'No meal selection', 'Closed Day'],
+  ['2000-10-31T20:01:00.000Z', 'Closed Day', 'No meal selection'],
+])('saved submission instant %s is compared to the unchanged Dubai deadline minute', async (submittedAt, visible, absent) => {
+  const date = '2000-11-03';
+  const customer = { _id: 'deadline-person', firstName: 'Deadline fixture', email: 'deadline@example.invalid',
+    selectedMeals: [], lastMenuSelectionDate: submittedAt };
+  const menu = { _id: 'deadline-menu', title: 'Deadline fixture', startDate: date, endDate: date, meals: [],
+    selectionDeadlines: [{ deliveryDay: 'Friday', daysBefore: 2, deadlineTime: '00:00' }] };
+  const before = JSON.stringify({ menu, customer });
+  api.get.mockImplementation(async url => ({ data: { success: true, data: url === '/menus' ? [menu] : [customer] } }));
+  const node = document.createElement('div'); document.body.appendChild(node); const root = createRoot(node);
+  try {
+    await act(async () => root.render(<MenuManagement />));
+    await act(async () => [...node.querySelectorAll('button')].find(button => button.textContent === 'View selections').click());
+    expect(node.textContent).toContain(visible);
+    expect(node.textContent).not.toContain(absent);
+    expect(JSON.stringify({ menu, customer })).toBe(before);
+    expect(api.put).not.toHaveBeenCalled(); expect(api.post).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); node.remove(); jest.clearAllMocks(); }
+});
+
+test('workbook day offsets stay on their service dates across a browser daylight-saving change', async () => {
+  api.get.mockResolvedValue({ data: { success: true, data: [] } });
+  api.post.mockImplementation(async (_url, payload) => ({ data: { success: true, data: { _id: 'dst-menu', ...payload } } }));
+  mockUploadRows.mockReturnValue([
+    ['MEAL TYPE', 'INTOLERANCES', 'DAY', 'MEAL NAME', 'CARB', 'VEG'],
+    ['Main', '', 1, 'Day one', 'Rice', 'Slaw'],
+    ['Main', '', 2, 'Day two', 'Rice', 'Slaw'],
+    ['Main', '', 3, 'Day three', 'Rice', 'Slaw'],
+  ]);
+  const node = document.createElement('div'); document.body.appendChild(node); const root = createRoot(node);
+  const click = label => act(async () => [...node.querySelectorAll('button')].find(button => button.textContent.trim() === label).click());
+  const fill = (input, value) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  try {
+    await act(async () => root.render(<MenuManagement />)); await click('New menu');
+    await fill(node.querySelector('input[placeholder="Menu Title"]'), 'DST service dates');
+    await fill(node.querySelector('input[aria-label="Menu start date"]'), '2026-10-31');
+    await fill(node.querySelector('input[aria-label="Menu end date"]'), '2026-11-02');
+    const file = node.querySelector('input[type=file]');
+    Object.defineProperty(file, 'files', { value: [{ arrayBuffer: async () => new ArrayBuffer(8) }] });
+    await act(async () => file.dispatchEvent(new Event('change', { bubbles: true })));
+    await click('Save draft');
+    const payload = api.post.mock.calls.at(-1)[1];
+    expect(payload.startDate).toBe('2026-10-31'); expect(payload.endDate).toBe('2026-11-02');
+    expect(payload.days.map(day => [day.date, day.items.map(item => item.mealName)])).toEqual([
+      ['2026-10-31', ['Day one']], ['2026-11-01', ['Day two']], ['2026-11-02', ['Day three']],
+    ]);
+    expect(XLSXReader.read).toHaveBeenCalledTimes(1); expect(XLSX.read).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); node.remove(); jest.clearAllMocks(); }
+});
 
 test('Cycle import saves a new dated draft and reopening preserves its private snapshot', async () => {
   const meals = [{ id:'own-meal',name:'Own Chicken',mealKind:'Main meal',mealType:'Chicken',temperature:'WARM',carbCombined:'No',components:[{id:'p',type:'Protein',name:'Chicken portion',exclusions:['Nuts'],notes:'Private preparation'}] }];
