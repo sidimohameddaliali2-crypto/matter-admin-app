@@ -1193,7 +1193,6 @@ const MenuSelection = ({ token }) => {
             </span>
           </div>
 
-          {/* Progress bar */}
           <div className="mb-6">
             <div className="flex gap-1">
               {dateGroups.map((group, idx) => (
@@ -1213,7 +1212,6 @@ const MenuSelection = ({ token }) => {
             </div>
           </div>
 
-          {/* Customer Info Card */}
           <div className="bg-white/90 backdrop-blur rounded-2xl shadow-lg border border-white/60 p-6 mb-6">
             <div className="flex justify-between items-start">
               <div>
@@ -1246,7 +1244,6 @@ const MenuSelection = ({ token }) => {
             </div>
           </div>
 
-          {/* Meal Selection Card */}
           <div className="bg-white/95 backdrop-blur rounded-2xl shadow-xl border border-white/60 p-6 relative">
             {(showExclusionModal || showRemainingModal || showBreakfastModal || showCarbVegModal || showKeepOrReplaceModal) && (
               <div className="fixed inset-0 bg-black/70 z-40" />
@@ -1296,7 +1293,6 @@ const MenuSelection = ({ token }) => {
               )}
             </div>
 
-            {/* No Selection Button - At Top */}
             {dateGroups.length > 0 && !isLocked && (
               <div className="mb-6 relative">
                 <button
@@ -1306,7 +1302,6 @@ const MenuSelection = ({ token }) => {
                   Skip selection for Today
                 </button>
 
-                {/* No Selection Modal - Inline */}
                 {showNoSelectionModal && (
                   <div className="mt-3 bg-white rounded-xl shadow-xl border-2 border-orange-300 p-6 animate-fadeIn">
                     <div className="flex items-center gap-3 mb-4">
@@ -2423,7 +2418,6 @@ const MenuSelection = ({ token }) => {
               </div>
             )}
 
-            {/* Navigation */}
             <div className="flex justify-between gap-4">
               <button
                 onClick={handlePrevious}
@@ -2529,7 +2523,6 @@ const MenuSelection = ({ token }) => {
             })()}
           </p>
 
-          {/* Customer Profile Summary */}
           <div className="bg-gradient-to-r from-indigo-50 to-purple-50 border border-indigo-200 rounded-lg p-4 mb-6">
             <div className="text-center mb-3">
               <h2 className="text-lg font-bold text-gray-900">
@@ -2566,7 +2559,6 @@ const MenuSelection = ({ token }) => {
           </div>
 
 
-          {/* Selection Summary */}
           <div className="mb-6 max-h-96 overflow-y-auto">
             <div className="space-y-6">
               {allDateKeys.map((dateKey) => {

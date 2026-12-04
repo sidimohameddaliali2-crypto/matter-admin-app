@@ -330,7 +330,6 @@ const lookupMatterCoreMacros = (carbWeight, proteinWeight) => {
 // by position in the plan's cycle) is switched off — FileMaker's Thursday
 // kitchen paper applies none. To bring it back, restore the pattern below.
 const getMacroAdjustment = () => 0;
-// const MACRO_ADJUSTMENT_PATTERN = [0.01, -0.01, 0.02, -0.02];
 
 const resolveProteinType = (meal) => {
   // manualProteinType is a kitchen staffer's explicit override (highest

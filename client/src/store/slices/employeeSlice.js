@@ -152,7 +152,6 @@ const employeeSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Fetch employees
       .addCase(fetchEmployees.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -168,7 +167,6 @@ const employeeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch employees';
       })
-      // Create employee
       .addCase(createEmployee.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -205,7 +203,6 @@ const employeeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to update employee';
       })
-      // Fetch employee detail
       .addCase(fetchEmployeeDetail.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -232,7 +229,6 @@ const employeeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch leave requests';
       })
-      // Create leave request
       .addCase(createLeaveRequest.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -246,7 +242,6 @@ const employeeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to create leave request';
       })
-      // Approve leave request
       .addCase(approveLeaveRequest.fulfilled, (state, action) => {
         state.leaveRequests = state.leaveRequests.map(r =>
           r._id === action.payload._id ? { ...r, ...action.payload } : r
@@ -264,7 +259,6 @@ const employeeSlice = createSlice({
       .addCase(rejectLeaveRequest.rejected, (state, action) => {
         state.error = action.payload?.message || 'Failed to reject leave request';
       })
-      // Cancel leave request
       .addCase(cancelLeaveRequest.fulfilled, (state, action) => {
         state.leaveRequests = state.leaveRequests.filter(r => r._id !== action.payload);
         state.selectedEmployeeLeaveRequests = state.selectedEmployeeLeaveRequests.filter(r => r._id !== action.payload);

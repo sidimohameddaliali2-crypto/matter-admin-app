@@ -2,7 +2,7 @@ import express from 'express';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
 import User from '../models/User.js';
-import { protect, authorize } from '../middleware/auth.js'; //
+import { protect, authorize } from '../middleware/auth.js';
 import { resolveBusinessDateRange, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
@@ -291,9 +291,6 @@ router.get('/', protect, async (req, res) => {
       });
     }
 
-    // startDate/endDate as "YYYY-MM-DD" are Dubai business dates (whole end
-    // day included); full ISO timestamps are exact instants. Never uses the
-    // server's OS timezone — see utils/businessDate.js.
     const range = resolveBusinessDateRange(startDate, endDate);
     if (!range) {
       return res.status(400).json({
@@ -484,7 +481,6 @@ router.get('/export/:format', protect, async (req, res) => {
     if (format === 'csv') {
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename=delivery-report.csv');
-      // TODO: Implement CSV generation
       return res.status(501).json({ 
         success: false,
         message: 'CSV export not implemented yet' 
@@ -492,7 +488,6 @@ router.get('/export/:format', protect, async (req, res) => {
     } else if (format === 'pdf') {
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', 'attachment; filename=delivery-report.pdf');
-      // TODO: Implement PDF generation
       return res.status(501).json({ 
         success: false,
         message: 'PDF export not implemented yet' 

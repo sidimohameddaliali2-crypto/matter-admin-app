@@ -56,7 +56,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
     calendarDays.push(null);
   }
 
-  // Add days of month
   for (let i = 1; i <= daysInMonth; i++) {
     calendarDays.push(new Date(currentDate.getFullYear(), currentDate.getMonth(), i));
   }
@@ -109,9 +108,7 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
 
   return (
     <div className="space-y-6">
-      {/* Calendar Grid */}
       <div className="bg-white rounded-lg border border-gray-200 shadow-sm overflow-hidden">
-        {/* Month Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200">
           <h2 className="text-2xl font-bold text-gray-900">{monthName}</h2>
           <div className="flex gap-2">
@@ -139,7 +136,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
           </div>
         </div>
 
-        {/* Day Names */}
         <div className="grid grid-cols-7 gap-0 bg-gray-50 border-b border-gray-200">
           {dayNames.map((day) => (
             <div key={day} className="p-3 text-center font-semibold text-gray-700 text-sm border-r border-gray-200 last:border-r-0">
@@ -148,7 +144,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
           ))}
         </div>
 
-        {/* Calendar Days */}
         <div className="grid grid-cols-7 gap-0 bg-white">
           <AnimatePresence>
             {calendarDays.map((day, index) => {
@@ -169,12 +164,10 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                 >
                   {day && (
                     <>
-                      {/* Day Number */}
                       <div className={`text-sm font-bold mb-1 ${isCurrentMonth ? 'text-gray-900' : 'text-gray-400'}`}>
                         {day.getDate()}
                       </div>
 
-                      {/* Events for this day */}
                       <div className="flex-1 overflow-y-auto space-y-1">
                         {dayEvents.slice(0, 2).map((event) => {
                           const isCancelled = event.status === 'cancelled';
@@ -210,7 +203,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                         );
                         })}
 
-                        {/* More events indicator */}
                         {dayEvents.length > 2 && (() => {
                           const companyColor = getCompanyColor(dayEvents[0]?.companyName);
                           return (
@@ -221,7 +213,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                         })()}
                       </div>
 
-                      {/* Event count badge */}
                       {dayEvents.length > 0 && (() => {
                         const companyColor = getCompanyColor(dayEvents[0]?.companyName);
                         return (
@@ -245,7 +236,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
         </div>
       </div>
 
-      {/* Day Detail View */}
       {!hideDetailPanel && selectedDay && (
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -253,7 +243,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
           exit={{ opacity: 0, y: -20 }}
           className="bg-white rounded-lg border border-gray-200 shadow-lg overflow-hidden"
         >
-          {/* Day Header */}
           <div style={{
             background: selectedDay ? `linear-gradient(to right, ${getCompanyColor(getEventsForDate(selectedDay)[0]?.companyName).bgFrom} 0%, ${getCompanyColor(getEventsForDate(selectedDay)[0]?.companyName).bgTo} 100%)` : 'linear-gradient(to right, #2563eb 0%, #1d4ed8 100%)'
           }} className="p-6 text-white flex items-center justify-between">
@@ -273,7 +262,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
             </button>
           </div>
 
-          {/* Events for selected day */}
           <div className="p-6 space-y-4">
             {getEventsForDate(selectedDay).map((event, index) => (
               <motion.div
@@ -319,9 +307,7 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                   </div>
                 </div>
 
-                {/* Event Details */}
                 <div className="p-4 space-y-3">
-                  {/* Time Section */}
                   <div className="space-y-2 pb-3 border-b border-gray-200">
                     <h4 className="font-semibold text-gray-900 text-sm flex items-center gap-2">
                       <Clock className="w-4 h-4" style={{ color: getCompanyColor(event.companyName).text }} />
@@ -341,7 +327,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     </div>
                   </div>
 
-                  {/* Location */}
                   <div className="flex items-start gap-3">
                     <MapPin className="w-4 h-4 text-red-600 mt-1 flex-shrink-0" />
                     <div className="text-sm">
@@ -360,7 +345,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     </div>
                   </div>
 
-                  {/* Logistics */}
                   {event.logistics.numberOfPeople > 0 && (() => {
                     const companyColor = getCompanyColor(event.companyName);
                     return (
@@ -379,7 +363,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     );
                   })()}
 
-                  {/* Equipment */}
                   {event.logistics.equipment?.length > 0 && (
                     <div className="p-3 bg-amber-50 rounded border border-amber-200">
                       <h5 className="font-semibold text-amber-900 mb-2 flex items-center gap-2">
@@ -399,7 +382,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     </div>
                   )}
 
-                  {/* Food Items */}
                   {event.logistics.food && event.logistics.food.length > 0 && (
                     <div className="p-3 bg-green-50 rounded border border-green-200">
                       <h5 className="font-semibold text-green-900 mb-2 flex items-center gap-2">
@@ -417,7 +399,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     </div>
                   )}
 
-                  {/* Special Requests */}
                   {event.logistics.specialRequests && (
                     <div className="p-3 bg-purple-50 rounded border border-purple-200">
                       <p className="font-semibold text-purple-900 mb-1">⭐ Special Requests</p>
@@ -425,7 +406,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     </div>
                   )}
 
-                  {/* Disassembly Details */}
                   {event.disassembly.isRequired && (
                     <div className="p-3 bg-orange-50 rounded border border-orange-200">
                       <p className="font-semibold text-orange-900 mb-2">🔧 Disassembly Required</p>
@@ -445,7 +425,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
                     </div>
                   )}
 
-                  {/* Notes */}
                   {event.notes && (
                     <div className="p-3 bg-gray-50 rounded border border-gray-200">
                       <p className="font-semibold text-gray-900 mb-1">📝 Notes</p>

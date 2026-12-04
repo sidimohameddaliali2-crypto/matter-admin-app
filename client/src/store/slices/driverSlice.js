@@ -103,7 +103,6 @@ const driverSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Fetch drivers
       .addCase(fetchDrivers.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -118,7 +117,6 @@ const driverSlice = createSlice({
         state.error = action.payload?.message || 'Failed to fetch drivers';
         console.error('�?O Driver fetch error:', state.error);
       })
-      // Create driver
       .addCase(createDriver.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -144,7 +142,6 @@ const driverSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to create driver';
       })
-      // Fetch driver by ID
       .addCase(fetchDriverById.fulfilled, (state, action) => {
         state.currentDriver = action.payload;
       })
@@ -208,7 +205,6 @@ const driverSlice = createSlice({
     );
   }
 })
-      // Toggle driver status
       .addCase(toggleDriverStatus.pending, (state) => {
         state.error = null;
         state.success = false;
@@ -227,7 +223,6 @@ const driverSlice = createSlice({
   },
 });
 
-// Add this async thunk to your existing driverSlice
 export const fetchDriverLocations = createAsyncThunk(
   'drivers/fetchDriverLocations',
   async (_, { rejectWithValue }) => {

@@ -116,7 +116,6 @@ const StoreKeeper = () => {
     console.log('✅ Collected bag:', bagId, 'Total:', scannedBagsRef.current.length);
     
     setMessage({ type: 'success', text: `✓ ${bagId} (${scannedBagsRef.current.length} scanned)` });
-    // playSuccessSound(); // Disabled sound
     return true;
   }, []);
 
@@ -244,10 +243,6 @@ const StoreKeeper = () => {
         }
       }
 
-      // Play success sound after all assignments
-      // if (successCount > 0) {
-      //   playSuccessSound(); // Disabled sound
-      // }
 
       // No need to fetch all bags - we fetch on-demand when scanning
       
@@ -373,10 +368,6 @@ const StoreKeeper = () => {
         }
       }
 
-      // Play success sound after all returns
-      // if (successCount > 0) {
-      //   playSuccessSound(); // Disabled sound
-      // }
 
       // No need to fetch all bags - we fetch on-demand when scanning
       
@@ -412,13 +403,6 @@ const StoreKeeper = () => {
   // DON'T fetch all bags on mount - we now fetch only what we need on-demand
   // This prevents loading 10k bags and freezing the page
   
-  // Optional: Log bags state when it changes (for debugging)
-  // useEffect(() => {
-  //   console.log('📦 Bags state updated:', {
-  //     count: bags.length,
-  //     sample: bags.slice(0, 5).map(b => ({ id: b.bagId, status: b.status }))
-  //   });
-  // }, [bags]);
 
   // Save companies to localStorage whenever they change
   useEffect(() => {
@@ -451,7 +435,6 @@ const StoreKeeper = () => {
     };
   }, [message]);
 
-  // Play success sound
   const playSuccessSound = () => {
     const audioContext = new (window.AudioContext || window.webkitAudioContext)();
     const oscillator = audioContext.createOscillator();
@@ -470,7 +453,6 @@ const StoreKeeper = () => {
     oscillator.stop(audioContext.currentTime + 0.1);
   };
 
-  // Play error sound
   const playErrorSound = () => {
     const audioContext = new (window.AudioContext || window.webkitAudioContext)();
     const oscillator = audioContext.createOscillator();
@@ -981,7 +963,6 @@ const StoreKeeper = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 safe-area">
-      {/* iOS-style Header */}
       <div className="sticky top-0 z-40 bg-white border-b border-gray-200 safe-area-top">
         <div className="px-4 py-3">
           <h1 className="text-lg font-semibold text-gray-900 text-center">Store Keeper</h1>
@@ -989,7 +970,6 @@ const StoreKeeper = () => {
         </div>
       </div>
 
-      {/* Tab Navigation - iOS Style */}
       <div className="sticky top-[68px] z-30 bg-white border-b border-gray-200 px-4 py-2">
         <div className="flex space-x-2">
           <button
@@ -1048,9 +1028,7 @@ const StoreKeeper = () => {
         </div>
       </div>
 
-      {/* Main Content */}
       <div className="px-4 py-4 pb-20">
-        {/* Message Alert */}
         <AnimatePresence>
           {message && (
             <motion.div
@@ -1077,7 +1055,6 @@ const StoreKeeper = () => {
           )}
         </AnimatePresence>
 
-        {/* QR Scanner Modal */}
         <AnimatePresence>
           {showScanner && (
             <motion.div
@@ -1160,7 +1137,6 @@ const StoreKeeper = () => {
                   )}
                 </div>
 
-                {/* Last scanned indicator */}
                 {lastScannedBagId && (
                   <div className="mb-4 p-2 bg-green-50 border border-green-200 rounded text-xs text-green-800">
                     ✓ Last: {lastScannedBagId}
@@ -1201,7 +1177,6 @@ const StoreKeeper = () => {
           )}
         </AnimatePresence>
 
-        {/* Status Check Results */}
         {statusCheckResults.length > 0 && !showScanner && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -1238,7 +1213,6 @@ const StoreKeeper = () => {
           </motion.div>
         )}
 
-        {/* Assign Bags Tab */}
         {activeTab === 'assign' && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -1246,7 +1220,6 @@ const StoreKeeper = () => {
             exit={{ opacity: 0, y: 10 }}
             className="space-y-4"
           >
-            {/* Session Status */}
             {isAssignMode && (
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
@@ -1277,7 +1250,6 @@ const StoreKeeper = () => {
               </motion.div>
             )}
 
-            {/* Assignment History */}
             {assignmentBags.length > 0 && !isAssignMode && (
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
@@ -1301,7 +1273,6 @@ const StoreKeeper = () => {
               </motion.div>
             )}
 
-            {/* Company Selection for Assignment */}
             {!isAssignMode && (
               <div className="space-y-3">
                 <button
@@ -1327,7 +1298,6 @@ const StoreKeeper = () => {
                   ))}
                 </div>
 
-                {/* Custom Company Input */}
                 <div className="border-t border-gray-200 pt-3">
                   <p className="text-xs font-medium text-gray-600 mb-2">Add New Company</p>
                   <div className="flex gap-2">
@@ -1377,7 +1347,6 @@ const StoreKeeper = () => {
           </motion.div>
         )}
 
-        {/* Return Bags Tab */}
         {activeTab === 'return' && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -1385,7 +1354,6 @@ const StoreKeeper = () => {
             exit={{ opacity: 0, y: 10 }}
             className="space-y-4"
           >
-            {/* Return Session Status */}
             {isReturnMode && (
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
@@ -1416,7 +1384,6 @@ const StoreKeeper = () => {
               </motion.div>
             )}
 
-            {/* Return History */}
             {returnSessionBags.length > 0 && !isReturnMode && (
               <motion.div
                 initial={{ opacity: 0, y: -10 }}
@@ -1440,7 +1407,6 @@ const StoreKeeper = () => {
               </motion.div>
             )}
 
-            {/* Search Bar */}
             {!isReturnMode && (
               <div className="relative">
                 <Search className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
@@ -1454,7 +1420,6 @@ const StoreKeeper = () => {
               </div>
             )}
 
-            {/* QR Scanner Button for Batch Return */}
             {!isReturnMode && (
               <button
                 onClick={handleStartReturnMode}
@@ -1465,7 +1430,6 @@ const StoreKeeper = () => {
               </button>
             )}
 
-            {/* Selected Bag Card */}
             {selectedBag && !isReturnMode && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
@@ -1494,7 +1458,6 @@ const StoreKeeper = () => {
                   </div>
                 )}
 
-                {/* Return Button */}
                 <button
                   onClick={handleReturnBagFromCompany}
                   disabled={isLoading}
@@ -1515,7 +1478,6 @@ const StoreKeeper = () => {
               </motion.div>
             )}
 
-            {/* Bags List */}
             {!selectedBag && !isReturnMode && (
               <div className="space-y-2">
                 <p className="text-sm font-medium text-gray-700">Assigned Bags</p>
@@ -1547,7 +1509,6 @@ const StoreKeeper = () => {
           </motion.div>
         )}
 
-        {/* Damaged Bags Tab */}
         {activeTab === 'damaged' && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -1667,7 +1628,6 @@ const StoreKeeper = () => {
           </motion.div>
         )}
 
-        {/* Flagged Bags Tab */}
         {activeTab === 'flagged' && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
@@ -1675,7 +1635,6 @@ const StoreKeeper = () => {
             exit={{ opacity: 0, y: 10 }}
             className="space-y-4"
           >
-            {/* Search Bar for Flagged Bags */}
             <div className="relative">
               <Search className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
               <input
@@ -1718,7 +1677,6 @@ const StoreKeeper = () => {
                     onClick={() => setSelectedFlaggedBag(bag)}
                     className="w-full text-left bg-white border-2 border-red-300 rounded-lg p-4 space-y-3 hover:border-red-500 hover:shadow-lg transition-all"
                   >
-                    {/* Bag ID and Flag Status */}
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex-1">
                         <p className="text-sm text-gray-600">Bag ID</p>
@@ -1730,7 +1688,6 @@ const StoreKeeper = () => {
                       </div>
                     </div>
 
-                    {/* Flag Reason */}
                     {bag.flagReason && (
                       <div className="bg-red-50 border border-red-200 rounded-lg p-3">
                         <p className="text-xs text-gray-600 mb-1">Reason:</p>
@@ -1749,13 +1706,11 @@ const StoreKeeper = () => {
                       </div>
                     )}
 
-                    {/* Current Quantity */}
                     <div className="bg-gray-50 border border-gray-200 rounded-lg p-3">
                       <p className="text-xs text-gray-600 mb-1">Current Quantity:</p>
                       <p className="text-2xl font-bold text-gray-900">{bag.quantity || 1}</p>
                     </div>
 
-                    {/* Quantity History */}
                     {bag.quantityHistory && bag.quantityHistory.length > 0 && (
                       <div className="bg-amber-50 border border-amber-200 rounded-lg p-3">
                         <p className="text-xs font-semibold text-amber-900 mb-2">Quantity Changes:</p>
@@ -1775,9 +1730,7 @@ const StoreKeeper = () => {
                       </div>
                     )}
 
-                    {/* Action Buttons */}
                     <div className="space-y-2">
-                      {/* Override Quantity Button */}
                       <button
                         onClick={() => {
                           setShowQuantityOverride(bag._id);
@@ -1790,7 +1743,6 @@ const StoreKeeper = () => {
                         <span>Override Quantity</span>
                       </button>
 
-                      {/* Edit and Remove Flag Buttons */}
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           onClick={() => {
@@ -1817,7 +1769,6 @@ const StoreKeeper = () => {
               </div>
             )}
 
-            {/* Quantity Override Modal */}
             <AnimatePresence>
               {showQuantityOverride && (
                 <motion.div
@@ -1834,7 +1785,6 @@ const StoreKeeper = () => {
                   >
                     <h2 className="text-xl font-bold text-gray-900 mb-4">Override Quantity</h2>
 
-                    {/* Current and New Quantity Display */}
                     <div className="grid grid-cols-2 gap-4 mb-4">
                       <div className="bg-gray-50 rounded-lg p-3">
                         <p className="text-xs text-gray-600 mb-1">Current</p>
@@ -1854,7 +1804,6 @@ const StoreKeeper = () => {
                       </div>
                     </div>
 
-                    {/* Reason Textarea */}
                     <div className="mb-4">
                       <label className="block text-sm font-semibold text-gray-700 mb-2">
                         Reason for Override (optional)
@@ -1868,7 +1817,6 @@ const StoreKeeper = () => {
                       />
                     </div>
 
-                    {/* Action Buttons */}
                     <div className="flex gap-3">
                       <button
                         onClick={() => {
@@ -1903,7 +1851,6 @@ const StoreKeeper = () => {
               )}
             </AnimatePresence>
 
-            {/* Edit Flag Modal */}
             <AnimatePresence>
               {showEditFlag && (
                 <motion.div
@@ -1920,7 +1867,6 @@ const StoreKeeper = () => {
                   >
                     <h2 className="text-xl font-bold text-gray-900 mb-4">Edit Flag Reason</h2>
 
-                    {/* Bag Info */}
                     <div className="bg-gray-50 rounded-lg p-3 mb-4">
                       <p className="text-xs text-gray-600 mb-1">Bag ID</p>
                       <p className="text-lg font-bold text-gray-900">
@@ -1928,7 +1874,6 @@ const StoreKeeper = () => {
                       </p>
                     </div>
 
-                    {/* Flag Reason Textarea */}
                     <div className="mb-4">
                       <label className="block text-sm font-semibold text-gray-700 mb-2">
                         Flag Reason *
@@ -1943,7 +1888,6 @@ const StoreKeeper = () => {
                       />
                     </div>
 
-                    {/* Action Buttons */}
                     <div className="flex gap-3">
                       <button
                         onClick={() => {
@@ -1977,7 +1921,6 @@ const StoreKeeper = () => {
               )}
             </AnimatePresence>
 
-            {/* Flagged Bag Detail Modal */}
             <AnimatePresence>
               {selectedFlaggedBag && (
                 <motion.div
@@ -1997,7 +1940,6 @@ const StoreKeeper = () => {
                     className="bg-white rounded-2xl w-full max-w-2xl my-8"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {/* Header */}
                     <div className="bg-gradient-to-r from-red-500 to-red-600 p-6 flex items-center justify-between rounded-t-2xl">
                       <div>
                         <h2 className="text-2xl font-bold text-white">Flagged Bag Details</h2>
@@ -2014,7 +1956,6 @@ const StoreKeeper = () => {
                       </button>
                     </div>
 
-                    {/* Search Bar */}
                     <div className="p-4 border-b border-gray-200">
                       <div className="relative">
                         <Search className="absolute left-3 top-3 w-5 h-5 text-gray-400" />
@@ -2029,9 +1970,7 @@ const StoreKeeper = () => {
                       </div>
                     </div>
 
-                    {/* Content */}
                     <div className="p-6 space-y-4 max-h-[calc(100vh-300px)] overflow-y-auto">
-                      {/* Flag Reason */}
                       {selectedFlaggedBag.flagReason && (
                         <div className="bg-red-50 border border-red-200 rounded-lg p-4">
                           <p className="text-sm font-semibold text-red-700 mb-2">Flag Reason:</p>
@@ -2039,7 +1978,6 @@ const StoreKeeper = () => {
                         </div>
                       )}
 
-                      {/* Customer Assignment */}
                       {selectedFlaggedBag.assignedTo?.customer && (
                         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
                           <p className="text-sm font-semibold text-blue-700 mb-2">Assigned To:</p>
@@ -2048,13 +1986,11 @@ const StoreKeeper = () => {
                         </div>
                       )}
 
-                      {/* Current Quantity */}
                       <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
                         <p className="text-sm font-semibold text-gray-700 mb-2">Current Quantity:</p>
                         <p className="text-3xl font-bold text-gray-900">{selectedFlaggedBag.quantity || 1}</p>
                       </div>
 
-                      {/* Quantity History */}
                       {selectedFlaggedBag.quantityHistory && selectedFlaggedBag.quantityHistory.length > 0 && (
                         <div className="bg-amber-50 border border-amber-200 rounded-lg p-4">
                           <p className="text-sm font-semibold text-amber-900 mb-3">Quantity Change History:</p>
@@ -2079,7 +2015,6 @@ const StoreKeeper = () => {
                       )}
                     </div>
 
-                    {/* Footer Actions */}
                     <div className="p-6 border-t border-gray-200 flex gap-3">
                       <button
                         onClick={() => {

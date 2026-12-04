@@ -152,9 +152,6 @@ const depotHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="width:32px;height:32px;border-radius:8px;background:#111827;border:2px solid #fff;` +
   `box-shadow:0 1px 4px rgba(0,0,0,.5);font:16px/28px system-ui,sans-serif;text-align:center">🏠</div>`;
 
-// Real vehicle GPS (Truckoom), shown as a second, distinct pin — no
-// mismatch-detection logic (owner, 2026-09-24: "just show it as a second
-// pin, recommended to start"), just where the tracked vehicle actually is.
 const vehicleGpsHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="display:flex;flex-direction:column;align-items:center;">` +
   `<div style="width:26px;height:26px;border-radius:9999px;background:#0f766e;border:2px solid #fff;` +
@@ -168,13 +165,6 @@ const hubVanHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="width:34px;height:34px;border-radius:8px;background:#ea580c;border:2px solid #fff;` +
   `box-shadow:0 1px 4px rgba(0,0,0,.5);font:16px/30px system-ui,sans-serif;text-align:center;color:#fff">🚚</div>`;
 
-// Owner (2026-10-10): "make two pins, the actual location and the driver
-// location, do not overwrite" — the numbered stop pin is the address pin
-// (customer location); this second, smaller pin is where the driver's phone
-// GPS actually was at the moment they completed the delivery (proof.location,
-// now kept separate from delivery.gpsLocation server-side — see routes/
-// deliveries.js). Only drawn when it meaningfully differs from the address
-// pin, so every already-accurate delivery doesn't get a redundant second dot.
 const proofLocationHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="width:16px;height:16px;border-radius:9999px;background:#dc2626;border:2px solid #fff;` +
   `box-shadow:0 1px 3px rgba(0,0,0,.5);"></div>`;
@@ -382,9 +372,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   const latestPins = useRef(manualOverrides);
   latestPins.current = manualOverrides;
   const [editMode, setEditMode] = useState(false);
-  // Real vehicle GPS overlay (owner, 2026-09-24) — a second, distinct pin at
-  // each tracked driver's actual Truckoom vehicle location, toggled on/off.
-  // Polled every 60s while on; fetched fresh each time it's turned on.
   const [showVehicleGps, setShowVehicleGps] = useState(false);
   const [vehicleFleet, setVehicleFleet] = useState([]);
   const [savingId, setSavingId] = useState(null);
@@ -1051,8 +1038,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => { cancelled = true; clearInterval(interval); };
   }, [open, showVehicleGps]);
 
-  // Vehicle GPS pins — a second, distinct marker per tracked driver's real
-  // vehicle location, independent of the numbered delivery-stop markers above.
   useEffect(() => {
     const map = mapRef.current;
     const mapgl = mapglRef.current;
@@ -1115,10 +1100,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
         }
         markersRef.current.push(marker);
 
-        // Second pin: where the driver's phone actually was at delivery
-        // (proof.location), only when it meaningfully differs from the
-        // address pin — otherwise every accurate delivery would get a
-        // redundant second dot sitting right on top of its own marker.
         const proofLoc = stop.proof?.location;
         if (proofLoc && Number.isFinite(proofLoc.lat) && Number.isFinite(proofLoc.lng)) {
           const driftKm = haversineKm(stop.coords.lat, stop.coords.lng, proofLoc.lat, proofLoc.lng);
@@ -1971,7 +1952,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
         ) : null}
 
         <div className="flex flex-1 min-h-0">
-          {/* Map */}
           <div className="relative flex-1 bg-gray-100">
             <div id={MAP_ID} className="absolute inset-0" />
             {!mapReady && !mapError ? (
@@ -2107,7 +2087,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
             ) : null}
           </div>
 
-          {/* Side panel */}
           <aside className="w-[340px] border-l border-gray-200 flex flex-col min-h-0">
             <div className="p-4 border-b border-gray-200 space-y-3">
               <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide">

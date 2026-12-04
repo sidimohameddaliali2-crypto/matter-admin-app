@@ -223,7 +223,6 @@ const Layout = ({ children }) => {
   return (
     <div className="flex h-screen bg-gray-50 overflow-x-hidden">
       <a href="#main-content" className="mo-skip-link">{compactInbox ? 'Skip to inbox' : 'Skip to main content'}</a>
-      {/* Desktop persistent sidebar */}
       <div
         id="desktop-navigation"
         inert={!desktopSidebarOpen}
@@ -273,9 +272,7 @@ const Layout = ({ children }) => {
         </div>
       </dialog>
 
-      {/* Main content */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
-        {/* Header */}
         <header style={compactInbox?{height:60,paddingTop:8,paddingBottom:8}:undefined} className={`${compactInbox?'cs-shell-header ':''}mo-chrome-font mo-app-header relative z-40 flex items-center justify-between flex-wrap gap-x-4 flex-shrink-0 px-6 py-4 bg-[#0b1630] border-b border-white/10 text-white`}>
           <div className="flex items-center">
             <button
@@ -341,7 +338,6 @@ const Layout = ({ children }) => {
           </div>
         </header>
 
-        {/* Page content */}
         <main id="main-content" tabIndex={-1} aria-labelledby={compactInbox ? 'customer-service-inbox-heading' : undefined} className="flex-1 overflow-y-auto overflow-x-hidden bg-gray-50">
           <div className={serviceShell ? 'h-full matter-service-shell' : 'h-full'}>
             {children}

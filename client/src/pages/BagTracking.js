@@ -461,7 +461,6 @@ const BagTracking = () => {
 
   return (
     <div className="matter-analytics p-6 max-w-7xl mx-auto w-full">
-      {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
         <div>
           <h2 className="text-2xl font-bold text-gray-900">Bag Tracking</h2>
@@ -485,7 +484,6 @@ const BagTracking = () => {
         </div>
       </div>
 
-      {/* Filters & Search Toolbar */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6 bg-white p-2 rounded-lg border border-gray-200 shadow-sm">
         <div className="flex space-x-1 w-full md:w-auto overflow-x-auto">
           {tabs.map((t) => (
@@ -530,7 +528,6 @@ const BagTracking = () => {
         </div>
       )}
 
-      {/* Content */}
       {isLoading ? (
         <div className="flex items-center justify-center py-20 text-gray-400">
           <span className="material-symbols-outlined animate-spin mr-2">progress_activity</span> Loading bags...

@@ -682,15 +682,12 @@ router.patch('/:id/status', protect, admin, async (req, res) => {
 });
 
 
-// Add this route to your existing driver routes
 router.post('/returns',  async (req, res) => {
   try {
     const { bagId, reason, notes, location, driverId, driverName } = req.body;
 
     console.log('Bag return request:', req.body);
 
-    // For now, just return success to test
-    // Later you'll add database logic here
     res.status(200).json({
       message: 'Bag returned successfully',
       bagId: bagId,

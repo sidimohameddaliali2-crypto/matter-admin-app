@@ -68,11 +68,10 @@ export const useSyncStatus = () => {
       if (status.syncing === false || status.completed) {
         setTimeout(() => {
           refreshSyncStatus();
-        }, 500); // Wait a bit for IndexedDB updates
+        }, 500);
       }
     });
 
-    // Set up periodic refresh (every 2 seconds while syncing)
     const refreshInterval = setInterval(() => {
       refreshSyncStatus();
     }, 2000);

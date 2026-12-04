@@ -46,7 +46,6 @@ function DeliveryIssuesTab() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
-        {/* Issue List */}
         <div className="lg:col-span-2">
           <div className="flex gap-1 mb-4 bg-gray-100 rounded-lg p-1">
             {['all', 'open', 'resolved'].map(f => (
@@ -87,7 +86,6 @@ function DeliveryIssuesTab() {
           </div>
         </div>
 
-        {/* Create Form */}
         <div className="lg:col-span-3">
           <ReportIssueForm onSubmitted={fetchIssues} />
         </div>

@@ -636,7 +636,6 @@ const LiveTracking = () => {
       )}
 
       <div className="flex-1 flex min-h-0">
-        {/* Vehicle list */}
         <div className="w-96 flex-shrink-0 border-r border-gray-200 bg-white overflow-y-auto">
           {vehicles.length === 0 && appOnlyDrivers.length === 0 && !loading ? (
             <p className="p-4 text-sm text-gray-400">No vehicles found.</p>
@@ -738,7 +737,6 @@ const LiveTracking = () => {
           )}
         </div>
 
-        {/* Map */}
         <div className="flex-1 relative">
           {!GOOGLE_MAPS_API_KEY ? (
             <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-gray-500">

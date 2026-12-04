@@ -169,7 +169,6 @@ const driverMobileSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Fetch driver deliveries
       .addCase(fetchDriverDeliveries.pending, (state, action) => {
         state.fetchRequestId = action.meta.requestId;
         state.isLoading = true;
@@ -189,7 +188,6 @@ const driverMobileSlice = createSlice({
         state.error = action.payload?.message || 'Failed to fetch deliveries';
         // Preserve the last confirmed feed when a background request fails.
       })
-      // Update delivery status
       .addCase(updateDeliveryStatus.pending, (state) => {
         state.isLoading = true;
         state.error = null;

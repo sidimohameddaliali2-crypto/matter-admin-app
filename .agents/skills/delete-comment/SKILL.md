@@ -1,0 +1,12 @@
+---
+name: delete-comment
+description: Audit and remove Matter source comments, file concrete debt, preserve decisions in ADRs, and verify the comment ratchet.
+---
+
+Run from the repository root. Use the requested path as the review scope. The lint check applies across the repository. Branches beginning with `codex/comment-ratchet-` also run the comment-only verification job and publish a base inventory in CI.
+
+1. Record the base commit. In a Python environment with the pinned dependencies from `scripts/comment-lint-requirements.txt`, run `python scripts/comment_lint.py --inventory --ref HEAD --output /tmp/matter-comments.jsonl`. Each JSON row contains a path, comment positions (one-based line and zero-based UTF-8 byte offsets), and physical lines occupied entirely by comments. Use the base file at those offsets. Group continuation lines when they explain the same choice.
+2. Compare each comment with its implementation and callers. Delete a **Tautology** when the code already says the same thing. Delete a **Stale** comment once the source or history establishes the mismatch. For an **Excuse**, identify the actual compromise, search the repository issues, and link an existing issue or file one when authorized before deleting the comment. For a **Decision Record**, preserve the rationale, constraints and consequences in a focused document under `docs/adr/`, then remove the original prose.
+3. Preserve machine inputs and obligations. The route-map generator consumes `@desc`; compiler directives, licenses and type annotations can have independent effects. Keep their current spelling until a verified replacement exists. Check pinned vendor manifests and shipped migration checksums before editing those sources. When evidence is insufficient, keep the comment in the existing baseline and record the pending review.
+4. For a comment-only JavaScript or JSX batch, compare parsed executable structure using `node scripts/verify-comment-removals.cjs BASE` with the locked server development dependencies installed. Run focused checks for affected consumers. Refresh the route map and run `npm --prefix server run traceability:check` when tracked route sources or their line numbers change.
+5. Run `python scripts/comment_lint.py --base BASE`. New files start with zero comments. A deletion lowers the allowance automatically when the change lands. Report categories, linked issues and ADRs, retained exceptions, and the number of source lines actually removed. An inline comment can disappear while its line remains.

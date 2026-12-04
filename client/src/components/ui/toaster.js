@@ -1,7 +1,7 @@
 import React from 'react';
 
 export const Toaster = () => {
-  return null; // You can implement a proper toaster later
+  return null;
 };
 
 export default Toaster;

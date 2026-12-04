@@ -68,7 +68,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
 
   return (
     <div className="relative">
-      {/* Main Auto-Assign Button */}
       <div className="flex items-center gap-2">
         <button
           onClick={getSuggestions}
@@ -83,7 +82,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
           AI Auto-Assign
         </button>
 
-        {/* AI Toggle */}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -95,7 +93,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
         </label>
       </div>
 
-      {/* Error Message */}
       {error && (
         <div className="mt-2 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2">
           <AlertCircle className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
@@ -103,11 +100,9 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
         </div>
       )}
 
-      {/* Suggestions Modal */}
       {showSuggestions && suggestions && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            {/* Header */}
             <div className="sticky top-0 bg-gradient-to-r from-purple-500 to-indigo-600 text-white p-6 rounded-t-xl">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -126,9 +121,7 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
               </p>
             </div>
 
-            {/* Content */}
             <div className="p-6 space-y-6">
-              {/* Recommended Driver */}
               <div className="bg-gradient-to-br from-green-50 to-emerald-50 border-2 border-green-200 rounded-xl p-5">
                 <div className="flex items-center gap-2 mb-3">
                   <CheckCircle className="h-5 w-5 text-green-600" />
@@ -170,7 +163,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
                 </div>
               </div>
 
-              {/* Alternative Drivers */}
               {suggestions.alternativeDrivers && suggestions.alternativeDrivers.length > 0 && (
                 <div>
                   <div className="flex items-center gap-2 mb-3">
@@ -203,7 +195,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
                 </div>
               )}
 
-              {/* Action Buttons */}
               <div className="flex gap-3 pt-4 border-t border-gray-200">
                 <button
                   onClick={performAutoAssign}

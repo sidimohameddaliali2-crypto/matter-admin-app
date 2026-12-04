@@ -144,7 +144,6 @@ const bagSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Fetch bags
       .addCase(fetchBags.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -170,7 +169,6 @@ const bagSlice = createSlice({
         state.error = action.payload?.message || 'Failed to fetch bags';
         console.error('❌ Fetch bags error:', state.error);
       })
-      // Create bag
       .addCase(createBag.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -205,7 +203,6 @@ const bagSlice = createSlice({
         state.error = action.payload?.message || 'Failed to create bulk bags';
         console.error('❌ Bulk bags error:', state.error);
       })
-      // Assign bag
       .addCase(assignBag.fulfilled, (state, action) => {
         const index = state.bags.findIndex(bag => bag._id === action.payload._id);
         if (index !== -1) {
@@ -213,7 +210,6 @@ const bagSlice = createSlice({
         }
         state.success = true;
       });
-      // Delete bag
       builder.addCase(deleteBag.pending, (state) => {
         state.isLoading = true;
         state.error = null;

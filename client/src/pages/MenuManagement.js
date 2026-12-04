@@ -1504,7 +1504,6 @@ const MenuManagement = () => {
   return (
     <div className="customer-mgmt menu-mgmt min-h-screen p-6">
       <div className="max-w-6xl mx-auto">
-        {/* Header */}
         <div className="flex items-end justify-between gap-8 flex-wrap mb-8 pb-6 border-b border-matter-navy/15">
           <div>
             <h1 className="font-heading-menu text-3xl font-bold text-matter-navy mb-2">Weekly menus</h1>
@@ -1567,7 +1566,6 @@ const MenuManagement = () => {
           </div>
         </div>
 
-        {/* Error Message */}
         {error && (
           <div className="bg-matter-red/10 border border-matter-red/30 rounded-lg p-4 mb-6 flex gap-3">
             <AlertCircle className="text-matter-red flex-shrink-0" size={20} />
@@ -1575,7 +1573,6 @@ const MenuManagement = () => {
           </div>
         )}
 
-        {/* Create/Edit Form */}
         {showCreateForm && (
           <div className="mb-8 pb-28">
             <button
@@ -1672,7 +1669,6 @@ const MenuManagement = () => {
                 )}
               </div>
 
-              {/* Completion Message Section */}
               <div className="bg-matter-accent-100 border border-matter-accent-300 rounded-lg p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="font-semibold text-matter-navy">Completion Message for Customers</label>
@@ -2188,7 +2184,6 @@ const MenuManagement = () => {
           </div>
         )}
 
-        {/* Menus List */}
         {(() => {
           const visibleMenus = statusFilter === 'All' ? menus : menus.filter((m) => getMenuStatus(m) === statusFilter);
           if (menus.length === 0) {
@@ -2646,12 +2641,10 @@ const MenuManagement = () => {
         })()}
       </div>
 
-      {/* Customer Detail Modal */}
       {selectedCustomerDetail && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50" onClick={() => setSelectedCustomerDetail(null)}>
           <div className="bg-white rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden" onClick={(e) => e.stopPropagation()}>
             <div ref={modalContentRef}>
-              {/* Modal Header */}
               <div className="bg-gradient-to-r from-matter-navy to-matter-sky text-white p-6">
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-4">
@@ -2829,7 +2822,6 @@ const MenuManagement = () => {
                 </div>
               </div>
 
-              {/* Modal Body */}
               <div className="p-6 overflow-y-auto" style={{ maxHeight: 'calc(90vh - 240px)' }}>
                 {isEditingSelections ? (
                   <div className="space-y-5" onClick={() => setEditOpenSlot(null)}>
@@ -3261,7 +3253,6 @@ const MenuManagement = () => {
             </div>
             </div>
 
-            {/* Modal Footer */}
             <div className="bg-matter-neutral-100 px-6 py-4 border-t border-matter-neutral-300">
               <button
                 onClick={() => setSelectedCustomerDetail(null)}
@@ -3274,7 +3265,6 @@ const MenuManagement = () => {
         </div>
       )}
 
-      {/* Preset Macros Modal */}
       {showPresetMacroModal && selectedCustomerDetail && (
         <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-[60]" onClick={() => setShowPresetMacroModal(false)}>
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-md" onClick={(e) => e.stopPropagation()}>

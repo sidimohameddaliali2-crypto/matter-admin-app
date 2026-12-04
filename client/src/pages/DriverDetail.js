@@ -279,7 +279,6 @@ const DriverDetail = () => {
 
   return (
     <div className="matter-analytics p-6 max-w-6xl mx-auto w-full">
-      {/* Breadcrumb */}
       <div className="flex items-center gap-2 mb-6 text-gray-500 text-xs font-semibold">
         <button onClick={() => navigate('/drivers')} className="hover:text-blue-600 transition-colors flex items-center gap-1">
           <span className="material-symbols-outlined text-[16px]">arrow_back</span>
@@ -289,7 +288,6 @@ const DriverDetail = () => {
         <span className="text-gray-900">Driver Profile</span>
       </div>
 
-      {/* Profile Header Card */}
       <div className="bg-white border border-gray-200 rounded-xl p-5 mb-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="flex items-center gap-6">
           <UserAvatar
@@ -353,7 +351,6 @@ const DriverDetail = () => {
         </button>
       </div>
 
-      {/* KPIs + Chart */}
       <div className="grid grid-cols-12 gap-4 mb-6">
         <div className="col-span-12 lg:col-span-4 flex flex-col gap-3">
           <h3 className="text-base font-semibold text-gray-900">Performance KPIs</h3>
@@ -462,7 +459,6 @@ const DriverDetail = () => {
         </div>
       </div>
 
-      {/* Recent Deliveries */}
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-6">
         <div className="p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
           <h3 className="text-base font-semibold text-gray-900">Recent Deliveries</h3>
@@ -519,7 +515,6 @@ const DriverDetail = () => {
         </div>
       </div>
 
-      {/* Compensation Overview */}
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-6">
         <div className="p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
           <h3 className="text-base font-semibold text-gray-900">Compensation Overview</h3>
@@ -581,7 +576,6 @@ const DriverDetail = () => {
         </div>
       </div>
 
-      {/* Vacation Management */}
       <div className="bg-white border border-gray-200 rounded-xl overflow-hidden mb-6">
         <div className="p-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
           <h3 className="text-base font-semibold text-gray-900">Vacation Management</h3>

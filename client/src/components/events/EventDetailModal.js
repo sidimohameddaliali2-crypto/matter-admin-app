@@ -313,7 +313,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
             exit={{ scale: 0.95, opacity: 0 }}
             className="bg-white rounded-lg max-w-3xl w-full my-8 relative"
           >
-            {/* Header */}
             <div style={{
               background: (selectedEvent.companyName === 'Yellow Block' && selectedEvent.driverProvider === 'matter')
                 ? 'linear-gradient(to right, #f0a3ed 0%, #f0a3ed 50%, #2563eb 50%, #2563eb 100%)'
@@ -343,9 +342,7 @@ const EventDetailModal = ({ isOpen, onClose }) => {
               </button>
             </div>
 
-            {/* Content */}
             <div className="p-6 space-y-6 max-h-[calc(100vh-200px)] overflow-y-auto">
-              {/* Status Bar */}
               <div className="flex items-center gap-4">
                 <div className={`px-4 py-2 rounded-lg border font-semibold text-sm ${statusColors[selectedEvent.status]}`}>
                   {selectedEvent.status.replace('_', ' ').toUpperCase()}
@@ -433,7 +430,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 )}
               </div>
 
-              {/* Date & Time */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="bg-blue-50 p-4 rounded-lg border border-blue-200">
                   <div className="flex items-center gap-2 mb-2">
@@ -470,7 +466,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              {/* Location */}
               <div className="bg-red-50 p-4 rounded-lg border border-red-200">
                 <div className="flex items-center gap-2 mb-3">
                   <MapPin className="w-5 h-5 text-red-600" />
@@ -555,7 +550,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              {/* Point of Contact */}
               {(selectedEvent.pointOfContact?.noPointOfContact || selectedEvent.pointOfContact?.name || selectedEvent.pointOfContact?.phone || selectedEvent.pointOfContact?.email || isEditing) && (
                 <div className="bg-indigo-50 p-4 rounded-lg border border-indigo-200">
                   <div className="flex items-center gap-2 mb-3">
@@ -688,7 +682,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Logistics */}
               <div className="bg-purple-50 p-4 rounded-lg border border-purple-200">
                 <div className="flex items-center gap-2 mb-3">
                   <Users className="w-5 h-5 text-purple-600" />
@@ -866,7 +859,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                   </div>
                 </div>
 
-              {/* Disassembly */}
               {(selectedEvent.disassembly.isRequired || isEditing) && (
                 <div className="bg-orange-50 p-4 rounded-lg border border-orange-200">
                   <h4 className="font-semibold text-gray-900 mb-3 flex items-center gap-2">
@@ -950,7 +942,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Assigned Driver */}
               {selectedEvent.assignedDriver && (
                 <div className="bg-emerald-50 p-4 rounded-lg border border-emerald-200">
                   <h4 className="font-semibold text-gray-900 mb-2">Assigned Driver</h4>
@@ -958,7 +949,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Notes */}
               {(selectedEvent.notes || isEditing) && (
                 <div className="bg-gray-50 p-4 rounded-lg border border-gray-200">
                   <h4 className="font-semibold text-gray-900 mb-2">Notes</h4>
@@ -975,7 +965,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
                 </div>
               )}
 
-              {/* Close */}
               <div className="flex gap-4 pt-4 border-t">
                 <button
                   onClick={onClose}
@@ -987,7 +976,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
             </div>
           </motion.div>
 
-          {/* Cancel Confirmation Dialog */}
           <AnimatePresence>
             {showCancelConfirm && (
               <motion.div

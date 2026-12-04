@@ -185,7 +185,6 @@ const AddDeliveryChange = () => {
 
   return (
     <div className="matter-analytics p-3 sm:p-6 max-w-5xl mx-auto w-full pb-28 lg:pb-6">
-      {/* Desktop header */}
       <div className="hidden lg:flex mb-4 sm:mb-6 items-center justify-between">
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold text-gray-900">Add Delivery Change</h1>
@@ -200,7 +199,6 @@ const AddDeliveryChange = () => {
         </button>
       </div>
 
-      {/* Mobile header */}
       <div className="lg:hidden mb-6 flex items-center gap-2">
         <button
           type="button"
@@ -218,7 +216,6 @@ const AddDeliveryChange = () => {
         <input type="hidden" name="customerIdHidden" value={manualForm.customerId || ''} required />
         <input type="hidden" name="customerNameHidden" value={manualForm.customerName || ''} required />
 
-      {/* Desktop layout */}
       <div className="hidden lg:block bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
         {/* Section 1: Select Customer */}
         <div className="p-5 border-b border-gray-100">
@@ -470,7 +467,6 @@ const AddDeliveryChange = () => {
           </div>
         </div>
 
-        {/* Footer */}
         <div className="p-5 bg-gray-50 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-end gap-3">
           <button
             type="button"
@@ -490,7 +486,6 @@ const AddDeliveryChange = () => {
         </div>
       </div>
 
-      {/* Mobile layout */}
       <div className="lg:hidden space-y-5">
         {/* Section 1: Select Customer */}
         <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">

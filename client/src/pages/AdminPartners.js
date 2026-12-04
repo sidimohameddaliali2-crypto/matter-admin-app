@@ -691,7 +691,6 @@ const AdminPartners = () => {
 
   return (
     <div className="min-h-screen bg-[#f7f2eb]" style={SANS}>
-      {/* top nav */}
       <div className="flex items-center gap-5 bg-[#051747] text-[#ede5de] px-7 h-[68px] overflow-x-auto">
         <div className="flex items-center gap-1 flex-1 min-w-0">
           {TABS.filter((t) => !isKitchen || ['orders', 'invoices', 'waste', 'reports'].includes(t.id)).map((t) => {
@@ -823,7 +822,6 @@ const AdminPartners = () => {
                         </div>
                       )}
 
-                      {/* orders */}
                       <button onClick={loadSelOrders} className="w-full flex items-center gap-1.5 text-xs text-[#3f8500] hover:text-[#2d6300] font-bold mt-4">
                         <ClipboardList className="w-3.5 h-3.5" />Recent orders
                         {selOrders.loaded ? (selOrders.rows?.length ? <ChevronUp className="w-3.5 h-3.5 ml-auto" /> : null) : <ChevronDown className="w-3.5 h-3.5 ml-auto" />}
@@ -839,7 +837,6 @@ const AdminPartners = () => {
                         </div>
                       )}
 
-                      {/* members */}
                       <button onClick={loadSelMembers} className="w-full flex items-center gap-1.5 text-xs text-[#3f8500] hover:text-[#2d6300] font-bold mt-3">
                         <Users className="w-3.5 h-3.5" />Members
                         {showMembers ? <ChevronUp className="w-3.5 h-3.5 ml-auto" /> : <ChevronDown className="w-3.5 h-3.5 ml-auto" />}
@@ -873,7 +870,6 @@ const AdminPartners = () => {
                         </div>
                       )}
 
-                      {/* sub-menu */}
                       <div className="flex items-baseline gap-2 mt-5 mb-2.5">
                         <div className="text-[11px] font-bold tracking-[0.12em] uppercase text-[#6b7894]">Partner sub-menu</div>
                         <div className="ml-auto text-xs text-[#6b7894]">{selSubMenuLine}</div>
@@ -1385,7 +1381,6 @@ const AdminPartners = () => {
         )}
       </div>
 
-      {/* Modals */}
       {showAddSpace && <PartnerFormModal onClose={() => setShowAddSpace(false)} onSaved={(s) => { setSpaces((prev) => [s, ...prev]); setSelId(s._id); }} />}
       {editingSpace && <PartnerFormModal initial={editingSpace} onClose={() => setEditingSpace(null)} onSaved={(u) => { setSpaces((prev) => prev.map((p) => (p._id === u._id ? u : p))); setEditingSpace(null); }} />}
       {showAddItem && <MenuItemModal onClose={() => setShowAddItem(false)} onSaved={(item) => setMenuItems((prev) => [...prev, item])} />}

@@ -623,7 +623,6 @@ const BagTagPrintModal = forwardRef(({
       .replace(/'/g, '&#039;');
   };
 
-  // Preview sticker
   const PreviewSticker = ({ delivery, colorCode }) => {
     const pxWidth = {
       small: 120,
@@ -690,7 +689,6 @@ const BagTagPrintModal = forwardRef(({
           exit={{ opacity: 0, scale: 0.95 }}
           className="bg-white rounded-lg shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto"
         >
-          {/* Header */}
           <div className="sticky top-0 bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between">
             <h2 className="text-2xl font-bold text-gray-900">Print Bag Tags</h2>
             <button
@@ -701,9 +699,7 @@ const BagTagPrintModal = forwardRef(({
             </button>
           </div>
 
-          {/* Content */}
           <div className="p-6 space-y-6">
-            {/* Logo Upload */}
             <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
               <label className="block text-sm font-medium text-gray-700 mb-2">
                 Logo (Optional)
@@ -751,9 +747,7 @@ const BagTagPrintModal = forwardRef(({
               </div>
             </div>
 
-            {/* Settings */}
             <div className="grid grid-cols-1 md:grid-cols-6 gap-4">
-              {/* Sticker Size */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Sticker Size
@@ -777,7 +771,6 @@ const BagTagPrintModal = forwardRef(({
                 </button>
               </div>
 
-              {/* Print Date */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Print Date
@@ -790,7 +783,6 @@ const BagTagPrintModal = forwardRef(({
                 />
               </div>
 
-              {/* Custom Width */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Width
@@ -811,7 +803,6 @@ const BagTagPrintModal = forwardRef(({
                 />
               </div>
 
-              {/* Custom Height */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Height
@@ -832,7 +823,6 @@ const BagTagPrintModal = forwardRef(({
                 />
               </div>
 
-              {/* Measurement Unit */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Unit
@@ -848,7 +838,6 @@ const BagTagPrintModal = forwardRef(({
                 </select>
               </div>
 
-              {/* Group By */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Group By
@@ -863,7 +852,6 @@ const BagTagPrintModal = forwardRef(({
                 </select>
               </div>
 
-              {/* Total Count */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Total Stickers
@@ -876,14 +864,12 @@ const BagTagPrintModal = forwardRef(({
               </div>
             </div>
 
-            {/* Sticker Dimensions Info */}
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
               <p className="text-sm text-blue-900">
                 <span className="font-semibold">Size:</span> {displayWidth}{measurementUnit} × {displayHeight}{measurementUnit}
               </p>
             </div>
 
-            {/* Preview Toggle */}
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setPreviewMode(!previewMode)}
@@ -897,7 +883,6 @@ const BagTagPrintModal = forwardRef(({
               </button>
             </div>
 
-            {/* Preview Section */}
             {previewMode && (
               <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
                 <h3 className="text-sm font-medium text-gray-900 mb-3">Sticker Preview</h3>
@@ -920,7 +905,6 @@ const BagTagPrintModal = forwardRef(({
               </div>
             )}
 
-            {/* Driver Groups Info */}
             {groupBy === 'driver' && drivers.length > 0 && (
               <div className="border border-gray-200 rounded-lg p-4">
                 <h3 className="text-sm font-medium text-gray-900 mb-3">Drivers ({drivers.length})</h3>
@@ -940,7 +924,6 @@ const BagTagPrintModal = forwardRef(({
               </div>
             )}
 
-            {/* Action Buttons */}
             <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
               <button
                 onClick={onClose}

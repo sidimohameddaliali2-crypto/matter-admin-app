@@ -147,7 +147,6 @@ const BatchAutoAssign = () => {
   return (
     <Layout>
       <div className="max-w-7xl mx-auto p-6">
-        {/* Header */}
         <div className="mb-6">
           <div className="flex items-center justify-between mb-4">
             <div>
@@ -161,7 +160,6 @@ const BatchAutoAssign = () => {
             </div>
           </div>
 
-          {/* Filters */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
@@ -244,7 +242,6 @@ const BatchAutoAssign = () => {
           </div>
         </div>
 
-        {/* Action Bar */}
         {deliveries.length > 0 && (
           <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border-2 border-purple-200 rounded-xl p-4 mb-4">
             <div className="flex items-center justify-between">
@@ -286,7 +283,6 @@ const BatchAutoAssign = () => {
           </div>
         )}
 
-        {/* Results */}
         {results && (
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-6">
             <h3 className="text-lg font-semibold text-gray-900 mb-4">Assignment Results</h3>
@@ -324,7 +320,6 @@ const BatchAutoAssign = () => {
           </div>
         )}
 
-        {/* Deliveries List */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200">
           {isLoading ? (
             <div className="flex items-center justify-center py-12">

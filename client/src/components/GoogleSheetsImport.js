@@ -159,7 +159,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
   }
 };
 
-// In the row processing, add GPS link parsing:
 if (row['GPS Link']) {
   const coords = parseGPSFromLink(row['GPS Link']);
   if (coords) {
@@ -229,7 +228,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
 
   return (
     <div className="space-y-6">
-      {/* Debug Info */}
       <div className="bg-purple-50 border border-purple-200 rounded-lg p-4">
         <h3 className="font-semibold text-purple-900 mb-2">🔧 Debug Information</h3>
         <div className="text-sm text-purple-800 space-y-1">
@@ -239,7 +237,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
         </div>
       </div>
 
-      {/* Instructions */}
       <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
         <h3 className="font-semibold text-blue-900 mb-2">How to import from Google Sheets</h3>
         <ol className="list-decimal list-inside space-y-1 text-sm text-blue-800">
@@ -251,7 +248,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
         </ol>
       </div>
 
-      {/* Available Drivers List */}
       <div className="bg-green-50 border border-green-200 rounded-lg p-4">
         <h4 className="font-semibold text-green-900 mb-2">Available Drivers</h4>
         <div className="text-sm text-green-800">
@@ -274,7 +270,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
         </div>
       </div>
 
-      {/* Rest of the component remains the same */}
       <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
         <div className="flex justify-between items-center mb-2">
           <h4 className="font-semibold text-gray-900">Sample Format</h4>
@@ -291,7 +286,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
         </pre>
       </div>
 
-      {/* Paste Area */}
       <div>
         <label className="block text-sm font-medium text-gray-700 mb-2">
           Paste Google Sheets Data
@@ -305,7 +299,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
         />
       </div>
 
-      {/* Validation Results */}
       {isValidating && (
         <div className="text-center py-4">
           <div className="text-gray-500">Validating data...</div>
@@ -382,7 +375,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
         </motion.div>
       )}
 
-      {/* Actions */}
       <div className="flex justify-end space-x-3">
         <button
           onClick={() => {

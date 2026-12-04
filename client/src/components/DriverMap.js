@@ -11,7 +11,6 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
-// Custom driver icons
 const createDriverIcon = (status) => {
   const color = status === 'available' ? 'green' : status === 'busy' ? 'orange' : 'red';
   
@@ -35,7 +34,6 @@ const createDriverIcon = (status) => {
 const DriverMap = () => {
   const [drivers, setDrivers] = useState([]);
 
-  // Mock real-time driver locations (in real app, this would come from WebSocket)
   useEffect(() => {
     const mockDrivers = [
       {
@@ -74,7 +72,6 @@ const DriverMap = () => {
 
     setDrivers(mockDrivers);
 
-    // Simulate real-time updates
     const interval = setInterval(() => {
       setDrivers(prev => prev.map(driver => ({
         ...driver,

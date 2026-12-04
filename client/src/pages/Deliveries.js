@@ -519,7 +519,6 @@ const Deliveries = () => {
           {completionToast}
         </div>
       )}
-      {/* Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Deliveries</h1>
@@ -575,7 +574,6 @@ const Deliveries = () => {
         </div>
       </div>
 
-      {/* Stat cards */}
       <div className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar gap-3 pb-1 -mx-1 px-1 mb-6 md:grid md:grid-cols-5 md:gap-4 md:overflow-visible md:pb-0 md:mx-0 md:px-0">
         <div className="min-w-[140px] md:min-w-0 flex-shrink-0 snap-center bg-white rounded-lg border border-gray-200 p-4 flex flex-col gap-1">
           <span className="text-gray-500 text-xs font-semibold uppercase tracking-wider">Total Deliveries</span>
@@ -599,7 +597,6 @@ const Deliveries = () => {
         </div>
       </div>
 
-      {/* Search */}
       <div className="relative mb-4 md:max-w-md">
         <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-[20px]">search</span>
         <input
@@ -613,7 +610,6 @@ const Deliveries = () => {
         />
       </div>
 
-      {/* Filters */}
       <div className="bg-white rounded-lg border border-gray-200 p-3 sm:p-4 mb-6 flex sm:flex-wrap gap-3 items-center overflow-x-auto no-scrollbar">
         <div className="hidden sm:flex items-center gap-2 text-gray-500 text-xs font-semibold uppercase tracking-wider mr-1 flex-shrink-0">
           <span className="material-symbols-outlined text-[18px]">filter_list</span>
@@ -672,7 +668,6 @@ const Deliveries = () => {
         </div>
       )}
 
-      {/* Mobile card list */}
       <div className="flex flex-col gap-3 lg:hidden">
         {filteredDeliveries.map((delivery) => {
           const timing = getTimingInfo(delivery);
@@ -786,7 +781,6 @@ const Deliveries = () => {
         )}
       </div>
 
-      {/* Table */}
       <div className="hidden lg:block bg-white rounded-lg border border-gray-200 overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">

@@ -80,7 +80,6 @@ api.interceptors.response.use(
     // Handle access denied
     if (error.response?.status === 403) {
       console.error('Access denied:', error.response.status);
-      // You can show a notification here
     }
 
     return Promise.reject(error);

@@ -26,7 +26,7 @@ import DeliveryChange from '../models/DeliveryChange.js';
 import Bag from '../models/Bag.js';
 import User, { effectivePermissions } from '../models/User.js';
 import Customer from '../models/Customer.js';
-import { protect, authorize, admin } from '../middleware/auth.js'; // Fixed import
+import { protect, authorize, admin } from '../middleware/auth.js';
 import { upload, handleUploadError } from '../middleware/upload.js';
 import { getUploadToSpaces } from '../config/spaces.js';
 import { detectAreaFromAddress } from '../config/areas.js';
@@ -1441,7 +1441,6 @@ router.get('/:id', async (req, res) => {
       console.error('Original error:', error);
     }
 
-    // Return the error message in development to help diagnose (remove or sanitize in production)
     res.status(500).json({
       success: false,
       message: error.message || 'Server error',
@@ -2938,7 +2937,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
   }
 });
 
-// Add this route to your driver routes
 
 // Get all complaints - GET /api/deliveries/complaints
 router.get('/complaints/all', protect, async (req, res) => {

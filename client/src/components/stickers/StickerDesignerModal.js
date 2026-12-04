@@ -126,15 +126,11 @@ const getZoneColor = (() => {
   };
 })();
 
-// Listen for zone color updates and clear cache
 if (typeof window !== 'undefined') {
   window.addEventListener('zoneColorsUpdated', () => {
-    // Clear the cache when colors are updated
     const getZoneColorCache = getZoneColor;
     if (getZoneColorCache && typeof getZoneColorCache === 'function') {
-      // Force re-evaluation by clearing internal cache
-      // The cache will be rebuilt on next call with new colors from localStorage
-      location.reload(); // Simplest approach - reload to pick up new colors
+      location.reload();
     }
   });
 }
@@ -967,7 +963,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
                   </div>
                 </div>
 
-                {/* Sticker Dimensions */}
                 <div className="mt-4 pt-4 border-t border-gray-100">
                   <label className="text-xs text-gray-500 font-semibold mb-3 block">
                     Sticker Dimensions (mm)
@@ -1002,7 +997,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
                   </div>
                 </div>
 
-                {/* Paper Size Selection */}
                 <div className="mt-4">
                   <label className="text-xs text-gray-500 font-semibold">Paper Size</label>
                   <select
@@ -1017,7 +1011,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
                     ))}
                   </select>
                   
-                  {/* Layout Info */}
                   <div className="mt-3 p-3 bg-blue-50 rounded-lg border border-blue-100">
                     <p className="text-xs text-blue-800 font-semibold mb-1">
                       Layout: {config.columns} × {config.rows} = {config.columns * config.rows} stickers per page

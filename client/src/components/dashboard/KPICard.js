@@ -80,10 +80,8 @@ const KPICard = ({ card, index, showValues = false }) => {
                  transition-all duration-300 ease-in-out cursor-pointer overflow-hidden
                  border border-gray-100`}
     >
-      {/* Gradient Background Accent */}
       <div className={`absolute top-0 left-0 w-full h-1 bg-gradient-to-r ${colorConfig.gradient}`}></div>
       
-      {/* Subtle Pattern Background */}
       <div className="absolute inset-0 opacity-5">
         <div className="absolute inset-0" 
              style={{
@@ -92,10 +90,8 @@ const KPICard = ({ card, index, showValues = false }) => {
              }}></div>
       </div>
 
-      {/* Main Content */}
       <div className="relative p-6">
         <div className="flex items-start justify-between">
-          {/* Left Side - Content */}
           <div className="flex-1">
             <div className="flex items-center mb-3">
               <h3 className="text-sm font-semibold text-gray-600 uppercase tracking-wide">
@@ -139,7 +135,6 @@ const KPICard = ({ card, index, showValues = false }) => {
             )}
           </div>
 
-          {/* Right Side - Icon */}
           <div className="relative">
             <motion.div
               className={`p-4 rounded-xl ${colorConfig.iconBg} group-hover:scale-110 
@@ -149,7 +144,6 @@ const KPICard = ({ card, index, showValues = false }) => {
             >
               <Icon className={`w-8 h-8 ${colorConfig.iconColor}`} />
               
-              {/* Glow Effect */}
               <motion.div 
                 className={`absolute inset-0 rounded-xl ${colorConfig.iconBg} opacity-0 
                            group-hover:opacity-30 transition-opacity duration-300`}
@@ -164,7 +158,6 @@ const KPICard = ({ card, index, showValues = false }) => {
               />
             </motion.div>
 
-            {/* Floating Indicator */}
             <motion.div 
               className={`absolute -top-1 -right-1 w-3 h-3 rounded-full bg-gradient-to-r ${colorConfig.gradient}`}
               animate={{ 
@@ -181,7 +174,6 @@ const KPICard = ({ card, index, showValues = false }) => {
         </div>
       </div>
 
-      {/* Hover Overlay */}
       <div className="absolute inset-0 bg-gradient-to-br from-white/10 to-transparent 
                       opacity-0 group-hover:opacity-100 transition-opacity duration-300 
                       pointer-events-none rounded-2xl" />
