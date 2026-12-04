@@ -136,6 +136,11 @@ jobs:
           printf 'base=%s head=%s\n' "$BASE_SHA" "$PR_HEAD_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify reporting identity, operator settings and fleet pairing
         run: bash .github/scripts/delivery-evidence-checks.sh identity
+      - name: Exercise the retained collection job with real PM2 and npm
+        run: |
+          npm install --prefix "$RUNNER_TEMP/collection-repair" --no-save --ignore-scripts --no-audit --no-fund pm2@6.0.14
+          export PATH="$RUNNER_TEMP/collection-repair/node_modules/.bin:$PATH"
+          node --test .github/scripts/collection-job-repair.integration.test.mjs
       - name: Check whether the dispatcher client changed
         id: client_files
         env:

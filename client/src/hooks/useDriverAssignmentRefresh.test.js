@@ -5,25 +5,32 @@ import {Provider} from 'react-redux';
 import useDriverAssignmentRefresh from './useDriverAssignmentRefresh';
 import reducer,{fetchDriverDeliveries} from '../store/slices/driverMobileSlice';
 import api from '../utils/api';
+import {getQueueItemsByStatus} from '../utils/offlineStorage';
 jest.mock('../utils/api',()=>({__esModule:true,default:{get:jest.fn()}}));
+jest.mock('../utils/offlineStorage',()=>({getQueueItemsByStatus:jest.fn(async()=>[])}));
+beforeEach(()=>getQueueItemsByStatus.mockResolvedValue([]));
 let mockSocket;
 jest.mock('../contexts/SocketContext',()=>({useSocket:()=>({socket:mockSocket})}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
 const Harness=()=>{useDriverAssignmentRefresh();return null;};
+const waitForFeed = store => new Promise(resolve => {
+ if (!store.getState().driverMobile.isLoading) return resolve();
+ const unsubscribe = store.subscribe(() => { if (!store.getState().driverMobile.isLoading) { unsubscribe(); resolve(); } });
+});
 test('assignment notification refreshes the driver feed, reassignment removes it, and offline refresh is deferred',async()=>{
  const handlers=new Map();mockSocket={on:jest.fn((e,fn)=>handlers.set(e,fn)),off:jest.fn()};let feed=[{_id:'assigned-delivery',customerName:'Fixture',status:'assigned'}];api.get.mockImplementation(async()=>({data:{success:true,data:{deliveries:feed,handoffs:[]}}}));
  const store=configureStore({reducer:{driverMobile:reducer}}),el=document.createElement('div'),root=createRoot(el);document.body.append(el);
  jest.useFakeTimers();const online=jest.spyOn(navigator,'onLine','get').mockReturnValue(true);
  try{
   await act(async()=>root.render(<Provider store={store}><Harness/></Provider>));
-  await act(async()=>{handlers.get('delivery:updated')({driver:'this-driver'});jest.advanceTimersByTime(351);});
+  await act(async()=>{handlers.get('delivery:updated')({driver:'this-driver'});jest.advanceTimersByTime(351);await waitForFeed(store);});
   expect(api.get).toHaveBeenCalledWith('/deliveries/driver/today');expect(store.getState().driverMobile.deliveries.map(d=>d._id)).toEqual(['assigned-delivery']);
   api.get.mockRejectedValueOnce(new Error('Network unavailable')).mockRejectedValueOnce(new Error('Network unavailable'));
-  await act(async()=>{handlers.get('delivery:updated')({});jest.advanceTimersByTime(351);});
+  await act(async()=>{handlers.get('delivery:updated')({});jest.advanceTimersByTime(351);await waitForFeed(store);});
   expect(store.getState().driverMobile.deliveries.map(d=>d._id)).toEqual(['assigned-delivery']);
-  feed=[];await act(async()=>{handlers.get('delivery:updated')({driver:'another-driver'});jest.advanceTimersByTime(351);});expect(store.getState().driverMobile.deliveries).toEqual([]);
-  api.get.mockClear();online.mockReturnValue(false);await act(async()=>{handlers.get('delivery:updated')({});jest.advanceTimersByTime(351);});expect(api.get).not.toHaveBeenCalled();
-  online.mockReturnValue(true);await act(async()=>{window.dispatchEvent(new Event('online'));jest.advanceTimersByTime(351);});expect(api.get).toHaveBeenCalled();
+  feed=[];await act(async()=>{handlers.get('delivery:updated')({driver:'another-driver'});jest.advanceTimersByTime(351);await waitForFeed(store);});expect(store.getState().driverMobile.deliveries).toEqual([]);
+  api.get.mockClear();online.mockReturnValue(false);await act(async()=>{handlers.get('delivery:updated')({});jest.advanceTimersByTime(351);await waitForFeed(store);});expect(api.get).not.toHaveBeenCalled();
+  online.mockReturnValue(true);await act(async()=>{window.dispatchEvent(new Event('online'));jest.advanceTimersByTime(351);await waitForFeed(store);});expect(api.get).toHaveBeenCalled();
   await act(async()=>root.unmount());expect(mockSocket.off).toHaveBeenCalledWith('delivery:updated',expect.any(Function));
  }finally{jest.useRealTimers();online.mockRestore();el.remove();}
 });
