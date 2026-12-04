@@ -121,6 +121,21 @@ test('PostgreSQL 18 driver staging: persistent evidence and complete workflows',
       const r=await request('/api/deliveries/'+ids.gps+'/complete',{method:'POST',body:{photoUrl:photo,proof:{...proof,cameraBinding:{...proof.cameraBinding,orderId:ids.gps}}}});
       assert.equal(r.status,403);
     });
+    await t.test('collection without any label stays open and retains its photo review',async()=>{
+      const id=await addDelivery('Collection'),url=await freshPhoto();
+      const before=(await pool.query('SELECT code,document FROM driver_staging_bags ORDER BY code')).rows;
+      const body={photoUrl:url,proof:{type:'bag_collection',scannedBags:[],qrSkipped:true,verified:true,timestamp:new Date().toISOString()}};
+      const result=await request('/api/deliveries/'+id+'/complete',{method:'POST',body});
+      assert.equal(result.status,409,JSON.stringify(result.value));
+      assert.equal(result.value.collectionOpen,true);
+      assert.equal(result.value.data.delivery.status,'assigned');
+      assert.equal(result.value.data.delivery.proof.photoUrl,url);
+      assert.equal(result.value.data.delivery.proof.verified,false);
+      assert.equal((await request('/api/deliveries/'+id+'/complete',{method:'POST',body})).status,409);
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM driver_staging_reviews WHERE delivery_id=$1',[id])).rows[0].n,1);
+      assert.deepEqual((await pool.query('SELECT code,document FROM driver_staging_bags ORDER BY code')).rows,before);
+      assert.equal(result.value.data.delivery.timeline.length,0);
+    });
     let collectionPhoto, collectionProof;
     await t.test('unknown bag leaves collection open and saves review and photo atomically',async()=>{
       // A distinct JPEG gives the collection its own owner-bound asset.

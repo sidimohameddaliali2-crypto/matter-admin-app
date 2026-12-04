@@ -46,6 +46,14 @@ export async function recordDeliveryBagMovements(delivery, payload, user, previo
   const collection = isBagCollection(delivery, proof);
   const outgoing = collection ? [] : labelList(payload.bagIds, proof.bagIds, payload.bagId, proof.bagId);
   const incoming = labelList(proof.returnedBags, ...(collection ? [proof.scannedBags, payload.bagIds, proof.bagIds, payload.bagId, proof.bagId] : []));
+  // A photo records the visit, not a physical collection. Keep the stop open
+  // and preserve one durable exception when no incoming label was supplied.
+  if (collection && !incoming.length) {
+    exceptions.push(await recordBagException('', {
+      action:'collect', eventId:bagEventId(`delivery:${delivery._id}:collect:`, ''),
+      deliveryId:String(delivery._id),
+    }, user, 'Scan the collected bag labels before completing this collection. The photo is saved for review.'));
+  }
   const overlap = new Set(outgoing.filter(code => incoming.includes(code)));
   const accepted = {deliver:[], collect:[]};
   const cameraCodes = [];
