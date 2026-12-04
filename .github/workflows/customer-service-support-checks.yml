@@ -1,29 +1,11 @@
 name: Customer Service support checks
 
 on:
+  # Required checks must report even when a PR changes only documentation.
   pull_request:
-    paths:
-      - '.github/workflows/customer-service-support-checks.yml'
-      - '.github/workflows/deploy-digitalocean.yml'
-      - 'client/src/pages/support/**'
-      - 'client/src/pages/customerService/**'
-      - 'client/src/components/customerService/**'
-      - 'client/src/components/Layout.js'
-      - 'client/src/components/Layout*.test.js'
-      - 'client/src/App.js'
-      - 'client/public/service-worker.js'
-      - 'client/package*.json'
-      - 'server/routes/customerService*.js'
-      - 'server/services/customerService*.js'
-      - 'server/models/Service*.js'
-      - 'server/config/customerService*.js'
-      - 'server/scripts/supportWorkspaceLocalPreview.js'
-      - 'server/scripts/customerServiceSyncFromLocal.js'
-      - 'server/tests/supportWorkspace.browser.mjs'
-      - 'server/tests/supportWorkspaceLocalPreview.test.js'
-      - 'server/tests/customerService*'
-      - 'server/scripts/customerService*.test.js'
-      - 'server/package*.json'
+    types: [opened, reopened, synchronize, edited]
+  merge_group:
+    branches: [main]
 
 permissions:
   contents: read
@@ -102,7 +84,13 @@ jobs:
       - name: Run Customer Service database journeys
         working-directory: .
         run: node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
-      - name: Exercise the compiled support workspace on desktop and mobile
+      - name: Exercise the compiled support workspace with default synthetic data
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        working-directory: .
+        env:
+          SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens/default
+        run: node server/tests/supportWorkspace.browser.mjs
+      - name: Exercise the compiled support workspace with dense synthetic data on desktop and mobile
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         working-directory: .
         env:
