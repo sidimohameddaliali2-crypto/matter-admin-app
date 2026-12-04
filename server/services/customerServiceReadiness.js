@@ -5,8 +5,6 @@ import {getServiceCapabilities} from './customerServicePolicy.js';
 
 const budgetMs = 15000;
 
-// This is a private deployment check. It resolves an existing linked membership,
-// executes the normal read paths, and returns no customer or staff identifiers.
 export async function verifyCanonicalCustomerServiceReads({store, now = Date.now}) {
   let deadline = now() + budgetMs;
   const readStore = {
@@ -31,8 +29,6 @@ export async function verifyCanonicalCustomerServiceReads({store, now = Date.now
   const previous = cloudInbox();
   const reader = createCloudInboxReader(readStore);
   const checks = [];
-  // Bind only the read adapter used by existing workflow models. No runtime,
-  // publisher, worker, page grant, login or operational command is started.
   configureCloudInbox({store: readStore, workflow: true});
   try {
     for (const [name, run] of [
@@ -65,7 +61,6 @@ export async function verifyCanonicalCustomerServiceReads({store, now = Date.now
     }
     return {canonicalReadChecksReady: true, perReadBudgetMs: budgetMs, checks};
   } finally {
-    // Prevent any later phase of an already timed-out read from issuing queries.
     deadline = 0;
     configureCloudInbox(previous);
   }

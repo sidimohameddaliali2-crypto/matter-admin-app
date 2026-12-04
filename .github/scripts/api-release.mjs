@@ -178,8 +178,6 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
           const body = await controlRequest(selected.socketPath);
           return body.releaseId === selected.releaseId && body.ready && body.backgroundJobs === false && body.socketBusReady && !body.draining;
         });
-        // Connection health alone did not catch the support read timeout. Exercise
-        // the candidate's canonical read paths before routing any staff traffic.
         try {
           const verification = await run(process.execPath, [path.join(releaseRoot, 'server/scripts/customerServiceDeploy.js'), '--verify'], {
             cwd: sharedRoot, env: { ...process.env, ...config.apps[0].env, MATTER_API_PORT: String(selected.port) },

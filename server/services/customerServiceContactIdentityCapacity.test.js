@@ -6,8 +6,6 @@ import { createCloudInboxReader } from './customerServiceCloudInbox.js';
 import { cloudCustomerDirectory } from './customerServiceCloudDirectory.js';
 import { configureCloudInbox, createCloudStore } from './customerServiceCloudStore.js';
 
-// Keep the actual inbox/customer SQL under a linear read-work budget. Tiny
-// identity fixtures missed a per-contact scan of the entire published roster.
 const customers = 10000;
 const contacts = customers + 10;
 const conversations = contacts * 2;
@@ -35,8 +33,6 @@ test('large saved inbox and customer reads retain exact identities without quadr
     '../../supabase/migrations/20261107204719_gallabox_hosted_capture.sql',
     '../../supabase/migrations/20261107222405_gallabox_workflow_lookup_indexes.sql'
   ]) {
-    // Hosting extensions schedule external workers; this isolated read fixture
-    // uses the tracked tables/indexes without enabling those extensions.
     const sql = (await readFile(new URL(path, import.meta.url), 'utf8'))
       .replace(/^CREATE EXTENSION.*\n/gm, '');
     await db.exec(sql);
@@ -114,9 +110,6 @@ test('large saved inbox and customer reads retain exact identities without quadr
       return [id(contact), contact <= customers ? 'matter:' + userId(contact) : null, 2];
     }));
 
-  // EXPLAIN counts examined rows, including rows rejected by each repeated
-  // scan. The limit tolerates different valid plans without depending on CPU
-  // speed, a particular join type, or the implementation's CTE names.
   await assertReadBudget(inboxSql, 'inbox');
 
   const unlinked = await reader.list({ actor, profile, filters: { identity: 'unlinked', limit: 50 } });
