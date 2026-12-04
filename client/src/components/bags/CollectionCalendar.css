@@ -1,0 +1,20 @@
+/* Both date controls share the month grid, navigation, and selected-day treatment. */
+@scope (.date-filter, .pickup-calendar) {
+.rdp-root{position:relative}.rdp-nav{position:absolute;right:0;top:0;display:flex}.rdp-chevron{fill:currentColor;width:14px;height:14px}
+.rdp-month_caption{display:flex;align-items:center;height:34px;font-weight:600}
+.rdp-weekday{height:32px;color:#667488;font-size:12px;font-weight:500}
+.rdp-day_button{width:34px;height:34px;padding:0;border:0;border-radius:8px}
+.rdp-today .rdp-day_button{font-weight:700;text-decoration:underline;text-underline-offset:4px}
+.rdp-range_middle,.rdp-range_start,.rdp-range_end{background:#dfeeda}
+.rdp-range_start{border-radius:8px 0 0 8px}.rdp-range_end{border-radius:0 8px 8px 0}
+.rdp-range_middle .rdp-day_button{background:transparent}
+.rdp-range_start .rdp-day_button,.rdp-range_end .rdp-day_button,.rdp-selected:not(.rdp-range_middle) .rdp-day_button{background:#183b2c;color:white}
+
+.rdp-nav button{border:0;background:transparent;min-height:30px;padding:5px}
+}
+.pickup-calendar{width:fit-content;max-width:100%;margin:12px 0;padding:10px;border:1px solid #d6dee5;border-radius:12px;font-family:"Matter Gothic",Arial,sans-serif}
+.pickup-calendar .rdp-day_button{min-height:34px;border:0;padding:0;border-radius:8px}
+.pickup-calendar .rdp-selected .rdp-day_button{background:#183b2c;color:white}
+.pickup-calendar .rdp-disabled .rdp-day_button{background:#f4f5f6;color:#939ba7;cursor:not-allowed;text-decoration:none}
+.pickup-calendar .rdp-nav button{padding:5px;border:0}
+.pickup-calendar output{display:block;font-size:14px;margin-top:8px}

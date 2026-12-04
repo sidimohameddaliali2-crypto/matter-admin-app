@@ -21,13 +21,15 @@ import { protect, authorize } from '../middleware/auth.js';
 import { effectivePermissions } from '../models/User.js';
 import { detectAreaFromAddress } from '../config/areas.js';
 import { buildCollectionRequest } from '../services/collectionRequest.js';
+import { existingFollowUp, followUpRequest } from '../services/collectionFollowUp.js';
+import { assignmentHistoryEvent, deliveryHistoryEvent, recordDeliveryHistoryReporting, withDeliveryHistoryTransaction } from '../services/deliveryHistory.js';
 import { collectionReschedule } from '../services/collectionReschedule.js';
 import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
 import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
 import { saveReportingDelivery, withReportingEvents, recordReportingDeliveryChanges } from '../services/reportingOutbox.js';
 import { historicalCollectionUpdate } from '../services/collectionHistoricalReport.js';
 import { storeHistoricalCollectionPhoto } from '../services/collectionHistoricalPhoto.js';
-import { collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
+import { collectionCountFacets, collectionCountViews, collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
 import { collectionArchiveFilter, collectionArchiveUpdate, collectionArchiveRevisionFilter } from '../services/collectionArchive.js';
 import { businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
 
@@ -98,7 +100,7 @@ router.get('/export', async (req, res) => {
   try {
     const refunds = req.query.report === 'refunds';
     const { filter, paid } = refunds ? await refundListFilter(req.query) : { filter: collectionListFilter(req.query), paid: [] };
-    const rows = await Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver collectionRequest collectionDetails proof.returnedBags').populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).limit(5001).lean();
+    const rows = await Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver collectionRequest collectionDetails proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images').populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).limit(5001).lean();
     if (rows.length > 5000) throw refundError('Export is limited to 5,000 rows. Narrow the filters.');
     const headers = refunds ? ['Customer', 'Customer ID', 'Scheduled collection date (Dubai)', 'Refund status', 'Refund owner', 'Transaction reference', 'Refund destination', 'Confirmed by'] : ['Customer', 'Customer ID', 'Collection date (Dubai)', 'Status', 'Driver', 'Next action', 'Verified user_id', 'Pickup outcome', 'Expected bags', 'Expected quantity source', 'Driver-reported bags', 'Validated distinct labels', 'Occurrence time', 'Server receipt time', 'Evidence method', 'Reconciliation'];
     const projected = refunds ? rows : await projectRows(rows);
@@ -183,6 +185,61 @@ router.post('/:id/reschedule', async (req, res) => {
     res.json({ success: true, data, message: 'Collection rescheduled. Driver assignment preserved.' });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not reschedule this collection.' }); }
 });
+router.post('/:id/follow-up', async (req, res) => {
+  try {
+    const input = req.body;
+    if (!mongoose.isObjectIdOrHexString(req.params.id) || typeof input.driverId !== 'string' || !mongoose.isObjectIdOrHexString(input.driverId)
+        || typeof input.eventId !== 'string' || !/^[a-zA-Z0-9:_-]{8,180}$/.test(input.eventId)
+        || typeof input.expectedUpdatedAt !== 'string' || !Number.isFinite(Date.parse(input.expectedUpdatedAt))
+        || (input.reason != null && (typeof input.reason !== 'string' || input.reason.length > 1000))) {
+      throw refundError('Choose a driver and supply the current attempt version and a valid operation ID.');
+    }
+    const result = await withDeliveryHistoryTransaction(async (session, enqueue) => {
+      const original = await Delivery.findOne({ _id: req.params.id, type: 'Collection' }).session(session).lean();
+      if (!original) throw refundError('Collection not found.', 404);
+      const existing = existingFollowUp(original, input, req.user);
+      if (existing) return { id: existing, duplicate: true };
+      const driver = await User.findOne({ _id: input.driverId, role: 'driver', isActive: true }).session(session)
+        .select('profile.firstName profile.lastName permissions permissionsConfigured role').lean();
+      if (!driver || !effectivePermissions(driver).deliveries) throw refundError('Choose an active driver with deliveries access.');
+      const customer = !original.address?.trim() && original.collectionRequest?.customerSource === 'internal'
+        ? await Customer.findOne({ customerId: original.customerId }).select('customerId address phone').session(session).lean() : null;
+      const at = new Date();
+      const child = new Delivery(followUpRequest(original, input, req.user, customer, at));
+      const duplicateFilter = collectionDuplicateFilter(child);
+      if (await Delivery.exists({ ...duplicateFilter, _id: { $ne: original._id }, 'collectionArchive.archivedAt': null }).session(session)) {
+        throw refundError('An open collection already matches this customer and day. Review it before scheduling another pickup.', 409);
+      }
+      const meta = { actor: req.user, at, operationId: input.eventId };
+      const sourceEvent = deliveryHistoryEvent('collection_follow_up_scheduled', { ...meta,
+        newValues: { followUpId: String(child._id), collectionDate: input.collectionDate, driverId: input.driverId, reason: input.reason?.trim() || '' },
+        notes: 'Follow-up scheduled for ' + input.collectionDate + ' (Dubai).' });
+      const source = await Delivery.findOneAndUpdate({ _id: original._id, updatedAt: original.updatedAt,
+        'collectionRequest.followUpId': null, 'collectionArchive.archivedAt': null }, {
+        $set: { 'collectionRequest.followUpId': child._id }, $push: { timeline: sourceEvent },
+      }, { new: true, runValidators: true, session });
+      if (!source) throw refundError('The attempt changed. Refresh before scheduling.', 409);
+      child.timeline.push(deliveryHistoryEvent('collection_follow_up_created', { ...meta,
+        newValues: { previousAttemptId: String(original._id) }, notes: 'Linked to the original no-bag attempt.' }),
+        assignmentHistoryEvent(null, driver, meta));
+      await child.save({ session });
+      await recordDeliveryHistoryReporting(session, enqueue, [source._id, child._id]);
+      return { id: child._id, source, child, duplicate: false };
+    });
+    if (!result.duplicate) {
+      const io = req.app.get('io');
+      io?.emit('delivery:updated', result.source);
+      io?.emit('delivery:created', result.child);
+      invalidateDriverWorklist(io, result.child, 'assigned');
+      sendDeliveryPushToDriver({ driverId: input.driverId, type: 'delivery_created', delivery: result.child }).catch(() => {});
+    }
+    res.status(result.duplicate ? 200 : 201).json({ success: true, id: result.id, duplicate: result.duplicate });
+  } catch (error) {
+    const duplicate = error.code === 11000;
+    res.status(duplicate ? 409 : error.statusCode || 500).json({ success: false, message: duplicate ? 'Another follow-up was scheduled for this customer and day. Refresh the list.' : error.statusCode ? error.message : 'Could not confirm the follow-up. Refresh before retrying.' });
+  }
+});
+
 router.get('/summary', async (req, res) => {
   try {
     const paid = await paidCustomerIds();
@@ -351,7 +408,7 @@ router.get('/:id/detail', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) throw refundError('Choose a valid collection.');
     const record = await Delivery.findOne({ _id: req.params.id, type: 'Collection' })
-      .select('customerId customerName address gpsLocation notes scheduledTime status driver collectionRequest collectionDetails collectionArchive collectionRefund.status collectionRefund.version proof timeline createdAt updatedAt')
+      .select('customerId customerName address gpsLocation notes scheduledTime status driver collectionRequest collectionDetails collectionArchive collectionRefund.status collectionRefund.version proof timeline completedAt createdAt updatedAt')
       .populate('driver', 'profile.firstName profile.lastName').lean();
     if (!record) throw refundError('Collection not found.', 404);
     const [data] = await projectRows([record]);
@@ -396,17 +453,27 @@ router.get('/', async (req, res) => {
   try {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
     const filter = collectionListFilter(req.query);
-    const [data, total] = await Promise.all([
-      Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version collectionArchive createdAt updatedAt driver proof.returnedBags')
-        .populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).skip((page - 1) * 25).limit(25).lean(),
-      Delivery.countDocuments(filter)
+    const list = Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version collectionArchive completedAt createdAt updatedAt driver proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images');
+    if (req.query.view === 'no_bags') list.select({ timeline: { $elemMatch: { 'newValues.noBagsAvailable': true } } });
+    const view = req.query.view || 'open';
+    const limit = req.query.limit === '6' ? 6 : 25;
+    const scope = collectionListFilter({ ...req.query, view: 'all' });
+    delete scope['collectionArchive.archivedAt'];
+    if (scope.driver) scope.driver = new mongoose.Types.ObjectId(scope.driver);
+    const [data, [totals]] = await Promise.all([
+      list.populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      Delivery.aggregate([{ $match: scope }, { $facet: collectionCountFacets(view) }]),
     ]);
+    const getCount = key => totals?.[key]?.[0]?.count || 0;
+    const counts = Object.fromEntries([...collectionCountViews, 'assigned', 'awaitingFollowUp'].map(key => [key, getCount(key)]));
+    const total = getCount(view);
     const reviewed = await Promise.all(data.map(async record => {
       if (!openCollectionStatuses.includes(record.status) || !record.scheduledTime || !toBusinessDateKey(record.scheduledTime)) return record;
       const duplicate = await Delivery.exists({ ...collectionDuplicateFilter({ ...record, collectionRequest: record.collectionRequest || {} }), _id: { $ne: record._id } });
       return { ...record, possibleDuplicateId: duplicate?._id || null };
     }));
-    res.json({ success: true, data: await projectRows(reviewed), page, total, pages: Math.ceil(total / 25), canEditRefundRequest: canEditCollectionRefundRequest(req.user) });
+    const projected = await projectRows(reviewed);
+    res.json({ success: true, data: projected.map(({ timeline, ...row }) => row), page, total, counts, noBagsCount: counts.no_bags, pages: Math.ceil(total / limit), canEditRefundRequest: canEditCollectionRefundRequest(req.user) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Unable to load collection requests.' });
   }

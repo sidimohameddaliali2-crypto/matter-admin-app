@@ -25,6 +25,21 @@ export function collectionSearchFilter(query = {}) {
   }
   return filter;
 }
+function evidenceFilter(evidence) {
+  if (!evidence) return null;
+  if (evidence === 'photo') return { $or: ['collectionDetails.collectedPhotoUrl', 'proof.photoUrl', 'proof.images']
+    .map(field => ({ [field]: { $regex: '^(https://|/uploads/)' } })) };
+  if (evidence === 'qr') return { $or: [
+    { 'proof.bagAcquisitions.method': 'qr' }, { 'collectionDetails.syncReview.bagAcquisitions.method': 'qr' },
+  ] };
+  if (evidence === 'unknown') return { $nor: [{
+    'collectionDetails.noBagsAvailable': true, 'collectionDetails.syncReview.eventId': null, status: { $ne: 'cancelled' },
+  }], 'collectionDetails.reportedQuantity': null, $or: [
+    { 'collectionDetails.syncReview.eventId': null }, { 'collectionDetails.syncReview.reportedQuantity': null },
+  ] };
+  invalid('Choose a valid evidence filter.');
+}
+
 export function collectionListFilter(query = {}) {
   const view = query.view || 'open';
   const pickupFilter = pickupViewFilter(view);
@@ -36,6 +51,8 @@ export function collectionListFilter(query = {}) {
       { $ifNull: ['$collectionRequest.assignedServiceDates', []] }] } },
     { 'timeline.oldValues.driver.id': { $exists: true }, 'timeline.oldValues.scheduledTime': { $exists: false } }] }];
 
+  const evidence = evidenceFilter(query.evidence);
+  if (evidence) (filter.$and ||= []).push(evidence);
   if (pickupFilter) Object.assign(filter, pickupFilter);
   else if (!['all', 'archived'].includes(view)) filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
   if (query.driver === 'unassigned') filter.driver = null;
@@ -45,6 +62,22 @@ export function collectionListFilter(query = {}) {
   }
   return filter;
 }
+export const collectionCountViews = ['all', 'to_assign', 'in_progress', 'completed', 'follow_up', 'no_bags'];
+
+// Match shared date, identity, driver and evidence constraints once. Each facet reuses the
+// same status filter as its list and export, including the historical completed cohort.
+export function collectionCountFacets(view) {
+  const views = new Set([...collectionCountViews, view]);
+  const facets = Object.fromEntries([...views].map(key => [key, [
+    { $match: collectionListFilter({ view: key }) }, { $count: 'count' },
+  ]]));
+  facets.assigned = [{ $match: { 'collectionArchive.archivedAt': null, driver: { $ne: null } } }, { $count: 'count' }];
+  facets.awaitingFollowUp = [{ $match: { 'collectionArchive.archivedAt': null, 'collectionRequest.followUpId': null,
+    status: { $ne: 'cancelled' }, $or: [{ 'collectionDetails.noBagsAvailable': true },
+      { 'collectionDetails.partialReturn': true }, { 'collectionDetails.syncReview.eventId': { $ne: null } }] } }, { $count: 'count' }];
+  return facets;
+}
+
 export function collectionDuplicateFilter(data) {
   const day = toBusinessDateKey(data.scheduledTime);
   const name = String(data.customerName || '').trim();

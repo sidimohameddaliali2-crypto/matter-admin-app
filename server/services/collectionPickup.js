@@ -22,12 +22,33 @@ export function pickupOutcome(record) {
 }
 
 export function pickupViewFilter(view) {
+  // Match no_bags after the same cancellation and held-proof precedence as pickupOutcome.
+  if (view === 'no_bags') return { status: { $ne: 'cancelled' }, 'collectionDetails.noBagsAvailable': true,
+    'collectionDetails.syncReview.eventId': null, 'collectionRequest.followUpId': null };
   if (!Object.hasOwn(views, view)) return null;
   const branches = rules.map(([then, field, values]) => ({
     case: values === 'present' ? { $ne: [{ $ifNull: ['$' + field, null] }, null] } : { $in: ['$' + field, values] }, then,
   }));
   branches.push({ case: { $in: ['$status', open] }, then: { $cond: [{ $ifNull: ['$driver', false] }, 'in_progress', 'to_assign'] } });
   return { $expr: { $in: [{ $switch: { branches, default: 'unverified' } }, views[view]] } };
+}
+
+export function noBagAttemptDate(record) {
+  const details = record.collectionDetails || {};
+  const occurrence = details.completionReceipt?.occurredAt || details.manualReport?.occurredAt || details.attemptedAt;
+  return (occurrence && toBusinessDateKey(occurrence)) || details.manualReport?.businessDate
+    || (record.completedAt && toBusinessDateKey(record.completedAt)) || (record.scheduledTime && toBusinessDateKey(record.scheduledTime)) || null;
+}
+
+function noBagAttemptNote(record, receipt, manual) {
+  if (manual?.outcome === 'no_bag') return manual.reason || null;
+  const entry = receipt?.eventId && record.timeline?.find(item => item.operationId === receipt.eventId && item.newValues?.noBagsAvailable === true);
+  if (!entry || !entry.notes || !receipt.occurredAt) return null;
+  // Older clients stored the note after the generated receipt text in the same field.
+  const at = new Date(receipt.occurredAt);
+  if (!Number.isFinite(+at)) return null;
+  const prefix = `No bag outside by ${receipt.actorName}. Attempt: ${at.toISOString()}.`;
+  return entry.notes.startsWith(prefix) ? entry.notes.slice(prefix.length).trim() || null : null;
 }
 
 export function projectPickup(record, identities = new Map()) {
@@ -40,7 +61,12 @@ export function projectPickup(record, identities = new Map()) {
   const identity = request.customerSource === 'manual' ? null : identities.get(record.customerId);
   const accepted = new Set((record.proof?.returnedBags || []).filter(Boolean)).size;
   const validated = details.validatedLabelCount ?? ((receipt?.fingerprint || review?.fingerprint) && accepted ? accepted : null);
-  return { outcome, serviceDate: record.scheduledTime ? toBusinessDateKey(record.scheduledTime) : null,
+  const qrLabels = [...(record.proof?.bagAcquisitions || []), ...(review?.bagAcquisitions || [])]
+    .filter(item => item.method === 'qr' && typeof item.bagId === 'string' && item.bagId.trim())
+    .map(item => item.bagId.trim().toUpperCase());
+  const photoUrl = [details.collectedPhotoUrl, record.proof?.photoUrl, ...(record.proof?.images || [])]
+    .find(url => typeof url === 'string' && /^(?:https:\/\/|\/uploads\/)/i.test(url)) || null;
+  return { outcome, qrCount: new Set(qrLabels).size, photoUrl, ...(outcome === 'no_bags' && { attemptDate: noBagAttemptDate(record), attemptNote: noBagAttemptNote(record, receipt, manual) }), serviceDate: record.scheduledTime ? toBusinessDateKey(record.scheduledTime) : null,
     user_id: identity || null, identityState: identity ? 'verified_directory' : 'unavailable',
     expectedQuantity: request.expectedQuantity ?? null, expectedQuantitySource: request.expectedQuantitySource || null,
     reportedQuantity: outcome === 'no_bags' ? 0 : review?.reportedQuantity ?? details.reportedQuantity ?? null,

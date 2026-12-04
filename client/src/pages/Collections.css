@@ -65,3 +65,12 @@
 }
 .collection-workspace, .collection-register, .collection-refund-view { min-width: 0; }
 .collection-workspace { grid-template-columns: minmax(0, 1fr); }
+
+.no-bag-photo-trigger { display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px 3px 3px; color: #172b45; border: 1px solid #cad3dd; border-radius: 7px; background: white; font: inherit; white-space: nowrap; }
+.no-bag-photo-trigger img { width: 44px; height: 44px; object-fit: cover; border-radius: 4px; }
+
+.collection-review .admin-more > summary {display:flex;align-items:center;gap:6px;cursor:pointer;min-height:38px;padding:0 8px;list-style:none}
+.collection-review .admin-more > summary::-webkit-details-marker {display:none}
+.collection-review .admin-more:not([open]) > .popover {display:none}
+.collection-review .admin-more {display:block;align-self:center}
+.collection-register-db .collection-table-scroll {max-height:none}
