@@ -1,5 +1,29 @@
 # Source comment audit
 
+## Final disposition
+
+Of the 10,048 original comment tokens, 9,554 were removed. The [final ledger](comment-audit-final.csv.gz) records a category and disposition for each original byte range. The [first-pass ledger](comment-audit-b05f33cd.csv.gz) preserves the original classifications. Adjacent line comments that expressed one decision were reviewed together, which changed some individual classifications. Use the original revision to resolve the byte ranges.
+
+The remaining 494 tokens occupy 740 comment-only lines. They comprise 284 in pinned vendor sources, 25 in shipped migrations, 182 annotations or members of annotation blocks used by tools, and three third-party attribution notices. The ratchet also applies to these files. Changes to upstream releases, migration history or tooling have their own verification requirements.
+
+The cleanup removed **9,989 physical comment-only source lines** across the two passes and the intervening provisioning repair. That figure compares 10,729 original lines with 740 retained lines. It excludes inline removals and additions to documentation, CI and tooling.
+
+The four original ADRs are linked below. The following records describe the remaining decisions and link back to their source context.
+
+- [Release and recovery](../adr/0005-release-and-recovery.md)
+- [Driver audit evidence and resource limits](../adr/0006-driver-audit-evidence.md)
+- [Routing, handoffs and location evidence](../adr/0007-routing-and-location.md)
+- [Kitchen quantities and printed production data](../adr/0008-kitchen-production.md)
+- [Meal selection, subscriptions and partner orders](../adr/0009-meal-selection-and-orders.md)
+- [Delivery, bag custody and offline receipts](../adr/0010-delivery-and-offline-receipts.md)
+- [Staff access, support and communications](../adr/0011-staff-and-support.md)
+- [Imports, record identity and reconciliation](../adr/0012-imports-and-record-identity.md)
+- [Application and data contracts](../adr/0013-application-and-data-contracts.md)
+
+The ledger links all 21 excuse comments to the relevant implementation issues. [The provisioning change](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/300) removed the last such comment and the credential defaults from both staff setup commands. Review of previously provisioned accounts belongs to [issue 298](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/issues/298).
+
+## Original audit and first pass
+
 The [audit ledger](comment-audit-b05f33cd.csv.gz) identifies every comment found at `b05f33cdcdb3dcfd7e8e89e97c4f3e7b39444adb`. Each CSV row gives the base path, line, UTF-8 byte range, classification, disposition and review basis. To read it locally, run `gzip -dc docs/maintenance/comment-audit-b05f33cd.csv.gz > /tmp/matter-comment-audit.csv`. Use the original revision when following a location. The lint rule compares against the Git merge base and does not use this historical ledger as an allowlist.
 
 | Classification | At the audited revision | Removed from source in the first pass |
