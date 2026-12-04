@@ -52,6 +52,17 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Direct MATTER phone lookup impact check (4 December 2026): replaces internal
+customer-reference discovery with a bounded MATTER-only subscription detail
+scan, shared for 60 seconds in private process memory. Every returned current
+subscription is still re-read and verified by permanent ID and phone. No saved
+customer links or Customer Service screens, registries, reports or canonical
+Supabase data change; the business presentation remains applicable. Preserve the
+3 December F21/G12 evidence as the earlier implementation and record the revised
+flow, source freshness/coverage limits and pending live acceptance separately in
+the existing shared workflow/data/readiness and release records. This candidate
+changes no production settings, deployment controls or GPS/background-job owner.
+
 Gallabox lookup impact check (3 December 2026): adds an authenticated, read-only
 phone-to-current-subscription integration; no staff screen, vocabulary, saved
 command, conversation or report is changed. The existing presentation remains

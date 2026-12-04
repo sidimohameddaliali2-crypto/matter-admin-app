@@ -152,7 +152,7 @@
     "server/routes/externalDeliveryApi.js": "fb3c5e60c29305a281881c1b49808153b946067bc86fae40aaf6739c9b2ea432",
     "server/routes/externalDriverLocationApi.js": "9a069d74b83e3f80b8906c5f8591ea1e642668c6f60c950dbe0017abd9ce9b91",
     "server/routes/externalReportingApi.js": "00ae3bd1ac508d138f1f59cfb59216ebfb290f122a52cd52c742c40ea0fc1aa2",
-    "server/routes/gallaboxSubscriptionLookup.js": "363bbf2e94ab6e9edda846ec0cc2a483e4c535d530ac43275825e767b4c73874",
+    "server/routes/gallaboxSubscriptionLookup.js": "e758c2c95c2560b59c0373b94c6924295ad7e7a6233f24daf1421e29bc60e9a1",
     "server/routes/handoffs.js": "9976017aaa0a8ee2f04e8b4a841e11be1c6208676efb7c5b80446e440fde8b42",
     "server/routes/incidents.js": "7a0638861dde86a0adc8715bd553b4826dd9e8fad16983a71597cd6cca2cab78",
     "server/routes/index.js": "b958488aa38e5b94ca235ad490446fba34b63cdb9d15cfc31c020950e08331d5",
@@ -11660,7 +11660,7 @@
     {
       "id": "ff24eea0b31cda2a",
       "method": "POST",
-      "source": "server/routes/gallaboxSubscriptionLookup.js:39",
+      "source": "server/routes/gallaboxSubscriptionLookup.js:34",
       "description": null,
       "handlerGuards": [
         "express.json({ limit: '2kb' })"
