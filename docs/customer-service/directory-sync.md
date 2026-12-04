@@ -18,7 +18,9 @@ Automatic recovery requires exactly one ready manifest, its successful observati
 
 This is a read-only match. It does not change source contact rows, messages, existing proof, worker ownership or historical tickets. The inbox applies the same identity before counting/filtering/pagination. Scoped customer discovery and ticket/operation checks retain the existing staff authorization and reject a directory-generation change during the request. A match on an assigned conversation does not expose its unassigned sibling conversations.
 
-Identifier ownership is aggregated once per normalized phone or email before contact matching. An identifier shared by multiple accounts still blocks recovery, including collisions with historical or ineligible profiles. This avoids expanding every contact against every matching alias. The capacity fixture covers both unique identifiers and large shared-identifier groups, with exact results, a query-work limit and unchanged source records.
+Identifier ownership is aggregated once per normalized phone or email before contact matching. An identifier shared by multiple accounts still blocks recovery, including collisions with historical or ineligible profiles. This avoids expanding every contact against every matching alias. Each match carries its original unique contact evidence through the aggregation, avoiding a second join that could repeatedly scan the contact set. The capacity fixture covers unique identifiers, large shared-identifier groups and recorded link decisions, with exact results, a query-work limit and unchanged source records.
+
+Inbox and customer-directory reads consume a single materialized lookup keyed by the exact provider scope/contact-ID tuple. Empty or missing keys remain unlinked, and Inbox recovery remains limited to native Gallabox contacts after the existing captured-proof checks. Both queries disable JIT only within their read-only transaction; no global database setting or identity rule changes.
 
 ### Unavailable and unmatched are different results
 

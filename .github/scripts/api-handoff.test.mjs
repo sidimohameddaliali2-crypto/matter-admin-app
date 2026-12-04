@@ -63,3 +63,15 @@ test('candidate read failures expose only structured phase, timing and count evi
   for (const stderr of ['private unstructured failure', '{invalid', JSON.stringify({ customerServiceReadFailure: { phase: 'private', code: 'READ_FAILED' } })])
     assert.deepEqual(customerServiceReadFailure({ stderr }), { phase: 'verification_process', code: 'FAILED' });
 });
+
+test('candidate plan diagnostics retain only bounded numeric and boolean evidence',()=>{
+  const diagnostic={querySha256:'a'.repeat(64),available:true,elapsedMs:12,budgetMs:3000,totalCost:120.5,planRows:1,maxPlanRows:4000,
+    nodeCount:4,nestedLoopCount:1,seqScanCount:1,indexScanCount:1,cteScanCount:0,hashJoinCount:0,jitPresent:true,jitSettingOff:true};
+  const unsafe={...diagnostic,sql:'private query',Plan:{Filter:'private actor'},Settings:{search_path:'private schema'},message:'private error'};
+  const parsed=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_BUDGET_EXCEEDED',diagnostic:unsafe}})});
+  assert.deepEqual(parsed,{phase:'inbox_open',code:'READ_BUDGET_EXCEEDED',diagnostic,checks:[]});
+  assert(!JSON.stringify(parsed).includes('private'));
+  const unavailable={querySha256:'a'.repeat(64),available:false,elapsedMs:3001,budgetMs:3000,databaseCode:'57014'};
+  assert.deepEqual(customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{...unavailable,totalCost:-1,jitPresent:'private',nodeCount:1.5}}})}).diagnostic,unavailable);
+  assert.equal(customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{querySha256:'private',available:true}}})}).diagnostic,undefined);
+});
