@@ -2043,7 +2043,7 @@ const collectHandlers = [authorize(['driver', 'admin', 'super_admin', 'dispatche
       const source = req.file.location || req.file.path || '';
       photoUrl = /^https:\/\//.test(source) ? source : req.file.filename ? `/uploads/${req.file.filename}` : source.replace(/\\/g, '/').replace(/^.*?(uploads\/)/, '/$1');
     }
-    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl });
+    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl }, res.locals?.collectionContract);
   } catch (error) {
     return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not confirm the collection. Keep the proof and retry.' });
   }
@@ -2051,6 +2051,13 @@ const collectHandlers = [authorize(['driver', 'admin', 'super_admin', 'dispatche
 router.post('/:id/collect', ...collectHandlers);
 router.post('/:id/collect/v2', (req, res, next) => {
   res.setHeader('X-Matter-Collection-Contract', '2');
+  next();
+}, ...collectHandlers);
+
+router.post('/:id/collect/v3', (req, res, next) => {
+  res.setHeader('X-Matter-Collection-Contract', '3');
+  if (!req.is('application/json')) return res.status(415).json({ success: false, message: 'Upload the photo first, then submit the collection as JSON.' });
+  res.locals.collectionContract = 3;
   next();
 }, ...collectHandlers);
 

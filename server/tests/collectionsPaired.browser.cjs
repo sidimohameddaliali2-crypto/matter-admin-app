@@ -29,8 +29,29 @@ async function waitForPhone(marker, timeout = 5 * 60_000) {
   throw new Error('Timed out waiting for ' + marker);
 }
 
+async function selectServiceDay(page, day) {
+  await page.getByRole('button', { name: /^Choose date range,/ }).click();
+  const dates = page.getByRole('dialog', { name: 'Collection dates' });
+  await dates.getByRole('button', { name: 'Select custom date range' }).click();
+  const cell = dates.locator('[data-day="' + day + '"] button');
+  if (!await cell.count()) {
+    const first = await dates.locator('[data-day]').first().getAttribute('data-day');
+    await dates.getByRole('button', { name: day < first ? /previous month/i : /next month/i }).click();
+  }
+  await cell.click();
+  await cell.click();
+  await dates.getByRole('button', { name: 'Apply range' }).click();
+}
+
+function statusButton(page, label) {
+  return page.getByRole('navigation', { name: 'Pickup status' })
+    .getByRole('button', { name: new RegExp('^' + label + ' \\d+$') });
+}
+
 async function assignPickup(page, row, pickupId, currentLabel, targetDriver, targetLabel) {
-  await row.getByRole('button', { name: currentLabel, exact: true }).click();
+  await row.getByRole('button', { name: /^Details for / }).click();
+  const details = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Close details' }) });
+  await details.getByRole('button', { name: currentLabel, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Assign collection driver' });
   await dialog.getByLabel('Driver', { exact: true }).selectOption({ value: targetDriver.id });
   const responsePromise = page.waitForResponse(response => {
@@ -43,6 +64,8 @@ async function assignPickup(page, row, pickupId, currentLabel, targetDriver, tar
   const response = await responsePromise;
   const acknowledgedAt = Date.now();
   assert.equal(response.status(), 200, 'Version-checked fixture assignment must succeed.');
+  await dialog.waitFor({ state: 'hidden' });
+  await details.getByRole('button', { name: 'Close details' }).click();
   await row.getByText(targetLabel, { exact: true }).waitFor();
   return { driverId: targetDriver.id, acknowledgedAt };
 }
@@ -58,8 +81,8 @@ async function checkAssignmentJourney(context, previousPage, info, crashes) {
     const serviceDate = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit',
     }).format(new Date(pickup.scheduledTime));
-    await page.getByLabel('Service date in Dubai').fill(serviceDate);
-    await page.locator('.collection-views').getByRole('button', { name: 'All', exact: true }).click();
+    await selectServiceDay(page, serviceDate);
+    await statusButton(page, 'All').click();
     const row = page.getByRole('row').filter({ hasText: pickup.customerName });
     await row.getByText('Need a driver', { exact: true }).waitFor();
     phase = 'wait_for_phone_roster';
@@ -99,28 +122,28 @@ async function checkMultiBagPickup(page, info, crashes) {
   await waitForPhone('phone-multibag-ready.json', 12 * 60_000);
   phase = 'assign_native_multibag';
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByLabel('Service date in Dubai').fill(serviceDate);
-  await page.locator('.collection-views').getByRole('button', { name: 'All', exact: true }).click();
+  await selectServiceDay(page, serviceDate);
+  await statusButton(page, 'All').click();
   const row = page.getByRole('row').filter({ hasText: pickup.customerName });
   await row.getByText('Fixture driverB Test', { exact: true }).waitFor();
   await assignPickup(page, row, pickup.id, 'Change driver', info.driverA, 'Fixture driverA Test');
-  await page.locator('.collection-cohort').getByText('0 / 2 assigned', { exact: true }).waitFor();
-  await row.getByRole('button', { name: 'Details', exact: true }).click();
+  await page.getByRole('region', { name: 'Pickup progress' }).getByText('0 / 2', { exact: true }).waitFor();
+  await row.getByRole('button', { name: 'Details for ' + pickup.customerName }).click();
   const drawer = page.getByRole('dialog', { name: pickup.customerName });
   await drawer.getByText('In progress', { exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.collection-drawer [role=status]'));
   phase = 'observe_native_multibag';
   await page.evaluate(customerName => {
     const observer = new MutationObserver(() => {
-      const target = [...document.querySelectorAll('.collection-table tbody tr')]
-        .find(item => item.querySelector('.collection-name-link')?.textContent === customerName);
+      const target = [...document.querySelectorAll('.pickup-register tbody tr')]
+        .find(item => item.querySelector('button.name')?.textContent === customerName);
       const fields = Object.fromEntries([...document.querySelectorAll('.collection-evidence dt')]
         .map(item => [item.textContent, item.nextElementSibling?.textContent]));
-      const completed = document.querySelector('.collection-cohort strong')?.textContent;
-      if (target?.querySelector('.collection-outcome')?.textContent !== 'Pickup recorded' ||
+      const completed = document.querySelector('.metrics .completion b')?.textContent;
+      if (target?.cells[4]?.textContent !== 'Pickup recorded' ||
           fields.Outcome !== 'Pickup recorded' || fields['Driver-reported bags'] !== '2' ||
           fields['Validated labels'] !== '2' || fields['Evidence method'] !== 'Driver submission' ||
-          fields.Reconciliation !== 'Not verified' || completed !== '1 / 2 assigned') return;
+          fields.Reconciliation !== 'Not verified' || completed !== '1 / 2') return;
       window.pairedMultiBagRenderedAt = Date.now();
       observer.disconnect();
     });
@@ -150,10 +173,26 @@ async function checkMultiBagPickup(page, info, crashes) {
   await drawer.getByRole('link', { name: 'View collection photo' }).waitFor();
   await page.screenshot({ path: path.join(results, 'collections-multibag-detail.png'), fullPage: true });
   await drawer.getByRole('button', { name: 'Close details' }).click();
-  await page.locator('.collection-views').getByRole('button', { name: 'Completed', exact: true }).click();
+  await statusButton(page, 'Completed').click();
   await row.getByText('2 validated labels', { exact: true }).waitFor();
-  await row.getByText('Driver submission', { exact: true }).waitFor();
-  await row.getByText('Pickup recorded', { exact: true }).waitFor();
+  await row.getByRole('cell', { name: '2', exact: true }).last().waitFor();
+  const collectedClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit' })
+    .format(new Date(receipt.occurredAt));
+  await row.getByRole('cell', { name: collectedClock, exact: true }).waitFor();
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const download = await exported;
+  const csv = await fs.readFile(await download.path(), 'utf8');
+  const lines = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  const fields = line => line.slice(1, -1).split('","');
+  const headers = fields(lines[0]);
+  const matches = lines.slice(1).map(fields).filter(values => values[0] === pickup.customerName);
+  assert.equal(matches.length, 1);
+  const exportedRow = Object.fromEntries(headers.map((name, i) => [name, matches[0][i]]));
+  assert.equal(exportedRow['Customer ID'], persisted.customerId);
+  assert.equal(exportedRow['Driver-reported bags'], '2');
+  assert.equal(exportedRow['Validated distinct labels'], '2');
+  assert.equal(exportedRow['Evidence method'], 'Driver submission');
   await page.screenshot({ path: path.join(results, 'collections-completed.png'), fullPage: true });
   assert.deepEqual(crashes, [], 'Compiled web app raised a runtime exception.');
   await writeMarker('web-multibag.json', {
@@ -268,8 +307,14 @@ async function run() {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 }, timezoneId: 'Asia/Dubai', serviceWorkers: 'block',
     });
-    await context.route('**/*', route => {
+    await context.route('**/*', async route => {
       const url = new URL(route.request().url());
+      if (url.origin === 'https://photos.example.invalid' && route.request().resourceType() === 'image') {
+        const match = /^\/photos\/(delivery-[a-f0-9]{64}\.(?:jpg|png|webp|heic))$/.exec(url.pathname);
+        if (!match || url.search) return route.abort();
+        const stored = await context.request.get(origin + '/__fixture__/photo/' + match[1], { maxRedirects: 0 });
+        return route.fulfill({ response: stored });
+      }
       if (url.origin === 'https://fonts.googleapis.com' && route.request().resourceType() === 'stylesheet') {
         return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
       }
@@ -286,25 +331,25 @@ async function run() {
     const documentResponse = await page.goto(origin + '/collections', { waitUntil: 'domcontentloaded' });
     assert.equal(documentResponse?.status(), 200, 'The fixture must serve the Collections SPA.');
     phase = 'compiled_collections_heading';
-    await page.getByRole('heading', { name: 'Collections', exact: true }).waitFor();
+    await page.getByRole('heading', { name: 'Bag collections', exact: true }).waitFor();
     phase = 'open_assigned_collection';
-    await page.getByLabel('Service date in Dubai').fill(serviceDate);
-    await page.locator('.collection-views').getByRole('button', { name: 'All', exact: true }).click();
+    await selectServiceDay(page, serviceDate);
+    await statusButton(page, 'All').click();
     const assignment = page.getByRole('row').filter({ hasText: 'Synthetic Customer' });
     await assignment.getByText('In progress', { exact: true }).waitFor();
-    await page.locator('.collection-freshness').filter({ hasText: /^Updated/ }).waitFor();
+    await page.locator('.schedule small').filter({ hasText: /^Updated/ }).waitFor();
     await page.screenshot({ path: path.join(results, 'collections-assigned.png'), fullPage: true });
-    await assignment.getByRole('button', { name: 'Details', exact: true }).click();
+    await assignment.getByRole('button', { name: 'Details for Synthetic Customer' }).click();
     const drawer = page.getByRole('dialog', { name: 'Synthetic Customer' });
     await drawer.getByRole('button', { name: 'Edit expected bags' }).waitFor();
     await page.waitForFunction(() => !document.querySelector('.collection-drawer [role=status]'));
     await page.evaluate(() => {
       const observer = new MutationObserver(() => {
-        const row = [...document.querySelectorAll('.collection-table tbody tr')]
+        const row = [...document.querySelectorAll('.pickup-register tbody tr')]
           .find(item => item.textContent.includes('Synthetic Customer'));
         const drawerOutcome = [...document.querySelectorAll('.collection-evidence dt')]
           .find(item => item.textContent === 'Outcome')?.nextElementSibling;
-        if (row?.querySelector('.collection-outcome')?.textContent !== 'No bags available' ||
+        if (row?.cells[4]?.textContent !== 'No bags available' ||
             drawerOutcome?.textContent !== 'No bags available') return;
         window.pairedCollectionRenderedAt = Date.now();
         observer.disconnect();
@@ -331,24 +376,41 @@ async function run() {
     const latencyMs = renderedAt - committedAt;
     assert.ok(Number.isFinite(latencyMs) && latencyMs >= 0 && latencyMs < 5000,
       'Foreground row and detail took ' + latencyMs + ' ms after the post-commit notice.');
-    assert.equal(await page.getByLabel('Service date in Dubai').inputValue(), serviceDate);
+    const caption = new Intl.DateTimeFormat('en-GB', { day:'numeric', month:'short', year:'numeric', timeZone:'Asia/Dubai' })
+      .format(new Date(info.collection.scheduledTime));
+    assert.equal(await page.locator('.date-filter .date').getAttribute('aria-label'), 'Choose date range, ' + caption);
     await drawer.getByText('Not verified', { exact: true }).waitFor();
+    await drawer.getByRole('button', { name:'View door photo for Synthetic Customer' }).click();
+    const door = page.getByRole('dialog', { name:'Door photo for Synthetic Customer' });
+    const dimensions = await door.getByRole('img', { name: 'door photo for Synthetic Customer' }).evaluate(async image => {
+      await image.decode();
+      return [image.naturalWidth, image.naturalHeight];
+    });
+    assert.ok(dimensions.every(px => px > 0), 'The original camera photo must decode in the visit viewer.');
+    await door.getByText('Driver device camera', {exact:true}).waitFor();
+    await door.getByText('Received', {exact:true}).waitFor();
+    await door.getByRole('button', { name:'Enlarge', exact:true }).click();
+    const lightbox = page.getByRole('dialog', { name:'Enlarged door photo for Synthetic Customer' });
+    assert.equal(await lightbox.getByRole('link', { name:'Open original photo' }).getAttribute('href'),
+      persisted.collectionDetails.collectedPhotoUrl);
+    await lightbox.getByRole('button', { name:'Close photo' }).click();
+    await door.getByRole('button', { name:'Close visit details' }).click();
     phase = 'verify_follow_up_and_viewport';
     await page.screenshot({ path: path.join(results, 'collections-no-bags-detail.png'), fullPage: true });
     await drawer.getByRole('button', { name: 'Close details' }).click();
-    await page.locator('.collection-views').getByRole('button', { name: 'Needs follow-up' }).click();
+    await statusButton(page, 'Needs follow-up').click();
     await assignment.getByText('No bags available', { exact: true }).waitFor();
     await page.screenshot({ path: path.join(results, 'collections-follow-up.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.screenshot({ path: path.join(results, 'collections-follow-up-narrow.png'), fullPage: true });
     assert.ok(await page.evaluate(() => {
-      const table = document.querySelector('.collection-table-scroll');
+      const table = document.querySelector('[aria-label="Matching collection requests"]');
       return table && table.scrollWidth > table.clientWidth &&
         table.getBoundingClientRect().right <= document.documentElement.clientWidth + 1;
     }), 'The narrow table must scroll within the page.');
-    await page.locator('.collection-views').getByRole('button', { name: 'Completed', exact: true }).click();
+    await statusButton(page, 'Completed').click();
     await page.waitForFunction(() => {
-      const main = document.querySelector('#collection-requests');
+      const main = document.querySelector('[aria-label="Collections register"]');
       return main && !main.querySelector('[role=status]') && !main.querySelector('[role=alert]') &&
         (main.querySelector('tbody') || main.textContent.includes('No matching collections.')) &&
         ![...main.querySelectorAll('tbody tr')].some(row => row.textContent.includes('Synthetic Customer'));
