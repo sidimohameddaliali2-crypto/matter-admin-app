@@ -57,3 +57,24 @@ test('release verification waits for canonical startup and retains the existing 
 test('a healthy old app, broken CS connection or disconnected app is not a verified deployment',async()=>{
  for(const [database,status]of [['connected',200],['connected',503],['disconnected',401]])await assert.rejects(verifyCustomerServiceRelease({origin:'http://fixture.invalid',attempts:1,fetchImpl:async url=>url.endsWith('/api/health')?{ok:true,json:async()=>({success:true,database})}:{status}}));
 });
+
+test('health-boundary failures report safe observed statuses without echoing private response content',async()=>{
+ let requests=0,waits=0;
+ await assert.rejects(verifyCustomerServiceRelease({origin:'http://fixture.invalid',attempts:2,now:()=>100,wait:async()=>{waits++;},fetchImpl:async url=>{
+  requests++;
+  return url.endsWith('/api/health')?{ok:true,status:200,json:async()=>({success:true,database:'connected',private:'secret body'})}:{status:503};
+ }}),error=>{
+  assert.deepEqual(error.customerServiceReadFailure,{phase:'health_boundary',code:'HEALTH_BOUNDARY_FAILED',elapsedMs:0,budgetMs:13000,checks:[],healthStatus:200,healthSuccess:true,databaseConnected:true,serviceStatus:503});
+  assert(!JSON.stringify(error).includes('secret'));
+  return true;
+ });
+ assert.equal(requests,4);assert.equal(waits,1);
+});
+
+test('health-boundary network exceptions retain the phase without exposing transport errors',async()=>{
+ await assert.rejects(verifyCustomerServiceRelease({origin:'http://fixture.invalid',attempts:1,now:()=>100,fetchImpl:async()=>{throw new Error('private destination and credential');}}),error=>{
+  assert.deepEqual(error.customerServiceReadFailure,{phase:'health_boundary',code:'HEALTH_BOUNDARY_FAILED',elapsedMs:0,budgetMs:6000,checks:[]});
+  assert(!JSON.stringify(error).includes('private'));
+  return true;
+ });
+});

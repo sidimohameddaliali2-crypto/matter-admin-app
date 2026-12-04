@@ -4,17 +4,24 @@ import {X509Certificate,randomUUID} from 'node:crypto';
 import {effectivePermissions} from '../models/User.js';
 import {SERVICE_STAFF_ROLES} from './customerServicePolicy.js';
 
-export async function verifyCustomerServiceRelease({origin,fetchImpl=fetch,attempts=30,wait=()=>new Promise(resolve=>setTimeout(resolve,1000))}){
+export async function verifyCustomerServiceRelease({origin,fetchImpl=fetch,attempts=30,wait=()=>new Promise(resolve=>setTimeout(resolve,1000)),now=Date.now}){
+ const started=now();let observed={};
  for(let n=0;n<attempts;n++){
+  observed={};
   try{
    const health=await fetchImpl(origin+'/api/health',{signal:AbortSignal.timeout(3000)});
+   if(Number.isInteger(health.status)&&health.status>=100&&health.status<=599)observed.healthStatus=health.status;
    const body=health.ok?await health.json():null;
+   observed.healthSuccess=body?.success===true;observed.databaseConnected=body?.database==='connected';
    const service=await fetchImpl(origin+'/api/customer-service/me',{signal:AbortSignal.timeout(3000)});
+   if(Number.isInteger(service.status)&&service.status>=100&&service.status<=599)observed.serviceStatus=service.status;
    if(body?.success===true&&body.database==='connected'&&service.status===401)return {existingAppHealthy:true,canonicalCustomerServiceReady:true,staffAuthenticationRequired:true};
   }catch{}
   if(n+1<attempts)await wait();
  }
- throw Error('Existing app health and the canonical Customer Service authentication boundary were not both verified.');
+ throw Object.assign(Error('Existing app health and the canonical Customer Service authentication boundary were not both verified.'),{
+  customerServiceReadFailure:{phase:'health_boundary',code:'HEALTH_BOUNDARY_FAILED',elapsedMs:Math.max(0,now()-started),budgetMs:Math.max(0,attempts*7000-1000),checks:[],...observed}
+ });
 }
 
 export function customerServicePageGrant(account,{initialSetupComplete=false}={}){

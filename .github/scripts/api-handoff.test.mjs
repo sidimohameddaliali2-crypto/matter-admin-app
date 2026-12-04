@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handoffApi } from './api-handoff.mjs';
+import { customerServiceReadFailure } from './api-release.mjs';
 
 const candidate = { releaseId: 'new', role: 'web', port: 35001 };
 const previous = { releaseId: 'old', role: 'web', port: 35000 };
@@ -45,4 +46,20 @@ test('the legacy job owner is never retired or restarted by a successful web han
   const fake = fixture(); await handoffApi({ candidate, previous: { role: 'jobs', port: 5000 }, ops: fake.ops });
   assert.equal(fake.names().includes('retire'), false);
   assert.deepEqual(fake.calls.filter(call => call.name === 'start').map(call => call.args[0]), [candidate]);
+});
+test('candidate read failures expose only structured phase, timing and count evidence', () => {
+  const failure = { phase: 'customer_directory', code: 'READ_FAILED', databaseCode: '57014', elapsedMs: 15002, budgetMs: 15000,
+    message: 'private SQL and credentials', sql: 'private query',
+    checks: [{ name: 'inbox_open', elapsedMs: 1250, count: 200, returned: 50, customer: 'private customer' }] };
+  assert.deepEqual(customerServiceReadFailure({ stderr: 'private preface\n' + JSON.stringify({ customerServiceReadFailure: failure }) }), {
+    phase: 'customer_directory', code: 'READ_FAILED', databaseCode: '57014', elapsedMs: 15002, budgetMs: 15000,
+    checks: [{ name: 'inbox_open', elapsedMs: 1250, count: 200, returned: 50 }],
+  });
+  assert.deepEqual(customerServiceReadFailure({ stderr: JSON.stringify({ customerServiceReadFailure: {
+    phase: 'health_boundary', code: 'HEALTH_BOUNDARY_FAILED', healthStatus: 200, serviceStatus: 503,
+    healthSuccess: true, databaseConnected: 'private data', databaseCode: 'private data',
+    checks: [{ name: 'private customer', elapsedMs: 1, count: 1, returned: 1 }],
+  } }) }), { phase: 'health_boundary', code: 'HEALTH_BOUNDARY_FAILED', healthStatus: 200, serviceStatus: 503, healthSuccess: true, checks: [] });
+  for (const stderr of ['private unstructured failure', '{invalid', JSON.stringify({ customerServiceReadFailure: { phase: 'private', code: 'READ_FAILED' } })])
+    assert.deepEqual(customerServiceReadFailure({ stderr }), { phase: 'verification_process', code: 'FAILED' });
 });
