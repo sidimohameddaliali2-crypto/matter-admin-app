@@ -1,7 +1,6 @@
 name: Customer Service support checks
 
 on:
-  # Required checks must report even when a PR changes only documentation.
   pull_request:
     types: [opened, reopened, synchronize, edited]
   merge_group:
