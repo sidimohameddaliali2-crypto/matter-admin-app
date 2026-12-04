@@ -74,6 +74,66 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
 
+  await t.test('strict no-bag door photo is bound to the original driver and visit across replay', async () => {
+    await reset();
+    const path = '/api/deliveries/' + info.collection.id + '/collect/v3';
+    const input = ({ url, clientId }) => {
+      const body = payload(url, { photoClientId: clientId, noBagsAvailable: true, bagIds: [], reportedQuantity: 0 });
+      body.proof.scannedBags = [];
+      body.proof.bagAcquisitions = [];
+      return body;
+    };
+    const foreignUpload = await upload('door:other-order', info.meal.id);
+    assert.equal(foreignUpload.status, 200);
+    const wrong = await request(path, { method: 'POST', body: input(foreignUpload.body) });
+    assert.equal(wrong.status, 409);
+    const originalUpload = await upload('door:original-order', info.collection.id);
+    assert.equal(originalUpload.status, 200);
+    const body = input(originalUpload.body);
+    const borrowed = await request(path, { method: 'POST', body: input({ ...originalUpload.body, url: foreignUpload.body.url }) });
+    assert.equal(borrowed.status, 409);
+    const first = await request(path, { method: 'POST', body });
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.duplicate, false);
+    const repeat = await request(path, { method: 'POST', body });
+    assert.equal(repeat.status, 200);
+    assert.equal(repeat.body.duplicate, true);
+    for (const response of [first, repeat]) {
+      assert.equal(Object.hasOwn(response.body.data.delivery, 'fleetProofReceipt'), false);
+    }
+    const stored = await Delivery.findById(info.collection.id).select('+fleetProofReceipt').lean();
+    assert.equal(stored.fleetProofReceipt.actorId, info.driverA.id);
+    const row = await Delivery.findById(info.collection.id).lean();
+    assert.equal(row.collectionDetails.noBagsAvailable, true);
+    assert.equal(row.proof.photoUrl, originalUpload.body.url);
+    assert.equal(row.timeline.filter(event => event.operationId === body.eventId).length, 1);
+    assert.equal((await Bag.findOne({ bagId: info.bagId }).lean()).custodyVersion, 1);
+  });
+
+  await t.test('a no-bag attempt cannot replace a partially accepted pickup under review', async () => {
+    await reset();
+    const pickup = payload(undefined, { reportedQuantity: 2, incompleteIdentification: true });
+    const review = await request('/api/deliveries/' + info.collection.id + '/collect/v2', { method: 'POST', body: pickup });
+    assert.equal(review.status, 409);
+    assert.equal(review.body.collectionOpen, true);
+    const before = await Delivery.findById(info.collection.id).lean();
+    assert.equal(before.proof.returnedBags.length, 1);
+    assert.equal(before.collectionDetails.syncReview.eventId, pickup.eventId);
+    const image = await upload('door:after-held-pickup');
+    assert.equal(image.status, 200);
+    const doorEvent = 'fixture:held-stop:door';
+    const door = payload(image.body.url, { eventId: doorEvent, operationId: doorEvent, noBagsAvailable: true,
+      reportedQuantity: 0, photoClientId: image.body.clientId, bagIds: [] });
+    door.proof.scannedBags = [];
+    door.proof.bagAcquisitions = [];
+    const result = await request('/api/deliveries/' + info.collection.id + '/collect/v3', { method: 'POST', body: door });
+    assert.equal(result.status, 409);
+    assert.match(result.body.message, /already has pickup evidence/);
+    const after = await Delivery.findById(info.collection.id).lean();
+    assert.deepEqual(after, before);
+    assert.equal((await Bag.findOne({ bagId: info.bagId }).lean()).custodyVersion, 2);
+  });
+
   await t.test('linked two-label pickup returns one receipt across detail, tab and export after losing its response', async () => {
     await reset();
     const second = 'BAG-00524';
