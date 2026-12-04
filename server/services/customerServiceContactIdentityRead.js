@@ -64,7 +64,7 @@ export function canonicalContactIdentityCtes() {
     SELECT coalesce(jsonb_object_agg(jsonb_build_array(kind,value)::text,
       jsonb_build_object('customerId',customer_id,'ownerCount',owner_count,'primaryMatch',primary_match)),'{}'::jsonb) owners
     FROM account_identifier_owners
-  ), account_contact_evidence AS (
+  ), account_contact_evidence AS MATERIALIZED (
     SELECT c.contact_id,c.body,c.kind,r.owners->(jsonb_build_array(c.kind,c.value)::text) ownership
     FROM account_contact_identifiers c CROSS JOIN account_identifier_lookup r
     WHERE c.value IS NOT NULL AND r.owners ? (jsonb_build_array(c.kind,c.value)::text)
