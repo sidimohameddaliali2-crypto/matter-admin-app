@@ -72,7 +72,7 @@ try {
  await mkdir('/tmp/service-evidence',{recursive:true});await page.screenshot({path:'/tmp/service-evidence/media-playback.png',fullPage:true});
  const detail=await fetch(`${base}/api/customer-service/issues/${issue._id}`,{headers:{Authorization:`Bearer ${token(users[0])}`}}).then(r=>r.text());assert.ok(!detail.includes('files.gallabox.com'));assert.ok(!requests.some(url=>url.includes('files.gallabox.com')),'Browser never requests provider URLs');
  const mediaResponse=await fetch(endpoint,{headers:{Authorization:`Bearer ${token(users[0])}`}});assert.equal(mediaResponse.status,200);assert.match(mediaResponse.headers.get('cache-control'),/no-store/);assert.equal(mediaResponse.headers.get('x-content-type-options'),'nosniff');
- await page.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Summary',exact:true}).click();await page.waitForFunction(()=>window.revokedMedia.length>=2);
+ await page.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Sources and team',exact:true}).click();await page.waitForFunction(()=>window.revokedMedia.length>=2);
  await page.goto(`${base}/customer-service/reviews`);await page.getByRole('button',{name:'Load audio',exact:true}).waitFor();assert.equal(await page.locator('audio').count(),0,'Reload never restores a private media blob');
  console.log('PASS: internal note labeled/excluded from reply clocks, grading and promises; Today defaults; real audio playback advances, image decodes, expired source retry succeeds, issue-scoped outsider denied, no provider URLs/cache, blobs revoked, reload resets playback, metadata-only refresh preserves revisions/reviews.');
 } finally {

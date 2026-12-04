@@ -19,91 +19,112 @@ export function normalizeLookupPhone(value) {
   return phone;
 }
 
-export function lookupPhonePattern(phone) {
-  const values = [phone, phone.slice(1), '00' + phone.slice(1)];
-  if (/^\+9715\d{8}$/.test(phone)) values.push(phone.slice(4), '0' + phone.slice(4));
-  const gap = '[\\s().-]*';
-  const variants = values.map(value => [...value].map(char => char === '+' ? '\\+' : char).join(gap));
-  return new RegExp('^\\s*(?:' + variants.join('|') + ')\\s*$');
-}
-
-export function createGallaboxSubscriptionLookup({ findCustomers, matter, now = () => new Date() }) {
-  return async (value, { signal } = {}) => {
-    const phone = normalizeLookupPhone(value);
-    const candidates = (await findCustomers(lookupPhonePattern(phone))).filter(customer => {
-      try { return normalizeLookupPhone(customer.phone) === phone; } catch { return false; }
-    });
-    if (!candidates.length) fail('CUSTOMER_NOT_FOUND', 404);
-    if (candidates.length !== 1) fail('AMBIGUOUS_CUSTOMER', 409);
-    const customer = candidates[0];
-
-    const readList = async filter => {
-      let rows = [], expected, totalPages, pageSize;
-      const seen = new Set();
-      for (let page = 1; page <= 3; page++) {
-        signal?.throwIfAborted();
-        const result = await matter.listSubscriptions({ ...filter, page, pageSize: 100, signal });
-        const meta = result?.meta;
-        if (result?.success === false || !Array.isArray(result?.data) || !meta || meta.page !== page || !Number.isInteger(meta.page_size)
-          || meta.page_size < 1 || meta.page_size > 100 || !Number.isInteger(meta.total_records) || meta.total_records < 0
-          || !Number.isInteger(meta.total_pages) || meta.total_pages !== Math.max(1, Math.ceil(meta.total_records / meta.page_size))) fail('UPSTREAM_INVALID_RESPONSE', 502);
-        if (meta.total_pages > 3 || meta.total_records > 300) fail('LOOKUP_LIMIT_EXCEEDED', 503);
-        if (expected !== undefined && (meta.total_records !== expected || meta.total_pages !== totalPages || meta.page_size !== pageSize)) fail('UPSTREAM_CHANGED', 503);
-        expected = meta.total_records; totalPages = meta.total_pages; pageSize = meta.page_size;
-        if (result.data.length !== Math.min(meta.page_size, Math.max(0, expected - (page - 1) * meta.page_size))
-          || meta.next_page !== (page < totalPages ? page + 1 : null)) fail('UPSTREAM_INVALID_RESPONSE', 502);
-        for (const row of result.data) {
-          if (!row || typeof row !== 'object') fail('UPSTREAM_INVALID_RESPONSE', 502);
-          const subId = id(row.subscription_id); const ownerId = id(row.customer_id);
-          if (seen.has(subId) || (filter.customerId && ownerId !== filter.customerId)
-            || (filter.email && String(row.email || '').trim().toLowerCase() !== filter.email)) fail('UPSTREAM_INVALID_RESPONSE', 502);
-          seen.add(subId); rows.push(row);
-        }
-        if (page === totalPages) {
-          if (rows.length !== expected) fail('UPSTREAM_INVALID_RESPONSE', 502);
-          return rows;
-        }
+export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(), clock = () => Date.now() }) {
+  let snapshot, refreshing, refreshController, lastFailure, closed = false;
+  const usable = () => snapshot && clock() >= snapshot.at && clock() - snapshot.at < 300000;
+  const readList = async (filter, signal, maxPages = 3) => {
+    let rows = [], expected, totalPages, pageSize;
+    const seen = new Set();
+    for (let page = 1; page <= maxPages; page++) {
+      signal?.throwIfAborted();
+      const result = await matter.listSubscriptions({ ...filter, page, pageSize: 100, signal });
+      const meta = result?.meta;
+      if (result?.success === false || !Array.isArray(result?.data) || !meta || meta.page !== page || !Number.isInteger(meta.page_size)
+        || meta.page_size < 1 || meta.page_size > 100 || !Number.isInteger(meta.total_records) || meta.total_records < 0
+        || !Number.isInteger(meta.total_pages) || ![Math.max(1, Math.ceil(meta.total_records / meta.page_size)), ...(meta.total_records === 0 ? [0] : [])].includes(meta.total_pages)) fail('UPSTREAM_INVALID_RESPONSE', 502);
+      if (meta.total_pages > maxPages || meta.total_records > maxPages * 100) fail('LOOKUP_LIMIT_EXCEEDED', 503);
+      if (expected !== undefined && (meta.total_records !== expected || meta.total_pages !== totalPages || meta.page_size !== pageSize)) fail('UPSTREAM_CHANGED', 503);
+      expected = meta.total_records; totalPages = meta.total_pages; pageSize = meta.page_size;
+      if (result.data.length !== Math.min(meta.page_size, Math.max(0, expected - (page - 1) * meta.page_size))
+        || meta.next_page !== (page < totalPages ? page + 1 : null)) fail('UPSTREAM_INVALID_RESPONSE', 502);
+      for (const row of result.data) {
+        if (!row || typeof row !== 'object') fail('UPSTREAM_INVALID_RESPONSE', 502);
+        const subId = id(row.subscription_id); const ownerId = id(row.customer_id);
+        if (seen.has(subId) || (filter.customerId && ownerId !== filter.customerId)) fail('UPSTREAM_INVALID_RESPONSE', 502);
+        seen.add(subId); rows.push(row);
       }
-      fail('LOOKUP_LIMIT_EXCEEDED', 503);
-    };
-
-    let customerId = customer.matterCustomerId ? id(customer.matterCustomerId) : null;
-    if (!customerId && customer.matterSubscriptionId) {
+      if (page >= totalPages) {
+        if (rows.length !== expected) fail('UPSTREAM_INVALID_RESPONSE', 502);
+        return rows;
+      }
+    }
+    fail('LOOKUP_LIMIT_EXCEEDED', 503);
+  };
+  const detailFor = async (row, signal) => {
+    signal?.throwIfAborted();
+    const result = await matter.getSubscription(id(row.subscription_id), { signal });
+    const detail = result?.data;
+    if (result?.success === false || !detail || id(detail.subscription_id) !== id(row.subscription_id)
+      || id(detail.customer_id) !== id(row.customer_id)) fail('UPSTREAM_INVALID_RESPONSE', 502);
+    return detail;
+  };
+  const directory = ({ force = false } = {}) => {
+    if (closed) return Promise.reject(lookupError('MATTER_UNAVAILABLE', 503));
+    if (!force && usable()) return Promise.resolve(snapshot);
+    if (refreshing) return refreshing;
+    lastFailure = undefined;
+    refreshing = (async () => {
+      const controller = new AbortController(); refreshController = controller;
+      const timeout = AbortSignal.timeout(120000);
+      const signal = AbortSignal.any([controller.signal, timeout]);
       try {
-        const detail = (await matter.getSubscription(id(customer.matterSubscriptionId), { signal }))?.data;
-        let verifiedPhone;
-        try { verifiedPhone = normalizeLookupPhone(detail?.phone); } catch { fail('IDENTITY_UNVERIFIED', 409); }
-        if (!detail || id(detail.subscription_id) !== String(customer.matterSubscriptionId)
-          || verifiedPhone !== phone) fail('IDENTITY_UNVERIFIED', 409);
-        customerId = id(detail.customer_id);
+        const rows = await readList({}, signal, 10);
+        const phones = new Map();
+        let next = 0, failure;
+        const workers = Array.from({ length: Math.min(8, rows.length) }, async () => {
+          try {
+            while (next < rows.length) {
+              signal.throwIfAborted();
+              const row = rows[next++], detail = await detailFor(row, signal);
+              let number;
+              try { number = normalizeLookupPhone(detail.phone); } catch { continue; }
+              if (!phones.has(number)) phones.set(number, new Set());
+              phones.get(number).add(id(detail.customer_id));
+            }
+          } catch (error) { failure ||= error; controller.abort(error); }
+        });
+        await Promise.all(workers);
+        if (timeout.aborted) fail('LOOKUP_TIMEOUT', 504);
+        if (failure) throw failure;
+        signal.throwIfAborted();
+        snapshot = { at: clock(), phones };
+        return snapshot;
       } catch (error) {
-        if (error?.response?.status !== 404) throw error;
+        lastFailure = timeout.aborted ? lookupError('LOOKUP_TIMEOUT', 504) : error;
+        throw lastFailure;
       }
+    })().finally(() => { refreshing = undefined; refreshController = undefined; });
+    return refreshing;
+  };
+  const lookup = async (value, { signal, waitForDirectory = true } = {}) => {
+    const phone = normalizeLookupPhone(value);
+    signal?.throwIfAborted();
+    if (closed) fail('MATTER_UNAVAILABLE', 503);
+    if (!waitForDirectory && !usable()) {
+      if (lastFailure && !refreshing) throw lastFailure;
+      void directory().catch(() => {});
+      fail('LOOKUP_PREPARING', 503);
     }
-    if (!customerId) {
-      const email = String(customer.email || '').trim().toLowerCase();
-      if (!email) fail('CUSTOMER_LINK_UNAVAILABLE', 404);
-      const discovered = await readList({ email });
-      if (!discovered.length) fail('SUBSCRIPTION_NOT_FOUND', 404);
-      const owners = new Set(discovered.map(row => id(row.customer_id)));
-      if (owners.size !== 1) fail('AMBIGUOUS_CUSTOMER', 409);
-      customerId = [...owners][0];
-    }
-    const rows = await readList({ customerId });
+    const index = usable() ? snapshot : await directory();
+    signal?.throwIfAborted();
+    const owners = index.phones.get(phone);
+    if (!owners?.size) fail('CUSTOMER_NOT_FOUND', 404);
+    if (owners.size !== 1) fail('AMBIGUOUS_CUSTOMER', 409);
+    const customerId = [...owners][0];
+    const rows = await readList({ customerId }, signal);
     const plausible = rows.filter(row => ['active', 'paused'].includes(row.subscription_status));
     if (plausible.length > 5) fail('AMBIGUOUS_SUBSCRIPTION', 409);
     const current = [], today = toBusinessDateKey(now());
     for (const row of plausible) {
       signal?.throwIfAborted();
-      const detail = (await matter.getSubscription(id(row.subscription_id), { signal }))?.data;
-      if (!detail || id(detail.subscription_id) !== id(row.subscription_id) || id(detail.customer_id) !== customerId) fail('UPSTREAM_INVALID_RESPONSE', 502);
+      const detail = await detailFor(row, signal);
       if (!['active', 'paused'].includes(detail.subscription_status)) continue;
       const start = String(detail.starting_date || '').slice(0, 10), end = String(detail.cycle_end_date || '').slice(0, 10);
       if (!isDateKey(start) || !isDateKey(end) || start > end) fail('CURRENT_SUBSCRIPTION_UNVERIFIED', 409);
       if (start <= today && end >= today) {
         let detailPhone;
         try { detailPhone = normalizeLookupPhone(detail.phone); } catch { fail('IDENTITY_UNVERIFIED', 409); }
-        if (detailPhone !== phone) fail('IDENTITY_UNVERIFIED', 409);
+        if (detailPhone !== phone) { snapshot = undefined; fail('IDENTITY_UNVERIFIED', 409); }
         current.push(detail);
       }
     }
@@ -112,4 +133,7 @@ export function createGallaboxSubscriptionLookup({ findCustomers, matter, now = 
     signal?.throwIfAborted();
     return { customer_id: customerId, subscription_id: id(current[0].subscription_id), subscription_status: current[0].subscription_status };
   };
+  lookup.warm = directory;
+  lookup.close = () => { closed = true; snapshot = undefined; refreshController?.abort(lookupError('MATTER_UNAVAILABLE', 503)); };
+  return lookup;
 }

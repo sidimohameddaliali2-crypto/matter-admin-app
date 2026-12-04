@@ -2,6 +2,11 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import Layout from './Layout';
 
+jest.mock('../pages/support/navigation', () => ({
+  ...jest.requireActual('../pages/support/navigation'),
+  workspaceEnabled: false
+}));
+
 let mockPathname = '/customer-service/chats';
 let mockUser;
 const mockNavigate = jest.fn();
@@ -140,4 +145,14 @@ test('restricting Activity history preserves the existing permissions of other p
   await mountLayout();
   expect(container.querySelector('a[href="/traceability"]')).toBeNull();
   expect(container.querySelector('a[href="/drivers"]')).not.toBeNull();
+});
+
+
+test('disabling the workspace retains one original customer-service entry', async () => {
+  await mountLayout();
+  for (const menu of container.querySelectorAll('nav[aria-label="Main"]')) {
+    expect(menu.querySelectorAll('a[href="/customer-service/chats"]')).toHaveLength(1);
+    expect(menu.querySelector('a[href="/customer-service/workspace/inbox"]')).toBeNull();
+    expect(menu.textContent).not.toContain('Support workspace');
+  }
 });

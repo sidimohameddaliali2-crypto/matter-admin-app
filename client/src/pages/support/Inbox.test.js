@@ -92,6 +92,45 @@ test('a mismatched account never supplies a user_id to the ticket form', async (
   expect(payload).not.toHaveProperty('user_id');
 });
 
+test('an unavailable account check is distinct from an unmatched customer and keeps message intake available', async () => {
+  payloads['/workspace/conversations/chat-a/account'] = new Error('Account check did not respond.');
+  await act(async () => root.render(<Inbox {...fixtureProps} />));
+  expect(container.querySelector('.inbox-context h2').textContent).toBe('Account check unavailable');
+  expect(container.textContent).not.toContain('Account not linked');
+  expect(container.querySelector('.desk-customer-name a')).toBeNull();
+  await act(async () => container.querySelector('[data-create-ticket]').click());
+  expect(container.querySelector('form').textContent).toContain('An account is attached only if its identity can be verified.');
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test('an unavailable directory is not presented as an absent customer account', async () => {
+  payloads['/customers/matter%3A0007/context'].sourceState = 'stale';
+  await act(async () => root.render(<Inbox {...fixtureProps} />));
+  expect(container.querySelector('.inbox-context h2').textContent).toBe('Account check unavailable');
+  expect(container.textContent).toContain('The customer list could not be verified.');
+  expect(container.querySelector('.desk-customer-name a')).toBeNull();
+  expect(container.querySelector('.desk-plans')).toBeNull();
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test('old bookmarks retain their assignment, history and category scope with a visible way to clear them', async () => {
+  mockParams = new URLSearchParams('assignment=mine&status=all&source=history&from=2026-12-01&to=2026-12-04&categoryId=delivery&q=Example');
+  await act(async () => root.render(<Inbox {...fixtureProps} />));
+  const [, options] = api.get.mock.calls.find(([url]) => url === '/customer-service/conversations');
+  expect(options.params).toMatchObject({ assignment: 'mine', status: 'all', source: 'history', from: '2026-12-01', to: '2026-12-04', categoryId: 'delivery', q: 'Example' });
+  expect(container.querySelector('.inbox-carried-filters').textContent).toContain('Assigned to me');
+  await act(async () => container.querySelector('.inbox-carried-filters button').click());
+  expect(mockSetParams.mock.calls[0][0].toString()).toBe('q=Example');
+});
+
+test('switching the inbox view overrides a carried legacy status filter', async () => {
+  mockParams = new URLSearchParams('status=resolved&view=resolved&conversation=chat-a');
+  await act(async () => root.render(<Inbox {...fixtureProps} />));
+  const open = Array.from(container.querySelectorAll('.inbox-views button')).find(button => button.textContent === 'All open');
+  await act(async () => open.click());
+  expect(mockSetParams.mock.calls[0][0].toString()).toBe('');
+});
+
 test('an account change preserves the open ticket notes and blocks submitting them under another user', async () => {
   await act(async () => root.render(<Inbox {...fixtureProps} />));
   await act(async () => container.querySelector('[data-create-ticket]').click());
@@ -200,7 +239,7 @@ test('source deep link highlights only the exact message and opens the original 
   await act(async () => root.render(<Inbox {...fixtureProps} />));
   expect(container.querySelector('.source-message-selected').dataset.messageId).toBe('message-a');
   const handoff = Array.from(container.querySelectorAll('a')).find(link => link.textContent === 'Open original conversation');
-  expect(handoff.getAttribute('href')).toBe('/customer-service/chats?period=all&conversation=chat-a');
+  expect(handoff.getAttribute('href')).toBe('/customer-service/workspace/tools/chats?period=all&conversation=chat-a');
   expect(container.textContent).toContain('Use Gallabox to reply or change the chat status');
   expect(api.post).not.toHaveBeenCalled();
 });

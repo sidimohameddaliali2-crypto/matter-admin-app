@@ -16,10 +16,10 @@ jest.mock('react-router-dom', () => {
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let root, container;
 const button = text => [...container.querySelectorAll('button')].find(node => node.textContent.trim() === text);
-async function render(user = { _id: 'reviewer', role: 'admin' }, route = '/customer-service/chats') {
+async function render(user = { _id: 'reviewer', role: 'admin' }, route = '/customer-service/chats', tools = false) {
   mockPathname = route;
   const store = configureStore({ reducer: { auth: () => ({ user }) } });
-  await act(async () => root.render(<Provider store={store}><CustomerService /></Provider>));
+  await act(async () => root.render(<Provider store={store}><CustomerService tools={tools} /></Provider>));
 }
 beforeEach(() => {
   jest.clearAllMocks(); mockSearch = ''; mockNavigate.mockImplementation(url => { mockSearch = url.includes('?') ? url.slice(url.indexOf('?')) : ''; });
@@ -132,4 +132,27 @@ test('a late access response from a previous account cannot restore its permissi
  await act(async()=>store.dispatch({type:'switch-account',user:{_id:'second',role:'admin'}}));expect(firstSignal.aborted).toBe(true);
  await act(async()=>resolveFirst({data:{data:{capabilities:{supervise:true},profile:{displayName:'Previous supervisor'}}}}));
  expect(container.textContent).toContain('Customer service access is not configured');expect(container.textContent).not.toContain('Previous supervisor');
+});
+
+test('conversation tools preserve linking and provide a return to the same inbox conversation', async () => {
+  mockSearch = '?period=all&conversation=synthetic-thread';
+  await render(undefined, '/customer-service/workspace/tools/chats', true);
+  expect(container.querySelector('a[href="/customer-service/workspace/inbox?conversation=synthetic-thread"]').textContent).toBe('Back to inbox');
+  expect(container.querySelector('nav[aria-label="Customer service pages"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Conversations"]')).toBeNull();
+  expect(container.querySelector('[aria-label="Search customer service"]')).toBeNull();
+  expect(api.get.mock.calls.map(([url]) => url)).not.toContain('/customer-service/conversations');
+  expect(api.post).not.toHaveBeenCalled();
+});
+
+test('tools keep denied access and supervisor setup separate from a staff membership', async () => {
+  api.get.mockResolvedValue({ data: { data: { capabilities: {}, profile: null } } });
+  await render(undefined, '/customer-service/workspace/tools/summary', true);
+  expect(container.textContent).toContain('Customer service access is not configured');
+  expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/customer-service/me']);
+  const original = api.get.getMockImplementation();
+  api.get.mockImplementation(async url => url.endsWith('/me') ? { data: { data: { capabilities: { setup: true }, profile: null } } } : original(url));
+  await render({ _id: 'setup-admin', role: 'super_admin' }, '/customer-service/workspace/tools/summary', true);
+  expect(container.textContent).toContain('Set up a supervisor');
+  expect(api.post).not.toHaveBeenCalled();
 });

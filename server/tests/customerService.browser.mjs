@@ -133,7 +133,7 @@ try {
   await adrien.getByRole('button',{name:'Balance new reviews',exact:true}).waitFor();
   await adrien.getByText('Internal quality reviews',{exact:true}).waitFor();
   await adrien.screenshot({path:evidenceDir+'/summary-desktop.png',fullPage:true});
-  await adrien.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Follow-ups',exact:true}).click();
+  await adrien.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Review follow-ups',exact:true}).click();
   await adrien.getByRole('button',{name:'Manage action',exact:true}).first().click();
   const editor=adrien.getByRole('region',{name:'Manage customer follow-up'});
   await editor.getByLabel('Action owner',{exact:true}).selectOption(String(users[0]._id));
@@ -154,7 +154,7 @@ try {
   await sync.stop();assert.equal(status.pending,0);assert.equal(status.inserted,1);assert.equal(await Message.countDocuments(),9);
   await intake.goto(base+'/customer-service/summary?period=all');await intake.locator('summary').filter({hasText:'Sources and settings'}).click();await intake.getByText(/1 new messages saved by automatic sync/).waitFor();
   await intake.reload();await intake.locator('summary').filter({hasText:'Sources and settings'}).click();await intake.getByRole('heading',{name:'Automatic sync on',exact:true}).waitFor();
-  await intake.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Customers',exact:true}).click();
+  await intake.getByRole('navigation',{name:'Customer service pages'}).getByRole('link',{name:'Customer history',exact:true}).click();
   assert.equal(await intake.getByLabel('From date in Dubai').inputValue(),'');
   await intake.reload();assert.equal(await intake.getByLabel('From date in Dubai').inputValue(),'');
   await intake.getByText('1 customers in this scope',{exact:true}).waitFor();

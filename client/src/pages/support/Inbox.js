@@ -11,7 +11,7 @@ import {
 import ServiceMedia from '../../components/customerService/ServiceMedia';
 import { MessageText } from '../../components/customerService/Conversation';
 import { Load, useCommand, verifiedContext } from './common';
-import { workspaceRoot } from './navigation';
+import { workspaceRoot, workspaceToolsRoot } from './navigation';
 
 export function Classification({ topics, value, change }) {
   const topic = topics.find((t) => t.id === value.topic);
@@ -95,7 +95,7 @@ function CreateTicket({ userId, message, definitions, owners, cancel }) {
       <h2>Create ticket</h2>
       {!userId && (
         <p>
-          This ticket will keep the source message. A verified account will be linked when you save.
+          This ticket keeps the source message. An account is attached only if its identity can be verified.
         </p>
       )}
       {accountChanged && <p role="alert">The account link changed while this form was open. Keep your notes and review the account before starting this ticket again.</p>}
@@ -269,7 +269,7 @@ function Conversation({ id, sourceMessageId, caps, definitions, owners, fictiona
     customer &&
     workspaceRoot + '/users/' + encodeURIComponent(customer.user_id);
   const legacyChat =
-    '/customer-service/chats?period=all&conversation=' + encodeURIComponent(id);
+    workspaceToolsRoot + '/chats?period=all&conversation=' + encodeURIComponent(id);
   const linked = tickets.data?.requests?.filter(
     (r) => String(r.conversationId) === id
   );
@@ -280,11 +280,17 @@ function Conversation({ id, sourceMessageId, caps, definitions, owners, fictiona
   const providerStatus = c?.providerInbox?.status;
   const identityLoading = (confirmed.loading && !confirmed.data) ||
     (account.loading && !account.data);
+  const directoryUnavailable = account.data && account.data.sourceState !== 'available';
+  const identityUnavailable = detail.error || confirmed.error || account.error || directoryUnavailable;
+  const identityNeedsReview = c?.identityConflict || c?.linkOverride || c?.groupingUnverified ||
+    (confirmed.data && account.data && !candidate && !directoryUnavailable);
   const identityExplanation = c?.identityConflict
     ? 'Conflicting account details need review.'
     : c?.linkOverride || c?.groupingUnverified
       ? 'This conversation does not have a verified account link.'
-      : confirmed.error || account.error
+      : directoryUnavailable
+        ? 'The customer list could not be verified. Refresh to check the account again.'
+      : detail.error || confirmed.error || account.error
         ? 'The account check could not be completed. Retry before using customer details.'
         : confirmed.data && account.data && !candidate
           ? 'The account records do not agree. Review the link before using customer details.'
@@ -370,7 +376,7 @@ function Conversation({ id, sourceMessageId, caps, definitions, owners, fictiona
           <div className="unlinked-notice">
             <Link2Off size={15} aria-hidden="true" />
             <span>{identityExplanation}</span>
-            <Link to={legacyChat}>Review link</Link>
+            <Link to={legacyChat + '&reviewLink=1'}>Review link</Link>
           </div>
         )}
         <div ref={transcript} className="chat-messages" onScroll={event => {
@@ -549,7 +555,11 @@ function Conversation({ id, sourceMessageId, caps, definitions, owners, fictiona
             <h2>
               {identityLoading || (detail.loading && !c)
                 ? 'Checking account'
-                : 'Account not linked'}
+                : identityUnavailable
+                  ? 'Account check unavailable'
+                  : identityNeedsReview
+                    ? 'Account needs review'
+                    : 'Account not linked'}
             </h2>
             <p className="muted">
               {identityLoading ? 'Checking the Matter account attached to this conversation.' : identityExplanation}
@@ -615,17 +625,34 @@ export default function Inbox(props) {
   const [params, setParams] = useSearchParams();
   const requested = params.get('conversation');
   const search = params.get('q') || '';
-  const status = ['unlinked', 'resolved'].includes(params.get('view'))
+  const status = ['open', 'unlinked', 'resolved', 'all', 'unknown'].includes(params.get('view'))
     ? params.get('view')
-    : 'open';
+    : params.get('status') || 'open';
+  const assignment = params.get('assignment') || 'all';
+  const source = params.get('source') || 'native';
+  const from = params.get('from') || '';
+  const to = params.get('to') || '';
+  const categoryId = params.get('categoryId') || '';
+  const filterLabels = [
+    assignment !== 'all' && ({ mine: 'Assigned to me', unassigned: 'Unassigned', assigned: 'Assigned', unknown: 'Assignment unavailable' }[assignment] || 'Assignment filter'),
+    source !== 'native' && (source === 'history' ? 'Historical imports' : 'All sources'),
+    (from || to) && `History: ${from || 'any date'} to ${to || 'today'}`,
+    categoryId && 'Review category filter',
+    status === 'all' && 'All statuses',
+    status === 'unknown' && 'Status unavailable'
+  ].filter(Boolean);
   const [cursor, setCursor] = useState('');
   const [defaultSelection, setDefaultSelection] = useState({ queue: '', id: '' });
-  const queue = JSON.stringify([search, status, cursor]);
+  const queue = JSON.stringify([search, status, assignment, source, from, to, categoryId, cursor]);
   const list = useServiceResource('/conversations', {
     q: search,
     status: status === 'unlinked' ? 'all' : status,
     ...(status === 'unlinked' ? { identity: 'unlinked' } : {}),
-    assignment: 'all',
+    assignment,
+    source,
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+    ...(categoryId ? { categoryId } : {}),
     ...(cursor ? { cursor } : {})
   }, 0, inboxRefresh);
   const defaultId = defaultSelection.queue === queue ? defaultSelection.id : '';
@@ -638,6 +665,7 @@ export default function Inbox(props) {
     const next = new URLSearchParams(params);
     next.delete('conversation');
     next.delete('message');
+    if (key === 'view') next.delete('status');
     if (value && !(key === 'view' && value === 'open')) next.set(key, value);
     else next.delete(key);
     setCursor('');
@@ -649,6 +677,13 @@ export default function Inbox(props) {
     const next = new URLSearchParams(params);
     next.set('conversation', id);
     next.delete('message');
+    setParams(next);
+  }
+  function clearExtraFilters() {
+    const next = new URLSearchParams(params);
+    for (const key of ['assignment', 'source', 'from', 'to', 'categoryId', 'status', 'period', 'conversation', 'message']) next.delete(key);
+    if (['all', 'unknown'].includes(next.get('view'))) next.delete('view');
+    setCursor('');
     setParams(next);
   }
   function changePage(page) {
@@ -690,6 +725,10 @@ export default function Inbox(props) {
             </button>
           ))}
         </div>
+        {filterLabels.length > 0 && <div className="inbox-carried-filters" role="status">
+          <span>{filterLabels.join(' · ')}</span>
+          <button type="button" onClick={clearExtraFilters}>Clear filters</button>
+        </div>}
         <div className="inbox-list-refresh">
           <span>{list.error ? 'Updates unavailable' : list.refreshing ? 'Checking…' : 'Saved conversations'}</span>
           <button type="button" aria-label="Refresh conversation list" onClick={list.refresh} disabled={list.loading}>
@@ -698,6 +737,7 @@ export default function Inbox(props) {
         </div>
         <div className="conversation-scroll">
           <Load state={list} />
+          {list.data?.queueUnavailableReason && <p className="empty-inline">{list.data.queueUnavailableReason}</p>}
           {list.data?.conversations.map((c) => (
             <button
               key={c._id}

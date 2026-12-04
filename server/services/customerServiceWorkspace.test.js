@@ -156,7 +156,10 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
     _id: new ObjectId(),
     key: 'matter_customer_directory',
     activeGeneration: 'isolated',
-    status: 'ready'
+    status: 'ready',
+    lastSuccessfulAt: '2026-12-04T07:00:00.000Z',
+    report: { uniqueCustomers: 1, nutritionDatabaseRead: { sourceCustomerTotal: 1,
+      fullCustomerDirectory: true, reconciled: true, sourcePagesExhausted: true } }
   });
   await seed('servicecustomers', {
     _id: new ObjectId(),
@@ -701,6 +704,77 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
     const sourceOnly = await create(unverifiedMessage, { actor: delegate });
     assert.ok(!sourceOnly.user_id);
     assert.equal(String(sourceOnly.originMessageId), String(unverifiedMessage));
+  });
+
+  await t.test('a previously unmatched bag-return chat uses the published user_id without rewriting contact history or widening assigned access', async () => {
+    const freshUser = new ObjectId(), freshContact = new ObjectId(), freshConversation = new ObjectId(),
+      siblingConversation = new ObjectId(), freshMessage = new ObjectId();
+    const savedManifest = await store.query("SELECT body FROM gallabox_private.inbox_record WHERE kind='servicecustomerdirectorystates'");
+    const observedAt = '2026-12-04T07:00:00.000Z';
+    const updateManifest = body => db.query("UPDATE gallabox_private.inbox_record SET body=$1 WHERE kind='servicecustomerdirectorystates'", [body]);
+    await updateManifest({ ...savedManifest, lastSuccessfulAt: observedAt, sourceObservedAt: observedAt,
+      report: { uniqueCustomers: 2, nutritionDatabaseRead: { sourceCustomerTotal: 2, fullCustomerDirectory: true, reconciled: true, sourcePagesExhausted: true } } });
+    await seed('servicecustomers', { _id: freshUser, customerId: 'matter:0099', matterCustomerId: '0099',
+      active: true, generation: 'isolated', name: 'Fictional return customer', phone: '0501112299', subscriptions: [],
+      accountStatus: 'expired', sourceStates: { nutritionDatabase: { state: 'available' } } });
+    const sourceContact = { _id: freshContact, scope: source.scope, externalContactId: 'fresh-return-contact',
+      origin: 'gallabox_api', observedAt, phone: '+971 50 111 2299', matchState: 'unmatched', customerId: '' };
+    await seed('servicesourcecontacts', sourceContact);
+    const originalConversation = { ...source, _id: freshConversation, customerName: 'Captured display label',
+      externalConversationId: 'new-return-chat', sourceMetadata: { externalContactId: sourceContact.externalContactId, providerInbox: { status: 'open' } } };
+    await seed('serviceconversations', originalConversation);
+    await seed('serviceconversations', { ...originalConversation, _id: siblingConversation, externalConversationId: 'unassigned-return-sibling' });
+    await seed('servicemessages', { ...source, _id: freshMessage, conversationId: freshConversation,
+      externalMessageId: 'return-request', authorType: 'customer', type: 'text', text: 'Please collect my bag.', sentAt: observedAt });
+    let ticket;
+    try {
+      const restrictedProfile = await Staff.findOne({ userId: otherStaff }).lean();
+      await assert.rejects(cloudCustomerContext({ store, actor: reviewer, profile: restrictedProfile, customerId: 'matter:0099' }), e => e.statusCode === 403);
+      const resolved = await verifiedWorkspaceAccount({ actor, profile, conversationId: String(freshConversation) });
+      assert.equal(resolved.user_id, '0099');
+      assert.equal((await reader.detail({ actor, profile, conversationId: String(freshConversation) })).conversation.sourceAccountMatched, true);
+      ticket = await create(freshMessage, { ownerId: otherStaff, title: 'Fictional bag return',
+        classification: { kind: 'inquiry', topic: 'tag_bags', subtopic: 'bag_return_deposit' } });
+      assert.equal(ticket.user_id, '0099');
+      assert.equal((await reqs.workspaceTicket({ actor, requestId: String(ticket._id) })).user_id, '0099');
+      const context = await cloudCustomerContext({ store, actor: reviewer, profile: restrictedProfile, customerId: 'matter:0099' });
+      assert.deepEqual(context.conversations.map(c => c.id), [String(freshConversation)]);
+      const directory = await cloudCustomerDirectory({ store, actor: reviewer, profile: restrictedProfile, q: '0099' });
+      assert.equal(directory.records.length, 1);
+      assert.equal(directory.records[0].user_id, '0099');
+      assert.equal((await cloudCustomerDirectory({ store, actor: reviewer, profile: restrictedProfile, view: 'unmatched', q: 'Captured display label' })).total, 0);
+      assert.deepEqual(await store.record('servicesourcecontacts', String(freshContact)), JSON.parse(JSON.stringify(sourceContact)));
+      assert.deepEqual(await store.record('serviceconversations', String(freshConversation)), JSON.parse(JSON.stringify(originalConversation)));
+      const currentManifest = await store.query("SELECT body FROM gallabox_private.inbox_record WHERE kind='servicecustomerdirectorystates'");
+      let interleaved = false;
+      const racingStore = { ...store, query: async sql => {
+        const result = await store.query(sql);
+        if (!interleaved && sql.includes('SELECT EXISTS(SELECT 1 FROM customer_scoped)')) {
+          interleaved = true;
+          await updateManifest({ ...currentManifest, activeGeneration: 'interleaved-generation' });
+        }
+        return result;
+      } };
+      try {
+        await assert.rejects(cloudCustomerContext({ store: racingStore, actor: reviewer, profile: restrictedProfile, customerId: 'matter:0099' }), error => error.statusCode === 409);
+        assert.equal(interleaved, true);
+      } finally { await updateManifest(currentManifest); }
+      await updateManifest({ ...currentManifest, status: 'partial' });
+      await assert.rejects(verifiedWorkspaceAccount({ actor, profile, conversationId: String(freshConversation) }), error => error.statusCode === 503);
+      for (const report of [{}, { ...currentManifest.report, uniqueCustomers: 3 },
+        { ...currentManifest.report, nutritionDatabaseRead: { ...currentManifest.report.nutritionDatabaseRead, sourceCustomerTotal: 3 } }]) {
+        await updateManifest({ ...currentManifest, report });
+        await assert.rejects(verifiedWorkspaceAccount({ actor, profile, conversationId: String(freshConversation) }),
+          error => error.statusCode === 503 && /directory is incomplete/.test(error.message));
+        assert.equal((await verifiedWorkspaceAccount({ actor, profile, conversationId: String(cid) })).user_id, '0007',
+          'the existing verified source-contact path does not depend on new automatic matching');
+      }
+      await updateManifest(currentManifest);
+    } finally {
+      if (ticket) await db.query("DELETE FROM gallabox_private.inbox_record WHERE kind='servicerequests' AND id=$1", [String(ticket._id)]);
+      await db.query('DELETE FROM gallabox_private.inbox_record WHERE id=ANY($1::text[])', [[freshUser, freshContact, freshConversation, siblingConversation, freshMessage].map(String)]);
+      await updateManifest(savedManifest);
+    }
   });
 
   await t.test('customer history includes resolved tickets and bounded source conversations without widening staff access', async () => {
