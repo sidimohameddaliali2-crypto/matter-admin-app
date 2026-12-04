@@ -2045,7 +2045,7 @@ const collectHandlers = [authorize(['driver', 'admin', 'super_admin', 'dispatche
       const source = req.file.location || req.file.path || '';
       photoUrl = /^https:\/\//.test(source) ? source : req.file.filename ? `/uploads/${req.file.filename}` : source.replace(/\\/g, '/').replace(/^.*?(uploads\/)/, '/$1');
     }
-    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl }, res.locals?.collectionContract);
+    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl }, res.locals?.collectionContract, req.file);
   } catch (error) {
     return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not confirm the collection. Keep the proof and retry.' });
   }
@@ -2080,7 +2080,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     if (kind?.type === 'Collection') {
       const file = req.files?.[0];
       const photoUrl = req.body.photoUrl || file?.location || (file?.filename ? `/uploads/${file.filename}` : undefined);
-      return await collectionCompletionResponse(req, res, { ...req.body, photoUrl });
+      return await collectionCompletionResponse(req, res, { ...req.body, photoUrl }, undefined, req.body.photoUrl ? undefined : file);
     }
 
     const proofImages = req.files ? req.files.map(file => file.filename) : [];

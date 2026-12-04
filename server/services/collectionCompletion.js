@@ -16,7 +16,7 @@ export function collectionInputFingerprint(input) {
   }))).digest('hex');
 }
 
-export function collectionCompletion(record, input, actor, now = new Date()) {
+export function collectionCompletion(record, input, actor, now = new Date(), fingerprint = collectionInputFingerprint(input)) {
   if (record.type !== 'Collection') throw refundError('This request is not a collection.');
   if (!['driver', 'admin', 'super_admin', 'dispatcher'].includes(actor?.role)) throw refundError('Collection access denied.', 403);
   if (!effectivePermissions(actor).deliveries) throw refundError('Collection access denied.', 403);
@@ -28,7 +28,7 @@ export function collectionCompletion(record, input, actor, now = new Date()) {
   const receipt = record.collectionDetails?.completionReceipt;
   if (receipt?.eventId === eventId) {
     if (String(receipt.actor) !== actorId || receipt.noBagsAvailable !== noBags
-      || receipt.fingerprint && receipt.fingerprint !== collectionInputFingerprint(input)) throw refundError('Collection update ID was already used for a different result.', 409);
+      || receipt.fingerprint && receipt.fingerprint !== fingerprint) throw refundError('Collection update ID was already used for a different result.', 409);
     return { duplicate: true };
   }
   if (record.collectionArchive?.archivedAt || !openCollectionStatuses.includes(record.status)) throw refundError('This collection is closed or archived. Refresh your route.', 409);
@@ -46,7 +46,7 @@ export function collectionCompletion(record, input, actor, now = new Date()) {
       'collectionDetails.collectedAt': noBags ? null : occurredAt,
       'collectionDetails.noBagsAvailable': noBags,
       ...(photoUrl ? { 'collectionDetails.collectedPhotoUrl': photoUrl } : {}),
-      'collectionDetails.completionReceipt': { eventId, actor: actor._id, actorName, noBagsAvailable: noBags, occurredAt, receivedAt: now, fingerprint: collectionInputFingerprint(input) } },
+      'collectionDetails.completionReceipt': { eventId, actor: actor._id, actorName, noBagsAvailable: noBags, occurredAt, receivedAt: now, fingerprint } },
     $push: { timeline: { status, timestamp: now, timestampMeaning: 'recorded_action', actor: { id: actorId, name: actorName }, operationId: eventId,
       oldValues: { status: record.status }, newValues: { status, noBagsAvailable: noBags, attemptedAt: occurredAt },
       notes: `${noBags ? 'No bag outside' : 'Bag collected'} by ${actorName}. Attempt: ${occurredAt.toISOString()}.${note ? ` ${note}` : ''}` } }

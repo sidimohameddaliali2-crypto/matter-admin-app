@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile, unlink } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { collectionInputFingerprint } from './collectionCompletion.js';
+import { normalizeCollectionSubmission } from './driverCollectionCompletion.js';
 import { addDaysToDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
@@ -59,6 +63,51 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal(event.occurredAt, expected.occurredAt); assert.equal(event.acquisition, expected.acquisition);
     assert.equal(event.scannedAt, expected.scannedAt); assert.equal(event.occurredAtSource, expected.occurredAtSource);
   };
+
+  await t.test('multipart byte replay acknowledges the original visit after a lost response', async t => {
+    for (const endpoint of ['collect', 'complete']) {
+      await reset();
+      const path = '/api/deliveries/' + info.collection.id + '/' + endpoint;
+      const original = 'synthetic JPEG ' + endpoint;
+      const digest = createHash('sha256').update(original).digest('hex');
+      const fields = { eventId: 'fixture:multipart:' + endpoint, occurredAt: info.occurredAt,
+        expectedScheduledTime: info.collection.scheduledTime, notes: 'At the door' };
+      const form = (bytes, overrides = {}) => {
+        const body = new FormData();
+        for (const [key, value] of Object.entries({ ...fields, ...overrides })) body.append(key, value);
+        body.append(endpoint === 'collect' ? 'proofImage' : 'proofImages', new Blob([bytes], { type: 'image/jpeg' }), 'door.jpg');
+        return body;
+      };
+      const send = (bytes, overrides) => request(path, { method: 'POST', body: form(bytes, overrides) });
+      await request('/__fixture__/fault', { method:'POST', body:{ method:'POST', path, kind:'drop-response' } });
+      await assert.rejects(send(original));
+      const committed = await Delivery.findById(info.collection.id).lean();
+      const originalUrl = committed.collectionDetails.collectedPhotoUrl;
+      assert.match(originalUrl, /^\/uploads\/proofImages?-\d+-\d+\.jpg$/);
+      const image = new URL('..' + originalUrl, import.meta.url);
+      t.after(() => unlink(image));
+      const receipt = committed.collectionDetails.completionReceipt;
+      assert.match(receipt.fingerprint, /^multipart:/);
+      await Delivery.collection.updateOne({_id:committed._id}, {$set:{ fleetProofReceipt:{ actorId:info.driverA.id, photoCaptureSha256:'private-synthetic-receipt' } }});
+      for (const storedFingerprint of [receipt.fingerprint, collectionInputFingerprint(normalizeCollectionSubmission({...fields, photoUrl:originalUrl}))]) {
+        await Delivery.collection.updateOne({_id:committed._id}, {$set:{'collectionDetails.completionReceipt.fingerprint':storedFingerprint}});
+        const replay = await send(original);
+        assert.equal(replay.status, 200, JSON.stringify(replay.body));
+        assert.equal(replay.body.duplicate, true);
+        assert.equal(replay.body.data.delivery.collectionDetails.collectedPhotoUrl, originalUrl);
+        assert.equal(replay.body.data.delivery.fleetProofReceipt, undefined);
+        assert.ok(!JSON.stringify(replay.body).includes(digest));
+        assert.equal((await send('different bytes', { multipartDigest:digest, fingerprint:storedFingerprint })).status, 409);
+        assert.equal((await send(original, {notes:'Different visit detail'})).status, 409);
+        const saved = await Delivery.findById(info.collection.id).lean();
+        assert.deepEqual(saved.timeline, committed.timeline);
+        assert.equal(saved.collectionDetails.completionReceipt.receivedAt.toISOString(), receipt.receivedAt.toISOString());
+        assert.equal(saved.collectionDetails.collectedPhotoUrl, originalUrl);
+        assert.equal(await readFile(image, 'utf8'), original);
+      }
+    }
+    await reset();
+  });
 
   await t.test('real login and cached-route source include unfinished previous-day collections', async () => {
     const login = await request('/api/auth/login', { method: 'POST', token: null, body: { email: info.driverA.email, password: info.driverA.password } });

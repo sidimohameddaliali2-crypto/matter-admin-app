@@ -1,3 +1,8 @@
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { toBusinessDateKey } from '../utils/businessDate.js';
 import { invalidateDriverWorklist } from '../services/driverWorklistSync.js';
 import Delivery from '../models/Delivery.js';
@@ -70,7 +75,43 @@ function doorCaptureInterval(input, id, actor) {
   return { orderId: interval.orderId, actorId: interval.actorId, startedAt: interval.startedAt, finishedAt: interval.finishedAt };
 }
 
-export async function completeDriverCollection(id, rawInput, actor, contract) {
+async function multipartDigest(path) {
+  const hash = createHash('sha256');
+  for await (const bytes of createReadStream(path)) hash.update(bytes);
+  return hash.digest('hex');
+}
+
+function replaceMultipartUrl(input, url) {
+  return { ...input, photoUrl: url, proof: { ...input.proof, photoUrl: url,
+    ...(input.proof.images && { images: input.proof.images.map(image => image === input.photoUrl ? url : image) }) } };
+}
+
+async function multipartFingerprint(record, input, actor, digest) {
+  const eventId = input.eventId || `legacy-collection:${record._id}`;
+  const details = record.collectionDetails;
+  const receipt = details?.completionReceipt?.eventId === eventId ? details.completionReceipt : details?.syncReview;
+  if (receipt?.eventId !== eventId || receipt.fingerprint?.startsWith('multipart:')) {
+    return 'multipart:' + collectionInputFingerprint(replaceMultipartUrl(input, digest));
+  }
+  if (String(receipt.actor) !== String(actor._id) ||
+      (actor.role === 'driver' && String(record.driver) !== String(actor._id))) {
+    throw fault('Collection update ID was already used by another driver.', 409);
+  }
+  const originalUrl = receipt === details.completionReceipt ? details.collectedPhotoUrl :
+    record.timeline?.find(entry => entry.operationId === eventId && entry.status === 'collection_review_saved')?.newValues?.photoUrl;
+  const file = /^\/uploads\/(proofImages?-\d+-\d+(?:\.[\w.%-]*)?)$/.exec(originalUrl);
+  if (!file) throw fault('The original collection photo cannot be matched. Keep its evidence.', 409);
+  const stored = join(fileURLToPath(new URL('../uploads/', import.meta.url)), file[1]);
+  let originalDigest;
+  try { originalDigest = await multipartDigest(stored); }
+  catch { throw fault('The original collection photo is unavailable for comparison. Keep its evidence.', 409); }
+  if (originalDigest !== digest) {
+    throw fault('Collection update ID was already used for different photo evidence.', 409);
+  }
+  return collectionInputFingerprint(replaceMultipartUrl(input, originalUrl));
+}
+
+export async function completeDriverCollection(id, rawInput, actor, contract, uploadedFile) {
   const input = normalizeCollectionSubmission(rawInput);
   if (actor.role !== 'driver' && input.bagIds.length) throw fault('Only the collecting driver can record bag custody.', 403);
   if (!cameraRequestMatches(input.proof, String(id), String(actor._id), [input.photoUrl])) throw fault('Camera proof does not match this collection submission.', 409);
@@ -89,11 +130,13 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
       throw fault('A no-bag attempt cannot include collected bag labels.', 400);
     }
   }
+  const uploadDigest = uploadedFile && await multipartDigest(uploadedFile.path);
   return withDeliveryHistoryTransaction(async (session, enqueue) => {
     const record = await Delivery.findById(id).select('+fleetProofReceipt').session(session).lean();
     if (!record) throw fault('Collection not found.', 404);
+    const fingerprint = uploadDigest ? await multipartFingerprint(record, input, actor, uploadDigest) : collectionInputFingerprint(input);
     const now = new Date();
-    const result = collectionCompletion(record, input, actor, now);
+    const result = collectionCompletion(record, input, actor, now, fingerprint);
     let upload;
     if (strictNoBags) {
       upload = await DeliveryPhotoReceipt.findOne({
@@ -125,7 +168,6 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
       });
     }
     const eventId = input.eventId || `legacy-collection:${id}`;
-    const fingerprint = collectionInputFingerprint(input);
     const review = record.collectionDetails?.syncReview;
     if (review?.eventId === eventId) {
       if (String(review.actor) !== String(actor._id) || review.fingerprint !== fingerprint) throw fault('Collection update ID was already used for different proof. Keep the original evidence.', 409);
@@ -175,8 +217,15 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
   });
 }
 
-export async function collectionCompletionResponse(req, res, input, contract) {
-  const result = await completeDriverCollection(req.params.id, input, req.user, contract);
+export async function collectionCompletionResponse(req, res, input, contract, uploadedFile) {
+  let result;
+  try {
+    result = await completeDriverCollection(req.params.id, input, req.user, contract, uploadedFile);
+  } catch (error) {
+    if (uploadedFile && error.statusCode >= 400 && error.statusCode < 500) await unlink(uploadedFile.path).catch(() => {});
+    throw error;
+  }
+  if (uploadedFile && result.duplicate) await unlink(uploadedFile.path).catch(() => {});
   if (!result.duplicate) {
     req.app.get('io')?.emit('delivery:updated', result.delivery);
     invalidateDriverWorklist(req.app.get('io'), result.delivery, 'collection');
@@ -185,5 +234,5 @@ export async function collectionCompletionResponse(req, res, input, contract) {
     message: result.collectionOpen ? 'Bag evidence saved for review. This collection remains open.'
       : result.delivery.collectionDetails?.noBagsAvailable ? 'No-bag attempt recorded.' : 'Collection recorded.',
     duplicate: result.duplicate, bagExceptions: result.bagExceptions, collectionOpen: Boolean(result.collectionOpen),
-    data: { delivery: contract === 3 && result.duplicate ? Delivery.hydrate(result.delivery) : result.delivery } });
+    data: { delivery: result.duplicate ? Delivery.hydrate(result.delivery) : result.delivery } });
 }
