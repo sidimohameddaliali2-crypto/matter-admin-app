@@ -5,8 +5,6 @@ import { traceContext } from './telemetry.js';
 import { describeActivity } from './activityLanguage.js';
 import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate, isAutomaticTrackerVisit } from './activityScope.js';
 
-// The writer fences the update on the prior poll clock. Compare the original
-// evidence before it is redacted for display, and retain every baseline write.
 function isRepeatTrackerCheck(before, update, filter) {
   const previous = before.trackerVisit;
   const next = update.$set.trackerVisit;
@@ -16,8 +14,6 @@ function isRepeatTrackerCheck(before, update, filter) {
     || Object.keys(update.$set).some(key => !['trackerVisit', 'updatedAt'].includes(key))
     || next.errorStage || next.errorCode || ['verification_error', 'tracker_error'].includes(next.status)) return false;
 
-  // Undefined object fields are omitted by the tracker write. A removed
-  // stored field, including an old error or GPS observation, is a real change.
   const evidence = visit => Object.fromEntries(Object.entries(visit)
     .filter(([key, value]) => key !== 'checkedAt' && value !== undefined));
   return isDeepStrictEqual(evidence(previous), evidence(next));
@@ -149,8 +145,6 @@ async function nameDriverChange(event, model, before, after, session) {
   change.field = 'Assigned driver';
 }
 
-// A transaction's writes are confirmed only after commit. Aborted writes receive
-// a separate plain-language outcome and never appear as saved changes.
 export function wrapActivitySession(session, write) {
   if (!session || session[wrappedSession]) return session;
   session[wrappedSession] = true;
@@ -227,7 +221,6 @@ export function createActivityPlugin({ write }) {
           before =
             (await this.constructor.findById(this._id).session(this.$session()).lean()) || {};
         } catch {
-          /* Preserve the application write; mark the unavailable previous image below. */
         }
       }
       const event = makeRecordActivity(
@@ -282,7 +275,6 @@ export function createActivityPlugin({ write }) {
               .session(this.getOptions().session || null)
               .lean()) || {};
         } catch {
-          /* Previous values remain explicitly unavailable. */
         }
         const update = this.getUpdate?.() || {};
         const after = { ...before };
@@ -380,8 +372,6 @@ export function createActivityPlugin({ write }) {
       });
       if (operation === 'updateOne') schema.post(operation, { query: true, document: false }, function (error, _result, next) {
         if (!this.activityStartedDeferred || !this.activityEvent) return next(error);
-        // Keep failed attempts visible without serializing the provider/DB error
-        // (which may contain credentials). Never replace the original failure.
         Promise.resolve().then(() => write({
           ...this.activityEvent,
           eventId: randomUUID(), occurredAt: new Date().toISOString(),

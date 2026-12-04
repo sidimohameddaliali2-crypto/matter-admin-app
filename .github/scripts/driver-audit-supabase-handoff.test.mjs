@@ -865,7 +865,6 @@ async function realGitPreparationFixture(t, { originalLockMode = 0o600 } = {}) {
   const commitArgs = ['-c', 'user.name=Fictional Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m'];
   await git([...commitArgs, 'Original fixture']);
   const base = (await git(['rev-parse', 'HEAD'])).stdout.trim();
-  // Match the production FETCH_HEAD-only release: no branch retains this commit.
   await git(['checkout', '--quiet', '--detach', base]);
   await f.write(path.join(f.appRoot, 'reviewed-release.txt'), 'Separate reviewed fixture release\n');
   await git(['add', 'reviewed-release.txt']); await git([...commitArgs, 'Reviewed fixture']);

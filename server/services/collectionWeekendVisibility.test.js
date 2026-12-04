@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import Delivery from '../models/Delivery.js';
 import { applyWeekendCombining, injectSundayOnlyIntoSaturday, annotateWeekendCombo } from '../routes/deliveries.js';
 
-const saturday = '2026-12-04T20:00:00.000Z'; // 5 December, Dubai midnight
+const saturday = '2026-12-04T20:00:00.000Z';
 const sunday = '2026-12-05T20:00:00.000Z';
 const monday = '2026-12-06T20:00:00.000Z';
 const record = (id, type, scheduledTime) => ({ _id: id, customerId: 'customer-1', type, scheduledTime: new Date(scheduledTime) });

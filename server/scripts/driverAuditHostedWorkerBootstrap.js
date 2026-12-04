@@ -350,6 +350,6 @@ export async function openDriverAuditHostedWorkerBootstrap({ root, bootstrapSha2
       }
       return { cacheSaved: false };
     },
-    async close() { /* Job owns its disposable, owner-private working directory. */ },
+    async close() {  },
   };
 }

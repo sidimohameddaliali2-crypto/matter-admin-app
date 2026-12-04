@@ -22,7 +22,6 @@ const testSave = async () => {
       console.log('First meal quantity:', customer.selectedMeals[0].quantity);
     }
 
-    // Create a test selection with quantity: 3
     const testSelection = {
       date: new Date('2026-03-02'),
       mealType: 'main',
@@ -41,7 +40,6 @@ const testSave = async () => {
     console.log('Meals count:', customer.selectedMeals.length);
     console.log('First meal quantity:', customer.selectedMeals[0].quantity);
 
-    // Fetch fresh from DB
     const refreshed = await Customer.findById(customer._id);
     console.log('\n=== AFTER SAVE (fresh from DB) ===');
     console.log('Meals count:', refreshed.selectedMeals.length);

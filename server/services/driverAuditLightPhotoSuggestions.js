@@ -20,9 +20,6 @@ function pinRepository(publication, archive) {
     transport: archive, cacheBytes: 4 * MiB }).pin();
 }
 
-// The original queues can be tens of megabytes. During the one-time index
-// build, keep only lookups for the original active scope. Result bodies stay
-// in their existing immutable inventory and are read only when needed.
 export async function buildDriverAuditLightPhotoLookup({ publication, archive }) {
   const repository = await pinRepository(publication, archive);
   const reportHash = publication.head.reportHash;
@@ -38,7 +35,6 @@ export async function buildDriverAuditLightPhotoLookup({ publication, archive })
       }
       const day = item.scopeDate || item.recordKey.slice(0, 10);
       if (item.duplicateOf || queue.scope && (day < queue.scope.from || day > queue.scope.to)) continue;
-      // Only fields used to check the original photo binding are needed.
       const { id, recordKey, datedRecordKey, urlSha256, proofTimestamp, imageSha256, cachedSha256, scopeDate } = item;
       const binding = { id, recordKey, datedRecordKey, urlSha256, proofTimestamp, imageSha256, cachedSha256, scopeDate };
       for (const key of keys) (byKey[key] ??= []).push(binding);
@@ -104,8 +100,6 @@ export function createDriverAuditLightPhotoSuggestions({ archive, rpcForResponse
 
   function latest() {
     if (current && clock() - current.checkedAt < 30000) return current.value;
-    // The first read reuses the shared on-disk collector cache. Later checks
-    // ask for a body only when its Supabase revision has changed.
     refreshing ??= (async () => {
       const rpc = rpcForResponseLimit(16 * MiB), p_key = 'collector-state';
       const next = current ? await rpc('matter_hosted_state_read_if_changed', { p_key, p_revision: current.revision })
@@ -129,8 +123,6 @@ export function createDriverAuditLightPhotoSuggestions({ archive, rpcForResponse
     if (!index.photoSuggestions) return { proposal: null, blocksCloud: false };
     const lookup = await readLookup(index);
     if (lookup.queues.some(queue => queue.completedReportDays.includes(row.key.slice(0, 10)))) {
-      // A delivery added to an already graded day can still have its own
-      // suggestion. The saved detail carries the original cohort marker.
       row = await readAssessment();
     }
     const completed = lookup.queues.some(queue => completedPhotoDay(row, queue.completedReportDays));
@@ -140,8 +132,6 @@ export function createDriverAuditLightPhotoSuggestions({ archive, rpcForResponse
     const blocksCloud = lookup.blocked.includes(row.key);
     if (!queues.some(queue => queue.items.length)) return { proposal: null, blocksCloud };
     const { repository } = await base();
-    // The compact lookup and these receipt maps were bound to the same
-    // immutable inventory when the index was built.
     let pending = receiptMaps.get(lookup);
     if (!pending) {
       pending = readRetainedDriverAuditFile(repository, 'photo-inventories/' + lookup.inventorySha256 + '.json', 8 * MiB)
@@ -196,8 +186,6 @@ export function createDriverAuditLightPhotoSuggestions({ archive, rpcForResponse
     };
     const base = () => original(head, index);
     const inherited = await legacy(index, row, readImage, base, readAssessment);
-    // A saved legacy suggestion remains visible as historical evidence.
-    // Staff decisions take priority over later automated results.
     if (inherited.proposal && !mayHaveCloudResult(inherited.proposal.status)) return inherited.proposal;
     if (photoCaseReviewed(row)) return { recordKey, status: 'retained' };
     if (inherited.blocksCloud || !hex(sha256)) return none;

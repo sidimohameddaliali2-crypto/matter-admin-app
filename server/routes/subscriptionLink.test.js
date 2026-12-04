@@ -1,7 +1,3 @@
-// Issue #3: relinking a subscription must leave exactly one valid owner.
-// Runs the real POST /customers/match/link handler against an in-memory
-// stand-in for Customer, with a fake session whose transaction rolls back the
-// in-memory data when the callback throws (what MongoDB does for real).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
@@ -68,7 +64,7 @@ async function withFakeDb({ transactions = true, failTargetUpdate = null } = {},
     withTransaction: async (cb) => {
       if (!transactions) { const e = new Error('Transaction numbers are only allowed on a replica set member or mongos'); e.code = 20; throw e; }
       const snapshot = JSON.parse(JSON.stringify(rows));
-      try { await cb(); } catch (e) { rows = snapshot; throw e; } // rollback
+      try { await cb(); } catch (e) { rows = snapshot; throw e; }
     },
     endSession: async () => {}
   });
@@ -143,7 +139,7 @@ test('5: repeating the same successful request is harmless', async () => {
     assert.equal(first.status, 200);
     assert.equal(second.status, 200);
     assert.deepEqual(db.owners(), ['CUSTOMER-B']);
-    assert.equal(db.rows().find((r) => r.customerId === 'CUSTOMER-C').matterSubscriptionId, null); // others untouched
+    assert.equal(db.rows().find((r) => r.customerId === 'CUSTOMER-C').matterSubscriptionId, null);
   });
 });
 
@@ -164,7 +160,7 @@ test('standalone MongoDB (no transactions): same result, and a failed set restor
   await withFakeDb({ transactions: false, failTargetUpdate: new Error('boom') }, async (db) => {
     const r = await link({ customerId: 'CUSTOMER-B', subscriptionId: SUB });
     assert.equal(r.status, 500);
-    assert.deepEqual(db.owners(), ['CUSTOMER-A']); // restored, not ownerless
+    assert.deepEqual(db.owners(), ['CUSTOMER-A']);
   });
 });
 

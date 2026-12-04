@@ -59,8 +59,6 @@ export async function readDriverAuditPhotoCandidates({ env = process.env, root =
   return index;
 }
 
-// A hint never alters an existing upload. Unsupported URLs simply continue
-// through the ordinary exact-byte private archive path.
 export function driverAuditExistingPhotoKey(url, env = process.env) {
   if (typeof url !== 'string' || url.length > 2048 || /[%\\]/.test(url)) return null;
   let parsed;

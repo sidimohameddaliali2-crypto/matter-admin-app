@@ -63,7 +63,6 @@ afterEach(async () => {
 });
 
 test('resolves a grouped display anchor through the server and preserves exact user_id and every subscription', async () => {
-  // The display anchor deliberately has neither customerId nor sourceAccountMatched.
   await act(async () => root.render(<Inbox {...fixtureProps} />));
   expect(api.get.mock.calls.map(([url]) => url)).toContain('/customer-service/workspace/conversations/chat-a/account');
   expect(container.textContent).toContain('user_id 0007');

@@ -5,11 +5,8 @@ import { Provider } from 'react-redux';
 import authReducer, { login, refreshCurrentUser } from '../store/slices/authSlice';
 import api from '../utils/api';
 
-// CRA's older Jest resolver cannot follow the installed router's package export
-// map. Use its real CommonJS implementation rather than replacing navigation.
 jest.mock('react-router-dom', () => require('../../node_modules/react-router/dist/development/index.js'), { virtual: true });
 
-// React Router uses the standard text encoder, which jsdom does not provide.
 global.TextEncoder = require('util').TextEncoder;
 const { MemoryRouter, Routes, Route } = require('react-router-dom');
 const { default: ActivityHistoryRoute, AuthBootstrap } = require('./ActivityHistoryAccess');

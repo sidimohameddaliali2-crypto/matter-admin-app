@@ -3,9 +3,6 @@ const fail = message => { throw Object.assign(new Error(message), { statusCode: 
 export const hasDatedMenuPlans = nutrition => Boolean(nutrition?.previous_plan || nutrition?.upcoming_plan);
 export const requiresDatedMenuCalendar = nutrition => hasDatedMenuPlans(nutrition) || Boolean(nutrition?.replaces_subscription_id);
 
-// A scheduled renewal is embedded in the current subscription detail. Its own
-// standalone endpoint may return 404 until activation; never infer its meals
-// from the list summary or from the customer's current plan.
 export function menuNutritionForDate(nutrition, date) {
   if (nutrition?.previous_plan && key(date) < key(nutrition.starting_date)) return nutrition.previous_plan;
   const next = nutrition?.upcoming_plan;

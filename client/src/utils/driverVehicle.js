@@ -1,8 +1,6 @@
 const clean = value => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
 const typeLabel = type => ({ bike: 'Bike', van: 'Van', car: 'Car', truck: 'Truck' })[clean(type).toLowerCase()] || 'Vehicle';
 
-// Fleet assignments take precedence over manually entered driver profile fields.
-// Show every explicit assignment when there are several, rather than guessing.
 export function driverVehicleLabel(driver) {
   if (!driver || typeof driver !== 'object') return '';
   const vehicles = Array.isArray(driver.assignedVehicles) ? driver.assignedVehicles : [];

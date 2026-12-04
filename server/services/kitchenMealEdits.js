@@ -91,7 +91,6 @@ export const mealEditView = context => ({
 export const editKitchenMeals = async ({ menuId, customerId, date, body, user }) => {
   validateScope(menuId, customerId, date);
   if (!['add', 'change', 'delete', 'restore'].includes(body.action)) fail('Choose a valid action.', 400);
-  // Only a verified allergy replacement can use the change action after cutoff.
   const header = await Menu.findById(menuId).lean(); validDate(header, date);
   if (['add', 'delete'].includes(body.action)) assertMealEditsOpen(header, date);
   if (date < toBusinessDateKey(new Date())) fail('Historical meal assignments cannot be edited.');
@@ -109,11 +108,6 @@ export const editKitchenMeals = async ({ menuId, customerId, date, body, user })
     if (conflicts.length) fail(`This dish conflicts with customer exclusions: ${conflicts.join(', ')}.`);
     replacement = { menuItemId: item._id, mealType: item.mealType, mealName: item.mealName };
     await assertAssignmentMacros([replacement]);
-    // The staff editor is also a selection write path. Reuse the canonical
-    // allergy/profile validation rather than trusting Matter exclusions alone.
-    // Validate only the newly added/replaced portions; existing unsafe choices
-    // must still be removable, and unrelated saved rows stay untouched.
-    // The editor enforces its dated entitlement below, including Core double days.
     [replacement] = await validatedMenuSelections({ menuId, nutrition: context.nutrition, enforceCustomerAllowance: false,
       selections: [{ ...replacement, date, quantity: body.quantity ?? 1 }] });
   }
@@ -145,7 +139,6 @@ export const editKitchenMeals = async ({ menuId, customerId, date, body, user })
       if (issue) fail(`This replacement ${issue.reason}.`);
       const conflicts = [...new Set(cases.flatMap(item => item.conflicts))];
       allergyReason = `Allergy replacement after cutoff (${conflicts.join(', ')})`;
-      // Preserve the occupied slot range when replacing all or part of a saved serving.
       if (Number.isInteger(target.slotNumber)) datedReplacement = { ...replacement,
         slotNumber: target.slotNumber + Math.max(0, (target.quantity || 1) - (body.quantity ?? 1)) };
     } else if (body.action !== 'restore') {

@@ -2,8 +2,6 @@ import {createHash} from 'node:crypto';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const options={writeConcern:{w:'majority',j:true,wtimeoutMS:10000}};
 const payload=d=>Buffer.isBuffer(d?.bytes)?d.bytes:d?.bytes?.value?.(true);
-// Only these three dedicated collections are writable. Original business
-// collections and appended reporting history are never updated or deleted.
 export function createDriverAuditReplica(db,{capacityBytes}={}){
  if(!Number.isSafeInteger(capacityBytes)||capacityBytes<1||capacityBytes>256*1024*1024)throw Error('Explicit audit storage allowance required');
  const objects=db.collection('driverAuditObjects'),control=db.collection('driverAuditControl'),releases=db.collection('driverAuditReleases');
@@ -26,7 +24,6 @@ export function createDriverAuditReplica(db,{capacityBytes}={}){
     const allocated=await control.updateOne({_id:'capacity',limit:capacityBytes,[field]:{$exists:false},used:{$lte:capacityBytes-charge}},{$inc:{used:charge},$set:{[field]:charge}},options);
     if(!allocated.matchedCount){const current=await control.findOne({_id:'capacity'});if(current.allocations[key.slice(0,-3)]!==charge)throw Error('Audit storage allowance exhausted');}
    }
-   // Ambiguous writes retain their allowance reservation; an exact retry reuses it.
    await objects.updateOne({_id:key},{$setOnInsert:{size:bytes.length,bytes:Buffer.from(bytes)}},{...options,upsert:true});
    await this.readObject(key,{maxBytes:bytes.length});
   },

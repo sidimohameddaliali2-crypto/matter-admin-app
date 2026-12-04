@@ -21,7 +21,7 @@ async function fixture(t, { random = false, mixed = false } = {}) {
   const appRoot = path.join(home, 'matter-delivery-tracker'), server = path.join(appRoot, 'server'), logs = path.join(home, '.pm2/logs');
   const plans = path.join(server, '.private/driver-report-log-archives'), lockRoot = path.join(server, '.private/driver-report-supabase-handoff');
   for (const folder of [logs, plans, lockRoot]) await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-  await fs.chmod(server, 0o775); // Existing tracked app directory is not a source log parent.
+  await fs.chmod(server, 0o775);
   const original = new Map(), scopeFiles = [], rows = [];
   for (const [index, name] of names.entries()) {
     const body = random || mixed && index === 0 ? randomBytes(128 * 1024) : Buffer.from(('original retained log ' + index + '\n').repeat(2000));

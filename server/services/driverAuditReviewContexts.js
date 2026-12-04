@@ -29,8 +29,6 @@ function allowedDependency(manifest, snapshotHash) {
     || /^photos\/[a-f0-9]{64}\.gz$/.test(manifest.path || '');
 }
 
-// This small index points at original evidence named by human reviews, so a
-// newer publication cannot strand an older saved response or its photo context.
 export async function importDriverAuditReviewContexts({ db, archive, documents, contexts, dependencies = [], verifyOnly = false, importSha256 }) {
   if (!hex(importSha256)) throw Error('Pinned original review context import required');
   const expected = reviewHashes(documents), entries = new Map(), files = new Map();
@@ -72,7 +70,6 @@ export async function importDriverAuditReviewContexts({ db, archive, documents, 
     related.set(row.snapshotHash, row);
   }
   if (related.size !== expected.size) throw Error('Original review dependency coverage differs');
-  // Check the complete plan before committing immutable index entries.
   const prepared = [];
   for (const row of entries.values()) {
     const bytes = Buffer.from(JSON.stringify({ context: row, dependencies: related.get(row.snapshotHash) || null }));

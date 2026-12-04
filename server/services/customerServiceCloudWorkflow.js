@@ -105,7 +105,6 @@ export function cloudWorkflowModel(model){return new Proxy(model,{get(target,key
   return {then:(a,b)=>execute().then(a,b),session(){return this;},lean(){return this;}};
  };
  if(key==='aggregate')return async pipeline=>{if(pipeline.length!==2||!pipeline[0].$match||pipeline[1].$group?.count?.$sum!==1)throw Error('Unsupported workflow aggregation');const rows=await builder(model,pipeline[0].$match).lean(),field=pipeline[1].$group._id.slice(1),group=new Map();for(const r of rows){const id=String(r[field]);group.set(id,{_id:r[field],count:(group.get(id)?.count||0)+1});}return [...group.values()];};
- // Fail closed for mutation methods that have not been ported.
  if(/^(delete|replace|insert|bulk|find.*(Delete|Remove|Replace))/.test(String(key)))return ()=>{throw Error('Unsupported cloud workflow mutation');};
  return Reflect.get(target,key,receiver);
  }});}

@@ -40,23 +40,18 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
-        // Matter Brand Guidelines (2025-04-07) — used by the Customer
-        // Management / Subscription & Sales / Customer Analytics pages.
         matter: {
-          sky: "#4d9eff",       // Pantone 2727 C — primary: buttons, logo, headings
-          green: "#bcf679",     // Pantone 916 C — primary: positive/active accents
-          navy: "#051747",      // Pantone 282 C — primary: dark text on light bg
-          blueblack: "#050f2b", // primary: darkest
-          charcoal: "#302e2e",  // secondary: dark neutral
-          dust: "#e3d1c2",      // secondary: warm neutral tint
-          backdrop: "#ede5de",  // secondary: warm neutral bg tint
-          dustedblue: "#a8ccf5",// tertiary accent — use sparingly
-          purple: "#c994ff",    // tertiary accent — use sparingly
-          red: "#ff3b00",       // tertiary accent — use sparingly, danger/urgent
+          sky: "#4d9eff",
+          green: "#bcf679",
+          navy: "#051747",
+          blueblack: "#050f2b",
+          charcoal: "#302e2e",
+          dust: "#e3d1c2",
+          backdrop: "#ede5de",
+          dustedblue: "#a8ccf5",
+          purple: "#c994ff",
+          red: "#ff3b00",
 
-          // Weekly Menu (menu-selection page) tonal ramps — ported verbatim
-          // from the Design canvas file's :root tokens (Sky Blue / Green /
-          // Navy re-expressed as full 100-900 ramps), not re-derived.
           accent: {
             100: "#eef5ff",
             200: "#d9eaff",

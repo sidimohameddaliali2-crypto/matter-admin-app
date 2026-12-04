@@ -41,17 +41,8 @@ import {
   PauseCircle
 } from 'lucide-react';
 
-// A meal's allergens are a small, bounded, real-world vocabulary — a chip
-// picker (matching the design) fits it far better than a free-text field.
-// (The much larger ingredient-exclusion list in constants/exclusionList.js
-// stays a free-text/textarea field below — 170+ entries don't fit as chips.)
 const ALLERGEN_OPTIONS = ['Gluten', 'Dairy', 'Eggs', 'Nuts', 'Peanuts', 'Soy', 'Fish', 'Shellfish', 'Sesame'];
 
-// Display-only mirror of the fixed, company-wide policy the server actually
-// enforces (server/config/selectionDeadlines.js) — the server applies this
-// same table to every menu on create/update regardless of what's submitted,
-// so this is shown for admin visibility only, never sent as editable input.
-// Keep in sync with the server copy if the policy ever changes.
 const FIXED_SELECTION_DEADLINES = [
   { deliveryDay: 'Monday', daysBefore: 3, deadlineTime: '15:00' },
   { deliveryDay: 'Tuesday', daysBefore: 2, deadlineTime: '00:00' },
@@ -62,10 +53,6 @@ const FIXED_SELECTION_DEADLINES = [
   { deliveryDay: 'Sunday', daysBefore: 4, deadlineTime: '00:00' },
 ];
 
-// Real fields only: isPublished / isActive / shareLink.isActive / startDate /
-// endDate. There's no status enum on WeeklyMenu, so this derives one of
-// Active / Scheduled / Stopped / Ended the same way a human would read those
-// booleans + dates — no new schema field needed.
 const getMenuStatus = (menu) => {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -80,8 +67,6 @@ const getMenuStatus = (menu) => {
   return 'Active';
 };
 
-// Exact bg/fg pairing from the Design canvas file's own STATUS map (Active
-// uses the green ramp, Stopped uses the blue/accent ramp — not red).
 const MENU_STATUS_STYLE = {
   Active: 'bg-matter-accent2-300 text-matter-accent2-900',
   Scheduled: 'bg-matter-neutral-200 text-matter-neutral-800',
@@ -93,10 +78,6 @@ const MENU_STATUS_TABS = ['All', 'Active', 'Scheduled', 'Stopped', 'Ended'];
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// Per-day customer selection counts (quantity-aware) for the card's day
-// strip, from menu.selectionsByDate — a raw {date, count} list the list
-// endpoint aggregates from MenuSelectionRecord. Bucketed here by local date
-// components (not the backend's, to avoid server/browser timezone drift).
 const getMenuDayStrip = (menu) => {
   if (!menu.startDate) return [];
   const start = new Date(menu.startDate);
@@ -130,7 +111,6 @@ const MenuManagement = () => {
   const [copiedLink, setCopiedLink] = useState(null);
   const [weeklyItems, setWeeklyItemsState] = useState([]);
   const weeklyItemsRef = useRef([]);
-  // Async imports must see edits queued while the catalogue request is pending.
   const setWeeklyItems = useCallback(update => {
     const next = typeof update === 'function' ? update(weeklyItemsRef.current) : update;
     weeklyItemsRef.current = next;
@@ -163,8 +143,8 @@ const MenuManagement = () => {
   const [uploadError, setUploadError] = useState(null);
   const [isUploadingMenu, setIsUploadingMenu] = useState(false);
   const [editingMenuId, setEditingMenuId] = useState(null);
-  const [editingSlot, setEditingSlot] = useState(null); // { dayIndex, itemIndex } | null — the meal open in the slide-in editor
-  const [copyDayMenuFor, setCopyDayMenuFor] = useState(null); // dayIndex | null — which day's "Copy from…" dropdown is open
+  const [editingSlot, setEditingSlot] = useState(null);
+  const [copyDayMenuFor, setCopyDayMenuFor] = useState(null);
   const [selectedCustomerDetail, setSelectedCustomerDetail] = useState(null);
   const [isDownloadingImage, setIsDownloadingImage] = useState(false);
   const [isDownloadingPDF, setIsDownloadingPDF] = useState(false);
@@ -174,9 +154,9 @@ const MenuManagement = () => {
   const [isEditingSelections, setIsEditingSelections] = useState(false);
   const [editDraft, setEditDraft] = useState([]);
   const [editSaving, setEditSaving] = useState(false);
-  const [editMenuData, setEditMenuData] = useState(null); // full populated menu for edit mode
+  const [editMenuData, setEditMenuData] = useState(null);
   const [editMenuLoading, setEditMenuLoading] = useState(false);
-  const [editOpenSlot, setEditOpenSlot] = useState(null); // { dateKey, slotIndex, mealType } for open dropdown
+  const [editOpenSlot, setEditOpenSlot] = useState(null);
   const [showPresetMacroModal, setShowPresetMacroModal] = useState(false);
   const [presetMacroForm, setPresetMacroForm] = useState({ breakfast: { C: '', P: '', F: '' }, snack: { C: '', P: '', F: '' } });
   const [savingPresetMacros, setSavingPresetMacros] = useState(false);
@@ -216,8 +196,6 @@ const MenuManagement = () => {
     if (!start || !end) return [];
     const dates = [];
     
-    // Parse date strings to avoid timezone issues
-    // Date input returns "YYYY-MM-DD" which we need to parse in local timezone
     const parseDate = (dateString) => {
       const normalized = String(dateString).slice(0, 10);
       const [year, month, day] = normalized.split('-').map(Number);
@@ -233,7 +211,6 @@ const MenuManagement = () => {
     current.setHours(0, 0, 0, 0);
     endDate.setHours(0, 0, 0, 0);
 
-    // Include endDate by looping while current <= endDate
     while (current <= endDate) {
       dates.push(new Date(current));
       current.setDate(current.getDate() + 1);
@@ -242,26 +219,22 @@ const MenuManagement = () => {
     return dates;
   };
 
-  // normalize various date representations to YYYY-MM-DD string
   const getDateKey = (value) => {
     if (!value) return '';
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return String(value);
-    // use local date components to avoid timezone shifts
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
   };
 
-  // Returns true when the selection deadline for a given day has passed.
   const isDateKeyLocked = (dateKey, deadlines) => {
     if (!dateKey) return false;
     const [year, month, day] = dateKey.split('-').map(Number);
     if (!year || !month || !day) return false;
     const deliveryDate = new Date(year, month - 1, day);
 
-    // When no deadlines are configured, fall back to whether the date itself is in the past.
     if (!Array.isArray(deadlines) || deadlines.length === 0) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -272,7 +245,6 @@ const MenuManagement = () => {
     const deliveryDayName = DAY_NAMES[deliveryDate.getDay()];
     const rule = deadlines.find((d) => d.deliveryDay === deliveryDayName);
     if (!rule) {
-      // No rule for this day — fall back to past-date check
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       return deliveryDate < today;
@@ -287,8 +259,6 @@ const MenuManagement = () => {
     return new Date() > deadlineDateLocal;
   };
 
-  // Returns the deadline Date object for a specific delivery day, or null if no rule.
-  // Used to compare against a customer's submission time.
   const getDeadlineDate = (dateKey, deadlines) => {
     if (!dateKey) return null;
     const [year, month, day] = dateKey.split('-').map(Number);
@@ -296,7 +266,6 @@ const MenuManagement = () => {
     const deliveryDate = new Date(year, month - 1, day);
 
     if (!Array.isArray(deadlines) || deadlines.length === 0) {
-      // No deadlines configured — treat start-of-day as deadline
       const d = new Date(year, month - 1, day);
       d.setHours(0, 0, 0, 0);
       return d;
@@ -320,9 +289,6 @@ const MenuManagement = () => {
     return deadlineDateLocal;
   };
 
-  // Human-readable status for a day the customer skipped, including whether the
-  // Matter website pause was applied (or the error). Used in the STATUS column
-  // of the selections Excel export and the on-screen detail view.
   const formatSkipStatus = (skip) => {
     if (!skip) return null;
     switch (skip.pauseStatus) {
@@ -360,8 +326,6 @@ const MenuManagement = () => {
     });
   };
 
-  // Adds a blank meal to the day and immediately opens it in the slide-in
-  // editor — matches the design's "+ Meal" → editor-opens-on-the-new-item flow.
   const handleAddItemForDay = (dayIndex) => {
     const newIndex = weeklyItems[dayIndex]?.items.length || 0;
     editWeeklyItems((prev) => {
@@ -421,11 +385,6 @@ const MenuManagement = () => {
     setEditingSlot({ dayIndex, itemIndex: newIndex });
   };
 
-  // Copies every meal (breakfast, main, snack — whatever that day has) from
-  // one day onto another, e.g. "make Sunday the same as Saturday". Appends
-  // to whatever's already on the target day rather than replacing it, so
-  // duplicating twice — or onto a day that already has something planned —
-  // never silently deletes existing meals.
   const handleDuplicateDay = (sourceDayIndex, targetDayIndex) => {
     editWeeklyItems((prev) => {
       const source = prev[sourceDayIndex];
@@ -440,9 +399,6 @@ const MenuManagement = () => {
     setCopyDayMenuFor(null);
   };
 
-  // 'lunch'/'dinner' were merged into a single 'main' meal type — old CSV
-  // templates, saved menus, and pasted data may still carry either literal,
-  // so every mealType read normalizes them here rather than trusting the enum.
   const normalizeMealType = (value) => {
     const t = String(value || '').trim().toLowerCase();
     if (t === 'lunch' || t === 'dinner') return 'main';
@@ -467,13 +423,6 @@ const MenuManagement = () => {
     return -1;
   };
 
-  // Column layout shared by the blank template and the "Download Excel" of an
-  // existing menu. SLOT / PROTEIN TYPE / SAUCE / GARNISH sit at the end so
-  // files made before they existed still parse by position (see the fallback
-  // order in upload). SAUCE and GARNISH are never shown to the customer — the
-  // selection screen only uses them to flag a swap to the kitchen (see
-  // needsSauceChange/needsGarnishChange, surfaced on Kitchen List as "Change
-  // sauce"/"Change garnish") when they hit a customer's exclusion.
   const SLOT_VALUES = ['main', 'sub'];
   const PROTEIN_TYPE_VALUES = ['chicken', 'beef', 'fish'];
   const normalizeSlot = (value) => {
@@ -503,10 +452,6 @@ const MenuManagement = () => {
     );
   };
 
-  // Excel copy of an existing menu, in the same layout as the upload template,
-  // so it can be edited offline and re-uploaded. Snacks are included here
-  // because they are part of the menu's data (kitchen), even though they are
-  // not shown on the printed/customer menu.
   const handleDownloadMenuExcel = async (menu) => {
     if (!menu) return;
     try {
@@ -613,13 +558,8 @@ const MenuManagement = () => {
         const mealName = useFallbackOrder ? values[3] : values[headerIndexes.mealName];
         const carb = useFallbackOrder ? values[4] : values[headerIndexes.carb];
         const veg = useFallbackOrder ? values[5] : values[headerIndexes.veg];
-        // Positional fallback is only safe for the original 6 columns; the new
-        // ones are read by header, or by position 6/7 in a headed file that
-        // doesn't name them.
         const slot = headerIndexes.slot !== -1 ? values[headerIndexes.slot] : values[6];
         const proteinType = headerIndexes.proteinType !== -1 ? values[headerIndexes.proteinType] : values[7];
-        // Never shown to the customer (see MENU_EXCEL_HEADERS comment above) —
-        // only used to flag a kitchen swap when they hit an exclusion.
         const sauce = headerIndexes.sauce !== -1 ? values[headerIndexes.sauce] : values[8];
         const garnish = headerIndexes.garnish !== -1 ? values[headerIndexes.garnish] : values[9];
 
@@ -640,8 +580,6 @@ const MenuManagement = () => {
         }
 
         const mealTypeNormalized = normalizeMealType(mealType);
-        // Slot (main/sub) and protein type (chicken/beef/fish) drive the main-meal
-        // rotation; snacks don't take part in it, so they're saved without them.
         const isSnack = mealTypeNormalized === 'snack';
         dayMap.get(dateKey).items.push({
           mealType: mealTypeNormalized,
@@ -677,10 +615,6 @@ const MenuManagement = () => {
     }
   };
 
-  // Re-initialise the empty week only when the dates change. Depending on
-  // weeklyItems.length here meant that uploading a file covering fewer days than
-  // the range (e.g. only day 1 of a 2-day range) changed the length and wiped the
-  // uploaded items straight after the upload.
   useEffect(() => {
     if (formData.startDate && formData.endDate) {
       if (editingMenuId && weeklyItems.length > 0) return;
@@ -712,7 +646,7 @@ const MenuManagement = () => {
     let active = true;
     api.get('/meal-creation').then(response => {
       if (active && response.data?.success) setSavedCycles(response.data.data.cycles || []);
-    }).catch(() => { /* The import performs bootstrap and reports any load error. */ });
+    }).catch(() => {  });
     return () => { active = false; };
   }, [showCreateForm, editingMenuId]);
 
@@ -743,9 +677,6 @@ const MenuManagement = () => {
     } catch (err) { if (current()) setUploadError(err.message); }
   };
 
-  // publish=false → save/update as a draft (matches the design's "Save draft").
-  // publish=true → save, then publish, then copy the share link — presented
-  // as one action ("Publish & copy link"), same as the design's button.
   const handleSaveMenu = async ({ publish }) => {
     try {
       const payload = managedMenuPayload(formData, weeklyItems, publish);
@@ -846,9 +777,6 @@ const MenuManagement = () => {
         completionMessage: menu.completionMessage || 'Your meal selections have been saved successfully.',
         selectionDeadlines: menu.selectionDeadlines || []
       });
-      // Seed every day in the range (even ones with no meals yet) so the
-      // day-grid always shows all 7 columns, not just the days that already
-      // have items.
       const fullRange = getDateRange(menu.startDate, menu.endDate).map((d) => ({ date: getDateKey(d), items: [] }));
       const builtByDate = new Map(buildWeeklyItemsFromMenu(menu).map((d) => [d.date, d.items]));
       setWeeklyItems(fullRange.map((d) => ({ date: d.date, items: builtByDate.get(d.date) || [] })));
@@ -1041,7 +969,6 @@ const MenuManagement = () => {
     try {
       setIsDownloadingImage(true);
       
-      // Find the scrollable body element
       const scrollBody = modalContentRef.current.querySelector('[style*="overflow-y-auto"]');
       
       let canvas;
@@ -1050,20 +977,16 @@ const MenuManagement = () => {
         const originalMaxHeight = scrollBody.style.maxHeight;
         const originalOverflow = scrollBody.style.overflow;
         
-        // Scroll to bottom to ensure all content is rendered
         scrollBody.scrollTop = scrollBody.scrollHeight;
         await new Promise(resolve => setTimeout(resolve, 300));
         
-        // Get the full height needed
         const fullHeight = scrollBody.scrollHeight;
         
-        // Temporarily expand the container to show all content
         scrollBody.style.maxHeight = `${fullHeight + 100}px`;
         scrollBody.style.overflow = 'visible';
         
         await new Promise(resolve => setTimeout(resolve, 500));
         
-        // Capture the full modal - html2canvas returns the canvas directly
         canvas = await html2canvas(modalContentRef.current, {
           scale: 2,
           backgroundColor: '#ffffff',
@@ -1072,7 +995,6 @@ const MenuManagement = () => {
           allowTaint: true,
           imageTimeout: 0,
           onclone: (clonedDoc) => {
-            // Force all elements in the clone to display fully
             const allElements = clonedDoc.querySelectorAll('*');
             allElements.forEach(el => {
               el.style.overflow = 'visible !important';
@@ -1082,12 +1004,10 @@ const MenuManagement = () => {
           }
         });
         
-        // Restore original styles
         scrollBody.style.maxHeight = originalMaxHeight;
         scrollBody.style.overflow = originalOverflow;
         scrollBody.scrollTop = 0;
       } else {
-        // Fallback if we can't find the scroll container
         canvas = await html2canvas(modalContentRef.current, {
           scale: 2,
           backgroundColor: '#ffffff',
@@ -1097,7 +1017,6 @@ const MenuManagement = () => {
         });
       }
       
-      // Convert canvas to JPEG and download
       const imageData = canvas.toDataURL('image/jpeg', 0.95);
       
       const link = document.createElement('a');
@@ -1349,8 +1268,6 @@ const MenuManagement = () => {
       return;
     }
 
-    // Pre-compute which dates have at least one customer with selections.
-    // If any customer selected for a date, the day was open for selection.
     const datesWithAnySelections = new Set(
       exportSelections
         .flatMap((c) => (c.selectedMeals || []).map((m) => getDateKey(m.date || m.menuItemId?.itemDate)))
@@ -1360,7 +1277,6 @@ const MenuManagement = () => {
     dateList.forEach((dateKey, index) => {
       const selectionDeadlines = menu?.selectionDeadlines || [];
       const dayIsLocked = isDateKeyLocked(dateKey, selectionDeadlines);
-      // First pass: collect all unique meal names and customer data
       const uniqueMealsSet = new Set();
       const customerData = [];
 
@@ -1372,12 +1288,8 @@ const MenuManagement = () => {
           return mealDateKey === dateKey;
         });
 
-        // Consolidate duplicate selections (for backward compatibility)
         const consolidatedMap = new Map();
         mealsForDate.forEach((meal) => {
-          // Use same fallback chain as the UI: _id → raw menuItemId → mealName
-          // This ensures meals still display correctly even if menuItemId was
-          // nulled out (e.g. because the menu was edited and old MenuItems deleted).
           const itemId = String(meal.menuItemId?._id || meal.menuItemId || meal.mealName || '');
           if (consolidatedMap.has(itemId)) {
             const existing = consolidatedMap.get(itemId);
@@ -1408,27 +1320,19 @@ const MenuManagement = () => {
         });
       });
 
-      // Sort unique meals alphabetically
       const uniqueMeals = Array.from(uniqueMealsSet).sort();
 
-      // Add status column to show skipped days/no selection
       const headerRow = ['NAME', 'CUS ID', 'STATUS', 'AUTO-ASSIGNED', ...uniqueMeals];
 
-      // Create data rows - one row per customer
-      // Also track which cells need yellow highlighting (exclusion conflicts)
       const rows = [headerRow];
-      const conflictCells = []; // { r, c } zero-indexed
+      const conflictCells = [];
 
       customerData.forEach((customer, rowIdx) => {
         const hasMealsForDay = Array.isArray(customer.meals) && customer.meals.length > 0;
-        // Submitted before deadline → they chose to leave it empty → "No meal selection"
-        // Submitted after deadline (or never submitted) → "Closed Day"
         const excelDeadlineForDay = getDeadlineDate(dateKey, selectionDeadlines);
         const excelSubmittedAt = customer.lastMenuSelectionDate ? new Date(customer.lastMenuSelectionDate) : null;
         const excelSubmittedBeforeDeadline = excelSubmittedAt && excelDeadlineForDay && excelSubmittedAt <= excelDeadlineForDay;
         const dayClosed = dayIsLocked && !excelSubmittedBeforeDeadline;
-        // A day the customer explicitly skipped takes precedence over the
-        // generic "No meal selection" — and carries the Matter pause result.
         const skipStatus = formatSkipStatus(getSkipForDate(customer, dateKey));
         const autoAssignedCount = customer.meals.filter((m) => m.isAutoAssigned).length;
         const autoAssignedLabel = !hasMealsForDay
@@ -1445,7 +1349,6 @@ const MenuManagement = () => {
           autoAssignedLabel
         ];
 
-        // For each unique meal, include quantity if selected multiple times
         uniqueMeals.forEach((mealName, mealIdx) => {
           const mealsWithName = customer.meals.filter(
             (m) => (m.mealName || m.menuItemId?.mealName) === mealName
@@ -1458,10 +1361,8 @@ const MenuManagement = () => {
             const baseLabel = totalQty > 1 ? `${mealName} x${totalQty}` : mealName;
             row.push(`${baseLabel}${actionLabel}`);
 
-            // Include acknowledged component exclusions, even with a generic dish name.
             const hasConflict = mealsWithName.some(selectionHasWarning);
             if (hasConflict) {
-              // rowIdx + 1 because row 0 is the header; mealIdx + 4 for NAME/CUS ID/STATUS/AUTO-ASSIGNED cols
               conflictCells.push({ r: rowIdx + 1, c: mealIdx + 4 });
             }
           } else {
@@ -1474,7 +1375,6 @@ const MenuManagement = () => {
 
       const ws = XLSX.utils.aoa_to_sheet(rows);
 
-      // Apply yellow fill to cells where exclusion conflicts exist
       conflictCells.forEach(({ r, c }) => {
         const cellAddr = XLSX.utils.encode_cell({ r, c });
         if (!ws[cellAddr]) ws[cellAddr] = { t: 's', v: '' };
@@ -1693,10 +1593,6 @@ const MenuManagement = () => {
                 )}
               </div>
 
-              {/* Selection Deadlines — fixed company policy, not editable per
-                  menu. The server applies FIXED_SELECTION_DEADLINES to every
-                  menu on create and update regardless of what's sent here;
-                  this panel is read-only so it can't look configurable. */}
               <div className="bg-matter-neutral-200 border border-matter-neutral-300 rounded-lg p-4 space-y-3">
                 <div>
                   <label className="font-semibold text-matter-navy">Selection Deadlines</label>
@@ -1726,21 +1622,11 @@ const MenuManagement = () => {
                 };
                 const isSingleRecipeMeal = ['breakfast', 'snack'].includes(editingItem?.mealType);
 
-                // Each component keeps two separate fields: the search field
-                // itself holds the recipe's own name (what staff searched for,
-                // and what the customer sees on their selection page), while a
-                // second, dedicated ingredients field holds that recipe's
-                // ingredients as a tagged list — each ingredient defaults to
-                // visible:true (shown to the customer) and can be toggled to
-                // backend-only in the IngredientTagEditor.
                 const RECIPE_FIELD_BY_COMPONENT = { portion: 'proteinSource', carb: 'carbs', veg: 'veg', sauce: 'sauce' };
                 const INGREDIENTS_FIELD_BY_COMPONENT = { portion: 'portionIngredients', carb: 'carbIngredients', veg: 'vegIngredients', sauce: 'sauceIngredients' };
                 const TAGGED_COMPONENTS = ['portion', 'carb', 'veg', 'sauce'];
                 const ingredientNames = (list) => (list || []).map((ing) => ing.name).filter(Boolean).join(', ');
                 const ingredientTags = (list) => (list || []).map((ing) => ({ name: ing.name, visible: true })).filter((t) => t.name);
-                // Same chicken/beef/fish keyword sniff the kitchen list's own
-                // fallback uses — only ever suggests, never overwrites a
-                // portionType the meal already has set.
                 const guessPortionType = (text) => {
                   const t = String(text || '').toLowerCase();
                   if (t.includes('chicken')) return 'chicken';
@@ -2443,7 +2329,6 @@ const MenuManagement = () => {
                                 })()}
                                 <div className="bg-matter-accent-200 text-matter-navy px-3 py-1.5 rounded-lg text-sm font-semibold">
                                   {(() => {
-                                    // Calculate total meals accounting for quantity
                                     const total = (customer.selectedMeals || []).reduce((sum, meal) =>
                                       sum + (meal.quantity || 1), 0
                                     );
@@ -2484,7 +2369,6 @@ const MenuManagement = () => {
                                     return getDateKey(mealDate) === key;
                                   });
                                   
-                                  // Consolidate duplicate meals
                                   const consolidatedMap = new Map();
                                   mealsForDate.forEach(meal => {
                                     const itemId = String(meal.menuItemId?._id || meal.menuItemId || meal.mealName || '');
@@ -2501,10 +2385,6 @@ const MenuManagement = () => {
                                   
                                   const mealsFor = Array.from(consolidatedMap.values());
                                   const currentMenuDeadlines = menus.find(m => m._id === selectionMenuId)?.selectionDeadlines || [];
-                                  // If day is locked AND customer submitted AFTER the deadline → they never
-                                  // had a chance to select it → "Closed Day".
-                                  // If day is locked AND customer submitted BEFORE the deadline → they
-                                  // deliberately left it empty → "No meal selection".
                                   const dayIsLocked = isDateKeyLocked(key, currentMenuDeadlines);
                                   const submittedAt = customer.lastMenuSelectionDate ? new Date(customer.lastMenuSelectionDate) : null;
                                   const deadlineForDay = getDeadlineDate(key, currentMenuDeadlines);
@@ -2514,7 +2394,6 @@ const MenuManagement = () => {
                                     ? (dayLocked ? 'bg-matter-neutral-100 border-matter-neutral-300' : 'bg-red-50 border-red-200')
                                     : 'bg-white';
                                   
-                                  // Helper function to get meal type styling and icon
                                   const getMealStyle = (mealType) => {
                                     const type = (mealType || '').toLowerCase();
                                     if (type.includes('breakfast')) {
@@ -2831,11 +2710,9 @@ const MenuManagement = () => {
                     </div>
                     {editMenuLoading && <p className="text-sm text-matter-neutral-500 italic">Loading menu…</p>}
                     {!editMenuLoading && (() => {
-                      // Build date list from menu or existing selections
                       const mealPerDay = selectedCustomerDetail?.mealPerDay || 1;
                       const breakfastInclude = selectedCustomerDetail?.breakfastInclude || false;
 
-                      // Collect all dates from the menu + draft
                       const allDates = new Set();
                       (editMenuData?.meals || []).forEach(m => {
                         if (m.date) allDates.add(m.date.split('T')[0]);
@@ -2848,7 +2725,6 @@ const MenuManagement = () => {
 
                       if (sortedDates.length === 0) return <p className="text-matter-neutral-500 italic text-sm">No dates found.</p>;
 
-                      // Build lookup: dateKey → { main: [items], breakfast: [items] } from menu
                       const menuItemsByDate = {};
                       (editMenuData?.meals || []).forEach(meal => {
                         const dk = meal.date ? meal.date.split('T')[0] : null;
@@ -2871,7 +2747,6 @@ const MenuManagement = () => {
                         const mainItems = menuItemsByDate[dateKey]?.main || [];
                         const bfItems = menuItemsByDate[dateKey]?.breakfast || [];
 
-                        // Meals selected on this date (non-breakfast)
                         const mainDraft = editDraft.filter(m => {
                           const dk = m.date ? (typeof m.date === 'string' ? m.date.split('T')[0] : new Date(m.date).toISOString().split('T')[0]) : null;
                           return dk === dateKey && (m.mealType || '').toLowerCase() !== 'breakfast';
@@ -2946,7 +2821,6 @@ const MenuManagement = () => {
                                         setEditDraft(prev => {
                                           const copy = [...prev];
                                           if (isEmpty) {
-                                            // Add new entry
                                             copy.push({
                                               date: dateKey,
                                               mealType: menuItem.mealType || mealType,
@@ -2955,7 +2829,6 @@ const MenuManagement = () => {
                                               quantity: 1
                                             });
                                           } else {
-                                            // Replace existing
                                             const globalIdx = prev.indexOf(slotMeal);
                                             if (globalIdx !== -1) {
                                               copy[globalIdx] = {
@@ -3060,7 +2933,6 @@ const MenuManagement = () => {
                         return getDateKey(mealDate) === key;
                       });
                       
-                      // Consolidate duplicate meals
                       const consolidatedMap = new Map();
                       mealsForDate.forEach(meal => {
                         const itemId = String(meal.menuItemId?._id || meal.menuItemId || meal.mealName || '');
@@ -3083,7 +2955,6 @@ const MenuManagement = () => {
                       const modalSubmittedBeforeDeadline = modalSubmittedAt && modalDeadlineForDay && modalSubmittedAt <= modalDeadlineForDay;
                       const modalDayLocked = modalDayIsLocked && !modalSubmittedBeforeDeadline;
                       
-                      // Helper function to get meal type styling and icon
                       const getMealStyle = (mealType) => {
                         const type = (mealType || '').toLowerCase();
                         if (type.includes('breakfast')) {

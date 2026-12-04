@@ -1,21 +1,3 @@
-// Read-only, detailed version of the address-review check: for each of the
-// 57 flagged customers, reports side-by-side:
-//   - the address text we were SENT (the file's "Supplied address")
-//   - the address text in the internal database (Customer.address)
-//   - raw GPS values from all three sources: file, internal database, and
-//     the driver's actual captured delivery location
-//   - whether file-vs-internal matches, and whether file-vs-driver matches
-//     (each with the exact distance in km, not just yes/no)
-//
-// Driver evidence search order: Oct 19, then 18, then 17 (as before) — but
-// if NONE of those three produces a match against the file's coordinates,
-// this now searches the customer's ENTIRE delivery history (any date, not
-// just those 3) for a delivery whose captured proof.location does match,
-// and reports exactly which date that was.
-//
-// Makes NO changes.
-//
-// Usage: node scripts/checkAddressReviewDetailed.js "<xlsx path>"
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -70,8 +52,6 @@ const run = async () => {
   const results = [];
 
   for (const ev of evidenceList) {
-    // Resolve the internal customer — by email first, falling back to name
-    // (several rows in this file have a blank or stale email).
     let customer = ev.email ? await Customer.findOne({ email: ev.email }).select('customerId firstName lastName address gpsLocation').lean() : null;
     if (!customer && ev.name) {
       const all = await Customer.find({}).select('customerId firstName lastName address gpsLocation').lean();
@@ -92,9 +72,6 @@ const run = async () => {
     let driverLat = '', driverLng = '', driverDate = '', fileVsDriverKm = null, driverSearchNote = '';
 
     if (customer) {
-      // Step 1: the 3 recent candidate dates, stop at the first MATCH (not
-      // just the first one with any proof at all — a non-matching recent
-      // proof shouldn't block checking older history for a real match).
       let bestRecent = null;
       for (const dateKey of RECENT_DATES) {
         const { start, end } = dayBounds(dateKey);
@@ -112,9 +89,6 @@ const run = async () => {
       if (recentMatched) {
         driverLat = bestRecent.lat; driverLng = bestRecent.lng; driverDate = bestRecent.date; fileVsDriverKm = bestRecent.km;
       } else {
-        // Step 2: Oct 19/18/17 didn't match (or had no proof at all) — widen
-        // to the customer's ENTIRE delivery history, looking for ANY day
-        // whose captured proof location matches the file's coordinates.
         const allDeliveries = await Delivery.find({ customerId: customer.customerId })
           .select('proof.location scheduledTime').sort({ scheduledTime: -1 }).lean();
         let widerMatch = null;
@@ -129,8 +103,6 @@ const run = async () => {
           driverLat = widerMatch.lat; driverLng = widerMatch.lng; driverDate = widerMatch.date; fileVsDriverKm = widerMatch.km;
           driverSearchNote = `No match in Oct 17-19; found in wider history (${allDeliveries.length} deliveries checked)`;
         } else if (bestRecent) {
-          // Had proof on a recent day, just didn't match, and nothing in
-          // full history matches either — report the closest recent one.
           driverLat = bestRecent.lat; driverLng = bestRecent.lng; driverDate = bestRecent.date; fileVsDriverKm = bestRecent.km;
           driverSearchNote = `Checked full history (${allDeliveries.length} deliveries) — no match anywhere, showing closest recent (${bestRecent.date})`;
         } else {
@@ -181,7 +153,6 @@ const run = async () => {
   console.log(`  Open (no match basis):                     ${results.filter(r => r.outcome === 'Open').length}`);
   console.log(`\nFull detailed CSV: ${outFile}`);
 
-  // Also write a detailed sheet into a copy of the workbook.
   const detailHeaders = ['Workbook Row', 'Customer', 'Email', 'Customer ID', 'Sent Address', 'Internal Address', 'Address Text Match',
     'File Lat', 'File Lon', 'Internal Lat', 'Internal Lng', 'File vs Internal (km)', 'File vs Internal Match',
     'Driver Lat', 'Driver Lng', 'Driver Proof Date', 'File vs Driver (km)', 'File vs Driver Match', 'Search Note', 'Outcome'];

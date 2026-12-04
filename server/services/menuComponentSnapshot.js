@@ -11,8 +11,6 @@ export const validKitchenQuantityRule = (rule, isMain) => {
     && (isMain ? validGramsPerPiece(rule.gramsPerPiece) : rule.gramsPerPiece == null));
 };
 
-// Keep the complete snapshot, including preparation/source metadata. Validation
-// prevents malformed payloads from quietly turning dietary data into empty lists.
 export function validateCycleMealSnapshot(value, { legacyQuantity, datedMealType } = {}) {
   if (!object(value)) invalid('a meal snapshot object is required; it cannot be cleared.');
   if (!named(value.id) || !named(value.name)) invalid('meal ID and name are required.');
@@ -26,8 +24,6 @@ export function validateCycleMealSnapshot(value, { legacyQuantity, datedMealType
             : value.qtyUnit === 'PCS' && isCountedMeal && value.gramsPerPiece != null ? 'breakfast and snack PCS rules do not use grams per piece.' : '';
   if (quantityIssue) {
     if (legacyQuantity === 'repair' || legacyQuantity === 'discard') {
-      // Recover the recipe without promoting a fallback into a live rule
-      // that would override valid conversions already saved on other dates.
       value = { ...value, ...(legacyQuantity === 'repair' ? { preserveLibraryId: true } : {}) };
       delete value.qtyUnit;
       delete value.gramsPerPiece;

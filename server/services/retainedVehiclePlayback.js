@@ -97,7 +97,6 @@ const mongo = {
       'scope.startDate': receipt.scope.startDate, 'scope.endDate': receipt.scope.endDate }).sort(sort).select('_id'));
   },
   cache(q) {
-    // The writer keys each Dubai day's cache with the UTC date of its start.
     return safeRead(TruckoomTrackHistory.findById(q.vehicleNo + cacheSuffix(q)));
   },
 };

@@ -24,8 +24,6 @@ const isGenerationDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(v
 const evidenceAlias=/^\/api\/reporting(\/report-data\/(?:detail|history|query|archive|snapshot)-[a-f0-9]{64}\.json|\/report-assets\/font-[a-f0-9]{64}\.(?:woff2?|ttf|otf))$/;
 
 export const auditRoute=pathname=>pathname==='/driver-audit-view'||pathname==='/api/driver-audits/session'||pathname==='/api/session'||pathname==='/api/session/refresh'||pathname.startsWith('/api/reporting/')||pathname.startsWith('/report-data/')||pathname.startsWith('/report-assets/');
-// Disabled by default. No new source collector, model worker, timer, migration,
-// or operational database write is started by mounting this middleware.
 export function createDriverAuditIntegration({db,authenticateStaffToken,env=process.env,dependencies={}}){
  const clock=dependencies.clock||Date.now;let pending;
  async function initialize(){
@@ -39,8 +37,6 @@ export function createDriverAuditIntegration({db,authenticateStaffToken,env=proc
   const supabaseReader=env.DRIVER_AUDIT_SERVING_STORE==='supabase';
   if(env.DRIVER_AUDIT_SERVING_STORE!==undefined&&(!supabaseReader||env.DRIVER_AUDIT_IMPORT_ENABLED!=='0'))
    throw Error('Explicit Supabase report serving requires the legacy importer disabled');
-  // This selection applies only to staff routes. The scheduled worker owns a
-  // separate environment and the business app keeps its operational store.
   const backendEnv=supabaseReader?{...env,DRIVER_AUDIT_EXECUTION_HOST:'sidi',DRIVER_AUDIT_DATA_STORE:'supabase'}:env;
   const backend=dependencies.backend||(backendEnv.DRIVER_AUDIT_DATA_STORE||backendEnv.DRIVER_AUDIT_EXECUTION_HOST
    ?await createDriverAuditDataBackend({db:backendEnv.DRIVER_AUDIT_EXECUTION_HOST==='sidi'?undefined:db(),env:backendEnv}):null);
@@ -97,7 +93,7 @@ export function createDriverAuditIntegration({db,authenticateStaffToken,env=proc
     catch(error){if(localOnly||!recoverable||error.code!=='AUDIT_OBJECT_MISSING')throw error;return archive.readObject(key,options);}
    }};
    const loaded=await loadRemotePreviewPackage({descriptor,transport,parallelCoreReads:staffSnapshot});
-   localOnly=false; // Lazy evidence reads on the published handler retain the normal fallback.
+   localOnly=false;
    return {...loaded,directSnapshot,staffSnapshot};
   },createRuntime:({packageOverride,automaticFeed})=>{
    const staffSnapshot=packageOverride.staffSnapshot||packageOverride.directSnapshot;
@@ -156,8 +152,6 @@ export function createDriverAuditIntegration({db,authenticateStaffToken,env=proc
     req.activityActor=Object.freeze({...session.activityActor});
     dependencies.onStaffAuthenticated?.(res,req.activityActor);
    }
-   // The existing audit client probes its session before enabling review/maps.
-   // Staff identity stays with this app; never invoke the Supabase login flow.
    if(path==='/api/session/refresh'){
     if(req.method!=='POST'||req.headers.origin!==context.origin||!/^application\/json(?:;|$)/.test(req.headers['content-type']||''))throw Object.assign(Error('Invalid session refresh'),{status:403});
     req.resume();res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end('{"connected":true}');return;
@@ -183,8 +177,6 @@ export function createDriverAuditIntegration({db,authenticateStaffToken,env=proc
    const update=async()=>{await context.refresh();await context.pollForStaff();};
    if(!context.coordinator.status().active)await update();
    else if(req.method==='GET'&&(isDocument||path==='/api/reporting/status'))void update().catch(()=>{});
-   // Existing generations stay available while imports are in flight. In
-   // particular, saving a review must never join a slow source transfer.
    res.setHeader('X-Audit-Import-Status',context.getImportStatus());
    const canonicalPath=isDocument?'/':evidenceAlias.exec(path)?.[1];
    if(canonicalPath)req.url=canonicalPath+url.search;

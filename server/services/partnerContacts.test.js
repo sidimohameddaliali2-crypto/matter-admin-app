@@ -108,7 +108,6 @@ for (const role of ['kitchen', 'admin', 'super_admin']) test(`${role} partner li
       select(value) {projection = value; return this;}, sort() {return this;}, skip() {return this;}, limit() {return this;},
       then(resolve, reject) {
         const visible = {...stored};
-        // Model select:false behavior, with explicit admin-only opt-in.
         for (const field of ['financeContact', 'ownerContact']) if (!projection.split(' ').includes('+' + field)) delete visible[field];
         return Promise.resolve(many ? [visible] : visible).then(resolve, reject);
       }

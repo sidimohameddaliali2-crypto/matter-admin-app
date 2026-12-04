@@ -76,7 +76,6 @@ async function verifyTextBatches(iterable, verify, finish) {
 export function nativeDriverAuditTargetIdentity(uri, databaseName) {
   check(typeof uri === 'string' && /^mongodb(?:\+srv)?:\/\//.test(uri)
     && typeof databaseName === 'string' && databaseName.length > 0, 'The existing native database identity is required');
-  // Authentication is deliberately excluded from this nonsecret identity.
   const parts = /^(mongodb(?:\+srv)?:\/\/)([^/?]+)(.*)$/.exec(uri);
   check(parts, 'The existing native database identity is required');
   const authority = parts[2].slice(parts[2].lastIndexOf('@') + 1);
@@ -95,8 +94,6 @@ function inventory(values) {
   return { rows, keys, inventorySha256: hash(encode(rows)), objects: rows.length, bytes: rows.reduce((n, row) => n + row.bytes, 0) };
 }
 
-// Only file references and referenced chunk IDs/sizes are read. Document-text
-// chunks outside this immutable object union do not invalidate its attestation.
 export async function captureNativeDriverAuditArchiveMetadata({ db, objects, targetIdentitySha256,
   objectStoreIdentitySha256, validateExternalReference }) {
   check(digest(targetIdentitySha256), 'The exact native database identity is required');
@@ -224,10 +221,6 @@ function validateAttestation(attestation, metadata, implementationIdentities, no
 }
 export { validateAttestation as validateDriverAuditNativeArchiveByteAttestation };
 
-// Call only around the already-authorized migration CLI verification. This
-// constructor does not execute the CLI or touch the database. Its owner-private
-// result can replace another full archive scan after both metadata captures and
-// the exact code-pinned CLI completion have been independently observed.
 export function createDriverAuditNativeCliByteAttestation({ before, after, cliReceipt, sourceProfileSha256, sourceProfileBytes, sourceObjectsBytes,
   implementationIdentities, completedAt = new Date().toISOString() }) {
   check(same(before, after) && digest(sourceProfileSha256), 'The native archive changed during the migration byte pass');
@@ -304,9 +297,6 @@ async function verifyInline(archive, references, expected) {
   return { verified: references.length, containers: groups.size, referenceSha256: hash(JSON.stringify(references)), bytesReadFresh, checkedFresh: true };
 }
 
-// This verifier reads native collections and pinned original files only. It
-// never invokes the migration CLI, initializes collections, updates authority,
-// obtains source data, or treats a partial CLI result as complete closure.
 export async function verifyDriverAuditNativeParity(args) {
   const { db, archive, profileBytes, profileSha256, closureProofBytes, closureProofSha256, sessionId,
     implementationIdentities, targetIdentitySha256, readRows, readPinnedJson, readText, readTechnical, isTechnicalKey,
@@ -348,8 +338,6 @@ export async function verifyDriverAuditNativeParity(args) {
       'The native staged authority differs');
     const authoritySha256 = hash(JSON.stringify(authority));
     phase = 'native-record-indexes';
-    // One bounded index read per collection replaces tens of thousands of
-    // serial remote lookups. Every text payload is still freshly hash checked.
     const documentIndex = await nativeIndex(db, 'driverAuditNativeDocuments');
     const receiptIndex = await nativeIndex(db, 'driverAuditNativeReceipts', row => JSON.stringify([row.key, row.revision]));
     const historicalIndex = await nativeIndex(db, 'driverAuditNativeHistorical');
@@ -528,8 +516,6 @@ async function savePrivateReceipt(file, bytes, read) {
   } finally { await fs.unlink(temporary); }
 }
 
-// Public dispatch supplies identities only. The host derives every private path
-// and every application import from its exact reviewed deployed checkout.
 export async function runDriverAuditNativeParity({ sessionId, profileSha256, closureProofSha256, expectedSha, appRoot,
   recipientPublicKey }, adapters = {}) {
   let phase = 'checkout', connection, lock;

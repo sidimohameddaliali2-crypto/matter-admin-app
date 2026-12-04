@@ -197,8 +197,6 @@ test('button and keyboard gestures also provide write correlation', () => {
   document.querySelector('input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); expect(request({ method: 'put', url: '/customers/fixture', headers: {} }).headers['X-Matter-Activity-ID']).toMatch(/^[a-f0-9-]{36}$/);
 });
 
-// Implements only native asynchronous storage boundaries; events still flow
-// through the real capture listeners, serializer, queue, reload and replay.
 function indexedDbFixture() {
   const tables = new Map();
   const keys = new Map();

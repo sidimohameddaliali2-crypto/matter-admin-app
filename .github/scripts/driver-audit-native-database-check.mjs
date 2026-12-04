@@ -15,8 +15,6 @@ const errorClasses=new Set(['MongoServerError','MongoNetworkError','MongoNetwork
 const networkCodes=new Set(['ECONNRESET','ECONNREFUSED','ENOTFOUND','EAI_AGAIN','ETIMEDOUT','ECONNABORTED',
  'DIAGNOSTIC_TIMEOUT','MISSING_CONFIGURATION','INVALID_CONFIGURATION','AMBIGUOUS_CONFIGURATION','TARGET_DATABASE_MISMATCH']);
 
-// This identity deliberately excludes usernames, passwords and all URI options.
-// Only its hash leaves this function; even the sealed evidence has no raw hosts.
 export function driverAuditMongoLocationIdentity(uri){
  if(typeof uri!=='string'||!uri.length||uri.length>8192||/[\x00-\x20\x7f#]/.test(uri))return null;
  const match=/^(mongodb(?:\+srv)?):\/\/([^/?#]+)(?:\/([^?#]*))?(?:\?[^#]*)?$/.exec(uri);
@@ -60,8 +58,6 @@ const environmentLimit=256*1024;
 const environmentStat=info=>({dev:info.dev,ino:info.ino,size:info.size,mtimeMs:info.mtimeMs,
  ctimeMs:info.ctimeMs,mode:info.mode,uid:info.uid,gid:info.gid});
 
-// Match the installed dotenv parser's assignment grammar only to count Mongo
-// definitions. Values always come from dotenv.parse, never from this counter.
 function mongoDefinitions(bytes){
  const line=/(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/mg;
  return[...bytes.toString().replace(/\r\n?/mg,'\n').matchAll(line)].filter(match=>match[1]==='MONGODB_URI').length;
@@ -182,8 +178,6 @@ async function freshProbe({uri,ambiguous=false,MongoClient,timeoutMs}){
  return result;
 }
 
-// This operation reads configurations and metadata only. It never replaces an
-// environment value, saves PM2 state, imports models, or changes native authority.
 export async function runDriverAuditNativeDatabaseCheck({operation,appRoot,expectedSha,recipientPublicKey},adapters={}){
  let phase='input';const execute=adapters.exec||exec,env=adapters.env||process.env;
  try{

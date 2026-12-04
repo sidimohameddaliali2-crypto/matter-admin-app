@@ -1,4 +1,3 @@
-// Runs `fn` over `items` with at most `limit` in flight, keeping input order.
 export async function mapWithLimit(items, limit, fn) {
   const out = new Array(items.length);
   let next = 0;

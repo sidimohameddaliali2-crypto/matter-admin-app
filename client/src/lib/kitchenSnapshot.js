@@ -10,15 +10,12 @@ export const verifiedKitchenRoster = (response) => {
 };
 
 export const hasKitchenDeliveryOnDate = (entry, roster, date) => {
-  // Partner members use their assigned meal dates, not Matter subscriptions.
   if (entry.partner) return !(entry.skippedDays || []).some((day) => getDateKey(day.date || day) === date);
   return roster.some((sub) => matchesMatterSubscription(entry, sub));
 };
 
 const isCorePlan = sub => String(sub.plan_name || '').trim().toLowerCase() === 'matter core';
 const kitchenCoreDoubleDelivery = (sub, entry, date) => {
-  // A paper can span a renewal. Use the subscription verified for this date
-  // when it supplies a calendar, including its legacy scheduling fallback.
   if (!isCorePlan(sub)) return false;
   return Array.isArray(sub.active_delivery_dates)
     ? isMatterCoreDoubleDay(date, sub.active_delivery_dates, sub.double_delivery_dates)
@@ -67,8 +64,6 @@ export const assertKitchenRosterCovered = (selections, roster, date) => {
   }
 };
 
-// Keep each printed day's meals and notes bound to its verified snapshot.
-// Keep the surrounding week's meal dates for the existing macro calculation.
 const collectDatedKitchenSelections = preparations => {
   const dates = new Set(preparations.keys());
   const entries = new Map();
@@ -102,16 +97,12 @@ export const verifyKitchenSnapshot = async (api, menuId, date, snapshotId) => {
   }
 };
 
-// Every retained production paper uses the same prepared inputs and formula.
 export const loadKitchenSnapshot = async (api, menuId, dates, isCurrent = () => true, transformSelection = (entry) => entry, prepared = null) => {
   const dayKeys = [...new Set(dates)].sort();
   if (!menuId || !dayKeys.length) throw new Error('Select a menu and delivery date first.');
   if (prepared?.snapshotId && dayKeys.length === 1 && prepared.menuId === menuId && prepared.date === dayKeys[0]) {
     await verifyKitchenSnapshot(api, menuId, prepared.date, prepared.snapshotId);
   }
-  // Export the exact verified load version for up to 60 seconds. This is
-  // request-local memory, never a persistent/offline cache. Failed refreshes
-  // clear it; older or different-date versions still require a fresh read.
   const ages = (prepared?.selections || []).filter((entry) => entry.nutritionStatus === 'resolved')
     .map((entry) => Date.now() - Date.parse(entry.nutritionResolvedAt));
   if (prepared?.menuId === menuId && dayKeys.length === 1 && prepared.date === dayKeys[0]
@@ -201,8 +192,6 @@ export const calculateKitchenSnapshot = ({ selections, rosters, kitchenInputsByD
       }
       return !!sub;
     });
-    // Calculate the entire selection first: the approved fallback delivery-number
-    // adjustment depends on its full date order, not the range being printed.
     const calculated = calculateKitchenListEntry({ customer: { ...entry, customerName: getCustomerName(entry), coreInputsByDate },
       selectedMeals: entry.selectedMeals || [], breakfastPreset, snackPreset });
     const selectedMeals = calculated.selectedMeals.filter((meal) => deliveryDates.includes(getDateKey(meal.date)));

@@ -1,17 +1,3 @@
-// Links the 15 customers found by auditCustomerMatterLinkage.js
-// (linkage-missing-both-with-candidate.csv) to their Matter subscription.
-// Email matches are trusted directly (same confidence tier as
-// resolveCustomerMatch's email cascade). Name-only matches get an extra
-// phone-number corroboration check (1 detail fetch per row) before linking,
-// since a name alone can collide between two different people — several of
-// these internal records have corrupted emails (typos, placeholder values),
-// which is WHY they fell through to a name-only match in the first place.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply.
-//
-// Usage:
-//   node scripts/linkFoundMatterCandidates.js            (dry run)
-//   node scripts/linkFoundMatterCandidates.js --apply     (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -52,7 +38,6 @@ const run = async () => {
     const customer = await Customer.findOne({ customerId: row.customerId });
     if (!customer) { console.log(`SKIP  ${row.customerId}: not found`); continue; }
 
-    // Never overwrite an existing link — this script only fills gaps.
     if (customer.matterSubscriptionId || customer.matterCustomerId) {
       console.log(`SKIP  ${row.customerId}: already has a Matter link, re-run the audit instead of trusting this stale CSV row`);
       continue;

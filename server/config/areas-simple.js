@@ -1,4 +1,3 @@
-// Simple test with just a few entries
 const AREA_MAPPINGS = [
   {
     keywords: ['dubai marina', 'marina'],
@@ -22,7 +21,6 @@ function detectAreaFromAddress(address, currentZone = '') {
 
     const normalizedAddress = address.toLowerCase().trim();
 
-    // Search through area mappings
     for (const mapping of AREA_MAPPINGS) {
       if (!mapping || !mapping.keywords || !Array.isArray(mapping.keywords)) {
         console.warn('Invalid area mapping found:', mapping);
@@ -37,7 +35,6 @@ function detectAreaFromAddress(address, currentZone = '') {
       }
     }
 
-    // No match found, return current zone
     console.log(`📍 No area match found in address: "${address}", keeping current zone: "${currentZone}"`);
     return currentZone || '';
   } catch (error) {
@@ -46,5 +43,4 @@ function detectAreaFromAddress(address, currentZone = '') {
   }
 }
 
-// Export at the end to ensure array is fully parsed
 export { AREA_MAPPINGS, detectAreaFromAddress };

@@ -1,8 +1,6 @@
 const buildNumber = value => /^\d+$/.test(String(value || '')) && Number.isSafeInteger(Number(value))
   ? Number(value) : 0;
 
-// Only raise the minimum after that build is available on the drivers' Play
-// track. No database or authentication is required to read this public policy.
 export function mobileUpdatePolicy(env = process.env) {
   return {
     android: {

@@ -6,8 +6,6 @@ export const warehouseViews=[['overview','Home',Home],['returns','Returns',QrCod
 const nextAction={legacy_unverified:'Verify physical stock',ready:'Prepare driver handover',packed:'Awaiting driver acceptance',outbound:'Receive return',collected:'Receive return',received:'Start cleaning',cleaning:'Inspect & release',quarantined:'Inspect / record repair',with_customer:'View bag details',retired:'View bag details'};
 const group={returns:['collected','outbound'],clean:['received','cleaning','quarantined'],handover:['ready','packed']};
 
-// Owner (2026-10-26): the storekeeper gets the mobile MATTER warehouse design,
-// backed by the same verified movement endpoints as the management workspace.
 export default function WarehouseBagWorkspace({data,loading,error,notice,active,query,filter,page,states,date,scanText,setScanText,openScannedBag,openBag,beginCount,onNavigate,onQuery,onFilter,onPage,onRefresh,onRegister,onLookup,onDismissNotice,onLogout}){
   const heading=useRef(null),bags=data?.bags||[];
   const count=state=>bags.filter(b=>b.lifecycleState===state).length;

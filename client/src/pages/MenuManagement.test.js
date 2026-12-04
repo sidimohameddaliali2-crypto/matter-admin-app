@@ -123,8 +123,6 @@ test.each([false,true])('pending cycle import checks newly uploaded draft and re
     await click('Create from Cycle Menu');expect(releaseCycle).toBeDefined();expect(confirm).not.toHaveBeenCalled();
     const file=node.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{arrayBuffer:()=>new Promise(resolve=>{releaseUpload=resolve;})}]});
     await act(async()=>file.dispatchEvent(new Event('change',{bubbles:true})));
-    // Both operations complete in one batch: the import must see even a draft
-    // update which React has not rendered yet.
     await act(async()=>{releaseUpload(new ArrayBuffer(0));releaseCycle();});
     expect(confirm).toHaveBeenCalledTimes(1);expect(confirm).toHaveBeenCalledWith('Replace the meals in this unsaved menu draft?');
     await click('Save draft');
@@ -337,8 +335,6 @@ test.each(['close button','outside overlay','hide selections'])('closing through
       else [...node.querySelectorAll('button')].find(b=>b.textContent==='Hide selections').click();
     });
     expect(node.querySelector('[aria-label="Search customers"]')).toBeNull();
-    // Open again before the old request returns: it must not open a stale
-    // customer's modal or leave the new panel's loading state active.
     await act(async()=>[...node.querySelectorAll('button')].find(b=>b.textContent==='View selections').click());
     expect(node.textContent).not.toContain('Checking current Matter customer details');
     await act(async()=>release({data:{success:true,data:{customer_id:'person',customer_name:'Late Matter Name',customer_email:raw.email,subscription_id:'sub'}}}));

@@ -1,4 +1,3 @@
-// Run with: npm test (node --test) from server/.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -56,7 +55,7 @@ test('second lookup for the same area is served from the in-process cache (one n
 test('results outside the requested bbox are filtered out', async () => {
   const fetchFn = async () => [
     { type: 'node', id: 1, lat: 25.115, lon: 55.215, tags: { amenity: 'fuel' } },
-    { type: 'node', id: 2, lat: 25.20, lon: 55.30, tags: { amenity: 'fuel' } } // outside
+    { type: 'node', id: 2, lat: 25.20, lon: 55.30, tags: { amenity: 'fuel' } }
   ];
   const pois = await findMeetingPois(bbox, { fetchFn });
   assert.equal(pois.length, 1);

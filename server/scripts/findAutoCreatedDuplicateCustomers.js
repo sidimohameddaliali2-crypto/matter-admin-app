@@ -1,16 +1,3 @@
-// Read-only report: finds Customer records auto-created by the Kitchen
-// auto-populate job (server/routes/menus.js, createCustomerFromMatterSubscription
-// in customerMatchService.js — these are tagged dataSource: 'MatterApi')
-// whose name closely matches an existing, different customer. That pattern
-// means the automatic match (by manual link / email / phone / name) missed
-// a real existing customer and created a duplicate instead — usually because
-// of a formatting difference in how the name is stored (extra space, name
-// split differently across firstName/lastName, etc).
-//
-// This script makes NO changes — it only prints candidates for a human to
-// review and fix via Customer Management's "Internal Customer Match" panel.
-//
-// Usage: node scripts/findAutoCreatedDuplicateCustomers.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -30,8 +17,6 @@ const normalizeName = (first, last) => [first, last]
   .toLowerCase()
   .replace(/\s+/g, ' ');
 
-// Standard edit distance — cheap enough here since only auto-created
-// customers (usually a small set) are compared against the full list.
 const levenshtein = (a, b) => {
   if (a === b) return 0;
   const m = a.length;
@@ -45,9 +30,9 @@ const levenshtein = (a, b) => {
     for (let j = 1; j <= n; j += 1) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
       currRow.push(Math.min(
-        prevRow[j] + 1,      // deletion
-        currRow[j - 1] + 1,  // insertion
-        prevRow[j - 1] + cost // substitution
+        prevRow[j] + 1,
+        currRow[j - 1] + 1,
+        prevRow[j - 1] + cost
       ));
     }
     prevRow = currRow;

@@ -111,7 +111,6 @@ const eventSlice = createSlice({
       state.error = action.payload?.error || action.payload?.message || action.error.message;
     });
 
-    // Update Event
     builder.addCase(updateEvent.pending, (state) => {
       state.isLoading = true;
       state.error = null;

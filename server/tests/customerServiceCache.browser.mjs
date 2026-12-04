@@ -1,4 +1,3 @@
-// Real worker/cache regression with fictional responses and a loopback-only server.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -24,7 +23,6 @@ const base=`http://127.0.0.1:${server.address().port}`;
 const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE}:{})});
 try{
  const page=await browser.newPage();await page.goto(base);
- // Simulate an installed old release with both sensitive and driver cache entries.
  await page.evaluate(async()=>{const c=await caches.open('delivery-tracker-v5-bag-reminders');await c.put('/api/customer-service/issues',new Response('{"cases":["old-private-fixture"]}'));await c.put('/api/customer-service-capture/normalized',new Response('old-capture'));await c.put('/api/deliveries',new Response('{"delivery":"offline-driver-fixture"}'));});
  await page.evaluate(async()=>{await navigator.serviceWorker.register('/service-worker.js');await navigator.serviceWorker.ready;});
  await page.waitForFunction(()=>Boolean(navigator.serviceWorker.controller));

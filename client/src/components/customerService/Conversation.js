@@ -8,7 +8,6 @@ const timeFormatter = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dubai',hou
 const dateFormatter = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dubai',day:'numeric',month:'short',year:'numeric'});
 const dayOf = value => Number.isFinite(new Date(value).getTime()) ? dayFormatter.format(new Date(value)) : '';
 const timeOf = value => Number.isFinite(new Date(value).getTime()) ? timeFormatter.format(new Date(value)) : '';
-// Render a small subset of WhatsApp emphasis as React nodes, never source HTML.
 export function MessageText({text}) {
   return String(text||'').split(/(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g).map((part,i)=>{
     if(part.startsWith('**')&&part.endsWith('**'))return <strong key={i}>{part.slice(2,-2)}</strong>;

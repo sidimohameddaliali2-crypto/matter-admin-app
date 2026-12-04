@@ -16,9 +16,6 @@ import { createCloudState } from '../vendor/driver-audits/integration/cloud/clou
 
 const check = (condition, message) => { if (!condition) throw Error(message); };
 
-// The HTTP meter owns durable byte/concurrency admission below the cache.
-// These outer reader adapters must not create Vercel financial receipts or
-// charge a verified disk-cache hit as another remote transfer.
 const meteredReader = Object.freeze({
   async reserve() { return { allowed: true, accountingBasis: 'supabase-http-bytes-v1' }; },
   async settle() { return { settled: true, accountingBasis: 'supabase-http-bytes-v1' }; },

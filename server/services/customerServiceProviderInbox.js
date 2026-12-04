@@ -1,9 +1,6 @@
-// These are provider conversation fields, independent of local review ownership.
 export function gallaboxInboxState(row) {
  const status=row.status==='OPEN'?'open':row.status==='CLOSE'?'resolved':'unknown';
  const assigneeId=typeof row.assigneeId==='string'&&row.assigneeId?row.assigneeId:null;
- // Verified native conversation responses omit assigneeId for unassigned chats.
- // An unsupported status/partial object must not silently become an open backlog item.
  const assignment=assigneeId?'assigned':status!=='unknown'?'unassigned':'unknown';
  return {status,assignment,assigneeId,assigneeType:assigneeId?row.assigneeType||null:null,assigneeName:assigneeId&&row.user?.id===assigneeId?row.user.name||null:null,externalConversationId:row.id,providerUpdatedAt:row.updatedAt||null};
 }

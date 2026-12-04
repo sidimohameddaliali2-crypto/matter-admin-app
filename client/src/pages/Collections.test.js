@@ -4,7 +4,6 @@ import Collections from './Collections';
 import api from '../utils/api';
 
 jest.mock('../utils/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn(), patch: jest.fn() } }));
-// CRA's Jest 27 resolver predates React Router's package exports.
 jest.mock('react-router-dom', () => ({ Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a> }), { virtual: true });
 jest.mock('date-fns/locale', () => jest.requireActual('date-fns/locale.cjs'));
 jest.mock('react-day-picker/dist/style.css', () => ({}), { virtual: true });

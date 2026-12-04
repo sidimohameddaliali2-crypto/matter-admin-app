@@ -12,7 +12,6 @@ export const partnerProtect = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Not authorized, no token' });
     }
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
-    // Requires partnerId claim — internal user tokens (which sign { id }) will fail here
     if (!decoded.partnerId) {
       return res.status(401).json({ success: false, message: 'Invalid token type' });
     }

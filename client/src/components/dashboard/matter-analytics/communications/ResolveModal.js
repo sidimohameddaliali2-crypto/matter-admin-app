@@ -16,7 +16,6 @@ function ResolveModal({ issue, onClose, onResolved }) {
       });
       onResolved();
     } catch {
-      // keep modal open on error
     } finally {
       setSubmitting(false);
     }

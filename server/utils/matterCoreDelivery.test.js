@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isMatterCoreDoubleDay } from './matterCoreDelivery.js';
 
-// Week of Mon 2026-10-19: Mon 19, Tue 20, Wed 21, Thu 22, Fri 23
 const MWF = ['2026-10-19', '2026-10-21', '2026-10-23'];
 
 test('explicit Matter double dates support a Wednesday start and override inferred weekly patterns', () => {
@@ -31,7 +30,7 @@ test('Tuesday, Thursday and the weekend are never double days', () => {
 test('a customer delivered every day is not double, even with one paused day', () => {
   const daily = ['2026-10-19', '2026-10-20', '2026-10-21', '2026-10-22', '2026-10-23'];
   assert.equal(isMatterCoreDoubleDay('2026-10-19', daily), false);
-  const tuesdayPaused = ['2026-10-19', '2026-10-21', '2026-10-22', '2026-10-23']; // Thursday still delivered
+  const tuesdayPaused = ['2026-10-19', '2026-10-21', '2026-10-22', '2026-10-23'];
   assert.equal(isMatterCoreDoubleDay('2026-10-19', tuesdayPaused), false);
 });
 
@@ -48,7 +47,6 @@ test('a date outside the customer\'s deliveries, or missing data, is not double'
 });
 
 test('works across a month boundary', () => {
-  // Mon 2026-10-26 .. Fri 2026-10-30, and Mon 2026-11-02 .. Fri 2026-11-06
   const dates = ['2026-10-26', '2026-10-28', '2026-10-30', '2026-11-02', '2026-11-04', '2026-11-06'];
   assert.equal(isMatterCoreDoubleDay('2026-10-28', dates), true);
   assert.equal(isMatterCoreDoubleDay('2026-11-02', dates), true);

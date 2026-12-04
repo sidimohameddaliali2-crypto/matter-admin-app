@@ -10,8 +10,6 @@ import { recalculateDriverKPI } from './driverKpiService.js';
 const SYNCHRONIZABLE_STATUSES = ['pending', 'assigned', 'delivered', 'completed', 'failed', 'cancelled'];
 const APPROVED_HISTORY_START = '2026-10-12';
 
-// Past schedules cannot prove a historical window. Owner explicitly approved
-// replacing completed records with CURRENT Matter values on 2026-10-21.
 export async function loadCurrentMatterDeliveryProfiles(deliveries, customers) {
   const customerIds = new Set([...customers.map((item) => item.matterCustomerId), ...deliveries.map((item) => item.matterCustomerId)].filter(Boolean).map(String));
   const legacyIds = new Set(deliveries.map((item) => item.matterSubscriptionId).filter(Boolean).map(String));
@@ -36,8 +34,6 @@ export async function loadCurrentMatterDeliveryProfiles(deliveries, customers) {
   return result;
 }
 
-// Only names and windows come from Matter here. Internal profiles supply the
-// permanent identity link, never a fallback name, time, or meal configuration.
 export function planMatterDeliveryStandardization(deliveries, customers, roster, date, now = new Date(), { useCurrentValues = false } = {}) {
   const byInternalId = new Map(customers.map((customer) => [customer.customerId, customer]));
   const updates = [];
@@ -100,7 +96,6 @@ export async function standardizeMatterDeliveries(date, { dryRun = false, roster
   let updated = 0;
   if (plan.updates.length) {
     const result = await bulkWriteReportingDeliveries(Delivery, plan.updates.map(({ deliveryId, before, identity, fields }) => ({ updateOne: {
-      // A concurrent completion or dispatcher edit must not be overwritten.
       filter: { _id: deliveryId, type: 'Delivery', company: /^matter$/i, ...before, ...identity },
       update: { $set: fields },
     } })));
@@ -112,7 +107,6 @@ export async function standardizeMatterDeliveries(date, { dryRun = false, roster
   return { date, updated, unresolved: plan.unresolved };
 }
 
-// Coalesce tabs and brief reloads, including when Redis is unavailable.
 const recent = new Map();
 export async function standardizeMatterDeliveriesForPage(date) {
   const previous = recent.get(date);

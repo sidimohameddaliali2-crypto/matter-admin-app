@@ -32,7 +32,6 @@ async function present(file){
   });
 }
 
-// Caller holds both deployment and worker locks and has drained the direct stage.
 export async function transitionDriverAuditBuilder({root,from,to,rollback=false,expectedConfigSha256}){
   if(from===to||![from,to].every(hash=>typeof hash==='string'&&/^[a-f0-9]{64}$/.test(hash)))
     throw Error('Two distinct reviewed builder hashes required');

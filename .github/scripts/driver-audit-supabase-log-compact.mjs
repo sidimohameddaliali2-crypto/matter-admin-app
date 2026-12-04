@@ -79,8 +79,6 @@ async function writeOnce(root, name, bytes) {
 async function childNames(root, maximum) { await root.check(); const rows = await fs.readdir(root.anchored); need(rows.length <= maximum, 'DIRECTORY_BOUND');
   need(rows.every(n => n && path.basename(n) === n && !/[\\\0]/.test(n))); await root.check(); return rows.sort(); }
 
-// No command lines or environments are read. Root administrators are explicitly
-// outside this owner/group census; no global root-FD exclusion is asserted.
 export async function inspectDriverAuditLogDescriptors({ procRoot = '/proc', uid, gid, identities, ownedReadFds = new Map(), signal }) {
   const started = Date.now(), matches = [], relevant = [], excludedRoot = [], pids = (await fs.readdir(procRoot)).filter(n => /^[1-9][0-9]{0,9}$/.test(n));
   need(pids.length <= 8192, 'PROC_BOUND'); let descriptors = 0;
@@ -156,8 +154,6 @@ async function hashStream(stream, maximum, signal, transform) {
     hash.update(chunk); done(); } }), { signal });
   return { sha256: hash.digest('hex'), bytes };
 }
-// The lifecycle owns this FileHandle. Destroying a failed pipeline must never
-// close its descriptor behind the descriptor census or cleanup bookkeeping.
 function rawStream(fd, size) {
   return Readable.from((async function* () {
     for (let position = 0; position < size;) {
@@ -226,7 +222,7 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
         metadataSha256: sha(details), metadataGzipSha256: sha(packed), metadataGzipBase64: packed.toString('base64') });
       Object.defineProperty(error, 'supabaseControlStopped', { value: { status: 'supabase-control-stopped', applicationCommit: APP,
         operatorPhase: error.phase, metadataSha256: sha(details), capsule } });
-    } catch { /* A private diagnostic never replaces the original guard. */ }
+    } catch {  }
     return error;
   };
   try {
@@ -267,8 +263,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
     await checkLockFiles();
     const { acquireWorkerLock } = await load('vendor/driver-audits/integration/hosted/worker-lock.mjs');
     lock = await acquireWorkerLock(path.join(lockDirectory.path, 'operator.lock'));
-    // The helper may replace the stale legacy PID receipt, but the SQLite
-    // inode must remain the safely admitted one. Pin the fresh owned receipt.
     lockIdentities.delete('operator.lock'); await checkLockFiles(true); guards.push(() => checkLockFiles(true));
     const parent = await dir(path.join(server, '.private/driver-report-log-archives'), handles, true); guards.push(parent.check);
     phase = 'original-plan'; const saved = await jsonFile(path.join(parent.path, args.planSha256 + '.private.json'));
@@ -320,8 +314,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
       need(intent.kind === 'three-closed-log-compaction-intent-v1' && intent.planSha256 === args.planSha256 && intent.applicationCommit === APP
         && intent.sourceDirectoryIdentity === dirId(source.before) && same(intent.originalProcesses, initial.core) && same(intent.files, rows)
         && intent.outputBudgetBytes === budget && intent.trustedOwnerNamespaceExclusion === true && intent.kernelNoReplaceOrInodeCasClaimed === false, 'RECOVERY_INTENT');
-      // Only these freshly read, hash-pinned original bytes can fill an
-      // interrupted metadata copy; an existing conflict is never overwritten.
       await writeOnce(recovery, 'original-plan.private.json', planRaw);
     }
     rawRoot = await mkdir(recovery, 'raw', handles); archives = await mkdir(recovery, 'archives', handles);
@@ -329,8 +321,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
     need((await childNames(rawRoot, 24)).every(name => rows.some(row => name.startsWith(row.name + '.raw-'))
       && /\.raw-[a-f0-9-]{36}$/.test(name)), 'RAW_NAMESPACE');
     const states = new Map();
-    // Discover every prior retirement before checking any published name. A
-    // retry may resume a later file after an earlier verified raw was released.
     for (const row of rows) {
       const verified = Boolean(await optional(path.join(recovery.path, row.name + '.verified.private.json')));
       let hasRaw = false;
@@ -395,7 +385,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
           name: row.name, originalStat: row.expected, createdAt: new Date().toISOString(), freshOneUseNamespace: true });
         await source.check(); await retired.check(); need(!await optional(path.join(retired.path, 'original.log')), 'PREEXISTING_DESTINATION');
         expectedStat(await fs.lstat(original, { bigint: true }), row.expected); await pulse('before-rename');
-        // Exclusive fresh private namespace, not kernel NOREPLACE/inode CAS.
         await fs.rename(path.join(source.anchored, row.name), path.join(retired.anchored, 'original.log'));
         await source.fd.sync(); await retired.fd.sync();
         expectedStat(await fs.lstat(path.join(retired.path, 'original.log'), { bigint: true }), row.expected, true);
@@ -436,8 +425,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
           const attempt = (await jsonFile(path.join(output.path, 'attempt.private.json'))).value;
           need(attempt.version === 1 && attempt.intentSha256 === intentRef.sha256 && attempt.name === row.name
             && attempt.rawEntry === retired.path && same(attempt.originalStat, row.expected), 'GZIP_RECOVERY_ORIGIN');
-          // Interrupted metadata admission can leave an empty scratch inode;
-          // it carries no original bytes and is preserved without reuse.
           if (!final && partial.size === 0n && !await optional(path.join(output.path, 'created.private.json'))) continue;
           const created = (await jsonFile(path.join(output.path, 'created.private.json'))).value;
           need(attempt.version === 1 && attempt.intentSha256 === intentRef.sha256 && attempt.name === row.name
@@ -466,8 +453,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
           catch (e) {
             if (leaf !== 'payload.partial' || !['Z_BUF_ERROR', 'GZIP_LENGTH'].includes(e.code)) throw e;
             need(interrupted, 'INCOMPLETE_SCRATCH_UNBOUND');
-            // Only captured, unchanged incomplete scratch is discarded. The
-            // original remains privately retained and freshly hash verified.
             await processCheck(); await audit(); await sourceCheck(); await output.check();
             need(same(stat(await gzipStat(path.join(output.path, leaf))), present), 'INTERRUPTED_SCRATCH_CHANGED');
             await fs.unlink(path.join(output.anchored, leaf)); await output.fd.sync();
@@ -528,8 +513,6 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
         } catch (cause) {
           compressionFailure = cause;
           try {
-            // Do not reuse the aborted signal for this bounded recovery
-            // capture. Interruption handlers and the mutex remain owned.
             await currentWrite.catch(() => {}); await fd.sync(); await output.fd.sync();
             const before = stat(await fd.stat({ bigint: true }));
             const attempt = (await jsonFile(path.join(output.path, 'attempt.private.json'))).value;
@@ -542,7 +525,7 @@ export async function runDriverAuditSupabaseLogCompaction(args, adapters = {}) {
               name: row.name, originalStat: row.expected, rawStat: stat(rawStat), rawSha256: original.sha256, rawBytes: original.bytes,
               attemptSha256: sha(encode(attempt)), createdSha256: sha(encode(created)), partialStat: before,
               partialSha256: scratch.sha256, partialBytes: scratch.bytes, capturedAt: new Date().toISOString() });
-          } catch { /* Unbound partials remain intact and cannot be discarded on retry. */ }
+          } catch {  }
           throw cause;
         } finally {
           try { await fd.close(); await output.fd.sync(); } catch (e) { if (!compressionFailure) throw e; }

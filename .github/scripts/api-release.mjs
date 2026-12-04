@@ -40,7 +40,7 @@ export async function controlRequest(socketPath, method = 'GET', endpoint = '/st
 }
 async function eventually(check, attempts = 90) {
   for (let i = 0; i < attempts; i++) {
-    try { if (await check()) return; } catch { /* Preserve old traffic while waiting. */ }
+    try { if (await check()) return; } catch {  }
     if (i + 1 < attempts) await delay(1000);
   }
   throw Error('API verification timed out');
@@ -110,7 +110,6 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
     const current = await readJson(currentFile);
     if (current?.retirementPending) stop('API_RETIREMENT_PENDING');
     const gateway = await gatewayFor(root);
-    // Never change the job owner's files, environment, PM2 registration or PID.
     const processes = JSON.parse((await pm2(['jlist'])).stdout);
     const gateways = processes.filter(item => item.name === 'matter-api-gateway' && item.pm2_env.status === 'online');
     if (gateways.length !== 1) stop('GATEWAY_NOT_RUNNING');
@@ -126,8 +125,6 @@ export async function deployApi({ appRoot, releaseId, websiteSource, websiteMode
     const memory = await fs.readFile('/proc/meminfo', 'utf8');
     const available = Number(memory.match(/^MemAvailable:\s+(\d+)\s+kB/m)?.[1] || 0) * 1024;
     const disk = await fs.statfs(root);
-    // The retained report reader can allocate a 1 GiB child heap. Do not cold
-    // start its replacement on the earlier 256 MiB assumption.
     const requiredMemory = ownerHealth.deployment.reportEnabled ? 2 * 1024 ** 3 : 512 * 1024 ** 2;
     if (available < requiredMemory || disk.bavail * disk.bsize < 1024 ** 3) stop('API_CAPACITY_INSUFFICIENT');
     const releaseRoot = path.join(root, 'releases', releaseId);

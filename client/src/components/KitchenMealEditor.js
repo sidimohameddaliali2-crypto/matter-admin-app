@@ -22,7 +22,7 @@ export default function KitchenMealEditor({ entry, menuId, date, intent, canEdit
   };
   useEffect(() => { request.current++; setView(null); setMode(''); setHistory(null); setError(''); setBusy(false); setMessage('');
     return () => { request.current++; }; }, [customerId, menuId, date]);
-  useEffect(() => { if (intent && customerId) open(intent.action, intent.mealId); /* open captures the current scope; intent is an explicit user action. */
+  useEffect(() => { if (intent && customerId) open(intent.action, intent.mealId);
   }, [intent]);
   const readLog = async before => {
     const token = ++request.current; setBusy(true); setError('');

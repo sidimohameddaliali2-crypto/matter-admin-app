@@ -24,8 +24,6 @@ async function write(file, value) {
   await fs.writeFile(file, Buffer.isBuffer(value) ? value : typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
 }
 
-// A fictional builder implements the existing four-module boundary. The real
-// public package preparation, dependency closure, CAS and OS locks run below.
 const builderModules = {
   'integration/cloud/automatic-release.mjs': `
 import fs from 'node:fs/promises';import path from 'node:path';import {createHash,randomUUID} from 'node:crypto';
@@ -316,7 +314,6 @@ test('10:30 Dubai builds once and an unchanged noon check survives restart witho
   assert.equal(status.checkedAt, new Date(main).toISOString());
   assert.equal(status.latestCaptureAt, at);
 
-  // A later collector receipt alone does not change the evidence basis.
   f.states.set('collector-state', { ...f.states.get('collector-state'), revision: 44 });
   now = noon;
   await f.worker.scheduledTick();
@@ -325,7 +322,7 @@ test('10:30 Dubai builds once and an unchanged noon check survives restart witho
   assert.equal(await fs.readFile(path.join(f.root, 'work', 'fixture-builds.private.txt'), 'utf8'), 'built\n');
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).lastScheduledAt, new Date(noon).toISOString());
 
-  now = Date.parse('2026-11-18T20:00:00Z'); // Dubai midnight
+  now = Date.parse('2026-11-18T20:00:00Z');
   const afterNoonCalls = f.calls.length;
   await f.reopen();
   await f.worker.scheduledTick();

@@ -15,8 +15,6 @@ export const reconcileCoreDoubleAddOns = async (record, date, nutrition, now = n
   if (!plan) return record;
   const core = plan === 'matter core';
   const double = core && isMatterCoreDoubleDay(date, nutrition.active_delivery_dates, nutrition.double_delivery_dates);
-  // An absent food-day flag cannot prove that a previously double Core date
-  // is now single.
   if (core && !double && !Array.isArray(nutrition.double_delivery_dates)) return record;
 
   const meals = record.selectedMeals || [];
@@ -46,8 +44,6 @@ export const reconcileCoreDoubleAddOns = async (record, date, nutrition, now = n
       }
     }
     for (const meal of automatic) {
-      // A second-day slot is retired even if a first-day slot is empty.
-      // Otherwise legacy slot inference can mistake it for a missing choice.
       let room = meal.coreDeliveryFoodDay <= foodDays ? remaining : 0;
       let slotNumber = meal.slotNumber;
       if (room > 0 && kind === 'snack' && daily !== null) {
@@ -55,8 +51,6 @@ export const reconcileCoreDoubleAddOns = async (record, date, nutrition, now = n
         const end = start + daily;
         const preferred = start + meal.coreDeliverySnackSlot;
         const available = slot => Number.isInteger(slot) && slot >= start && slot < end && !claimedSnackSlots.has(slot);
-        // Keep the original position if available. A saved portion can use
-        // a vacant slot on its own food day if its previous slot disappeared.
         const slot = available(preferred) ? preferred : Array.from({ length: daily }, (_, index) => start + index).find(available);
         if (slot === undefined) room = 0;
         else {
@@ -107,9 +101,6 @@ export const reconcileCoreDoubleAddOns = async (record, date, nutrition, now = n
   return { ...record, selectedMeals };
 };
 
-// Owner (2026-11-04): old auto-assigned extras must not divide Core food
-// weights into unsupported half portions. Reconcile only verified current or
-// future active dates. Keep customer choices and earlier auto slots first.
 export const reconcileCoreMainMeals = async (record, date, nutrition, now = new Date()) => {
   if (!record || String(nutrition?.plan_name || '').trim().toLowerCase() !== 'matter core'
     || date < toBusinessDateKey(now) || !nutrition.active_delivery_dates?.includes(date)

@@ -1,14 +1,3 @@
-// Run with: npm test (node --test) from server/.
-// Pure-function coverage for selectBestAddress — the address-picking logic
-// added 2026-09-22 after a real bug: a customer with two saved addresses
-// (Maripet Cabauatan, subscription 13095) had customer_addresses[0] be a
-// near-empty "secondary" entry (just an emirate) while customer_addresses[1]
-// was the real "Home" address — blindly taking index 0 showed "Dubai" as
-// the whole delivery address while a full one sat right next to it. Matter
-// actually exposes an authoritative `current_delivery_address` flag (found
-// live the same day, on the owner's tip) — checked first now, with the
-// completeness heuristic only as a fallback for the case (not seen in
-// practice) where nothing is flagged current.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import matter, { selectBestAddress } from './matterApiService.js';

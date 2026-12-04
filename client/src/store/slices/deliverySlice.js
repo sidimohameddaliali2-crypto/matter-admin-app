@@ -1,7 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 
-// Define the async thunk first
 export const fetchDeliveryById = createAsyncThunk(
   'deliveries/fetchDeliveryById',
   async (deliveryId, { rejectWithValue }) => {
@@ -24,12 +23,10 @@ export const fetchDeliveryById = createAsyncThunk(
         throw new Error('No delivery data in response');
       }
 
-      // If server returned { delivery, bags } unwrap it
       const delivery = returned.delivery || returned;
       if (delivery._id !== deliveryId) throw new Error('Delivery response does not match the requested record');
       const bags = returned.bags || [];
 
-      // Return an object with delivery and bags for the reducer to handle
       return { delivery, bags };
     } catch (error) {
       return rejectWithValue({
@@ -68,19 +65,15 @@ export const fetchDeliveries = createAsyncThunk(
       
       let queryParams = new URLSearchParams();
 
-      // Set appropriate limit based on dateRange
       if (dateRange === 'all') {
         queryParams.append('limit', (limit || 5000).toString());
       } else {
-        // For filtered date ranges, use default limit
         queryParams.append('limit', (limit || 500).toString());
       }
 
       console.log('Fetching deliveries with params:', { dateRange, limit: queryParams.get('limit'), customDateFrom, customDateTo });
 
-      // Only add date filters if not fetching all data
       if (dateRange !== 'all') {
-        // Calculate date range
         const now = new Date();
         let dateFrom, dateTo;
         
@@ -96,7 +89,6 @@ export const fetchDeliveries = createAsyncThunk(
           dateFrom = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
           dateTo = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString();
         } else if (dateRange === 'custom') {
-          // Use provided custom date range
           dateFrom = customDateFrom;
           dateTo = customDateTo;
         }
@@ -167,7 +159,6 @@ const deliverySlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      // Dashboard data
       .addCase(fetchDashboardData.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -181,7 +172,6 @@ const deliverySlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch dashboard data';
       })
-      // Deliveries list
       .addCase(fetchDeliveries.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -208,15 +198,12 @@ const deliverySlice = createSlice({
         if (state.currentDeliveryRequestId !== action.meta.requestId) return;
         state.currentDeliveryRequestId = null;
         state.isLoading = false;
-        // Thunk now returns { delivery, bags }
         if (action.payload && action.payload.delivery) {
           state.currentDelivery = action.payload.delivery;
           state.currentDeliveryBags = action.payload.bags || [];
-          // also attach bags to the delivery object for compatibility with components
           try {
             state.currentDelivery.bags = action.payload.bags || [];
           } catch (e) {
-            // ignore if cannot attach
           }
         } else {
           state.currentDelivery = action.payload;

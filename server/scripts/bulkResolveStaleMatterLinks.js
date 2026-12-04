@@ -1,18 +1,3 @@
-// Bulk-runs the app's own self-healing Matter link resolution
-// (services/matterNutritionLookup.js getNutritionForCustomerLink) over every
-// customer flagged by auditCustomerMatterLinkage.js as having a stale/dead
-// matterSubscriptionId. This is the exact same logic that already runs
-// opportunistically whenever Kitchen List fetches a customer's nutrition —
-// this script just triggers it proactively for all of them at once instead
-// of waiting for each to be touched individually.
-//
-// Safe by construction: getNutritionForCustomerLink only ever writes
-// matterCustomerId (permanent, never wrong once found) and replaces
-// matterSubscriptionId only when the existing one is empty or is the exact
-// stale id being looked up — never overwrites a different live link, and
-// gracefully no-ops on a unique-index collision.
-//
-// Usage: node scripts/bulkResolveStaleMatterLinks.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';

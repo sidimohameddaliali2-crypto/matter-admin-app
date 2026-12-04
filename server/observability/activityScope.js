@@ -1,5 +1,3 @@
-// These models already own detailed source observations and retry/lease history.
-// Business activity must not duplicate a continuously sampled GPS evidence feed.
 const observationModels = new Set([
   'VehicleLocationHistory', 'VehicleLocationCaptureBatch', 'TrackerSyncLease',
   'TruckoomGpsReceipt', 'TruckoomTrackHistory', 'TrackerGeofenceEvent', 'TruckoomLiveSnapshot',
@@ -7,9 +5,6 @@ const observationModels = new Set([
 ]);
 export const shouldAuditModel = name => !observationModels.has(name);
 
-// The two-minute tracker verdict refresh retains its terminal audit result.
-// Defer only its duplicate full pre-write snapshot; never classify a human or
-// mixed business update as background tracker maintenance.
 export function isAutomaticTrackerVisit(context, model, operation, update = {}, options = {}) {
   if (context?.job !== 'customer-tracker-visits' || context.request || context.actionId
     || model !== 'Delivery' || operation !== 'updateOne' || options.upsert) return false;

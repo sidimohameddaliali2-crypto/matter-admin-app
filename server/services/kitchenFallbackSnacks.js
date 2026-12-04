@@ -27,7 +27,6 @@ export async function loadFallbackSnackRecipes(session) {
       || !hasRestrictionData(recipe)) return [];
     return [{
       name, mealType: 'snack', cycleMeal: recipe,
-      // Keep recipe-level declarations and dietary tags written in the full title.
       ingredients: recipe.ingredients, allergens: recipe.allergens,
       exclusions: recipe.exclusions, mealName: recipe.name,
       fallbackSnackRecipeId: String(recipe.id),

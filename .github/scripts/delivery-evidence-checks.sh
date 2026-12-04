@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run from any working directory in a clean checkout with dependencies installed.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 results=$(mktemp -d)
@@ -25,7 +24,6 @@ case "${1:-}" in
     require_complete_server_tests
     ;;
   server)
-    # Only proceed if this run owns the port and elected its own fresh primary.
     container_id=$(docker run -d -p 127.0.0.1:27017:27017 mongo:7.0 --bind_ip_all --replSet reporting)
     mongo() { docker exec "$container_id" mongosh --quiet --eval "$1"; }
     for attempt in {1..30}; do

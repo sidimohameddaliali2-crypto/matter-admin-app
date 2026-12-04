@@ -5,7 +5,6 @@ export const kitchenMealCategory = meal => meal.category || (['breakfast', 'snac
 const largeBreakfastSuffix = /\s*\(LARGE\)\s*$/i;
 export const isLargeKitchenBreakfast = (meal, item) => kitchenMealCategory(meal) === 'breakfast'
   && (meal.flags?.isLargeBreakfast === true || [meal.mealName, meal.menuItemName, item?.mealName].some(name => largeBreakfastSuffix.test(name || '')));
-// Build-your-own selections carry a placeholder item ID from the day, not a linked recipe.
 const isIngredientSelection = meal => kitchenMealCategory(meal) === 'meal' && Boolean(meal.proteinChoice)
   && /^meal\s+\d+\s*-\s*protein:/i.test(String(meal.mealName || '').trim());
 export const countingMealName = (meal, item) => {
@@ -42,7 +41,6 @@ export function kitchenPortionQuantity(category, name, recipe, date, mealName, m
   if (qtyUnit === 'PCS' && Number.isFinite(gramsPerPiece) && gramsPerPiece >= 0.001) {
     return { unit: 'PCS', gramsPerPiece, ...component };
   }
-  // The November 24 production exception predates saved library quantity rules.
   if (burgerAlias && qtyUnit === undefined && gramsPerPiece == null) {
     const datedPortions = (recipe.cycleMeal?.components || []).filter(value => ['Protein', 'Portion'].includes(value.type)).map(value => value.name);
     if ([recipe.proteinSource, ...datedPortions].every(value => isAbsentKitchenComponent(value) || isBurgerPortion(value))) {
@@ -88,7 +86,6 @@ export function kitchenMealGroupKey(meal, item, mealName) {
     return JSON.stringify(['meal', 'ingredients', ...[mealName, meal.proteinChoice, meal.carbChoice, meal.vegChoice, meal.sauceChoice].map(kitchenMealNameKey)]);
   }
   const id = item?._id || selectedItemId(meal);
-  // Counting keeps normal and Large breakfasts separate.
   const size = kitchenMealCategory(meal) === 'breakfast' && /\s*\(LARGE\)$/i.test(mealName) ? 'large' : '';
   return JSON.stringify([kitchenMealCategory(meal), id ? 'id' : 'name', String(id || kitchenMealNameKey(mealName)), size]);
 }

@@ -32,7 +32,6 @@ async function compareQueryMethods() {
 
   console.log('Comparing GET vs POST _find for Order: Web Data\n');
 
-  // Method 1: GET all records
   try {
     console.log('Method 1: GET /records?_limit=5');
     const getResponse = await axios.get(
@@ -51,7 +50,6 @@ async function compareQueryMethods() {
     console.log(`❌ Error: ${error.message}`);
   }
 
-  // Method 2: POST _find with empty query (all records)
   try {
     console.log('\nMethod 2: POST _find with empty query');
     const findResponse = await axios.post(
@@ -75,7 +73,6 @@ async function compareQueryMethods() {
     }
   }
 
-  // Method 3: POST _find with specific email
   try {
     console.log('\nMethod 3: POST _find with customerEmail query');
     const findResponse = await axios.post(

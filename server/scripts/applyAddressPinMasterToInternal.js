@@ -1,27 +1,3 @@
-// Applies the external "Matter Address and Pin Master" CSV onto internal
-// Customer records — overwrites Customer.address AND Customer.gpsLocation
-// (lat/lng/source/address/geocodedAt) for every row that matches an
-// internal customer by name, INCLUDING rows where the pin already agreed
-// (per explicit request — the sheet's address text is more complete than
-// what's on file even when the coordinates already matched, e.g. several
-// "agree" rows had an empty internal Customer.address).
-//
-// source is set to 'manual' (not 'google') — this is a vetted external
-// audit's pin, not an automatic Google geocode, and resolveDeliveryCoordinates
-// Cached (services/geocoding.js) treats gpsLocation.address as the cache key:
-// setting it to the same standardized address string here means this pin
-// will be reused, not silently re-geocoded, on the next delivery for this
-// customer.
-//
-// Skips rows with no internal customer match (reported, not writable) and
-// rows with no usable coordinates in the sheet (the ~4 "UNRESOLVED" rows) —
-// those update the address text only, never fabricate a pin.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply.
-//
-// Usage:
-//   node scripts/applyAddressPinMasterToInternal.js "<csv path>"            (dry run)
-//   node scripts/applyAddressPinMasterToInternal.js "<csv path>" --apply    (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -48,7 +24,7 @@ const parseCsv = (text) => {
     } else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }

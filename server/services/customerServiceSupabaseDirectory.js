@@ -5,7 +5,6 @@ import {isAbsolute} from 'node:path';
 
 const PROJECT='trhhjfgfmxofxhnzocks';
 const fields=['customerId','firstName','lastName','email','phone','matterCustomerId','matterSubscriptionId','planStartDate','cycleDuration','updatedAt'];
-// Deliberately fixed identifiers and projection: this reader cannot run caller SQL.
 const SQL=`BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 WITH rows AS (SELECT id_ejson, source_json_sha256, batch_sha256, body FROM source_private.test__customers ORDER BY id_ejson LIMIT 10001),
  batches AS (SELECT b.*, (SELECT count(*) FROM source_private.test__customers c WHERE encode(c.batch_sha256,'hex')=b.sha256) stored_count FROM source_private.batch b WHERE namespace='test.customers')
@@ -23,7 +22,6 @@ function executePsql({args,env,sql,maxBytes,timeoutMs}){
   const timer=setTimeout(()=>finish(true),timeoutMs);
   child.on('error',()=>finish(true));child.stdin.on('error',()=>finish(true));
   child.stdout.on('data',chunk=>{bytes+=chunk.length;if(bytes>maxBytes)finish(true);else chunks.push(chunk);});
-  // Provider diagnostics can contain private details; drain but never retain them.
   child.stderr.resume();child.on('close',code=>finish(code!==0,Buffer.concat(chunks).toString('utf8')));
   child.stdin.end(sql);
  });
@@ -62,7 +60,6 @@ export async function readSupabaseCustomerDirectory({env=process.env,executor=ex
  }catch{throw new Error('Supabase customer directory read failed; previous local directory must be retained.');}
 }
 
-// Server-only transport. Fixed source readers/writers define their own SQL.
 export async function executeSupabaseDirectorySql({env,executor=executePsql,sql,readOnly=true,transactionScoped=false,maxBytes=16*1024*1024,timeoutMs=30000}){
   const path=env.CUSTOMER_SERVICE_SUPABASE_CREDENTIALS_PATH,ca=env.CUSTOMER_SERVICE_SUPABASE_CA_PATH;
   if(typeof path!=='string'||!isAbsolute(path)||typeof ca!=='string'||!isAbsolute(ca))throw Error();
@@ -70,7 +67,6 @@ export async function executeSupabaseDirectorySql({env,executor=executePsql,sql,
   try{const metadata=await file.stat();if(!metadata.isFile()||metadata.uid!==process.getuid()||(metadata.mode&0o077)!==0||metadata.size>65536)throw Error();credentials=JSON.parse(await file.readFile('utf8'));}finally{await file.close();}
   if(credentials.projectRef!==PROJECT||credentials.actualRegion!=='eu-central-1'||typeof credentials.databasePassword!=='string'||!credentials.databasePassword)throw Error();
   if(!(await stat(ca)).isFile())throw Error();
-  // Cloud queries constrain read-only mode to their transaction, not a pooled session.
   if(transactionScoped&&readOnly)sql=`BEGIN READ ONLY;\n${sql}\nCOMMIT;`;
   return await executor({args:['-X','-q','-A','-t','-w','-v','ON_ERROR_STOP=1','-f','-'],sql,maxBytes,timeoutMs,env:{PATH:'/usr/bin:/bin:/opt/homebrew/bin',PGHOST:'aws-1-eu-central-1.pooler.supabase.com',PGPORT:'5432',PGDATABASE:'postgres',PGUSER:`postgres.${PROJECT}`,PGPASSWORD:credentials.databasePassword,PGSSLMODE:'verify-full',PGSSLROOTCERT:ca,PGCONNECT_TIMEOUT:'10',PGOPTIONS:`${transactionScoped?'':`-c default_transaction_read_only=${readOnly?'on':'off'} `}-c statement_timeout=15000 -c idle_in_transaction_session_timeout=15000`,LC_ALL:'C'}});
 }

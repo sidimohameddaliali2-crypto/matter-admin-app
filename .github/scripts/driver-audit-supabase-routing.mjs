@@ -295,8 +295,6 @@ async function storageDisk(filesystem, home, folder) {
     seedAdditionalBytesNotIncluded: true };
 }
 
-// This separate operation accepts no cache path and reads no cache/file bodies.
-// Its metadata is an inspection, never authorization to discard any cache.
 export async function runDriverAuditSupabaseStorageInspection(args, adapters = {}) {
   let phase = 'inputs', lock;
   const exec = adapters.exec ?? ((file, argv) => execute(file, argv,
@@ -401,8 +399,6 @@ function duErrorText(value) {
   return { text, bytes: bytes.length, truncated: bytes.length > Buffer.byteLength(text) };
 }
 
-// Usage attribution is deliberately separate from the fixed cache inventory.
-// du observes changing filesystem metadata; it does not prove reclaimability.
 export async function runDriverAuditSupabaseDiskUsage(args, adapters = {}) {
   let phase = 'inputs', lock; const handles = [], rootGuards = [];
   const exec = adapters.exec ?? ((file, argv, options = {}) => execute(file, argv,
@@ -468,7 +464,7 @@ export async function runDriverAuditSupabaseDiskUsage(args, adapters = {}) {
       const commandCompletedAt = new Date().toISOString(); await check(); await executable.verify();
       const stdout = Buffer.isBuffer(result?.stdout) ? result.stdout : Buffer.from(typeof result?.stdout === 'string' ? result.stdout : '');
       let rows = [], valid = false;
-      try { rows = duRows(stdout, definition.path, maximumBytes, maximumRows); valid = true; } catch { /* An incomplete or invalid stream is never a complete usage claim. */ }
+      try { rows = duRows(stdout, definition.path, maximumBytes, maximumRows); valid = true; } catch {  }
       const rootBytes = rows.find(row => row.path === definition.path)?.bytes ?? null;
       const complete = !failure && valid && rootBytes !== null;
       const selected = [...rows].sort((a, b) => BigInt(a.bytes) === BigInt(b.bytes) ? a.path < b.path ? -1 : 1 : BigInt(a.bytes) > BigInt(b.bytes) ? -1 : 1).slice(0, 32);

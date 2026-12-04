@@ -62,8 +62,6 @@ async function write(file, value) {
   await fs.writeFile(file, Buffer.isBuffer(value) ? value : typeof value === 'string' ? value : JSON.stringify(value), { mode: 0o600 });
 }
 
-// A fictional builder implements the existing four-module boundary. The real
-// public package preparation, dependency closure, CAS and OS locks run below.
 const builderModules = {
   'integration/cloud/automatic-release.mjs': `
 import fs from 'node:fs/promises';import path from 'node:path';import {createHash,randomUUID} from 'node:crypto';
@@ -361,9 +359,6 @@ async function fixture(t, { largeRuntime = false, largeManifest = false } = {}) 
       }
     });}finally{await deployment.release();}
   };
-  // The real isolated child loads a fictional provider facade. Only provider
-  // I/O is forwarded through its private IPC channel; the real Sync/Replica,
-  // builder boundary, heap option, OS locks and child cleanup execute normally.
   await write(path.join(server,'services/driverAuditSupabaseSync.js'),`export {createDriverAuditSupabaseSync} from ${JSON.stringify(new URL('../../server/services/driverAuditSupabaseSync.js',import.meta.url).href)};`);
   await write(path.join(server,'services/driverAuditSupabaseAppBackend.js'),`
 let next=0;const pending=new Map();process.on('message',message=>{if(message?.type!=='fixture-provider-result')return;const saved=pending.get(message.id);if(!saved)return;pending.delete(message.id);message.error?saved.reject(Object.assign(Error('Fictional provider failure'),message.error)):saved.resolve(message.result);});

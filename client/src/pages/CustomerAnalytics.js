@@ -37,9 +37,6 @@ const downloadCsv = (filename, header, rows) => {
 
 const todayKey = () => new Date().toISOString().slice(0, 10);
 
-// "lat, lng" for the sheet, or blank when that source has no pin — e.g. a
-// delivery not yet completed has no driver GPS, and an address Matter never
-// saved coordinates for has no Matter GPS.
 const formatGps = (loc) => (
   loc && Number.isFinite(loc.lat) && Number.isFinite(loc.lng) ? `${loc.lat}, ${loc.lng}` : ''
 );
@@ -76,12 +73,6 @@ function ReportModal({ subscriptions, onClose }) {
     onClose();
   };
 
-  // Matter's delivery_schedule already reflects pauses: a paused day's entry
-  // has status "paused" and its auto-assigned resume day is added back in as
-  // a normal "active" entry — so filtering on status === 'active' naturally
-  // excludes skipped customers and includes resumed ones, for every date in
-  // the chosen range. One worksheet per date, matching the Reports page's
-  // Multi-Month Excel Export pattern.
   const downloadDeliverySheet = async () => {
     if (rangeTo < rangeFrom) {
       setDownloadError('The end date must be on or after the start date.');
@@ -145,7 +136,6 @@ function ReportModal({ subscriptions, onClose }) {
 
         const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
         worksheet['!cols'] = [24, 26, 16, 32, 18, 18, 18, 12, 12, 24, 20, 24, 24].map((w) => ({ wch: w }));
-        // Sheet names can't exceed 31 chars or contain : \ / ? * [ ] — "YYYY-MM-DD" is safe
         XLSX.utils.book_append_sheet(workbook, worksheet, dateKey);
       });
 
@@ -435,7 +425,6 @@ const CustomerAnalytics = () => {
             </div>
           </div>
 
-          {/* Full Analytics (on-demand, expensive) */}
           <div className="bg-white rounded-2xl border border-matter-dust/40 shadow-md p-5">
             <div className="flex items-center justify-between flex-wrap gap-3 mb-1">
               <div>

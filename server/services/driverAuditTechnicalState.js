@@ -8,8 +8,6 @@ const partBytes = 4 * 1024 * 1024;
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const binary = row => Buffer.isBuffer(row?.bytes) ? row.bytes : row?.bytes?.value?.(true);
 
-// Only explicit technical keys enter this store. Its values are independently
-// owned, so pruning a retry never removes an immutable evidence chunk.
 export function createDriverAuditTechnicalState({ db, objects }) {
   const records = db.collection('driverAuditNativeTechnicalRecords');
   const chunks = db.collection('driverAuditNativeTechnicalChunks');
@@ -56,7 +54,6 @@ export function createDriverAuditTechnicalState({ db, objects }) {
     const remove = expired.filter(row => !current.has(row._id));
     if (!remove.length) return;
     const ids = remove.map(row => row._id);
-    // Payload, retry receipt and quota are retired in the same transaction.
     await chunks.deleteMany({ recordId: { $in: ids } }, { session });
     await receipts.deleteMany({ technical: true, 'body_control.recordId': { $in: ids } }, { session });
     await records.deleteMany({ _id: { $in: ids } }, { session });
@@ -66,7 +63,6 @@ export function createDriverAuditTechnicalState({ db, objects }) {
   async function store(prepared, session) {
     if (!session?.inTransaction()) throw Error('Native recovery needs its state transaction');
     const time = await now(session);
-    // The caller has already selected the new head inside this transaction.
     await prune(session, time);
     await objects.reserveTechnicalBytes(prepared.chargedBytes, { session });
     await chunks.insertMany(prepared.parts, { session });

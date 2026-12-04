@@ -49,7 +49,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
   const { user } = useSelector((state) => state.auth);
   const { isLoading } = useSelector((state) => state.events);
 
-  // Function to get company color based on company name
   const getCompanyColor = (companyName) => {
     const colorMap = {
       'Yellow Block': {
@@ -76,8 +75,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
     };
   };
 
-  // derive company name from the logged‑in user so the field is not editable
-  // available companies and their stored logos
   const companyOptions = [
     {
       value: 'Matter',
@@ -91,13 +88,12 @@ const CreateEventModal = ({ isOpen, onClose }) => {
     }
   ];
 
-  const defaultCompanyName = companyOptions[0].value; // default to Matter
+  const defaultCompanyName = companyOptions[0].value;
 
   const [formData, setFormData] = useState({
     eventName: '',
     companyName: defaultCompanyName,
     companyId: user?.profile?._id || '',
-    // logo preset from mapping
     companyLogo: companyOptions[0].logo,
     driverProvider: 'yellow_block',
     eventDate: '',
@@ -145,7 +141,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
   const [venueTypesByCompany, setVenueTypesByCompany] = useState(loadVenueTypesByCompany);
   const [newVenueType, setNewVenueType] = useState('');
 
-  // Equipment / food options fetched from server (keyed by company name)
   const [equipmentOptionsByCompany, setEquipmentOptionsByCompany] = useState({});
   const [foodOptionsByCompany, setFoodOptionsByCompany] = useState({});
   const [newEquipmentOption, setNewEquipmentOption] = useState({ name: '', dimensions: '', description: '' });
@@ -187,7 +182,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
     }
   }, [venueTypes, formData.venue.type]);
 
-  // Fetch options from server whenever company changes
   useEffect(() => {
     if (!formData.companyName) return;
     api.get(`/events/options/${encodeURIComponent(formData.companyName)}`)
@@ -201,7 +195,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
       .catch((err) => console.warn('Could not load event options:', err.message));
   }, [formData.companyName]);
 
-  // Get current company's equipment and food options
   const currentEquipmentOptions = useMemo(() => {
     return equipmentOptionsByCompany?.[formData.companyName] || [];
   }, [equipmentOptionsByCompany, formData.companyName]);
@@ -210,7 +203,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
     return foodOptionsByCompany?.[formData.companyName] || [];
   }, [foodOptionsByCompany, formData.companyName]);
 
-  // Reset selected options when company changes
   useEffect(() => {
     setSelectedEquipmentOption('');
     setSelectedFoodOption('');
@@ -712,7 +704,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 </div>
               </div>
 
-              {/* Assign driver: first field of a Yellow Block event */}
               {formData.companyName === 'Yellow Block' && (
                 <div className="space-y-3 bg-pink-50 p-4 rounded-lg border border-pink-200">
                   <h3 className="font-semibold text-gray-900">Assign Driver *</h3>
@@ -1396,7 +1387,6 @@ const CreateEventModal = ({ isOpen, onClose }) => {
                 )}
               </div>
 
-              {/* Payment Status - Matter only */}
               {isMatter && (
                 <div className="border-t pt-4">
                   <label className="text-sm font-semibold text-gray-700 block mb-2">Payment Status</label>

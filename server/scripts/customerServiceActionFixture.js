@@ -1,5 +1,3 @@
-// Explicit loopback-only fixtures for reviewing the real application. No provider
-// client, hosted credential or production server is loaded by this entry path.
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -59,7 +57,6 @@ export async function startActionFixture(root){
   fs.writeFileSync(manifestPath,JSON.stringify(manifest,null,2),{mode:0o600});
  }
  const tokens=new Map();
- // Additive and idempotent: existing review messages, work and history are untouched.
  await seedActionQa({root,manifest,pool,source});
  for(const [role,id]of Object.entries(manifest.users)){
   const user={_id:id,isActive:true,role:'viewer',profile:{firstName:role==='head'?'Local review lead':role==='staff'?'Mariolle — demo':'Adrian — demo'},permissions:{customer_service:true},permissionsConfigured:true,serviceOnly:true};
@@ -83,7 +80,6 @@ export async function startActionFixture(root){
  app.use('/api/customer-service',createServiceMediaRouter({fetchImpl:createQaMediaProvider(root)}),customers,data,service);
  app.use(express.static(path.join(root,'client/build')));app.get('*',(req,res)=>res.sendFile(path.join(root,'client/build/index.html')));
  const port=Number(process.env.CUSTOMER_SERVICE_PREVIEW_PORT||51033);const server=app.listen(port,'127.0.0.1',()=>console.log('Local fictional workflow review: http://127.0.0.1:'+port+'/local-review'));
- // Stop without deleting any fixture work or recovery history. Restart reuses it.
  const stop=async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));configureCloudInbox(null);await pool.end();await admin.end();};
  process.once('SIGTERM',()=>stop().then(()=>process.exit(0)));process.once('SIGINT',()=>stop().then(()=>process.exit(0)));
  return {app,server,store,pool,manifest};

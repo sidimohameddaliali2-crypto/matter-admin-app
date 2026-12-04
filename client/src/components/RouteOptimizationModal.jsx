@@ -4,8 +4,6 @@ import api from '../utils/api';
 import saveRoutePlan from '../utils/saveRoutePlan';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 
-// "HH:MM" <-> seconds-from-midnight, for the departure-time and hub-ready
-// inputs (plain <input type="time"> fields).
 const clockToSeconds = (hhmm) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
   if (!m) return null;
@@ -18,7 +16,6 @@ const secondsToClock = (seconds) => {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
 
-// Seconds-from-midnight -> "HH:MM" (12h) for showing ETAs.
 const formatClock = (seconds) => {
   if (seconds == null) return null;
   let h = Math.floor(seconds / 3600) % 24;
@@ -30,7 +27,6 @@ const formatClock = (seconds) => {
 
 const scheduledClock = (iso) => {
   if (!iso) return null;
-  // scheduledTime is stored UTC for a Dubai (UTC+4) business time.
   const d = new Date(new Date(iso).getTime() + 240 * 60000);
   return formatClock(d.getUTCHours() * 3600 + d.getUTCMinutes() * 60);
 };
@@ -41,13 +37,6 @@ const getDriverDisplayName = (driver) => {
   return parts.join(' ') || driver.email || 'Unnamed driver';
 };
 
-// Builds a single Google Maps multi-stop navigation link for a driver's
-// ordered route — no Directions API needed, this is just a URL scheme
-// Google Maps already supports. Google's URLs API caps this at 9 waypoints
-// on desktop (only 3 on mobile browsers) — this is opened from the
-// dispatcher's desktop preview, so 9 is the relevant ceiling. Beyond that,
-// the link is left out rather than silently generating a broken/truncated
-// one; the per-stop order in the list below still fully reflects the plan.
 const MAX_WAYPOINTS_DESKTOP = 9;
 
 const buildMultiStopMapsLink = (stops) => {
@@ -60,9 +49,6 @@ const buildMultiStopMapsLink = (stops) => {
   return `https://www.google.com/maps/dir/?${params.toString()}`;
 };
 
-// Planned times are "seconds from shift start" (the optimizer doesn't know
-// the clock time a shift begins), so they're shown as an offset into the
-// shift rather than a wall-clock time.
 const formatShiftOffset = (seconds) => {
   if (seconds == null) return '—';
   const h = Math.floor(seconds / 3600);
@@ -127,10 +113,8 @@ export default function RouteOptimizationModal({ open, onClose, deliveries = [],
   const [error, setError] = useState('');
   const [plan, setPlan] = useState(null);
   const pendingRoutePlan = useRef(null);
-  // One-time, per-plan dispatcher controls (owner, 2026-09-06) — nothing here
-  // is remembered/persisted; they only shape the next Generate Routes call.
-  const [departureClock, setDepartureClock] = useState(''); // '' = let the solver float as usual
-  const [hubVanIds, setHubVanIds] = useState([]); // driver ids dragged into "Hub Vans"
+  const [departureClock, setDepartureClock] = useState('');
+  const [hubVanIds, setHubVanIds] = useState([]);
   const latestHubs = useRef(hubVanIds);
   latestHubs.current = hubVanIds;
   const [hubReadyClockByDriverId, setHubReadyClockByDriverId] = useState({});
@@ -142,7 +126,6 @@ export default function RouteOptimizationModal({ open, onClose, deliveries = [],
     setSelectedDriverIds((prev) => (
       prev.includes(driverId) ? prev.filter((id) => id !== driverId) : [...prev, driverId]
     ));
-    // A van removed from the plan can't stay designated as a hub for it.
     removeHubVan(driverId);
   };
 

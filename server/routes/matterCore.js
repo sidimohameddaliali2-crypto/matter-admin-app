@@ -22,7 +22,6 @@ const buildShareUrl = (req, token) => {
   return `${process.env.FRONTEND_URL || fallbackOrigin}/matter-core/${token}`;
 };
 
-// Get current Matter Core PDF status (admin)
 router.get('/', protect, async (req, res) => {
   try {
     const doc = await MatterCorePdf.findOne().sort({ createdAt: -1 });
@@ -46,7 +45,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// Upload / replace the Matter Core PDF (admin)
 router.post('/upload', protect, (req, res, next) => {
   memoryUpload.single('pdf')(req, res, (err) => {
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
@@ -123,7 +121,6 @@ router.post('/upload', protect, (req, res, next) => {
   }
 });
 
-// Public: resolve share token to the current PDF (no auth)
 router.get('/share/:token', async (req, res) => {
   try {
     const { token } = req.params;

@@ -36,7 +36,6 @@ test('incomplete discovery blocks import before DB writes and recovery includes 
     assert.equal(recovered.complete, true);
     assert.equal(recovered.alreadyExisted, 3);
     assert.equal(recovered.created, 0);
-    // Repeated imports preserve existing records instead of duplicating them.
     assert.equal((await importMatterDeliveriesForDate('2026-10-20')).alreadyExisted, 3);
     matter.getSubscription = async () => ({ data: {} });
     await assert.rejects(matter.findSubscriptionsWithDeliveryOnDate('2026-10-20'), { code: 'INCOMPLETE_DELIVERY_ROSTER' });

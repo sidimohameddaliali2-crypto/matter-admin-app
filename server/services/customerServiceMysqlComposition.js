@@ -1,9 +1,5 @@
-// Full database customer profiles and subscription API records have independent
-// observation times. Only their explicit canonical Matter IDs may join.
 export function combineMysqlAndApiDirectories(mysql, api) {
  if(!Array.isArray(mysql?.customers)||mysql.report?.sourceCustomerTotal!==mysql.customers.length||!mysql.report.reconciled||!mysql.report.fullCustomerDirectory||!mysql.report.sourcePagesExhausted||!Number.isFinite(Date.parse(mysql.report.observedAt)))throw Error('Incomplete full customer source');
- // subscription.user_id is independent source evidence. Matching an API
- // customer_id label cannot override a contradictory database owner.
  const subscriptionOwners = new Map();
  for (const link of mysql.report.subscriptionCustomerLinks || []) {
   if (typeof link.subscriptionId !== 'string' || !link.subscriptionId || typeof link.matterCustomerId !== 'string' || !link.matterCustomerId ||

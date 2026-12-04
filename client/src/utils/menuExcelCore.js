@@ -1,4 +1,3 @@
-// Append new columns so previous six-/ten-column uploads keep their layout.
 export const MENU_EXCEL_HEADERS = [
   'MEAL TYPE', 'INTOLERANCES', 'DAY', 'MEAL NAME', 'CARB', 'VEG', 'SLOT', 'PROTEIN TYPE', 'SAUCE', 'GARNISH', 'CORE PLAN',
 ];

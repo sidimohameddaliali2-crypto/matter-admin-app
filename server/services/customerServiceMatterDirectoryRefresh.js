@@ -14,14 +14,10 @@ import{persistCustomerDirectory}from'./customerServiceMatterDirectoryPersistence
 export function matterDirectoryReadEnvironment(values={}){
  return Object.fromEntries(['MATTER_API_BASE_URL','MATTER_API_TOKEN','MATTER_API_READ_ENABLED',...['CUSTOMER_SERVICE_NUTRITION_COOKIE','CUSTOMER_SERVICE_NUTRITION_ACTION'].filter(key=>values[key]!==undefined)].map(key=>[key,values[key]]));
 }
-// Full reconciliation evidence belongs to the generation manifest once. Copying
-// thousands of source links into every customer can exceed JSON/BSON limits.
 export function compactCustomerSourceReport(report){
  const keys=['source','observedAt','status','coverage','uniqueCustomers','totalRemoteRecords','remoteCollectionReconciled','fullCustomerDirectory','fullAdminCustomerDirectory','apiCustomers','apiSubscriptions','nutritionCustomers','nutritionDatabaseCustomers','apiObservedAt','nutritionObservedAt','nutritionDatabaseObservedAt','remoteDatabaseObservedAt','remoteSnapshotObservedAt','supabaseObservedAt'];
  return{manifestKey:'matter_customer_directory',...Object.fromEntries(keys.filter(key=>report[key]!==undefined).map(key=>[key,report[key]])),sources:Object.fromEntries(Object.entries(report.sources||{}).map(([key,value])=>[key,{state:value.state,observedAt:value.observedAt}]))};
 }
-// Reading the same source row again updates its observation date, not its
-// identity. Property order and absent/default fields are not evidence changes.
 function profileEvidenceKey(p){
  return JSON.stringify(['source','sourceRecordId','sourceSubscriptionId','name','email','phone','sourceUpdatedAt','rawPhone'].map(key=>p[key]??''));
 }
@@ -34,7 +30,6 @@ function mergeProfileEvidence(fresh,retained){
  }
  return [...observations.values()];
 }
-// Retain the committed projection verbatim; never reconstruct source rows or infer links.
 function overlayApiOnRetainedDirectory(existing,prior,api){
  const report=prior?.report,remoteAt=report?.remoteDatabaseObservedAt||report?.remoteSnapshotObservedAt;
  if(!prior?.activeGeneration||!report?.remoteCollectionReconciled||!Number.isFinite(Date.parse(remoteAt))||existing.length!==report.uniqueCustomers||existing.some(c=>c.generation!==prior.activeGeneration))throw new Error('No reconciled retained remote generation');
@@ -48,15 +43,11 @@ function overlayApiOnRetainedDirectory(existing,prior,api){
   const retained=customers.get(fresh.customerId);
   if(retained&&retained.matterCustomerId!==fresh.matterCustomerId)throw new Error('Canonical source identity mismatch');
   const profiles=retained?.deliveryProfiles||[];
-  // Saved admin observations remain distinct evidence; isolated Supabase copies
-  // never enter this automatic matching projection.
   const observations=mergeProfileEvidence(fresh.profileObservations||[],[...(retained?.profileObservations||[]),...profiles.filter(p=>p.eligibleForAutomaticMatching!==false).map(p=>({name:p.name||'',email:p.email||'',phone:p.phone||''}))]);
   customers.set(fresh.customerId,{...retained,...structuredClone(fresh),sourceAliases:[...new Set([...(retained?.sourceAliases||[]),fresh.customerId])],deliveryCustomerIds:retained?.deliveryCustomerIds||[],deliveryProfiles:profiles,profileObservations:observations,identityNeedsReview:observations.length>1,source:profiles.length?'matter_delivery_db_and_api':fresh.source,sourceCoverage:profiles.length?'remote_customer_collection_and_subscription_customers':fresh.sourceCoverage,sourceStates:{...retained?.sourceStates,...(fresh.sourceStates||{api:{state:'available',observedAt:api.report.observedAt}})},sourceObservedAt:fresh.sourceObservedAt||api.report.observedAt});
  }
  return{expectedGeneration:prior.activeGeneration,customers:[...customers.values()],report:{...report,observedAt:api.report.observedAt,apiCustomers:api.customers.length,apiSubscriptions:api.report.sourceSubscriptionTotal,uniqueCustomers:customers.size,retainedRemoteCollection:true,limitations:[...(report.limitations||[]).filter(v=>!v.startsWith('Remote database is unavailable'))]}};
 }
-// Local preview writes only. Each source is read independently; a partial API
-// refresh retains the complete, reconciled remote projection and its old date.
 export function createMatterDirectoryRefresh({env,remoteSnapshotPath,intervalMs=30*60*1000,detailBudget=20,
  mirrorSource=mirrorMatterApiDirectory,readApi,readComposed=readMatterCustomerDirectoryWithNutrition,combine=normalizeCombinedMatterDirectory,enrich=enrichMissingMatterPhones,persist=persistCustomerDirectory,
  loadRemote,loadSupabase,readMysql=readMysqlCustomerDirectory,mirrorMysql=mirrorNutritionMysqlDirectory,

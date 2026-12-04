@@ -22,7 +22,6 @@ export const normalizePartnerLines = (lines) => {
   });
 };
 
-// Delivery dates and item availability are calendar dates stored at UTC midnight.
 export const isPartnerItemAvailable = (item, deliveryDate) => {
   if (!item || item.isAvailable === false) return false;
   if (item.source !== 'menu-selection') return true;
@@ -35,7 +34,6 @@ export const isPartnerItemAvailable = (item, deliveryDate) => {
 
 export const partnerUnitPrice = (item, override) => Number(override ?? item?.sellingPrice ?? item?.price ?? 0);
 
-// Validate the complete proposed order before changing any stored lines.
 export const validatePartnerOrder = async ({ spaceId, deliveryDate, lines, minimumOrder = 0, requireItems = false }) => {
   const positive = lines.filter(l => l.quantity > 0);
   if (requireItems && !positive.length) throw invalid('Order has no items.');

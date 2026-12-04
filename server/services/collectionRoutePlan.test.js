@@ -35,7 +35,7 @@ test('collection route assignment validates permission, current date, active dri
   assert.equal(operation.update.$set.status, 'assigned');
   assert.equal(operation.update.$set.scheduledTime, undefined);
   assert.equal(operation.update.$set.collectionDetails, undefined);
-  assert.equal(operation.update.$push, undefined); // Structured history is added by the receipt-backed writer.
+  assert.equal(operation.update.$push, undefined);
 });
 test('competing completion fails Collection CAS and never confirms route assignment', async () => {
   process.env.MATTER_REPORTING_CAPTURE_ENABLED = '0';

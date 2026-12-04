@@ -63,7 +63,6 @@ export async function classifyFromCatalog(input) {
   );
   if (!type)
     throw serviceError('Choose an active issue detail for this topic.', 400);
-  // Persist the reviewed template and label at the time of staff confirmation.
   const classification = classifyRequest({ ...input, subtopic: type.template });
   return {
     ...classification,

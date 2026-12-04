@@ -11,7 +11,6 @@ export async function withCurrentKitchenQuantities(items) {
   const meals = new Map((library?.catalogue?.meals || []).map(meal => [meal.id, meal]));
   const aliases = new Map((library?.aliases || []).map(({ from, to }) => [from, to]));
 
-  // Dated recipes stay intact. Only the kitchen quantity rule follows the library.
   return items.map(item => {
     const id = item.cycleMeal?.id;
     const current = meals.get(id) || meals.get(aliases.get(id));

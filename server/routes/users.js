@@ -5,9 +5,6 @@ import Vehicle from '../models/Vehicle.js';
 import { withFleetAssignmentWrite } from '../services/fleetAssignmentGuard.js';
 import { fleetError, fleetRoster, legacyFleetConflict, trackerAlias } from '../services/fleetDispatch.js';
 
-// Return a plain user object with `permissions` replaced by the effective set
-// the client should enforce (role defaults for unconfigured users, stored
-// values honoured — including explicit `false` — once configured).
 const withEffectivePermissions = (user) => {
   if (!user) return user;
   const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
@@ -17,10 +14,8 @@ const withEffectivePermissions = (user) => {
 
 const router = express.Router();
 
-// Apply protect middleware to all routes
 router.use(protect);
 
-// Get current user's dashboard layout
 router.get('/me/dashboard-layout', async (req, res) => {
   try {
     const user = await User.findById(req.user.id).select('dashboardLayout');
@@ -37,7 +32,6 @@ router.get('/me/dashboard-layout', async (req, res) => {
   }
 });
 
-// Update current user's dashboard layout
 router.put('/me/dashboard-layout', async (req, res) => {
   try {
     const { dashboardLayout } = req.body;
@@ -60,19 +54,16 @@ router.put('/me/dashboard-layout', async (req, res) => {
   }
 });
 
-// Get all users (admin and super_admin only)
 router.get('/', authorize(['super_admin', 'admin']), async (req, res) => {
   try {
     const { role, search, page = 1, limit = 10 } = req.query;
     
     let query = {};
     
-    // Filter by role
     if (role && role !== 'all') {
       query.role = role;
     }
     
-    // Search by name or email
     if (search) {
       query.$or = [
         { 'profile.firstName': { $regex: search, $options: 'i' } },
@@ -103,8 +94,6 @@ router.get('/', authorize(['super_admin', 'admin']), async (req, res) => {
   }
 });
 
-// Get drivers (accessible by all authenticated users)
-// Get user by ID (users can access their own profile, admins can access any)
 router.get('/:id', async (req, res) => {
   try {
     const user = await User.findById(req.params.id)
@@ -115,7 +104,6 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    // Users can only access their own profile unless they're admin/super_admin
     if (req.user.role !== 'super_admin' && req.user.role !== 'admin' && req.user.id !== req.params.id) {
       return res.status(403).json({ message: 'Access denied' });
     }
@@ -126,7 +114,6 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// Create new user (admin and super_admin only)
 router.post('/', authorize(['super_admin', 'admin']), async (req, res) => {
   try {
     const { 
@@ -142,13 +129,11 @@ router.post('/', authorize(['super_admin', 'admin']), async (req, res) => {
       isActive = true 
     } = req.body;
 
-    // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: 'User already exists with this email' });
     }
 
-    // Validate role hierarchy
     if (role === 'super_admin' && req.user.role !== 'super_admin') {
       return res.status(403).json({ message: 'Only super admin can create super admin users' });
     }
@@ -165,7 +150,6 @@ router.post('/', authorize(['super_admin', 'admin']), async (req, res) => {
         position
       },
       permissions: permissions || getDefaultPermissions(role),
-      // Only mark configured when the caller sent an explicit permissions object.
       permissionsConfigured: !!permissions,
       isActive,
       createdBy: req.user.id
@@ -173,7 +157,6 @@ router.post('/', authorize(['super_admin', 'admin']), async (req, res) => {
 
     await user.save();
 
-    // Return user without password
     const userResponse = await User.findById(user._id)
       .select('-password')
       .populate('createdBy', 'profile firstName lastName');
@@ -185,7 +168,6 @@ router.post('/', authorize(['super_admin', 'admin']), async (req, res) => {
   }
 });
 
-// Update user (users can update their own profile, admins can update any)
 router.put('/:id', async (req, res) => {
   try {
     const { 
@@ -206,12 +188,10 @@ router.put('/:id', async (req, res) => {
         throw fleetError(404, 'User not found');
       }
 
-      // Check permissions
       if (req.user.role !== 'super_admin' && req.user.role !== 'admin' && req.user.id !== req.params.id) {
         throw fleetError(403, 'Access denied');
       }
 
-      // Role change restrictions
       if (role && role !== user.role) {
         if (req.user.role !== 'super_admin' && role === 'super_admin') {
           throw fleetError(403, 'Only super admin can assign super admin role');
@@ -222,14 +202,12 @@ router.put('/:id', async (req, res) => {
         }
       }
 
-      // Update fields
       if (firstName) user.profile.firstName = firstName;
       if (lastName) user.profile.lastName = lastName;
       if (phone) user.profile.phone = phone;
       if (department) user.profile.department = department;
       if (position) user.profile.position = position;
 
-      // Only admins can change role, permissions, and active status
       if (canEditRole) {
         if (role && role !== user.role && fleetRoster()?.driverIds.has(String(user._id))) throw legacyFleetConflict();
         if (role && role !== user.role && role !== 'driver') {
@@ -242,9 +220,6 @@ router.put('/:id', async (req, res) => {
         }
         if (role) user.role = role;
         if (permissions) {
-          // Assign after role so the pre-save hook (which only re-seeds when
-          // permissions weren't also touched) doesn't discard these, and mark the
-          // user as explicitly configured so stored `false` values are enforced.
           user.permissions = permissions;
           user.permissionsConfigured = true;
         }
@@ -268,7 +243,6 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// Delete user (super_admin only)
 router.delete('/:id', superAdmin, async (req, res) => {
   try {
     await withFleetAssignmentWrite(async session => {
@@ -278,12 +252,10 @@ router.delete('/:id', superAdmin, async (req, res) => {
         throw fleetError(404, 'User not found');
       }
 
-      // Prevent self-deletion
       if (req.user.id === req.params.id) {
         throw fleetError(400, 'Cannot delete your own account');
       }
 
-      // Prevent deletion of other super_admins
       if (user.role === 'super_admin' && req.user.id !== user._id.toString()) {
         throw fleetError(403, 'Cannot delete other super admin accounts');
       }
@@ -306,7 +278,6 @@ router.delete('/:id', superAdmin, async (req, res) => {
   }
 });
 
-// Get user statistics (admin and super_admin only)
 router.get('/stats/overview', authorize(['super_admin', 'admin']), async (req, res) => {
   try {
     const totalUsers = await User.countDocuments();

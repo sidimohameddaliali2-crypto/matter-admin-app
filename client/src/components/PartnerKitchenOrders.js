@@ -11,8 +11,6 @@ export const partnerKitchenCsv = (data, counting) => {
   return rows.map(row => row.map(value => `"${String(value ?? '').replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
 };
 
-// Both kitchen pages read the same date-scoped production feed. No copying
-// partner quantities into customer selections or applying customer macros.
 export default function PartnerKitchenOrders({ date, counting = false }) {
   const [localDate, setLocalDate] = useState(today);
   const selectedDate = date || localDate;

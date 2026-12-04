@@ -1,4 +1,3 @@
-// Test file
 export const TEST_ARRAY = [
   {
     keywords: ['test1', 'test2'],

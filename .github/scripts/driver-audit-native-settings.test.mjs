@@ -180,8 +180,6 @@ test('a managed disable at the actual writer first-read or pre-rename boundary i
   for (const boundary of [5, 6]) await t.test(boundary === 5 ? 'writer first read' : 'before rename', async t => {
     const f = await fixture(t), lstat = fs.lstat;
     let reads = 0, injected = false;
-    // The first four reads are admission/plan/readback guards. The fifth starts
-    // the actual writer; the sixth guards its final rename.
     fs.lstat = async (file, ...options) => {
       if (file === f.envFile && ++reads === boundary) {
         injected = true;

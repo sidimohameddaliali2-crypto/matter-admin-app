@@ -61,8 +61,6 @@ export async function readMatterCustomerDirectory({env=process.env,fetchImpl=fet
  return {customers,report:{...report,uniqueCustomers:customers.length,profileConflicts:customers.filter(c=>c.identityNeedsReview).length,customersWithPhone:customers.filter(c=>c.phone).length,subscriptionStatuses:[...new Set(rows.map(r=>r.subscription_status))].sort()}};
 }
 
-// Only the source's explicit matterCustomerId may join delivery and website
-// records. Similar names, emails, phones and subscription references never join.
 export function normalizeCombinedMatterDirectory(remoteRows,apiDirectory,{observedAt=new Date().toISOString(),expectedRemoteRecords}={}){
  if(!Array.isArray(remoteRows)||!Array.isArray(apiDirectory?.customers))throw new Error('Both directory source arrays are required');
  if(expectedRemoteRecords!==undefined&&remoteRows.length!==expectedRemoteRecords)throw new Error('Remote customer count reconciliation failed');
@@ -82,7 +80,6 @@ export function normalizeCombinedMatterDirectory(remoteRows,apiDirectory,{observ
   customer.deliveryProfiles.push({customerId:deliveryId,...profile,matterCustomerId:matterId,matterSubscriptionId:raw.matterSubscriptionId==null?'':String(raw.matterSubscriptionId),mealPlan:safeString(raw.mealPlan),planStartDate:raw.planStartDate==null?'':String(raw.planStartDate),isActive:typeof raw.isActive==='boolean'?raw.isActive:null});
   for(const field of ['name','email','phone'])if(!customer[field]&&profile[field])customer[field]=profile[field];
   if(!customer.profileObservations.some(p=>JSON.stringify(p)===JSON.stringify(profile)))customer.profileObservations.push(profile);
-  // Source profiles remain visible even if a name/contact has changed over time.
   customer.identityNeedsReview=customer.profileObservations.length>1;
   customer.source='matter_delivery_db_and_api';customer.sourceCoverage='remote_customer_collection_and_subscription_customers';
   customers.set(key,customer);

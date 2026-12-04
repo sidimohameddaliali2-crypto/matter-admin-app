@@ -11,15 +11,12 @@ export function parseDeliveryInstant(value) {
     const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
     const monthLength = month === 2 && leap ? 29 : monthLengths[month - 1];
     if (!monthLength || day < 1 || day > monthLength || hour > 23 || minute > 59 || second > 59) return null;
-    // Legacy stored clocks without an offset represent Dubai local time.
     input = value.replace(' ', 'T') + (match[7] ? '' : '+04:00');
   }
   const ms = new Date(input).getTime();
   return Number.isFinite(ms) ? ms : null;
 }
 
-// Match the list's established precedence. Some legacy delivery paths set
-// deliveredTime only, and completed collections can supply collectedAt.
 function completionTimes(delivery) {
   return [
     { source: 'Completion time', time: parseDeliveryInstant(delivery.completedAt) },

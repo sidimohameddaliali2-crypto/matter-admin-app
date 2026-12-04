@@ -170,8 +170,6 @@ export function driverAuditSourceBackendEnvironment(config, appEnvironment = pro
     const secret = config.environment.MATTER_SUPABASE_SECRET;
     requireSource(typeof secret === 'string' && secret.length > 0 && secret.length <= 8192 && !/[\r\n\0]/.test(secret),
       'The staged Supabase source credential is required.');
-    // The private source environment is the qualified identity. An inherited
-    // app alias must not select another credential inside this child.
     environment.DRIVER_AUDIT_DATA_STORE = 'supabase';
     environment.DRIVER_AUDIT_SUPABASE_SECRET = secret;
     delete environment.MONGODB_URI;
@@ -247,8 +245,6 @@ export async function readDriverAuditSourceConfig(file) {
   const dataStore = driverAuditSourceDataStore(runtime.files, environment);
   const executionHost = driverAuditSourceExecutionHost(runtime, environment);
   requireSource(executionHost === null || archiveCacheDirectory, 'Managed source execution requires its archive cache.');
-  // Runtime configuration contains source credentials only. Node loader and
-  // process options remain controlled by the app's supervised runner.
   requireSource(!Object.keys(environment).some(key => ['NODE_OPTIONS', 'NODE_PATH', 'PATH', 'HOME', 'LD_PRELOAD', 'DYLD_INSERT_LIBRARIES'].includes(key)),
     'Source environment contains process configuration.');
   requireSource(!Object.keys(environment).some(key => key.includes('OIDC')), 'Stored OIDC credentials are not accepted.');
@@ -306,8 +302,6 @@ const catalogFunctions = new Set([...fencedFunctions,
     .map(name => 'public.matter_hosted_' + name),
 ]);
 
-// Canonical function-only catalogs bind both real transitions independently of
-// observation clocks, JSON key order and unrelated source metadata.
 export function driverAuditReportingFunctionCatalogSha256(rows) {
   requireSource(Array.isArray(rows) && rows.length === catalogFunctions.size, 'An exact reporting function catalog is required.');
   const seen = new Set();
@@ -384,8 +378,6 @@ function embeddedPhaseReceipt(reference, expectedSha256) {
   return value;
 }
 
-// Supabase stays writable. This closes only the reviewed old hosting budget
-// admission path; it is deliberately distinct from the native mutation fence.
 async function verifyHostingAdmissionFence(config, fence, release, receipts, directory, verifiedAt, expires, nowMs) {
   const blockedAt = Date.parse(fence.admissionBlockedAt), checkedAt = Date.parse(fence.checkedAt);
   const baseline = receipts.backup.uncertainAttemptsBaseline;
@@ -650,8 +642,6 @@ export function validateDriverAuditSourceFenceProjection(value, nowMs = Date.now
   return driverAuditSourceHash(JSON.stringify(value));
 }
 
-// This mode proves closure of the audited legacy reporting admissions. It does
-// not claim cron processes stopped or revoke shared raw Storage/Gateway keys.
 async function verifyCapabilityFence(config, fence, release, backup, directory, verifiedAt, expires, nowMs, sourceFenceSha256) {
   const twoPhase = fence.mode === twoPhaseFenceMode;
   const blockedAt = Date.parse(fence.admissionBlockedAt), checkedAt = Date.parse(fence.checkedAt);
@@ -856,7 +846,6 @@ export async function invokeDriverAuditSourceHandler(handler, { entrypoint, envi
 export function runDriverAuditSourceChild(config, entrypoint, { probe = false, signal, onAdmission = async () => {} } = {}) {
   const script = fileURLToPath(new URL('../scripts/driverAuditSource.js', import.meta.url));
   return new Promise((resolve, reject) => {
-    // Do not inherit app secrets, NODE_OPTIONS or the operator's environment.
     const env = Object.fromEntries(['HOME', 'LANG', 'LC_ALL', 'TZ'].filter(key => process.env[key] !== undefined)
       .map(key => [key, process.env[key]]));
     if (config.executionHost === 'off-host') env[DRIVER_AUDIT_SOURCE_EXECUTION_HOST_ENV] = 'off-host';

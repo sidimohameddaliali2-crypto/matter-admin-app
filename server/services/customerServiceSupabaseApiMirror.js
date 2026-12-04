@@ -8,8 +8,6 @@ export function validateApiSnapshot(directory){
  const subscriptions=customers.flatMap(c=>c.subscriptions);if(subscriptions.length!==r.sourceSubscriptionTotal||new Set(subscriptions.map(s=>s.id)).size!==subscriptions.length||subscriptions.some(s=>typeof s.id!=='string'||!s.id)||r.detailsRead!==r.sourceSubscriptionTotal)throw Error();
  return directory;
 }
-// A completed upstream read is committed before the local app receives the data.
-// The historical source_private import is never modified by this writer.
 async function mirrorDirectory(directory,{env,transport=executeSupabaseDirectorySql}={},source,coverage,validator){
  try{
   validator(directory);const payload=JSON.stringify(directory);if(Buffer.byteLength(payload)>8*1024*1024)throw Error();const generation=digest(payload),hex=Buffer.from(payload).toString('hex'),observedAt=new Date(directory.report.observedAt).toISOString();

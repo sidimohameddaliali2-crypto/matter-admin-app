@@ -61,7 +61,6 @@ test('native state preserves exact receipt bytes, PostgreSQL retry identity and 
   assert.equal(replay.body_text,args.p_body_text);
   const rows=await rpc('matter_hosted_state_receipts',{p_key:'review-journal',p_after:0,p_limit:1});
   assert.equal(rows.length,1);
-  // These signatures were independently read from the restored PostgreSQL functions.
   assert.equal(rows[0].request_sha256,'67fc079fceb6fdf467ce1c2a1a7296a241ee8a14c898686982ded8720a91887d');
   assert.equal(rows[0].event_text,args.p_event_text);
   assert.deepEqual(await rpc('matter_hosted_state_read_if_changed',{p_key:'review-journal',p_revision:1}),

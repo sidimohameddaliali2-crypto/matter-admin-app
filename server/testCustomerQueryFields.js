@@ -6,7 +6,6 @@ async function testCustomerQueries() {
   console.log('=== TESTING CUSTOMER QUERY FIELDS ===\n');
 
   try {
-    // First get a sample record to know what to query
     const response = await axios.get(
       `https://${service.baseURL.replace('http://', '').replace('https://', '')}/fmi/data/vLatest/databases/Athleat%20Dev/layouts/Customer%3A%20Web%20Data/records?_limit=1`,
       {

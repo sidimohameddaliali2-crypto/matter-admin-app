@@ -23,7 +23,6 @@ export async function runRefundEscalationsOnce({ now = new Date(), slack = sendA
     const write = values => Notice.updateOne(guard, { $set: { ...values, leaseUntil: null } });
     const record = await Delivery.findOne({ ...collectionRefundFilter(), _id: notice.delivery, 'collectionRefund.status': { $ne: 'refunded' } }).select('_id customerId customerName').lean();
     if (!record || await refundAlreadyPaid(record.customerId)) { await write({ state: 'cancelled' }); continue; }
-    // Slack has no assumed dedupe guarantee. A crash/timeout after attempting a send requires review.
     if (notice.firstAttemptAt) { await write({ state: 'needs_review', errorCode: 'delivery_uncertain' }); continue; }
     await Notice.updateOne(guard, { $set: { firstAttemptAt: notice.firstAttemptAt || now } });
     try {

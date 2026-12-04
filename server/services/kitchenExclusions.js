@@ -32,8 +32,6 @@ export const datedKitchenRecipeKeys = item => {
   const legacySnapshot = ['ingredients', 'exclusions', 'allergens'].map(field => normalizedTerms(recipe?.[field]));
   const labelIdentity = [compactName(item.mealName), datedKitchenProtein(item)];
   if (!components.length && ![...legacySnapshot, ...preparation].some(values => values.length)) {
-    // A name-only historical copy may still carry a saved rotation warning.
-    // Use the name for those warnings, without assuming duplicate portions.
     return { assignmentCopyKey: JSON.stringify(['legacy', ...labelIdentity]) };
   }
   const snapshot = components.length ? mealFingerprint({ ...recipe, ingredients: ingredientsForIdentity(recipe.ingredients),
@@ -78,8 +76,6 @@ export const mergeKitchenMetadata = (options, items, allergyRotations = options)
   return matches.length ? { ...mergeKitchenOption(option, matches[0]), allergyAlternatives: [...matches, ...matchingRotations] } : option;
 });
 
-// Older rotations store only names and tags. Use the real dated recipes for
-// exclusion checks and keep their IDs so the kitchen sees the chosen variant.
 export const hydrateMainRotation = (options, items, rotation = options, role) => options.flatMap(option => {
   const competingType = rotation.some(entry => entry.type !== option.type
     && compactName(entry.name) === compactName(option.name));
@@ -89,8 +85,6 @@ export const hydrateMainRotation = (options, items, rotation = options, role) =>
   });
   const named = compatible.filter(item => nameKey(item.mealName) === nameKey(option.name));
   const similar = compatible.filter(item => compactName(item.mealName) === compactName(option.name));
-  // An imprecise historical name must not borrow a recipe explicitly listed
-  // under its exact name elsewhere in the rotation.
   const unclaimed = similar.filter(item => !rotation.some(entry => entry.type === option.type
     && nameKey(entry.name) === nameKey(item.mealName)
     && (!role || item.rotationCategory !== role || options.includes(entry))));
@@ -100,8 +94,6 @@ export const hydrateMainRotation = (options, items, rotation = options, role) =>
   const opposite = rotation.filter(entry => !options.includes(entry) && entry.type === option.type
     && compactName(entry.name) === compactName(option.name));
   if (role && opposite.length) {
-    // A tagged recipe belongs to the matching pool unless that pool already
-    // has a different, exact dated match for each of its similar names.
     const candidates = [...named, ...unclaimed];
     const tagged = candidates.filter(item => item.rotationCategory === role);
     const untagged = candidates.filter(item => !item.rotationCategory);
@@ -158,8 +150,6 @@ const kitchenMealGroups = option => {
     general: [...terms(option.exclusions), ...terms(option.intolerances), ...terms(option.allergens), ...terms(option.name), ...terms(option.mealName), ...terms(option.rotationName),
       ...terms(option.ingredients), ...(main ? [snapshot.exclusions, snapshot.allergens, snapshot.ingredients].flatMap(terms) : [])],
   };
-  // Cycle imports store ingredient exclusions on components, not legacy fields.
-  // Keep kitchen replacement flags scoped to the component that conflicts.
   const recipe = Array.isArray(snapshot.components) ? snapshot.components : [];
   const isSalad = snapshot.isSaladBase === true || recipe.some(component => component?.type === 'Salad')
     || (snapshot.isSaladBase !== false && terms(snapshot.tags).some(tag => /^salad\s+base$/i.test(tag)));
@@ -232,8 +222,6 @@ export const resolveLegacyKitchenChoices = (meal, items, restrictionsById) => {
     }
     if (!verified) unverified.push(meal[choice]);
   }
-  // Legacy choices don't identify an exact component source. Keep general
-  // declarations on every dated recipe that could have supplied the choice.
   for (const item of sources) {
     ingredients.push(...[item.ingredients, item.allergens, item.exclusions, item.intolerances,
       item.cycleMeal?.ingredients, item.cycleMeal?.allergens, item.cycleMeal?.exclusions,
@@ -242,8 +230,6 @@ export const resolveLegacyKitchenChoices = (meal, items, restrictionsById) => {
   return { ingredients, unverified };
 };
 
-// When a customer has recorded allergies, a name-only rotation is not
-// enough to verify a dish's ingredients.
 export const kitchenAllergyAllows = (option, allergies = []) => !allergies.length
   || Boolean(option.kitchenMenuItemId) && !kitchenAllergyConflicts(option, allergies).length;
 

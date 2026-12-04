@@ -12,9 +12,6 @@ const transactionOptions = {
   readPreference: 'primary',
 };
 
-// This archive owns its evidence independently of the disposable serving replica.
-// Every reference names immutable bytes. A caller transaction can atomically
-// commit a new state pointer and its new chunks together.
 export function createDriverAuditMongoArchive({ db, client, capacityBytes, objectStore }) {
   if (!db?.collection || !client?.startSession || !Number.isSafeInteger(capacityBytes)
       || capacityBytes < 1 || capacityBytes > 60_000_000_000) {
@@ -146,8 +143,6 @@ export function createDriverAuditMongoArchive({ db, client, capacityBytes, objec
       const checked = await externalReference(saved.externalReference, { key });
       if (checked.size > maxBytes) throw Error('Native archive reference exceeds its size limit');
       await objectStoreIdentity(session);
-      // This path is only called outside canonical state transactions. Protected
-      // state/history still use the unchanged Mongo chunk readBytes protocol.
       if (session) throw Error('External archive reads cannot enter a Mongo transaction');
       const bytes = await objectStore.readBytes(checked, { maxBytes: Math.min(maxBytes, 16 * 1024 * 1024), signal });
       if (!Buffer.isBuffer(bytes) || bytes.length !== checked.size || digest(bytes) !== checked.sha256) {
@@ -183,8 +178,6 @@ export function createDriverAuditMongoArchive({ db, client, capacityBytes, objec
         signal?.throwIfAborted();
         return { key, sha256: digest(body), bytes: body.length, verified: true };
       }
-      // Pin the owned destination before any external I/O. Upload/readback is
-      // deliberately outside the metadata transaction and cannot publish state.
       await transaction(async session => {
         await objectStoreIdentity(session, true);
         await allowance(session);

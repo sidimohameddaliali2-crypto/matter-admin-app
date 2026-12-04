@@ -22,8 +22,6 @@ export function createGallaboxRouter({env=process.env,fetchImpl=fetch}={}){
   if(cloudInbox()?.hosted)throw Object.assign(new Error('Automatic capture runs in Supabase.'),{statusCode:409});
   if(typeof req.body?.requestId!=='string'||!/^[a-zA-Z0-9:_-]{8,180}$/.test(req.body.requestId))throw Object.assign(new Error('A stable capture request ID is required.'),{statusCode:400});
   if(typeof req.body?.conversationId!=='string'||req.body.conversationId.length>180)throw Object.assign(new Error('Select a Gallabox conversation.'),{statusCode:400});
-  // A lost response must replay its committed receipt, not refetch a moving
-  // provider window and reinterpret the original command as new evidence.
   const prior=await ServiceCaptureBatch.findOne({requestId:req.body.requestId}).lean();
   if(prior){
    const account=env.CUSTOMER_SERVICE_GALLABOX_ACCOUNT_ID?.trim();
@@ -36,9 +34,6 @@ export function createGallaboxRouter({env=process.env,fetchImpl=fetch}={}){
   }
   const batch=await readGallaboxConversation({...provider,conversationId:req.body.conversationId});
   if(!batch.messages.length)return {received:0,inserted:0,duplicates:0,coverage:'partial',message:'No messages for this conversation in the returned window. No capture was saved.'};
-  // Profile labels are current, not historical message fields. Preserve the
-  // captured label when stable sender/message identity matches. The importer
-  // still rejects changed text, timestamps, type, conversation or attribution.
   const saved=await ServiceMessage.find({source:batch.source,scope:batch.scope,externalMessageId:{$in:batch.messages.map(m=>m.externalMessageId)}}).lean();
   const byId=new Map(saved.map(m=>[m.externalMessageId,m]));
   for(const message of batch.messages){const original=byId.get(message.externalMessageId);if(original&&original.externalConversationId===message.externalConversationId&&original.externalAuthorId===message.externalAuthorId&&original.authorType===message.authorType)message.authorName=original.authorName;}

@@ -1,4 +1,3 @@
-// Fictional media, isolated random database, real built UI and authenticated routes.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -36,7 +35,6 @@ try {
  const batch={source:'gallabox',scope:'fixture-account:fixture-channel',messages,actor:users[0]};
  await ingestServiceBatch({...batch,requestId:randomUUID()});
  const issue=await Issue.findOne().lean();
- // Saved review state must survive a later refresh of retrieval metadata.
  await Review.updateOne({issueId:issue._id},{$set:{status:'submitted',draft:{summary:'Saved review'},revisions:[{sourceRevision:issue.sourceRevision,summary:'Saved judgment',verdict:'insufficient',at:new Date()}]}});
  const before=JSON.stringify({conversation:await Conversation.findOne().lean(),issue:await Issue.findById(issue._id).lean(),review:await Review.findOne().lean()});
  const enriched=messages.map(m=>({...m,sourceMetadata:{media:{url:`https://files.gallabox.com/fixture-account/${m.type==='audio'?'voice.wav':'image.png'}`,mimeType:m.type==='audio'?'audio/wav':'image/png'}}}));
@@ -67,9 +65,6 @@ try {
  await page.waitForFunction(()=>document.querySelector('audio')?.readyState>=2);
  assert.match(await page.locator('audio').getAttribute('src'),/^blob:/);
  await page.locator('audio').evaluate(async el=>{await el.play();});await page.waitForFunction(()=>document.querySelector('audio')?.currentTime>0.2);await page.locator('audio').evaluate(el=>el.pause());
- // Images load automatically when the attachment enters the viewport. The
- // old button disappears after successful loading; waiting to click it races
- // the actual product behavior. Require decoded, rendered private image bytes.
  await page.getByAltText('Captured message attachment').waitFor({state:'visible'});
  await page.waitForFunction(()=>{const image=document.querySelector('img[alt="Captured message attachment"]');return image?.complete&&image.naturalWidth>0&&image.getBoundingClientRect().height>0;});
  assert.match(await page.getByAltText('Captured message attachment').getAttribute('src'),/^blob:/);

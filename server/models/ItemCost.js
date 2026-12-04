@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 
-// Matter internal COGS per item — never exposed to partners.
 const itemCostSchema = new mongoose.Schema({
   menuItem: { type: mongoose.Schema.Types.ObjectId, ref: 'PartnerMenuItem', required: true },
   cost: { type: Number, required: true, min: 0 },

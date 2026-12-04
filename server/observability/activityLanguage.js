@@ -1,5 +1,3 @@
-// Activity language is deliberately a closed vocabulary. Request bodies may
-// select a known operation, but names, notes, IDs and credentials never enter it.
 const areas = [
   ['customer-service-capture', 'Conversation capture', 'conversation capture'],
   ['customer-service', 'Customer Service', 'Customer Service'],
@@ -70,7 +68,6 @@ function rule(methods, template, description) {
     .split('/')
     .map((part) => (part.startsWith(':') ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
     .join('/');
-  // Specific operation rules are declared after the general record rules.
   rules.unshift({
     methods: methods.split('|'),
     pattern: new RegExp(`^${escaped}$`),
@@ -1634,11 +1631,6 @@ function issueFor(statusCode, outcome) {
   return null;
 }
 
-/**
- * Describe a source-declared route or a local request path. `actorName` must come
- * from verified identity. Only `outcome: 'saved'` confirms persistence; an HTTP
- * success, including the tracing outcome 'completed', only confirms acceptance.
- */
 export function describeActivity({
   method = 'GET',
   path = '',
@@ -1661,7 +1653,6 @@ export function describeActivity({
   );
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
   if (verb === 'POST' && /^\/api\/customer-service\/requests\/[^/]+\/commands$/.test(pathname)) {
-    // An unknown explicit operation cannot borrow a known free-text action.
     const operation = Object.hasOwn(input, 'operation') ? input.operation : input.action;
     description = serviceCommands.get(operation) || serviceDefault;
   }

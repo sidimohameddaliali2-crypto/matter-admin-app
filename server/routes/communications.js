@@ -6,7 +6,6 @@ import { sendAndLogSlack, updateSlackMessage } from '../services/slackNotifier.j
 import SlackLog from '../models/SlackLog.js';
 import Delivery from '../models/Delivery.js';
 import { detectAreaFromAddress } from '../config/areas.js';
-// Local timezone offset (minutes) used to interpret time-only inputs as local time
 const LOCAL_TZ_OFFSET_MINUTES = Number.parseInt(
   process.env.LOCAL_TIMEZONE_OFFSET_MINUTES || process.env.BUSINESS_TZ_OFFSET_MINUTES || '0',
   10
@@ -21,11 +20,8 @@ function buildSlackMentions(mentions = []) {
     .map((m) => String(m).trim())
     .filter(Boolean)
     .map((m) => {
-      // If looks like a Slack ID (U..., W...), wrap as <@ID>
       if (/^[UW][A-Z0-9]{8,}$/i.test(m)) return `<@${m}>`;
-      // If already like <@U...>
       if (/^<@.+>$/.test(m)) return m;
-      // If starts with @, keep it; Slack may still highlight
       if (m.startsWith('@')) return m;
       return `@${m}`;
     });
@@ -40,7 +36,6 @@ function buildSlackText(doc) {
     new_customer_outside: 'New Customer (Outside Dubai)'
   }[doc.type] || doc.type;
 
-  // Helper to format date without timezone shift
   const formatDateOnly = (dateValue) => {
     if (!dateValue) return null;
     const d = new Date(dateValue);
@@ -57,7 +52,6 @@ function buildSlackText(doc) {
     doc.renewalStartDate ? `• Renewal start: ${formatDateOnly(doc.renewalStartDate)}` : null,
     doc.numberOfDays != null ? `• Number of days: ${doc.numberOfDays}` : null,
     doc.startDate ? `• Start date: ${formatDateOnly(doc.startDate)}` : null,
-    // endDate intentionally excluded from Slack per requirements
     doc.deliveryTiming ? `• Delivery timing: ${doc.deliveryTiming}` : null,
     doc.address ? `• Address: ${doc.address}` : null,
     doc.referredBy ? `• Referred by: ${doc.referredBy}` : null,
@@ -104,9 +98,8 @@ async function createDeliveriesFromRange({ customerId, customerName, address, de
   const { hours, minutes } = parseTimeFromWindow(deliveryTiming);
   const deliveries = [];
   for (let dt = new Date(start); dt <= end; dt.setDate(dt.getDate() + 1)) {
-    // Interpret as local date/time, then convert to UTC like deliveries route
     const y = dt.getUTCFullYear();
-    const m = dt.getUTCMonth(); // 0-based
+    const m = dt.getUTCMonth();
     const d = dt.getUTCDate();
     const utcMillis = Date.UTC(y, m, d, hours, minutes) - LOCAL_TZ_OFFSET_MS;
     const sched = new Date(utcMillis);
@@ -129,13 +122,11 @@ async function createDeliveriesFromRange({ customerId, customerName, address, de
   return deliveries;
 }
 
-// Create communication and send to Slack
 router.post('/', protect, async (req, res) => {
   try {
     const { type, title, message, customerName, customerId, city, outsideDubai, mentions, renewalStartDate, numberOfDays, macros, mealQuantity, price, deliveryFee, bagDeposit, paymentMethod, deliveryTiming, address, referredBy, contactNo, email, category, mealPlan, startDate, endDate, dislikes } = req.body || {};
     if (!type) return res.status(400).json({ success: false, message: 'type is required' });
 
-    // Keep macros as text if provided
     const parsedMacros = macros && typeof macros === 'object' ? {
       c: macros.c !== undefined ? String(macros.c) : undefined,
       p: macros.p !== undefined ? String(macros.p) : undefined,
@@ -185,7 +176,6 @@ router.post('/', protect, async (req, res) => {
       });
     }
 
-    // Map communication type to appropriate Slack webhook
     const webhookMap = {
       'new_customer': 'SLACK_NEW_CUSTOMER_WEBHOOK_URL',
       'new_customer_outside': 'SLACK_NEW_CUSTOMER_OUTSIDE_WEBHOOK_URL',
@@ -218,7 +208,6 @@ router.post('/', protect, async (req, res) => {
   }
 });
 
-// List communications
 router.get('/', protect, async (req, res) => {
   try {
     const { type, limit = 50, page = 1 } = req.query;
@@ -240,7 +229,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// Delete communication
 router.delete('/:id', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -255,19 +243,16 @@ router.delete('/:id', protect, async (req, res) => {
   }
 });
 
-// Update communication (allow editing of all fields)
 router.put('/:id', protect, async (req, res) => {
   try {
     const { id } = req.params;
     const updates = req.body || {};
-    // Normalize mentions to array
     if (typeof updates.mentions === 'string') {
       updates.mentions = updates.mentions
         .split(',')
         .map((s) => String(s).trim())
         .filter(Boolean);
     }
-    // Keep new-customer numeric-like fields as text per requirements
     if (updates.macros && typeof updates.macros === 'object') {
       const m = updates.macros;
       if (m.c !== undefined) m.c = String(m.c);
@@ -285,7 +270,6 @@ router.put('/:id', protect, async (req, res) => {
     if (!doc) {
       return res.status(404).json({ success: false, message: 'Communication not found' });
     }
-    // Re-send updated message to Slack so edits are reflected
     const webhookMap = {
       'new_customer': 'SLACK_NEW_CUSTOMER_WEBHOOK_URL',
       'new_customer_outside': 'SLACK_NEW_CUSTOMER_OUTSIDE_WEBHOOK_URL',
@@ -297,11 +281,9 @@ router.put('/:id', protect, async (req, res) => {
     let resp;
     const updatedText = buildSlackText(doc);
     if (latestLog?.channel && latestLog?.ts && process.env.SLACK_BOT_TOKEN) {
-      // Try to edit the previous Slack message in-place
       resp = await updateSlackMessage({ channel: latestLog.channel, ts: latestLog.ts, text: updatedText });
     }
     if (!resp || !resp.ok) {
-      // Fallback: post an explicit update message
       resp = await sendAndLogSlack({
         type: 'communication_update',
         text: `*Updated Communication*\n${updatedText}`,
@@ -324,7 +306,6 @@ router.put('/:id', protect, async (req, res) => {
   }
 });
 
-// Export Excel
 router.get('/export.xlsx', protect, async (req, res) => {
   try {
     const { type, startDate, endDate } = req.query;
@@ -333,7 +314,6 @@ router.get('/export.xlsx', protect, async (req, res) => {
     if (startDate || endDate) {
       const gte = startDate ? new Date(startDate) : null;
       const lte = endDate ? new Date(endDate) : null;
-      // Normalize to full-day bounds if only YYYY-MM-DD provided
       if (gte && !isNaN(gte)) {
         gte.setHours(0, 0, 0, 0);
       }
@@ -346,7 +326,6 @@ router.get('/export.xlsx', protect, async (req, res) => {
     }
     const docs = await Communication.find(q).sort({ createdAt: -1 }).lean().exec();
     
-    // Helper to format date without timezone shift
     const formatDateOnly = (dateValue) => {
       if (!dateValue) return '';
       const d = new Date(dateValue);
@@ -396,7 +375,6 @@ router.get('/export.xlsx', protect, async (req, res) => {
     const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
 
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    // Build a descriptive filename if filtered
     const parts = ['communications'];
     if (type) parts.push(type);
     if (startDate || endDate) parts.push(`${startDate || 'all'}-${endDate || 'all'}`);

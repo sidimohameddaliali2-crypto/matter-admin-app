@@ -9,8 +9,6 @@ export default function useKitchenCurrentScope({ menus, menuId, date, onMenu, on
   const [preference, setEnabled] = useState(readPreference);
   const enabled = lockMenu || preference;
   const [, refreshClock] = useState(0);
-  // Read the real clock on every render as well as waking at day boundaries:
-  // a suspended tab may miss its timer before a staff member switches menus.
   const now = new Date();
   const today = kitchenToday(now);
   const applied = useRef(null), pending = useRef(null);
@@ -28,7 +26,7 @@ export default function useKitchenCurrentScope({ menus, menuId, date, onMenu, on
     return () => clearTimeout(timer);
   }, [lockMenu, nextClockChange]);
   useEffect(() => {
-    if (!lockMenu) try { localStorage.setItem(KITCHEN_AUTO_SCOPE_KEY, String(enabled)); } catch { /* Manual selection still works. */ }
+    if (!lockMenu) try { localStorage.setItem(KITCHEN_AUTO_SCOPE_KEY, String(enabled)); } catch {  }
     if (!enabled) { applied.current = null; pending.current = null; return; }
     if (!choice.menu) {
       if (lockMenu) {
@@ -39,15 +37,13 @@ export default function useKitchenCurrentScope({ menus, menuId, date, onMenu, on
       return;
     }
     const id = String(choice.menu._id);
-    if (applied.current === id && (!lockMenu || menuId === id)) return; // Allow browsing a different date manually.
+    if (applied.current === id && (!lockMenu || menuId === id)) return;
     if (menuId !== id) {
       applied.current = null;
       pending.current = id;
       callbacks.current.onMenu(id);
       return;
     }
-    // This effect runs after the page's menu-reset effect, so its date is not
-    // immediately cleared again when automatic mode picks a different menu.
     if (pending.current === id || date !== targetDate) callbacks.current.onDate(targetDate);
     pending.current = null;
     applied.current = id;

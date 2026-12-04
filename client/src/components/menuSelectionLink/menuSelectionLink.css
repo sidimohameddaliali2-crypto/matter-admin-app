@@ -1,14 +1,7 @@
-/* Menu Selection Link — a scoped port of the "organic" design system with the
- * MATTER-blue palette from "Menu Selection Link.dc.html".
- *
- * Everything is nested under `.msl` so none of it leaks into the rest of the
- * app (Tailwind, global CSS). Tokens come from organic/styles.css; the color
- * ramp is the blue override from the design's <helmet> <style> block. */
 
 @import url('https://fonts.googleapis.com/css2?family=Caprasimo:wght@400&family=Figtree:wght@400;600;700&display=swap');
 
 .msl {
-  /* ---- palette (design helmet override) ---- */
   --color-bg: #ffffff;
   --color-surface: #ffffff;
   --color-text: #051747;
@@ -41,7 +34,6 @@
   --color-accent-2-800: #47661d;
   --color-accent-2-900: #2a3f13;
 
-  /* ---- structure tokens (organic/styles.css) ---- */
   --font-heading: 'Caprasimo', system-ui, sans-serif;
   --font-heading-weight: 400;
   --font-body: 'Figtree', system-ui, sans-serif;
@@ -86,7 +78,6 @@
 .msl a:hover { color: var(--color-accent-800); }
 .msl .text-muted { color: color-mix(in srgb, var(--color-text) 55%, transparent); }
 
-/* ---- buttons ---- */
 .msl .btn {
   display: inline-flex;
   align-items: center;
@@ -115,7 +106,6 @@
 .msl .btn-ghost:hover { background: color-mix(in srgb, var(--color-accent) 10%, transparent); }
 .msl .btn-block { width: 100%; margin-top: var(--space-2); }
 
-/* ---- forms ---- */
 .msl .field > label {
   display: block;
   font-size: 12px;
@@ -138,7 +128,6 @@
 .msl .input:focus-visible { border-color: var(--color-accent); outline: none; }
 .msl .input::placeholder { color: var(--color-neutral-500); }
 
-/* ---- cards ---- */
 .msl .card {
   display: flex;
   flex-direction: column;
@@ -151,7 +140,6 @@
 .msl .elev-sm { box-shadow: var(--shadow-sm); }
 .msl .elev-lg { box-shadow: var(--shadow-lg); }
 
-/* ---- tags ---- */
 .msl .tag {
   display: inline-flex;
   align-items: center;
@@ -161,7 +149,6 @@
   border-radius: 999px;
 }
 
-/* ---- dialog ---- */
 .msl .dialog-backdrop {
   display: grid;
   place-items: center;
@@ -191,6 +178,5 @@
   flex-wrap: wrap;
 }
 
-/* hide the phone scrollbar in preview, like the design's `.phone` */
 .msl .msl-phone::-webkit-scrollbar { width: 0; }
 .msl .msl-phone { scrollbar-width: none; }

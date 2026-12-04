@@ -15,8 +15,6 @@ export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerS
   runImport = importMatterDeliveriesForDate, clock = () => new Date() } = {}) {
   let working = false;
   const recover = async () => {
-    // Do not silently resume writes after a restart. Retain partial progress and
-    // require a deliberate retry; the import's existing duplicate checks apply.
     await Job.updateMany({ status: 'running', leaseUntil: { $lte: clock() } }, {
       $set: { status: 'failed', finishedAt: clock(), message: 'Import worker was interrupted. Review the saved progress and retry; existing deliveries will be checked.' },
       $unset: { activeKey: 1, owner: 1, leaseUntil: 1 }
@@ -24,8 +22,6 @@ export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerS
   };
   return {
     async enqueue(date, requestedBy) {
-      // The worker performs recovery before claiming; enqueue never starts an
-      // upstream request or creates a delivery in the HTTP request lifecycle.
       await Job.init();
       try { return publicImportJob((await Job.create({ date, activeKey: date, status: 'queued', requestedBy,
         progress: { phase: 'queued', completed: 0, total: 0 } })).toObject()); }
@@ -57,8 +53,6 @@ export function createMatterImportJobs({ Job = MatterImportJob, Lease = TrackerS
         if (saved.matchedCount !== 1) { lost = true; throw interrupted(); }
       };
       try {
-        // Even unmatched writes create activity records. Only take the worker
-        // lease when there is a queued import or an interrupted job to recover.
         const actionableJob = await Job.exists({ $or: [
           { status: 'queued' },
           { status: 'running', leaseUntil: { $lte: clock() } },

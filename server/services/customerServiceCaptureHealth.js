@@ -1,4 +1,3 @@
-// Capture observation only; alert thresholds/destinations require explicit policy.
 export function captureHealthStatus(snapshot,{staleAfterSeconds=null}={}){
  const now=Date.parse(snapshot.observedAt),last=Date.parse(snapshot.control?.lastSuccessAt),latest=Date.parse(snapshot.lastDurableCaptureAt);
  const age=Number.isFinite(now)&&Number.isFinite(last)?Math.max(0,(now-last)/1000):null;

@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 
-// Shared operations library. WeeklyMenu/MenuItem remain independent dated copies.
 const schema = new mongoose.Schema({
   _id: { type: String, default: 'shared' },
   revision: { type: Number, required: true, default: 0 },

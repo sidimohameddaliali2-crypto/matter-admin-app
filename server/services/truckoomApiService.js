@@ -9,24 +9,6 @@ import { alertDataRows } from './truckoomAlertData.js';
 
 dotenv.config();
 
-// Live vehicle GPS tracking (Truckoom "Trace") — owner, 2026-09-24. Two
-// endpoints originally used by this integration:
-//   - getCompanyWiseVehicleData: which vehicles exist (vehicle_no, imei,
-//     device_name — the device_name happens to carry the driver's name for
-//     most of this fleet, but that's not relied on for matching; a driver
-//     is linked to a vehicle_no explicitly via User.profile.truckoomVehicleNo).
-//   - getVehiclesWithLocationDetails: each vehicle's current lat/lng (replaced
-//     on 2026-10-23 by getTokenBaseLiveData, ProjectId=49, including GPS time).
-//
-// Both were verified live against the real account before building this:
-// getCompanyWiseVehicleData wants a JSON body, getVehiclesWithLocationDetails
-// wants plain GET query params — genuinely inconsistent between the two,
-// confirmed by testing, not a guess.
-//
-// Cached briefly (FLEET_CACHE_TTL_SECONDS) so N dispatchers with Live
-// Tracking or Driver Routes open, each polling every ~60s client-side,
-// don't turn into N real Truckoom calls a minute — one real fetch serves
-// all of them.
 
 const FLEET_CACHE_TTL_SECONDS = 60;
 const FLEET_CACHE_KEY = 'truckoom:fleet:vehicles:v3';
@@ -99,7 +81,6 @@ class TruckoomApiService {
   }
 
   async createCustomerGeofence(name, pin, radiusMetres = CUSTOMER_RADIUS_METRES) {
-    // Owner (2026-10-30): omit group assignment, like the kitchen geofence.
     const data = await this.geofenceRequest('createGeofence', {
       project_id: '49', geofence_type: 'circle', geo_shape: 'circle',
       reseller_name: 'Truckoom Technologies', company_name: this.companyName,
@@ -110,7 +91,6 @@ class TruckoomApiService {
     return String(data.geofenceId);
   }
 
-  // Legacy endpoint retained for diagnostics; customer visits use getAlertData.
   async getGeofenceAlerts(date, retry = true) {
     this.assertConfigured();
     try {
@@ -128,7 +108,6 @@ class TruckoomApiService {
 
   async getAlertData(from, to, retry = true) {
     this.assertConfigured();
-    // Epoch milliseconds, inclusive endpoints, maximum 24 hours per request.
     if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to) || to < from || to - from > 86400000) {
       throw new RangeError('Alert data requires an explicit range of at most 24 hours');
     }
@@ -152,14 +131,13 @@ class TruckoomApiService {
     }, false, beforeDispatch, (payload, requestStartedAt, responseReceivedAt, dispatchedBody) => this.retainGpsResponse({
       kind: 'history', scope: { vehicleNo: String(vehicleNo), startDate: dispatchedBody.start_date, endDate: dispatchedBody.end_date },
       requestStartedAt, responseReceivedAt, payload: scopedHistoryGpsPayload(payload, vehicleNo),
-    })); // Never retry inside the three-minute limit.
+    }));
   }
 
   async deleteCustomerGeofence(id) {
     await this.geofenceRequest('deletGeofence', { project_id: '49', geofence_id: String(id) });
   }
 
-  /** Every vehicle registered under the company — vehicle_no, imei, device_name. */
   async getCompanyVehicles() {
     this.assertConfigured();
     const response = await traceDependency('truckoom', 'post', () => axios.post(
@@ -179,7 +157,6 @@ class TruckoomApiService {
     })));
   }
 
-  /** New token-based live data, shared at most once a minute across workers. */
   async getVehicleLocations() {
     this.assertConfigured();
     return this.cachedLiveData(async beforeDispatch => {
@@ -194,8 +171,6 @@ class TruckoomApiService {
         sourceReceipt = await this.retainGpsResponse({ kind: 'live', scope: { company: this.companyName },
           requestStartedAt, responseReceivedAt: new Date(), payload: scopedLiveGpsPayload(data, this.companyName) });
       } catch {
-        // Preserve the operational live view. The recorder rejects this snapshot
-        // as unarchived and records a failed tick instead of claiming evidence.
       }
       const vehicles = normalizeTruckoomLiveData(data, this.companyName).map(row => ({ ...row, sourceReceipt }));
       Object.defineProperties(vehicles, { sourceReceipt: { value: sourceReceipt },
@@ -204,13 +179,6 @@ class TruckoomApiService {
     });
   }
 
-  /**
-   * Merged, cached view: every vehicle with its current location (location
-   * fields null if that vehicle didn't come back in the location call).
-   * Driver matching is NOT done here — that needs a DB read (User model),
-   * which this service deliberately doesn't depend on; routes/truckoomApi.js
-   * joins this against User.profile.truckoomVehicleNo.
-   */
   async getFleetStatus() {
     const cached = await cacheGet(FLEET_CACHE_KEY);
     if (cached?.vehicles) {

@@ -21,9 +21,6 @@ function condition(section) {
 }
 const deployJob = condition(workflow.slice(workflow.indexOf('  deploy:\n')));
 const reportingJob = condition(workflow.slice(workflow.indexOf('  reporting-preview:\n')));
-// These workflow conditions use only the JS-compatible Actions operators and
-// documented startsWith/contains/fromJSON calls. Evaluate their actual text,
-// rather than a second hardcoded routing implementation.
 const enabled = (expression, event, operation, ref = 'refs/heads/main') => Boolean(runInNewContext(expression.replaceAll('steps.source-transfer', 'steps["source-transfer"]'), {
   github: { event_name: event, ref, repository: 'sidimohameddaliali2-crypto/matter-admin-app' },
   inputs: operation === undefined ? {} : { operation },

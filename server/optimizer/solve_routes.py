@@ -89,15 +89,8 @@ import json
 from ortools.constraint_solver import routing_enums_pb2
 from ortools.constraint_solver import pywrapcp
 
-# Safety net so a pathological input can't hang the HTTP request that
-# triggered this script indefinitely — mirrors the search_parameters time
-# limit from Google's own examples.
 SOLVER_TIME_LIMIT_SECONDS = 20
-DEFAULT_MAX_ROUTE_DURATION_SECONDS = 8 * 60 * 60  # 8-hour shift
-# Cost (in the same seconds-equivalent units as arc costs) of leaving a stop
-# out of the plan entirely. Must dwarf anything a single stop could save in
-# driving time so the solver only drops stops when it genuinely has no room
-# for them (capacity or shift cap), never just to shorten a route.
+DEFAULT_MAX_ROUTE_DURATION_SECONDS = 8 * 60 * 60
 DROP_PENALTY = 1_000_000
 
 
@@ -115,12 +108,6 @@ def solve(payload):
             "stop_ids length + 1 (for the depot)."
         )
 
-    # Dwell time at the door is a flat per-VEHICLE figure now (bike vs van),
-    # not per-address (villa vs apartment no longer differ) — so each vehicle
-    # needs its own transit callback rather than one shared for all of them.
-    # Folded into the arc leaving each non-depot location, so the Time
-    # dimension — and therefore each driver's shift cap — reflects time
-    # actually spent at stops, not just driving between them.
     vehicle_service_seconds = payload.get("vehicle_service_seconds") or [0] * num_vehicles
     if len(vehicle_service_seconds) != num_vehicles:
         raise ValueError(
@@ -132,17 +119,10 @@ def solve(payload):
     routing = pywrapcp.RoutingModel(manager)
 
     def make_duration_callback(service_seconds):
-        # A fresh closure per vehicle — a loop variable captured directly
-        # (rather than passed in as a default/factory argument like this)
-        # would have every callback see the LAST vehicle's service time.
         def duration_callback(from_index, to_index):
             from_node = manager.IndexToNode(from_index)
             to_node = manager.IndexToNode(to_index)
             dwell = 0 if from_node == depot_index else service_seconds
-            # OR-Tools' routing core works in integer arc costs — real-world
-            # routing engines (OSRM, Google) return fractional seconds, so
-            # this must be rounded, not passed through as-is (a raw float
-            # here trips a low-level SWIG type error, not a clean exception).
             return int(round(duration_matrix[from_node][to_node] + dwell))
         return duration_callback
 
@@ -152,10 +132,6 @@ def solve(payload):
         transit_callback_indices.append(cb_index)
         routing.SetArcCostEvaluatorOfVehicle(cb_index, vehicle_id)
 
-    # Per-driver shift length. Each vehicle gets its own cap (a bike on a
-    # morning shift vs. a van on "flexible" full day); the dimension's
-    # overall horizon just has to be at least the largest of them so the
-    # per-vehicle bound is the one that actually binds.
     global_max = payload.get("max_route_duration_seconds", DEFAULT_MAX_ROUTE_DURATION_SECONDS)
     vehicle_max_route_durations = payload.get("vehicle_max_route_durations")
     if vehicle_max_route_durations:
@@ -167,11 +143,6 @@ def solve(payload):
     else:
         vehicle_max_route_durations = [global_max] * num_vehicles
 
-    # Soft per-stop deadlines: each stop's scheduled delivery time as seconds
-    # from midnight (index 0 = depot = null; a null stop has no deadline).
-    # When present we switch the Time dimension into wall-clock mode so the
-    # penalties below mean what they say; when absent the dimension keeps its
-    # original "seconds of work from a zero start" behaviour exactly.
     soft_deadlines = payload.get("soft_deadlines")
     lateness_penalty = int(payload.get("lateness_penalty_per_second", 3))
     time_window_mode = bool(soft_deadlines)
@@ -182,38 +153,22 @@ def solve(payload):
         )
 
     if time_window_mode:
-        # Wall-clock VRPTW: the start time floats, and because deadlines are
-        # absolute (seconds from midnight) the solver anchors each vehicle's
-        # whole timeline to the real clock to satisfy them. Slack (waiting)
-        # is allowed; a big horizon covers a full day plus any waiting.
         WALL_CLOCK_HORIZON = 36 * 60 * 60
         routing.AddDimensionWithVehicleTransits(
             transit_callback_indices,
-            WALL_CLOCK_HORIZON,  # slack: a driver may arrive early and wait
             WALL_CLOCK_HORIZON,
-            False,  # start cumul is NOT fixed to zero — the clock floats
+            WALL_CLOCK_HORIZON,
+            False,
             "Time",
         )
         time_dimension = routing.GetDimensionOrDie("Time")
-        # Shift length is now the span (finish − start), not the end cumul,
-        # since the start no longer sits at zero.
         for vehicle_id, cap in enumerate(vehicle_max_route_durations):
             time_dimension.SetSpanUpperBoundForVehicle(int(cap), vehicle_id)
-        # Penalise arriving after a stop's scheduled time, proportional to how
-        # late (soft — never makes the stop infeasible, so "minimize lateness"
-        # rather than "drop if late"). Early arrival is free (a breakfast
-        # delivered ahead of time is fine).
         for location_idx, deadline in enumerate(soft_deadlines):
             if deadline is None:
                 continue
             index = manager.NodeToIndex(location_idx)
             time_dimension.SetCumulVarSoftUpperBound(index, int(deadline), lateness_penalty)
-        # Departure window: when given, every vehicle leaves the depot inside
-        # it, and the finalizer settles the start as LATE as the deadlines
-        # allow (its upper bound is the business's usual departure time) —
-        # leaving earlier only when a deadline in the objective demands it.
-        # Without a window, keep the original behaviour (start pulled tight
-        # toward zero) so older callers see identical results.
         start_window = payload.get("start_window_seconds")
         early_departure_penalty = int(payload.get("early_departure_penalty_per_second", 1))
         if start_window:
@@ -221,22 +176,7 @@ def solve(payload):
             for vehicle_id in range(num_vehicles):
                 start_cumul = time_dimension.CumulVar(routing.Start(vehicle_id))
                 start_cumul.SetRange(start_lo, start_hi)
-                # "Leave early only when it's worth it" has to live in the
-                # objective, not just a finalizer: with soft bounds present
-                # OR-Tools sets cumuls through its LP optimizer, which ignores
-                # finalizer preferences (verified — starts sat at the lower
-                # bound regardless). Charging each second before the usual
-                # departure (default 1/s) against 3/s of lateness means the
-                # solver pulls the start earlier exactly when doing so saves
-                # more lateness than it costs, and otherwise leaves at the
-                # usual time.
                 time_dimension.SetCumulVarSoftLowerBound(routing.Start(vehicle_id), start_hi, early_departure_penalty)
-        # Dispatcher-designated hub van (owner, 2026-09-06): once this vehicle
-        # must be free for hub duty, it takes zero more of its OWN deliveries.
-        # Modeled as a hard cap on its End cumul — the arc-costed "return to
-        # depot" leg the model already includes for every vehicle, so the cap
-        # is conservative (the real van finishes its last own stop with some
-        # margin to spare, since it never actually drives that leg for real).
         vehicle_hub_ready_seconds = payload.get("vehicle_hub_ready_seconds")
         if vehicle_hub_ready_seconds:
             if len(vehicle_hub_ready_seconds) != num_vehicles:
@@ -256,21 +196,17 @@ def solve(payload):
     else:
         routing.AddDimensionWithVehicleTransits(
             transit_callback_indices,
-            0,  # no slack
+            0,
             int(max(vehicle_max_route_durations)),
-            True,  # start cumul to zero
+            True,
             "Time",
         )
         time_dimension = routing.GetDimensionOrDie("Time")
         for vehicle_id, cap in enumerate(vehicle_max_route_durations):
             time_dimension.CumulVar(routing.End(vehicle_id)).SetMax(int(cap))
 
-    # Balance workload across drivers instead of just minimizing total time
-    # (otherwise the solver can happily dump everything on one driver and
-    # leave others empty, as long as total distance is lowest).
     time_dimension.SetGlobalSpanCostCoefficient(100)
 
-    # Optional max-stops-per-driver cap.
     vehicle_capacities = payload.get("vehicle_capacities")
     if vehicle_capacities:
         if len(vehicle_capacities) != num_vehicles:
@@ -286,18 +222,12 @@ def solve(payload):
         demand_callback_index = routing.RegisterUnaryTransitCallback(demand_callback)
         routing.AddDimensionWithVehicleCapacity(
             demand_callback_index,
-            0,  # no slack
+            0,
             vehicle_capacities,
-            True,  # start cumul to zero
+            True,
             "Capacity",
         )
 
-    # Let the solver DROP a stop (at DROP_PENALTY) rather than declare the
-    # whole problem infeasible when demand exceeds what the selected drivers
-    # can cover — e.g. 267 stops selected but only 9 bikes at 20 stops each.
-    # Dropped stops come back as "unassigned" so the dispatcher can add
-    # drivers or split the batch, instead of a blanket "no feasible
-    # solution" with no hint as to why.
     for node in range(1, num_locations):
         routing.AddDisjunction([manager.NodeToIndex(node)], DROP_PENALTY)
 
@@ -316,9 +246,6 @@ def solve(payload):
 
     routes = {}
     route_durations = {}
-    # Per-route lateness (only meaningful in time-window mode; 0 otherwise).
-    # arrivals maps stopId -> predicted arrival (seconds from midnight), so
-    # the caller can show a per-stop ETA and flag which stops run late.
     route_lateness = {}
     arrivals = {}
     total_duration = 0
@@ -348,8 +275,6 @@ def solve(payload):
         total_duration += route_duration
         total_lateness += route_late
 
-    # A dropped node's NextVar points back at itself — the standard OR-Tools
-    # idiom for "this stop was left out via its disjunction."
     unassigned_stop_ids = []
     for node in range(1, num_locations):
         index = manager.NodeToIndex(node)
@@ -369,10 +294,6 @@ def solve(payload):
 
 
 def main():
-    # Read as bytes and decode with utf-8-sig so a UTF-8 BOM (which some
-    # shells/pipelines prepend, e.g. PowerShell's `Get-Content | python`)
-    # doesn't break json.loads — utf-8-sig strips a BOM if present and
-    # behaves identically to plain utf-8 otherwise.
     raw = sys.stdin.buffer.read().decode("utf-8-sig")
     payload = json.loads(raw)
     result = solve(payload)

@@ -3,10 +3,6 @@ import axios from 'axios';
 import { Zap, Loader, CheckCircle, XCircle, Calendar, Filter } from 'lucide-react';
 import Layout from '../components/Layout';
 
-/**
- * Batch Auto-Assignment Page
- * Allows dispatchers to auto-assign multiple deliveries at once
- */
 const BatchAutoAssign = () => {
   const [deliveries, setDeliveries] = useState([]);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -15,13 +11,12 @@ const BatchAutoAssign = () => {
   const [results, setResults] = useState(null);
   const [filters, setFilters] = useState({
     date: new Date().toISOString().split('T')[0],
-    status: 'assigned',  // Changed from 'pending' to 'assigned' to show all active deliveries
+    status: 'assigned',
     area: ''
   });
   const [useAI, setUseAI] = useState(false);
   const [maxDistance, setMaxDistance] = useState(50);
 
-  // Fetch unassigned deliveries
   const fetchDeliveries = async () => {
     try {
       setIsLoading(true);
@@ -31,10 +26,9 @@ const BatchAutoAssign = () => {
         dateFrom: filters.date,
         dateTo: filters.date,
         page: 1,
-        limit: 100  // Fetch up to 100 deliveries at once
+        limit: 100
       });
 
-      // Only add status if not viewing all statuses
       if (filters.status) {
         params.append('status', filters.status);
       }
@@ -55,7 +49,6 @@ const BatchAutoAssign = () => {
       console.log('✅ API Response:', response.data);
 
       if (response.data.success) {
-        // Check if response has deliveries array
         const data = response.data.data.deliveries || response.data.data || [];
         console.log('📦 Raw data received:', data.length, 'deliveries');
         
@@ -86,7 +79,6 @@ const BatchAutoAssign = () => {
     fetchDeliveries();
   }, [filters]);
 
-  // Toggle delivery selection
   const toggleSelection = (id) => {
     setSelectedIds(prev => 
       prev.includes(id) 
@@ -95,7 +87,6 @@ const BatchAutoAssign = () => {
     );
   };
 
-  // Select all deliveries
   const selectAll = () => {
     if (selectedIds.length === deliveries.length) {
       setSelectedIds([]);
@@ -104,7 +95,6 @@ const BatchAutoAssign = () => {
     }
   };
 
-  // Perform batch auto-assignment
   const performBatchAssign = async () => {
     if (selectedIds.length === 0) {
       alert('Please select at least one delivery');

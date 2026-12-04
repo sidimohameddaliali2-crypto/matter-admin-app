@@ -51,8 +51,6 @@ async function readQueue(file) {
   return queue.filter(item => alive(item.pid));
 }
 
-// Queue changes use the short guard lock. The long OS-backed lock belongs to
-// the process doing the work, and process death releases it automatically.
 export async function withDriverAuditHeavyWork({ root, owner, signal, onWaiting = () => {}, pollMs = 250 }, operation) {
   if (!['source', 'sync'].includes(owner) || typeof operation !== 'function' || !path.isAbsolute(root)
     || !Number.isSafeInteger(pollMs) || pollMs < 1) throw new Error('Invalid audit admission configuration.');

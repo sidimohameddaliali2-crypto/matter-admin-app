@@ -171,7 +171,6 @@ test('detached script imports and runs outside the repository without its own no
   try {
     const script = path.join(dir, 'inspectGpsRuntime.mjs');
     fs.copyFileSync(new URL('./inspectGpsRuntime.mjs', import.meta.url), script);
-    // An invalid explicit PID performs no process/version/configuration action.
     const output = execFileSync(process.execPath, [script, '--pid', '9999999999'], {
       encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, timeout: 5000
     });

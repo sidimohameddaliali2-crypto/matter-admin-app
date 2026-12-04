@@ -1,5 +1,3 @@
-// Explicit fictional rehearsals only. Production CS uses customerServiceAdminMount
-// and the existing app login. Never load private reporting or live credentials.
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');

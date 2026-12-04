@@ -7,7 +7,6 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-// This operator is transferred independently of the retained job-owner checkout.
 export const disabledJob = `// Owner: collection dates change only through explicit staff rescheduling.
 export async function runMoveUncollectedCollectionsOnce() {
   return { moved: 0, disabled: true, reason: 'Collections require staff rescheduling.' };
@@ -106,7 +105,6 @@ export async function qualifiedProcessTree(ownerPid, npmStartup, sourceRoot, rea
 }
 export function inspectionFingerprint(snapshot) { return digest(snapshot.identity); }
 
-// No source, process, routing or environment changes occur before the backup and final recheck.
 export async function repairCollectionJob({ mode, expectedInspection, quietWindowReference, ops }) {
   requireThat(['inspect', 'apply'].includes(mode), 'Choose inspect or apply');
   const before = await ops.inspect();
@@ -116,13 +114,11 @@ export async function repairCollectionJob({ mode, expectedInspection, quietWindo
     return { status: 'inspection-only', inspectionId, inspectionSha256, ...before.summary };
   }
   requireThat(/^[a-f0-9]{64}$/.test(expectedInspection || '') && expectedInspection === inspectionSha256, 'Inspection changed; inspect and review again');
-  // This is an explicit operator acknowledgement, not an automated claim that async jobs drained.
   requireThat(typeof quietWindowReference === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9 .:_/-]{7,159}$/.test(quietWindowReference), 'Record the owner-confirmed quiet restart window reference');
   const backup = await ops.backup(before, quietWindowReference);
   requireThat(inspectionFingerprint(await ops.inspect()) === inspectionSha256, 'Owner changed after backup; nothing restarted');
   await ops.disable(before);
   await ops.verifyDisabled(before);
-  // Restart only the captured registration. Never reload all, recreate it, or update its environment.
   await ops.restart(before);
   const after = await ops.verifyRestart(before);
   await ops.complete(backup, before, after);
@@ -173,7 +169,6 @@ export async function hostOperations(appRoot) {
     const ownerHealth = await health(5000), webHealth = await health(gateway.port);
     requireThat(healthyOwner(ownerHealth), 'Legacy job owner is not ready');
     requireThat(webHealth.database === 'connected' && webHealth.deployment?.ready && webHealth.deployment?.releaseId === current.candidate.releaseId, 'Serving web release is not ready');
-    // Pin startup configuration without ever printing its secrets.
     const effectiveEnvironment = { ...(env.env || {}) };
     for (const [key, value] of Object.entries(env)) if (/^[A-Z][A-Z0-9_]*$/.test(key) && ['string', 'number', 'boolean'].includes(typeof value)) effectiveEnvironment[key] = value;
     const runtime = { cwd: env.pm_cwd, script: env.pm_exec_path, args: env.args, interpreter: env.exec_interpreter,
@@ -259,7 +254,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     ops = await hostOperations(request.appRoot);
     console.log(JSON.stringify(await repairCollectionJob({ ...request, ops })));
   } catch (error) {
-    // Never restore the automatic mover on a failed restart or print private runtime data.
     console.error('Collection job repair stopped. ' + (error.safeMessage || 'Inspect private host state.') + ' Retain private backup/source before recovery.'); process.exitCode = 1;
   } finally { if (ops) await ops.close(); }
 }

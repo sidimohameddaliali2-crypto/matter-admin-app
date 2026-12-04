@@ -3,9 +3,6 @@ import { cacheDeletePattern } from '../config/cache.js';
 import matterApiService from './matterApiService.js';
 import { menuPlanOwnsDate } from './menuPlanSchedule.js';
 
-// Owner (2026-11-12): a Matter admin may undo a confirmed menu-link pause.
-// Only an explicitly active date on the SAME subscription proves that undo;
-// missing dates, renewals, failed pauses and unavailable calendars do not.
 export async function reconcileMenuSkippedDays(record, nutrition, calendar = nutrition) {
   if (nutrition?.previous_plan) await reconcileMenuSkippedDays(record, nutrition.previous_plan, calendar);
   if (nutrition?.upcoming_plan) await reconcileMenuSkippedDays(record, nutrition.upcoming_plan, calendar);
@@ -17,15 +14,10 @@ export async function reconcileMenuSkippedDays(record, nutrition, calendar = nut
     && String(skip.subscriptionId || record.matterSubscriptionId || '') === String(nutrition.subscription_id || '')
     && !!nutrition.subscription_id && active.has(skip.date));
   if (!candidates.length) return record;
-  // The caller's calendar may have been fetched BEFORE these saved pauses.
-  // Confirm after reading them; an older active snapshot is not an admin undo.
-  // Keep the conditional write below to protect pauses changed after this read.
   let subscription;
   try {
     const parentId = nutrition.source_parent_subscription_id;
     try {
-      // After activation the standalone calendar is authoritative, even
-      // while the predecessor still advertises an embedded upcoming copy.
       subscription = (await matterApiService.getSubscription(nutrition.subscription_id))?.data;
     } catch (error) {
       if (!parentId || error?.response?.status !== 404) throw error;
@@ -38,7 +30,6 @@ export async function reconcileMenuSkippedDays(record, nutrition, calendar = nut
       throw new Error('Matter customer identity could not be verified.');
     }
   } catch {
-    // Avoid passing Axios request configuration/credentials into route logs.
     const error = new Error('Could not confirm your delivery calendar. Reopen the menu before continuing.');
     error.statusCode = 503;
     throw error;
@@ -51,8 +42,6 @@ export async function reconcileMenuSkippedDays(record, nutrition, calendar = nut
   }
   const confirmedActive = new Set(subscription.delivery_schedule
     .filter((day) => day.status === 'active').map((day) => String(day.date).slice(0, 10)).filter(ownsDate));
-  // Profile responses and subsequent kitchen eligibility checks must also use
-  // the confirming calendar, rather than falling back to the stale snapshot.
   nutrition.active_delivery_dates = [...confirmedActive];
   const restored = candidates.filter((skip) => confirmedActive.has(skip.date));
   for (const skip of restored) {
@@ -65,8 +54,6 @@ export async function reconcileMenuSkippedDays(record, nutrition, calendar = nut
       date: skip.date, resumeDate: skip.resumeDate,
       subscriptionId: String(nutrition.subscription_id), unpausedAt: new Date(),
     };
-    // Conditional removal and history are atomic: never erase a concurrent
-    // new pause or archive the same old pause twice.
     const result = await MenuSelectionRecord.updateOne(
       { _id: record._id, skippedDays: { $elemMatch: match } },
       { $pull: { skippedDays: match }, $push: { unpausedDays: history } },

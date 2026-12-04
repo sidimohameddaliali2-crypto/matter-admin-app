@@ -30,7 +30,6 @@ const appendStoreKeeperScanHistory = async (entry) => {
   }
 };
 
-// ===== EXTERNAL REDUCER FUNCTIONS (Outside component to prevent re-declaration) =====
 const acquireBagLock = (lockedBagsRef, bagId) => {
   const now = Date.now();
   const expiredKeys = [];
@@ -40,7 +39,7 @@ const acquireBagLock = (lockedBagsRef, bagId) => {
   expiredKeys.forEach(id => lockedBagsRef.delete(id));
   const lockExpiry = lockedBagsRef.get(bagId);
   if (lockExpiry && now < lockExpiry) return false;
-  lockedBagsRef.set(bagId, now + 2000); // 2-second lock (ULTRA-SHORT)
+  lockedBagsRef.set(bagId, now + 2000);
   return true;
 };
 
@@ -52,7 +51,7 @@ const StoreKeeper = () => {
   const dispatch = useDispatch();
   const { bags = [] } = useSelector(state => state.bag || {});
   
-  const [activeTab, setActiveTab] = useState('assign'); // 'assign', 'return', 'damaged', 'flagged'
+  const [activeTab, setActiveTab] = useState('assign');
   const [searchTerm, setSearchTerm] = useState('');
   const [flaggedSearchTerm, setFlaggedSearchTerm] = useState('');
   const [selectedBag, setSelectedBag] = useState(null);
@@ -60,14 +59,14 @@ const StoreKeeper = () => {
   const [message, setMessage] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [returnedBags, setReturnedBags] = useState([]);
-  const [isAssignMode, setIsAssignMode] = useState(false); // Are we in assignment mode?
+  const [isAssignMode, setIsAssignMode] = useState(false);
   const [selectedCompanyForAssignment, setSelectedCompanyForAssignment] = useState('');
-  const [assignmentBags, setAssignmentBags] = useState([]); // Bags scanned in this session
-  const [isReturnMode, setIsReturnMode] = useState(false); // Are we in return mode?
-  const [isDamagedMode, setIsDamagedMode] = useState(false); // Are we in damaged scan mode?
-  const [isStatusCheckMode, setIsStatusCheckMode] = useState(false); // Are we in status check mode?
-  const [returnSessionBags, setReturnSessionBags] = useState([]); // Bags returned in this session
-  const [damageSessionReports, setDamageSessionReports] = useState([]); // Damage reports in this session
+  const [assignmentBags, setAssignmentBags] = useState([]);
+  const [isReturnMode, setIsReturnMode] = useState(false);
+  const [isDamagedMode, setIsDamagedMode] = useState(false);
+  const [isStatusCheckMode, setIsStatusCheckMode] = useState(false);
+  const [returnSessionBags, setReturnSessionBags] = useState([]);
+  const [damageSessionReports, setDamageSessionReports] = useState([]);
   const [selectedDamagedBag, setSelectedDamagedBag] = useState(null);
   const [damageDescription, setDamageDescription] = useState('');
   const [damageSeverity, setDamageSeverity] = useState('moderate');
@@ -75,41 +74,36 @@ const StoreKeeper = () => {
   const [damagePhotoPreview, setDamagePhotoPreview] = useState('');
   const [isUploadingDamagePhoto, setIsUploadingDamagePhoto] = useState(false);
   const [isSubmittingDamage, setIsSubmittingDamage] = useState(false);
-  const [statusCheckResults, setStatusCheckResults] = useState([]); // Recent bag status checks
-  const [flaggedBags, setFlaggedBags] = useState([]); // Flagged bags for override
-  const [showQuantityOverride, setShowQuantityOverride] = useState(null); // Bag ID with override modal open
-  const [overrideQuantity, setOverrideQuantity] = useState(''); // New quantity value
-  const [overrideReason, setOverrideReason] = useState(''); // Reason for override
-  const [showEditFlag, setShowEditFlag] = useState(null); // Bag ID with edit flag modal open
-  const [editFlagReason, setEditFlagReason] = useState(''); // Updated flag reason
-  const [selectedFlaggedBag, setSelectedFlaggedBag] = useState(null); // Selected flagged bag for detail view
-  const [selectedFlaggedBagSearch, setSelectedFlaggedBagSearch] = useState(''); // Search within flagged bag details
+  const [statusCheckResults, setStatusCheckResults] = useState([]);
+  const [flaggedBags, setFlaggedBags] = useState([]);
+  const [showQuantityOverride, setShowQuantityOverride] = useState(null);
+  const [overrideQuantity, setOverrideQuantity] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [showEditFlag, setShowEditFlag] = useState(null);
+  const [editFlagReason, setEditFlagReason] = useState('');
+  const [selectedFlaggedBag, setSelectedFlaggedBag] = useState(null);
+  const [selectedFlaggedBagSearch, setSelectedFlaggedBagSearch] = useState('');
   const [savedCompanies, setSavedCompanies] = useState(() => {
-    // Load companies from localStorage on mount
     const saved = localStorage.getItem('storeKeeperCompanies');
     return saved ? JSON.parse(saved) : ['Matter', 'Yellow Block', 'CookIt'];
   });
-  const [batchCollectionMode, setBatchCollectionMode] = useState(false); // Batch collection enabled
-  const [scanningStatus, setScanningStatus] = useState('ready'); // 'ready', 'collecting', 'processing'
-  const [isProcessing, setIsProcessing] = useState(false); // Batch processing in progress
-  const [lastScannedBagId, setLastScannedBagId] = useState(null); // For UI: show last scanned
+  const [batchCollectionMode, setBatchCollectionMode] = useState(false);
+  const [scanningStatus, setScanningStatus] = useState('ready');
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [lastScannedBagId, setLastScannedBagId] = useState(null);
   
-  // BATCH PROCESSING: Refs to collect scans without immediate processing
-  const messageTimeoutRef = React.useRef(null); // Auto-clear message timeout
+  const messageTimeoutRef = React.useRef(null);
   const lockedBagsRef = React.useRef(new Map());
-  const scannedBagsRef = React.useRef([]); // Array of unique bag IDs collected during session
-  const seenScansRef = React.useRef(new Set()); // Set to prevent duplicate QR codes in same session
-  const lastScanTimeRef = React.useRef(0); // Throttle scanner frame processing (100ms = 10/sec max)
+  const scannedBagsRef = React.useRef([]);
+  const seenScansRef = React.useRef(new Set());
+  const lastScanTimeRef = React.useRef(0);
   
-  // Memoized batch collection handler
   const collectBagScan = useCallback((bagId) => {
-    // Quick duplicate check within same scan session
     if (seenScansRef.current.has(bagId)) {
       setMessage({ type: 'warning', text: `⚠️ ${bagId} already scanned` });
       return false;
     }
     
-    // Add to collection
     seenScansRef.current.add(bagId);
     scannedBagsRef.current.push(bagId);
     setLastScannedBagId(bagId);
@@ -119,7 +113,6 @@ const StoreKeeper = () => {
     return true;
   }, []);
 
-  // BATCH PROCESSING: Process all collected scans when scanner closes
   const processBatchAssignment = useCallback(async () => {
                           {showScanner && (
                             <SimpleQrScanner
@@ -144,7 +137,6 @@ const StoreKeeper = () => {
     let freshBags = [];
     
     try {
-      // Fetch each bag individually by its bagId
       const bagPromises = scannedBagsRef.current.map(bagId => 
         api.get(`/bags?search=${bagId}&limit=1`)
           .then(res => res.data.data?.[0])
@@ -173,20 +165,16 @@ const StoreKeeper = () => {
       console.log('📋 Fetched bags:', freshBags.map(b => ({ id: b.bagId, status: b.status })));
       console.log('🎯 Bags to assign:', scannedBagsRef.current);
       
-      // Process each collected bag
       for (const bagId of scannedBagsRef.current) {
         try {
           console.log('🔍 Looking for bag:', bagId, 'Type:', typeof bagId);
           
-          // Check if bag exists with exact match
           const exactMatch = freshBags.find(b => b.bagId === bagId);
           
-          // Check if bag exists with case-insensitive match
           const caseInsensitiveMatch = freshBags.find(b => 
             b.bagId.toLowerCase() === bagId.toLowerCase()
           );
           
-          // Check if bag exists with trimmed match
           const trimmedMatch = freshBags.find(b => 
             b.bagId.trim() === bagId.trim()
           );
@@ -197,7 +185,6 @@ const StoreKeeper = () => {
             trimmed: !!trimmedMatch,
             scannedId: bagId,
             scannedLength: bagId.length,
-            // Show first 5 bags that start with similar pattern
             similar: freshBags
               .filter(b => b.bagId.includes(bagId.substring(0, 8)))
               .slice(0, 5)
@@ -214,14 +201,12 @@ const StoreKeeper = () => {
           
           console.log('✅ Found bag:', bag.bagId, 'Status:', bag.status, 'ID:', bag._id);
 
-          // Skip if already assigned
           if (bag.status === 'assigned') {
             console.warn('⚠️ Bag already assigned:', bagId);
             failureCount++;
             continue;
           }
 
-          // Make API call for this bag
           console.log('📦 Assigning bag:', bagId, 'to company:', selectedCompanyForAssignment);
           const response = await api.patch(`/bags/${bag._id}/assign`, {
             driverId: 'store-keeper',
@@ -244,7 +229,6 @@ const StoreKeeper = () => {
       }
 
 
-      // No need to fetch all bags - we fetch on-demand when scanning
       
       console.log('📊 Final results:', { successCount, failureCount, total: scannedBagsRef.current.length });
       
@@ -253,7 +237,6 @@ const StoreKeeper = () => {
         text: `✓ ${successCount}/${scannedBagsRef.current.length} bags assigned to ${selectedCompanyForAssignment}`
       });
 
-      // Add to assignment history
       const newAssignment = {
         bagId: scannedBagsRef.current.join(', '),
         company: selectedCompanyForAssignment,
@@ -268,13 +251,11 @@ const StoreKeeper = () => {
     } finally {
       setIsProcessing(false);
       setScanningStatus('ready');
-      // Reset batch refs
       scannedBagsRef.current = [];
       seenScansRef.current.clear();
     }
   }, [selectedCompanyForAssignment, bags, dispatch]);
 
-  // BATCH PROCESSING for return mode
   const processBatchReturn = useCallback(async () => {
     console.log('🚀 processBatchReturn called', {
       bagsToProcess: scannedBagsRef.current.length,
@@ -289,12 +270,10 @@ const StoreKeeper = () => {
     setIsProcessing(true);
     setScanningStatus('processing');
 
-    // OPTIMIZED: Fetch only the specific bags we scanned
     console.log('🔄 Fetching only scanned bags for return:', scannedBagsRef.current);
     let freshBags = [];
     
     try {
-      // Fetch each bag individually by its bagId
       const bagPromises = scannedBagsRef.current.map(bagId => 
         api.get(`/bags?search=${bagId}&limit=1`)
           .then(res => res.data.data?.[0])
@@ -322,7 +301,6 @@ const StoreKeeper = () => {
     try {
       console.log('📋 Fetched bags:', freshBags.map(b => ({ id: b.bagId, status: b.status })));
       
-      // Process each collected bag
       for (const bagId of scannedBagsRef.current) {
         try {
           console.log('🔍 Looking for bag to return:', bagId);
@@ -340,14 +318,12 @@ const StoreKeeper = () => {
 
           console.log('✅ Found bag:', bag.bagId, 'Status:', bag.status);
 
-          // Skip if not assigned
           if (bag.status === 'available') {
             console.warn('⚠️ Bag already available:', bagId);
             failureCount++;
             continue;
           }
 
-          // Make API call for this bag
           console.log('📦 Returning bag:', bagId);
           const response = await api.patch(`/bags/${bag._id}/return`, {
             status: 'available',
@@ -369,7 +345,6 @@ const StoreKeeper = () => {
       }
 
 
-      // No need to fetch all bags - we fetch on-demand when scanning
       
       console.log('📊 Return results:', { successCount, failureCount, total: scannedBagsRef.current.length });
 
@@ -378,7 +353,6 @@ const StoreKeeper = () => {
         text: `✓ ${successCount}/${scannedBagsRef.current.length} bags returned`
       });
 
-      // Add to return history
       const newReturn = {
         bagId: scannedBagsRef.current.join(', '),
         company: 'Multiple',
@@ -394,35 +368,26 @@ const StoreKeeper = () => {
     } finally {
       setIsProcessing(false);
       setScanningStatus('ready');
-      // Reset batch refs
       scannedBagsRef.current = [];
       seenScansRef.current.clear();
     }
   }, [dispatch]);
 
-  // DON'T fetch all bags on mount - we now fetch only what we need on-demand
-  // This prevents loading 10k bags and freezing the page
   
 
-  // Save companies to localStorage whenever they change
   useEffect(() => {
     localStorage.setItem('storeKeeperCompanies', JSON.stringify(savedCompanies));
   }, [savedCompanies]);
 
-  // Cleanup scanner when closing to prevent memory leaks
   useEffect(() => {
     return () => {
       if (showScanner) {
         setShowScanner(false);
       }
-      // DON'T clear refs here - they need to persist for batch processing
-      // Refs are cleared in processBatchAssignment's finally block after processing
-      // Clear last scan time
       lastScanTimeRef.current = 0;
     };
   }, [showScanner]);
 
-  // Auto-clear messages after 2 seconds to prevent stale UI state
   useEffect(() => {
     if (message) {
       if (messageTimeoutRef.current) clearTimeout(messageTimeoutRef.current);
@@ -443,7 +408,7 @@ const StoreKeeper = () => {
     oscillator.connect(gainNode);
     gainNode.connect(audioContext.destination);
     
-    oscillator.frequency.value = 1000; // 1000 Hz
+    oscillator.frequency.value = 1000;
     oscillator.type = 'sine';
     
     gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
@@ -461,7 +426,7 @@ const StoreKeeper = () => {
     oscillator.connect(gainNode);
     gainNode.connect(audioContext.destination);
     
-    oscillator.frequency.value = 400; // 400 Hz
+    oscillator.frequency.value = 400;
     oscillator.type = 'sine';
     
     gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
@@ -472,7 +437,6 @@ const StoreKeeper = () => {
   };
 
   useEffect(() => {
-    // Only fetch bags for assign/return tab bag lists
     if (activeTab === 'assign' || activeTab === 'return') {
       dispatch(fetchBags({
         page: 1,
@@ -493,12 +457,12 @@ const StoreKeeper = () => {
     setIsAssignMode(true);
     setSelectedCompanyForAssignment(company);
     setAssignmentBags([]);
-    setBatchCollectionMode(true); // Enable batch collection
+    setBatchCollectionMode(true);
     setScanningStatus('collecting');
     setShowScanner(true);
-    scannedBagsRef.current = []; // Reset batch array
-    seenScansRef.current.clear(); // Reset seen set
-    lastScanTimeRef.current = 0; // Reset throttle
+    scannedBagsRef.current = [];
+    seenScansRef.current.clear();
+    lastScanTimeRef.current = 0;
     setMessage({ 
       type: 'success', 
       text: `🎯 Scanning bags for ${company}. Close when done.` 
@@ -506,14 +470,11 @@ const StoreKeeper = () => {
   };
 
   const handleEndAssignment = async () => {
-    // Disable batch collection
     setBatchCollectionMode(false);
     setShowScanner(false);
     
-    // Call batch processing BEFORE clearing state (it needs selectedCompanyForAssignment)
     await processBatchAssignment();
     
-    // Reset modes and UI AFTER processing
     setIsAssignMode(false);
     setSelectedCompanyForAssignment('');
   };
@@ -523,7 +484,6 @@ const StoreKeeper = () => {
       setMessage({ type: 'error', text: 'Please select a bag' });
       return;
     }
-    // For batch mode, just add to collection
     collectBagScan(selectedBag.bagId);
     setSelectedBag(null);
   };
@@ -532,12 +492,12 @@ const StoreKeeper = () => {
     setIsStatusCheckMode(false);
     setIsReturnMode(true);
     setReturnSessionBags([]);
-    setBatchCollectionMode(true); // Enable batch collection
+    setBatchCollectionMode(true);
     setScanningStatus('collecting');
     setShowScanner(true);
-    scannedBagsRef.current = []; // Reset batch array
-    seenScansRef.current.clear(); // Reset seen set
-    lastScanTimeRef.current = 0; // Reset throttle
+    scannedBagsRef.current = [];
+    seenScansRef.current.clear();
+    lastScanTimeRef.current = 0;
     setMessage({ 
       type: 'success', 
       text: `🎯 Scanning bags to return. Close when done.` 
@@ -545,13 +505,10 @@ const StoreKeeper = () => {
   };
 
   const handleEndReturnMode = async () => {
-    // Disable batch collection and process
     setBatchCollectionMode(false);
     
-    // Call batch processing
     await processBatchReturn();
     
-    // Reset modes and UI
     setIsReturnMode(false);
     setShowScanner(false);
     
@@ -654,12 +611,10 @@ const StoreKeeper = () => {
   };
 
   const handleQRScan = useCallback((detectedCodes) => {
-    // Only process if scanner is open and payload exists
     if (!showScanner || isProcessing || !detectedCodes || detectedCodes.length === 0) {
       return;
     }
 
-    // ULTRA-LIGHT THROTTLE: 100ms = 10 scans/sec max (just to reduce frame processing)
     const now = Date.now();
     if (now - lastScanTimeRef.current < 100) {
       return;
@@ -682,7 +637,6 @@ const StoreKeeper = () => {
       return;
     }
 
-    // Collect the scan (no API calls, just accumulate)
     const didCollect = collectBagScan(scannedBagId);
     if (didCollect) {
       const action = isAssignMode ? 'assign_scan' : isReturnMode ? 'return_scan' : 'scan';
@@ -841,7 +795,6 @@ const StoreKeeper = () => {
     seenScansRef.current.clear();
   };
 
-  // Handle quantity override for flagged bags
   const handleQuantityOverride = async (bagId, oldQuantity) => {
     if (!overrideQuantity || isNaN(overrideQuantity) || overrideQuantity < 1) {
       setMessage({ type: 'error', text: 'Please enter a valid quantity' });
@@ -865,7 +818,6 @@ const StoreKeeper = () => {
         setOverrideQuantity('');
         setOverrideReason('');
         
-        // Refresh flagged bags
         fetchFlaggedBags();
       }
     } catch (error) {
@@ -878,7 +830,6 @@ const StoreKeeper = () => {
     }
   };
 
-  // Fetch flagged bags on mount
   const fetchFlaggedBags = useCallback(async () => {
     try {
       const response = await api.get('/bags?isFlagged=true&limit=500');
@@ -888,12 +839,10 @@ const StoreKeeper = () => {
     }
   }, []);
 
-  // Fetch flagged bags on mount
   useEffect(() => {
     fetchFlaggedBags();
   }, [fetchFlaggedBags]);
 
-  // Handle unflagging a bag
   const handleUnflagBag = async (bagId) => {
     if (!window.confirm('Are you sure you want to remove the flag from this bag?')) {
       return;
@@ -909,7 +858,6 @@ const StoreKeeper = () => {
           text: '✓ Flag removed successfully' 
         });
         
-        // Refresh flagged bags
         fetchFlaggedBags();
       }
     } catch (error) {
@@ -922,7 +870,6 @@ const StoreKeeper = () => {
     }
   };
 
-  // Handle updating flag reason
   const handleUpdateFlagReason = async (bagId) => {
     if (!editFlagReason?.trim()) {
       setMessage({ type: 'error', text: 'Please enter a flag reason' });
@@ -943,7 +890,6 @@ const StoreKeeper = () => {
         setShowEditFlag(null);
         setEditFlagReason('');
         
-        // Refresh flagged bags
         fetchFlaggedBags();
       }
     } catch (error) {
@@ -1143,7 +1089,6 @@ const StoreKeeper = () => {
                   </div>
                 )}
 
-                {/* Immediate status feedback while scanning */}
                 {isStatusCheckMode && statusCheckResults.length > 0 && (
                   <div className="mb-4 p-3 rounded-lg border border-indigo-200 bg-indigo-50">
                     <p className="text-xs text-indigo-700">Latest scan</p>
@@ -1695,7 +1640,6 @@ const StoreKeeper = () => {
                       </div>
                     )}
 
-                    {/* Customer Assignment (Never disappears) */}
                     {bag.assignedTo?.customer && (
                       <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
                         <p className="text-xs text-gray-600 mb-1">QR Code Assigned To:</p>

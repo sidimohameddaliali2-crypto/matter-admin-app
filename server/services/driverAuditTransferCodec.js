@@ -126,7 +126,6 @@ export async function decryptTransfer({ stream, key, baseNonce, context, plan, r
     const encrypted = await read(size), tag = await read(16);
     const decipher = createDecipheriv('aes-256-gcm', key, nonce(baseNonce, index));
     decipher.setAAD(aad(context, index)); decipher.setAuthTag(tag);
-    // No record is released to storage before its whole frame authenticates.
     return Buffer.concat([decipher.update(encrypted), decipher.final()]);
   };
   const raw = await frame(0), parsed = parseTransferInventory(raw);

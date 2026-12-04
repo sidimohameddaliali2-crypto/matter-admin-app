@@ -216,8 +216,6 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
     { revalidateOnFocus: true }
   );
   const [savedTicket, setSavedTicket] = useState(null);
-  // A confirmed command is newer evidence than the preceding read. Keep its
-  // state visible if the follow-up refresh fails, until a current read arrives.
   const t = record.data && savedTicket?.version > record.data.version
     ? { ...record.data, ...savedTicket }
     : record.data;

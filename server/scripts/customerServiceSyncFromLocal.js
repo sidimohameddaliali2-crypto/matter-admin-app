@@ -23,7 +23,6 @@ if (!['--check','--apply'].includes(mode) || !reader || !path.isAbsolute(reader)
     const apiEnv = {MATTER_API_BASE_URL:sourceConfig.MATTER_API_BASE_URL,
       MATTER_API_TOKEN:sourceConfig.MATTER_API_TOKEN,MATTER_API_READ_ENABLED:'true'};
     if (new URL(apiEnv.MATTER_API_BASE_URL).href.replace(/\/$/,'') !== 'https://backend-v2.matternutrition.xyz/api/v1') throw Error('Unexpected subscription source.');
-    // Establish the existing destination and limit loads on the local-only source.
     await store.query('SELECT revision FROM gallabox_private.inbox_head WHERE singleton');
     const queryPath = path.join(temp,'queries.json'), resultPath = path.join(temp,'rows.json');
     await writeFile(queryPath,JSON.stringify(customerSourceQueries),{mode:0o600,flag:'wx'});

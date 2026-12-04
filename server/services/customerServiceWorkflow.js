@@ -52,8 +52,6 @@ function membership(ctx) { if (!ctx.capabilities.view) fail('Active customer-ser
 function supervisor(ctx) { if (!ctx.capabilities.supervise) fail('A customer-service supervisor must perform this operation.', 403); }
 
 async function ensureAllocationState() {
-  // Provision lazily on the first authorized command. Unique _id arbitrates
-  // concurrent first use across processes without an in-memory mutex.
   try { await Allocation.updateOne({ _id: 'global' }, { $setOnInsert: { version: 0, cursor: 0 } }, { upsert: true }); }
   catch (error) { if (error.code !== 11000) throw error; }
 }
@@ -76,8 +74,6 @@ export async function mutate({ actor, requestId, kind, payload = {}, setup = fal
   let result;
   try {
     await session.withTransaction(async () => {
-      // Acquiring the shared write before reading the queue makes claims,
-      // membership changes and allocation serializable across PM2 workers.
       const state = await Allocation.findOneAndUpdate({ _id: 'global' }, { $inc: { version: 1 } }, { new: true, session });
       const ctx = await context(actor, session);
       if (!setup) membership(ctx);
@@ -95,7 +91,6 @@ export async function mutate({ actor, requestId, kind, payload = {}, setup = fal
     await publishCloudInbox();
     return result;
   } catch (error) {
-    // Transactions are required. Never fall back to separate unsafe writes.
     if (error.code === 20 || /Transaction numbers are only allowed|replica set member/i.test(error.message || '')) fail('Customer-service writes require MongoDB transaction support. Nothing was saved.', 503);
     throw error;
   } finally { await session.endSession(); }
@@ -171,7 +166,6 @@ export async function claimNextReview({ actor, requestId = randomUUID(), now = n
   }
   try{captureRange(selected);}catch{fail('Provide a valid review date range.',400);}
   const filtered=Object.keys(selected).length>0;
-  // Keep the original empty payload fingerprint for unfiltered command replay.
   return mutate({ actor, requestId, kind: 'claim',payload:filtered?{filters:selected}:{} }, async (ctx, session) => {
     const visible=filtered?(await getServiceSnapshot({userId:actor._id,supervise:false,filters:selected})).issues.map(i=>serviceId(i._id)):null;
     let review = await Review.findOne({ reviewerId: actor._id, status: 'in_review' }).sort({ claimedAt: 1, _id: 1 }).session(session);
@@ -192,7 +186,6 @@ export async function claimNextReview({ actor, requestId = randomUUID(), now = n
 }
 export async function saveReviewDraft({ reviewId, version, draft, actor, now = new Date() }) {
   if (!draft || typeof draft !== 'object' || Array.isArray(draft) || Buffer.byteLength(JSON.stringify(draft)) > 30000) fail('Provide a review draft up to 30 KB.', 400);
-  // Store only review fields, never caller supplied actor, assignment or status.
   const allowed = ['summary', 'note', 'verdict', 'categoryIds', 'outcome', 'evidenceMessageIds', 'action', 'confirmIssueBoundary'];
   const saved = Object.fromEntries(allowed.filter(key => draft[key] !== undefined).map(key => [key, draft[key]]));
   return mutate({ actor, kind: 'draft', payload: { reviewId, version, draft: saved } }, async (ctx, session) => {
@@ -264,8 +257,6 @@ export async function submitServiceReview(input) {
       issue.episodeFrom = evidence.reduce((d, m) => m.sentAt < d ? m.sentAt : d, evidence[0].sentAt);
       issue.episodeTo = evidence.reduce((d, m) => m.sentAt > d ? m.sentAt : d, evidence[0].sentAt);
     }
-    // Writing the read issue makes a concurrent capture transaction conflict,
-    // preventing an obsolete source snapshot from being committed as current.
     await issue.save({ session });
     const action = input.action ? await addAction({ issue, reviewId, input: input.action, ctx, session, now }) : null;
     return { review: await reviewWithIssue(review, session), issue: issue.toObject(), action };
@@ -337,7 +328,6 @@ export async function updateServiceAction(input) {
     action.version++;
     action.history.push({ actorId: actor._id, at: now, event: update.status === 'completed' ? 'completed' : 'updated', status: update.status, ownerId, previousOwnerId, dueAt: action.dueAt, promisedDueAt: action.promisedDueAt, nextCheckAt: action.nextCheckAt, reason: update.reason, note: update.note, evidence: update.evidence });
     await action.save({ session });
-    // Reopening an obligation also reopens attention on the linked issue.
     if (update.status !== 'completed') await Issue.updateOne({ _id: action.issueId, outcome: 'resolved' }, { $set: { outcome: 'open' }, $inc: { version: 1 } }, { session });
     return action.toObject();
   });
@@ -431,7 +421,6 @@ function blindCalibrationRecords(reviews, actor) {
   const blind = new Set(reviews.filter(r => r.sampleType === 'calibration' && serviceId(r.reviewerId) === serviceId(actor._id) && !r.revisions?.length).map(r => serviceId(r.issueId)));
   return { blind, reviews: reviews.filter(r => !blind.has(serviceId(r.issueId)) || serviceId(r.reviewerId) === serviceId(actor._id)) };
 }
-// Directory lists need scope and issue references, not the capped reporting snapshot.
 export async function getScopedServiceIssues({actor,profile,filters={},customerId,issueIds,referencesOnly=false}) {
   const caps=getServiceCapabilities(actor,profile);if(!caps.view)fail('Active customer-service membership required.',403);
   const filter=await getServiceIssueFilter({userId:actor._id,supervise:caps.supervise,filters});
@@ -550,8 +539,6 @@ export async function createServiceEpisode({ actor, issueId, version, evidenceMe
     const episodeKey = `episode:${fingerprint(selected).slice(0, 32)}`;
     const [issue] = await Issue.create([{ conversationId: original.conversationId, episodeKey, customerId: original.customerId, customerName: original.customerName, categoryIds: [...new Set(categoryIds)], summary: summary.trim(), outcome: 'unknown', sourceRevision: original.sourceRevision, contributorIds: contributors, evidenceMessageIds: selected, boundaryState: 'confirmed', episodeFrom, episodeTo, sourceMetadata: { createdBy: serviceId(actor._id), originIssueId: serviceId(original._id), unmappedStaff: span.some(m => isServiceStaffReply(m) && !m.authorId) } }], { session });
     const [review] = await Review.create([{ issueId: issue._id, sampleKey: 'primary', sampleType: 'targeted', status: 'pending', sourceRevision: issue.sourceRevision, policyVersion: SERVICE_POLICY.version, allocationReason: 'supervisor_episode' }], { session });
-    // The original is written as well, so concurrent source capture cannot
-    // create a split against an obsolete conversation revision.
     await Issue.updateOne({ _id: original._id, version }, { $inc: { version: 1 } }, { session });
     return { issue: issue.toObject(), review: await reviewWithIssue(review, session) };
   });

@@ -2,11 +2,6 @@ import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { recordActivityChange } from '../utils/activityCapture';
 
-// One ingredient tag per item: click the tag to toggle it between "shown to
-// the customer" (filled/green) and "backend only" (outlined/muted) — used
-// for exclusion/allergen matching either way, since hiding an ingredient
-// from display must never hide it from a safety check. The × removes it
-// entirely, and the small input below adds one not pulled from Supy.
 const IngredientTagEditor = ({ value, onChange, activityLabel = 'Ingredients' }) => {
   const [draft, setDraft] = useState('');
   const tags = Array.isArray(value) ? value : [];
@@ -25,9 +20,6 @@ const IngredientTagEditor = ({ value, onChange, activityLabel = 'Ingredients' })
     changeTags(tags.filter((_, i) => i !== index));
   };
 
-  // A comma always splits into separate tags — typing "Salt, Pepper" commits
-  // "Salt" as its own tag the moment the comma is typed, and Add/Enter
-  // commits whatever's left (including a pasted "a, b, c" all at once).
   const commitNames = (text) => {
     const names = text.split(',').map((s) => s.trim()).filter(Boolean);
     if (names.length === 0) return;

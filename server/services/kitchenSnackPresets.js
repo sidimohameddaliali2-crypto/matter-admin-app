@@ -5,8 +5,6 @@ const keyOf = value => String(value || '').trim().toLowerCase().replace(/\s+/g, 
 const safeKey = key => { if (!key || key.includes('.') || key.includes('$') || ['__proto__', 'constructor', 'prototype'].includes(key)) invalid('Invalid snack preset name.'); return key; };
 const fallbackNames = new Set(KITCHEN_FALLBACK_SNACKS.map(kitchenFallbackSnackKey));
 
-// Per-entry atomic writes preserve names added by another tab or a menu upload.
-// Removal is explicit; omitting a name must never erase it.
 export const snackPresetUpdate = ({ presets = [], removeKeys = [] } = {}) => {
   if (!Array.isArray(presets) || !Array.isArray(removeKeys)) invalid('presets and removeKeys must be arrays');
   const set = {}, unset = {};

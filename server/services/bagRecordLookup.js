@@ -1,7 +1,5 @@
 import { bagIdAliases } from './bagInventoryAudit.js';
 
-// Preserve existing records and receipts. Never rename stock or choose between
-// two physical inventory records that happen to share an equivalent label.
 export async function findRegisteredBag(collection, code, session) {
   const aliases = bagIdAliases(code);
   const matches = session

@@ -7,7 +7,6 @@ import DeliveryWorkspace from './DeliveryWorkspace';
 import WorkspaceChart, { labelSteps } from './WorkspaceChart';
 import { groupHours, groupDays } from '../../../utils/deliveryTimingModel';
 
-// react-router v7 ships an `exports` map that CRA's Jest cannot resolve, so it is mocked.
 jest.mock('react-router-dom', () => ({ useNavigate: () => jest.fn() }), { virtual: true });
 jest.mock('../../../utils/api', () => ({ __esModule: true, default: { get: jest.fn() } }));
 
@@ -66,8 +65,8 @@ describe('DeliveryWorkspace', () => {
     await mount(<DeliveryWorkspace today={TODAY} />);
     expect(text()).toContain('Delivery overview');
     expect(text()).toContain('Total deliveries');
-    expect(text()).toContain('15');                       // total
-    expect(text()).toContain('75.0%');                    // 9 on time of 12 recorded
+    expect(text()).toContain('15');
+    expect(text()).toContain('75.0%');
     expect(text()).toContain('12 of 15 records have accepted timing');
     expect(text()).toContain('Deliveries by scheduled hour');
     expect(document.querySelectorAll('.mo-chart-column')).toHaveLength(24);
@@ -102,7 +101,7 @@ describe('DeliveryWorkspace', () => {
     await click(segment);
     const lastRecords = api.get.mock.calls.filter(([url]) => url === '/deliveries/timing-records').pop()[1].params;
     expect(lastRecords).toMatchObject({ hour: 6, timing: 'late', start: TODAY, end: TODAY });
-    expect(historyCalls()).toBe(before);                  // overview untouched
+    expect(historyCalls()).toBe(before);
     expect(text()).toContain('Table only');
     expect(document.querySelectorAll('.mo-ws-table tbody tr')).toHaveLength(1);
   });
@@ -175,7 +174,7 @@ describe('WorkspaceChart', () => {
     const labels = [...document.querySelectorAll('.mo-period-label')];
     expect(labels).toHaveLength(24);
     expect(labels.filter((l) => l.classList.contains('mo-skip'))).toHaveLength(12);
-    await click(labels[7]);                                // a thinned label is still a button
+    await click(labels[7]);
     expect(onSelect).toHaveBeenCalledWith('all', expect.objectContaining({ hour: 7 }));
   });
 

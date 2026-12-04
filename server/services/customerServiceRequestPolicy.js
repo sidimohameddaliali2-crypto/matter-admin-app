@@ -59,7 +59,6 @@ export function validateResolution(request,input){
  if(request.exceptions?.some(e=>e.status==='pending'))fail('An exception is awaiting approval.');
  return {...input,requirements:closureRequirements(request)};
 }
-// Stable IDs identify one warning per source obligation and rule revision.
 export function requestFlags(request,rules,now=new Date(),response){
  const flags=[],active=rules.filter(r=>r.active&&new Date(r.effectiveAt)<=now&&(r.scope.includes('all')||r.scope.includes(request.classification?.topic)));
  const add=(rule,key,at,evidence)=>{const id=`${request._id}:${rule.id}:${rule.version||1}:${key}`;const age=evidence.businessSeconds!==undefined?Math.max(0,evidence.businessSeconds/60-(rule.thresholdMinutes||0)):(+now-+new Date(at))/60000;flags.push({id,rule:rule.id,level:'operational_warning',evidence,ownerId:request.ownerId||null,nextAction:rule.definition,occurredAt:at,acknowledgement:request.acknowledged?.find(a=>a.id===id)||null,escalated:!!rule.escalateAfterMinutes&&age>=rule.escalateAfterMinutes});};

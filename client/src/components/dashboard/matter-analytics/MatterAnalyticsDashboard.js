@@ -18,7 +18,6 @@ function MatterAnalyticsDashboard() {
   const dispatch = useDispatch();
   const { bags = [] } = useSelector((state) => state.bag || {});
 
-  // Dubai "today", refreshed when the tab regains focus (the page can stay open overnight).
   const [dubaiDay, setDubaiDay] = useState(dubaiToday);
   useEffect(() => {
     const update = () => setDubaiDay(dubaiToday());
@@ -49,7 +48,6 @@ function MatterAnalyticsDashboard() {
 
   const fetchIncidents = useCallback(async () => {
     try {
-      // Only open incidents are shown, so don't pull the whole history.
       const response = await api.get('/incidents', { params: { status: 'open' } });
       setIncidents(response.data?.incidents || []);
     } catch (error) {

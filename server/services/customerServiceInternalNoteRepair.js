@@ -2,8 +2,6 @@ import mongoose from'mongoose';
 import Message from'../models/ServiceMessage.js';
 import Issue from'../models/ServiceIssue.js';
 import{isServiceStaffReply}from'./customerServiceMessageEvidence.js';
-// Only classification and derived contributor fields change; messages' source
-// evidence, issue revisions, reviews and submitted judgments remain untouched.
 export async function repairInternalNoteClassification(){
  const notes=await Message.find({source:'gallabox','sourceMetadata.nativeEvent.kind':'internal_note'}).select('_id conversationId').lean();
  const conversationIds=[...new Set(notes.map(m=>String(m.conversationId)))];let issuesUpdated=0;

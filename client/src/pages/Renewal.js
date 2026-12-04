@@ -89,7 +89,6 @@ export default function Renewal() {
           const total = Number(c.cycleDuration) || 0;
           if (!total) return false;
           const remaining = total - c.totalDeliveries;
-          // Include customers whose cycle has ended (not renewed) OR those with ≤6 days left
           if (remaining > 6) return false;
           return true;
         })
@@ -103,7 +102,6 @@ export default function Renewal() {
           } else if (remaining === 0) {
             notRenewed = true;
           }
-          // displayDate = the date shown in the "Last Day" column
           let displayDate = null;
           if (notRenewed) {
             displayDate = c.lastDeliveryDate || null;
@@ -117,7 +115,6 @@ export default function Renewal() {
 
       setCustomers(renewal);
 
-      // For not-renewed customers with no lastDeliveryDate, fetch their delivery history individually
       const missing = renewal.filter(c => c.notRenewed && !c.lastDeliveryDate);
       if (missing.length > 0) {
         const updates = await Promise.all(
@@ -143,7 +140,6 @@ export default function Renewal() {
           const upd = updates.find(u => u.customerId === c.customerId);
           if (!upd) return c;
           const lastDeliveryDate = upd.lastDeliveryDate;
-          // Recompute displayDate now that we have the real lastDeliveryDate
           const displayDate = c.notRenewed ? (lastDeliveryDate || null) : c.displayDate;
           return { ...c, lastDeliveryDate, displayDate };
         }));
@@ -158,7 +154,6 @@ export default function Renewal() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  // KPI counts
   const counts = useMemo(() => ({
     all:         customers.length,
     not_renewed: customers.filter(c => c.notRenewed).length,
@@ -167,7 +162,6 @@ export default function Renewal() {
     warning:     customers.filter(c => !c.notRenewed && c.remaining >= 4 && c.remaining <= 6).length,
   }), [customers]);
 
-  // Derive available months from lastDeliveryDate across all customers
   const availableMonths = useMemo(() => {
     const seen = new Set();
     customers.forEach(c => {
@@ -179,7 +173,6 @@ export default function Renewal() {
     return Array.from(seen).sort().reverse();
   }, [customers]);
 
-  // Filter + search + sort
   const filtered = useMemo(() => {
     let list = [...customers];
     if (filter === 'not_renewed') list = list.filter(c => c.notRenewed);

@@ -1,6 +1,3 @@
-// Real compiled client, staff authentication and canonical PostgreSQL commands.
-// All accounts, provider media and operational records come from the disposable
-// fixture. No production environment, collector or external mutation is loaded.
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { mkdir } from 'node:fs/promises';
@@ -29,8 +26,6 @@ try {
   const sessionFor = role => fetch(preview.url + '/__preview/session?role=' + role).then(r => r.json());
   async function staffContext(staff, viewport = { width: 1440, height: 1000 }) {
     const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
-    // The workspace's Inter font is bundled and loaded unchanged. Unrelated
-    // app-wide Google-font CSS uses system fallback in this offline rehearsal.
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
       if (url.origin === preview.url) return route.continue();
@@ -75,7 +70,6 @@ try {
   const desktopMenu = page.locator('#desktop-navigation');
   const openMenu = page.getByRole('button', {name:'Open menu', exact:true});
   for (const section of ['Tickets', 'Users', 'Operations', 'Knowledge base', 'Settings']) {
-    // Reloading a customer profile restores the shell's collapsed default.
     if (await openMenu.isVisible()) await openMenu.click();
     await desktopMenu.getByRole('link', { name: section, exact: true }).and(desktopMenu.locator('a[href^="/customer-service/workspace/"]')).click();
     await page.getByRole('heading', { name: section, exact: true }).first().waitFor();
@@ -146,8 +140,6 @@ try {
   await page.getByRole('textbox', { name: 'Search conversations' }).waitFor();
   await desktopMenu.getByRole('button', { name: 'Collapse menu' }).click();
 
-  // The older grouped anchor has no raw customerId. It must still use the
-  // verified exact native contact, retain 0007 and show both subscriptions.
   await page.goto(root + '/inbox?conversation=' + session.olderConversationId);
   await page.getByLabel('Account and linked tickets').getByRole('link', {name:customerName, exact:true}).waitFor();
   assert.match(await page.locator('.chat-header').innerText(), /user_id 0007/);
@@ -162,7 +154,6 @@ try {
   assert.ok(await page.getByAltText('Captured message attachment').evaluate(image => image.complete && image.naturalWidth > 0));
   await shot('inbox-desktop');
 
-  // The source-only legacy creation fixture obtains its user_id on the server.
   let ticket = (await api('/requests/' + session.ticketId)).body.data;
   assert.equal(ticket.user_id, '0007');
   await page.goto(root + '/tickets/' + session.ticketId);
@@ -175,8 +166,6 @@ try {
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await page.getByText('Fictional rehearsal: checked source message and exact account 0007.', { exact: true }).waitFor();
 
-  // Start a cancellation case from its exact message, then use the existing
-  // guided action commands through the new ticket page and reload persistence.
   await page.goto(root + '/inbox?conversation=' + session.conversationId + '&message=' + session.cancellationMessageId);
   const message = page.locator('[data-message-id="' + session.cancellationMessageId + '"]');
   await message.getByRole('button', { name: 'Create ticket', exact: true }).click();
@@ -233,8 +222,6 @@ try {
   assert.match(await page.locator('.account-table').innerText(), /Recorded contact; rechecked on opening/);
   await shot('customer-profile-desktop');
 
-  // A second authenticated staff session sees its own assignment after a real
-  // reassignment. The first session cannot grant the denied account any access.
   const reviewer = await sessionFor('reviewer');
   await page.goto(root + '/tickets/' + session.ticketId);
   await page.getByRole('button', { name: 'Change owner', exact: true }).click();
@@ -251,7 +238,6 @@ try {
   assert.equal((await api('/workspace/tickets', denied)).status, 403);
   assert.equal((await api('/customers/matter%3A0007/context', denied)).status, 403);
 
-  // Reopen requires the chosen customer message and persists the next step.
   await page.goto(root + '/tickets/' + cancellation._id);
   await page.getByRole('button', { name: 'Reopen ticket', exact: true }).click();
   await page.getByLabel('Why reopen this issue?', { exact: true }).fill('Fictional customer requests an effective-date review');
@@ -318,8 +304,6 @@ try {
   await page.getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).first().waitFor();
   await shot('legacy-inbox-desktop');
   console.log('PASS: an open saved request appears in the Reporting outcome drilldown and opens its original captured Inbox conversation.');
-  // A fresh verified contact has no tickets or review assignments. The
-  // delegated assigner can create its first ticket without a profile read.
   const delegate = await sessionFor('delegate');
   const freshCustomer = 'Fictional first-ticket customer';
   const subject = 'First delegated delivery inquiry';
@@ -381,9 +365,6 @@ try {
   await delegatedContext.close();
   console.log('PASS: first delegated Inbox ticket, omitted browser User ID, persisted 0042, customer ticket history after reload, and unrelated profile access denied.');
   assert.deepEqual(pageErrors, []);
-  // The existing app-wide form observer also tries its local capture endpoint.
-  // This fixture leaves that unrelated endpoint unmounted; it is not audit
-  // persistence evidence and cannot reach an external system.
   const businessMutations = mutations.filter(path => path !== '/api/traceability/capture');
   assert.ok(businessMutations.every(path => path === '/api/customer-service/requests/definitions/ticket-types' || /^\/api\/customer-service\/requests(?:\/[^/]+\/commands)?$/.test(path)), 'Only support business commands were sent: ' + JSON.stringify([...new Set(businessMutations)]));
   console.log('PASS: compiled desktop/mobile workspace, exact 0007 identity, old grouped anchor, media decode, subscription history, source-linked intake, persisted progress and guided cancellation records, reload, resolved history, sibling preservation, reassignment and independent staff session, denied access, reopen, and no provider/operational mutations.');

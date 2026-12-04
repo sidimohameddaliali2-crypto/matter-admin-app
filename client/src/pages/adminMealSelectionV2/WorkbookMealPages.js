@@ -108,7 +108,6 @@ export function MealComposer({ meal, isNew, revision, onSave }) {
   const isSnack = form.mealKind === 'Snack', isBreakfast = form.mealKind === 'Breakfast';
   const defaultUnit = form.mealKind === 'Main meal' ? 'KG' : 'PCS';
   const allowed = ['Protein', 'Carb', 'Vegetable', 'Sauce', 'Garnish'].filter(type => type !== 'Vegetable' || isBreakfast || !form.isSaladBase);
-  // Existing extras remain editable for both main meals and breakfasts.
   const editableComponents = form.components.filter(c => allowed.includes(c.type) || c.type === 'Extra sauce / topping');
   const salad = form.components.find(c => c.type === 'Salad');
   const dressing = form.components.find(c => c.type === 'Sauce 2');
@@ -116,7 +115,6 @@ export function MealComposer({ meal, isNew, revision, onSave }) {
   const changeKind = kind => {
     if (kind === form.mealKind) return;
     setError(''); setAdding(false);
-    // Keep complete immutable drafts, including notes, exclusions and removals.
     kindDrafts.current[form.mealKind] = form;
     if (kindDrafts.current[kind]) {
       setForm(kindDrafts.current[kind]);
@@ -138,7 +136,6 @@ export function MealComposer({ meal, isNew, revision, onSave }) {
       qtyUnit: form.qtyUnit || undefined,
       gramsPerPiece: form.qtyUnit === 'PCS' && form.mealKind === 'Main meal' ? Number(form.gramsPerPiece) : null,
     };
-    // Preserve workbook component identities and relationships on rule-only edits.
     const quantityChanged = form.qtyUnit !== initialForm.current.qtyUnit
       || (quantity.gramsPerPiece !== null && !Object.is(quantity.gramsPerPiece, Number(initialForm.current.gramsPerPiece)))
       || (quantityEdited.current && !Object.is(quantity.gramsPerPiece, meal?.gramsPerPiece ?? null));

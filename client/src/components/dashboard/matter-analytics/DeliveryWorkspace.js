@@ -89,8 +89,6 @@ function DeliveryWorkspace({ today, children }) {
   const [tableLoading, setTableLoading] = useState(true);
   const [tableError, setTableError] = useState('');
   const tablePanel = useRef(null);
-  // The app's top bar offers a slot for the date navigation (see Layout); without it the
-  // controls render inside the page header instead.
   const [slot, setSlot] = useState(null);
   useEffect(() => { setSlot(document.getElementById('mo-header-slot')); }, []);
 
@@ -119,7 +117,6 @@ function DeliveryWorkspace({ today, children }) {
   const filtersKey = JSON.stringify(apiFilters);
   const hasFilters = Boolean(search || filters.zone || filters.driver || filters.status);
 
-  // A new period or filter set starts a clean selection; the table returns to page 1.
   useEffect(() => { setSelection(null); setTiming('all'); }, [range.start, range.end]);
   useEffect(() => { setPage(1); setSelected(null); }, [range.start, range.end, filtersKey, timing, selection?.key]);
 

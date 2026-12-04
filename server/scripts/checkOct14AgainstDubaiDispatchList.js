@@ -1,14 +1,3 @@
-// Read-only: compares the "Dispatch" sheet of the external Oct 14 Dubai
-// Delivery List workbook (customer, delivery address, Google lat/lng, 2GIS
-// lat/lng, status) against our internal Oct 14 Delivery records, matched by
-// customer name. Also surfaces the workbook's own "Dubai review queue" (11
-// names it already flags as needing a manual check) and "Changes since
-// master" sheets (recent address/time conflicts, e.g. the known Mishari
-// Saud Abu Dhabi case) so nothing in those gets missed.
-//
-// Makes NO changes.
-//
-// Usage: node scripts/checkOct14AgainstDubaiDispatchList.js "<xlsx path>"
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -112,7 +101,6 @@ const run = async () => {
   console.log('\n--- No internal delivery found for this dispatch row ---');
   results.filter((r) => r.verdict === 'NO_INTERNAL_DELIVERY_FOUND').forEach((r) => console.log(`  ${r.name} — ${r.sheetAddress}`));
 
-  // --- Review queue + changes-since-master sheets, surfaced as-is ---
   const reviewSheet = wb.Sheets['Dubai review queue'];
   const reviewRows = XLSX.utils.sheet_to_json(reviewSheet, { header: 1, defval: '' });
   const reviewHeaderIdx = reviewRows.findIndex((r) => r[0] === 'Source row');

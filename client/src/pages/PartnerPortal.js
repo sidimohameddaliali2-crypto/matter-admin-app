@@ -12,16 +12,7 @@ import { FIXED_SELECTION_DEADLINES, isPastSelectionDeadline } from '../utils/sel
 import { groupExclusions } from '../constants/exclusionList';
 import { recordActivityChange, activityReference } from '../utils/activityCapture';
 
-/*  MATTER — Partner portal
- *  Dark navy / lime brand. Design source: "MATTER Partner.dc.html" (mobile)
- *  and "MATTER Partner Desktop.dc.html" (>= lg: sidebar + main + checkout rail).
- *  Wired to the real partner API (/partner/menu, /partner/orders, /partner/reports).
- *
- *  Render helpers below are plain functions (renderX()), not nested components,
- *  so they don't remount the subtree on every parent render.
- */
 
-// ─── helpers ────────────────────────────────────────────────────────────────
 const AB = { fontFamily: "'Archivo Black', sans-serif" };
 const SANS = { fontFamily: "'Archivo', system-ui, sans-serif" };
 
@@ -31,30 +22,24 @@ const fmtAED = (n) => {
     ? v.toLocaleString('en-US')
     : v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
-const toISO = (d) => d.toLocaleDateString('en-CA');           // YYYY-MM-DD, local
+const toISO = (d) => d.toLocaleDateString('en-CA');
 const fmtDay = (iso) =>
   new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
 const initials = (s = '') =>
   s.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'M';
-// Menu item name display: every word capitalised ("Title Case")
 const titleCase = (s = '') => String(s).trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-// Category display order: Oats, Wraps/Buns, Snack, Breakfast of the day, Bowl, Main.
-// Owner: breakfast follows Snack; Bowl remains just before Main.
 const MEAL_TYPE_LABEL = { oats: 'Oats', 'wraps-buns': 'Wraps/Buns', snack: 'Snack', breakfast: 'Breakfast of the day', bowl: 'Bowl', main: 'Main' };
-// Main meals are further split by protein (the category tag set by the Menu
-// Selection sync) so a partner can jump straight to chicken/beef/fish.
 const MAIN_PROTEIN_ORDER = ['Chicken', 'Beef', 'Fish'];
 const abbr = (s = '') => {
   const parts = s.trim().split(/\s+/).filter(Boolean);
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '')).toUpperCase() || '·';
 };
 
-// Available delivery windows — partner picks one per order.
 const DELIVERY_WINDOWS = ['Morning · 5–6am', 'Morning · 7–10am'];
 
 const buildCalendar = (year, month) => {
   const first = new Date(year, month, 1);
-  const lead = (first.getDay() + 6) % 7; // Mon = 0
+  const lead = (first.getDay() + 6) % 7;
   const nDays = new Date(year, month + 1, 0).getDate();
   const cells = [];
   for (let i = 0; i < lead; i++) cells.push(null);
@@ -62,13 +47,10 @@ const buildCalendar = (year, month) => {
   return cells;
 };
 
-// No deliveries on Sunday
 const isSunday = (iso) => new Date(iso + 'T00:00:00').getDay() === 0;
 
-// Use the same Dubai-time calculation as customer Menu Selection.
 const isPastOrderDeadline = (iso) => isPastSelectionDeadline(iso, FIXED_SELECTION_DEADLINES);
 
-// earliest orderable date — the first day (not Sunday, not past its own deadline)
 const firstOrderableISO = () => {
   const d = new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' })}T00:00:00`);
   let iso = toISO(d);
@@ -113,7 +95,6 @@ const useIsDesktop = () => {
   return is;
 };
 
-// ════════════════════════════════════════════════════════════════════════════
 const PartnerPortal = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -123,40 +104,36 @@ const PartnerPortal = () => {
 
   const [tab, setTab] = useState('order');
 
-  // order flow
   const now = useMemo(() => new Date(), []);
   const [calY, setCalY] = useState(now.getFullYear());
   const [calM, setCalM] = useState(now.getMonth());
-  const [selectedDates, setSelectedDates] = useState(() => new Set([firstOrderableISO()])); // always exactly one day — single-day ordering only
-  const [cart, setCart] = useState({}); // { [menuItemId]: qty }
+  const [selectedDates, setSelectedDates] = useState(() => new Set([firstOrderableISO()]));
+  const [cart, setCart] = useState({});
   const cartRef = useRef(cart);
   useEffect(() => { cartRef.current = cart; }, [cart]);
-  const [editing, setEditing] = useState(null); // { id, date, ref, originalIds } while editing an existing order
+  const [editing, setEditing] = useState(null);
   const [deliveryWindow, setDeliveryWindow] = useState(DELIVERY_WINDOWS[0]);
-  const [sheet, setSheet] = useState(null); // null | 'checkout'  (mobile only)
+  const [sheet, setSheet] = useState(null);
   const [placing, setPlacing] = useState(false);
   const [orderErr, setOrderErr] = useState('');
   const [done, setDone] = useState(null);
 
-  // data
   const [menu, setMenu] = useState([]);
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuTypeFilter, setMenuTypeFilter] = useState('all');
   const [orders, setOrders] = useState([]);
-  const [ordersView, setOrdersView] = useState('up'); // 'up' | 'past'
+  const [ordersView, setOrdersView] = useState('up');
   const [reports, setReports] = useState(null);
   const [copied, setCopied] = useState(false);
 
-  // members
   const [members, setMembers] = useState([]);
   const [membersLoading, setMembersLoading] = useState(false);
-  const [invite, setInvite] = useState(null); // { inviteToken, joinUrl }
+  const [invite, setInvite] = useState(null);
   const [linkCopied, setLinkCopied] = useState(false);
   const qrRef = useRef(null);
 
   const todayISO = toISO(new Date());
 
-  // ── loaders ───────────────────────────────────────────────────────────────
   const loadMenu = useCallback(async (date, orderId) => {
     setMenuLoading(true);
     try {
@@ -174,7 +151,6 @@ const PartnerPortal = () => {
       const res = await partnerApi.get('/partner/orders');
       setOrders(res.data.data || []);
     } catch {
-      /* silent */
     }
   }, []);
 
@@ -183,7 +159,6 @@ const PartnerPortal = () => {
       const res = await partnerApi.get('/partner/reports');
       setReports(res.data.data);
     } catch {
-      /* silent */
     }
   }, []);
 
@@ -202,14 +177,11 @@ const PartnerPortal = () => {
       }
       setInvite(inviteData);
     } catch {
-      /* silent */
     } finally {
       setMembersLoading(false);
     }
   }, []);
 
-  // The one selected delivery day (a Set for symmetry with how it's stored/
-  // compared elsewhere, but ordering only ever has a single day selected).
   const sortedSelected = useMemo(() => Array.from(selectedDates).sort(), [selectedDates]);
   const anchorDate = sortedSelected[0] || firstOrderableISO();
 
@@ -218,7 +190,6 @@ const PartnerPortal = () => {
   useEffect(() => { if (tab === 'profile' && !reports) loadReports(); }, [tab, reports, loadReports]);
   useEffect(() => { if (tab === 'members') loadMembers(); }, [tab, loadMembers]);
 
-  // ── derived ───────────────────────────────────────────────────────────────
   const ordersByDate = useMemo(() => {
     const map = {};
     orders.forEach((o) => {
@@ -257,12 +228,11 @@ const PartnerPortal = () => {
   const existingDays = useMemo(() => sortedSelected.filter((d) => ordersByDate[d]?.length), [sortedSelected, ordersByDate]);
   const monthLabel = new Date(calY, calM, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
 
-  // ── actions ───────────────────────────────────────────────────────────────
   const prevMonth = () => (calM === 0 ? (setCalY(calY - 1), setCalM(11)) : setCalM(calM - 1));
   const nextMonth = () => (calM === 11 ? (setCalY(calY + 1), setCalM(0)) : setCalM(calM + 1));
   const toggleDay = (iso) => {
-    if (editing) return; // an existing order is edited on its own day
-    if (isSunday(iso) || isPastOrderDeadline(iso)) return; // no deliveries on Sunday, or past that day's deadline
+    if (editing) return;
+    if (isSunday(iso) || isPastOrderDeadline(iso)) return;
     setOrderErr('');
     setSelectedDates(new Set([iso]));
   };
@@ -277,7 +247,6 @@ const PartnerPortal = () => {
   const inc = id => { setOrderErr(''); changeQuantity(id, 1); };
   const dec = id => changeQuantity(id, -1);
 
-  // Load an existing order's meals into the cart so the partner can change them
   const startEdit = (o) => {
     const date = toISO(new Date(o.deliveryDate));
     const next = {};
@@ -316,7 +285,6 @@ const PartnerPortal = () => {
     }
   };
 
-  // Client-side invoice PDF from the partner invoice detail
   const downloadInvoice = async (o) => {
     try {
       const res = await partnerApi.get(`/partner/invoices/${o.invoice._id}`);
@@ -384,7 +352,6 @@ const PartnerPortal = () => {
     setPlacing(true);
     setOrderErr('');
     const lines = menu.filter((m) => cart[m._id]).map((m) => ({ menuItemId: m._id, quantity: cart[m._id] }));
-    // Meals removed while editing are sent as quantity 0 so the server drops them
     if (editing) {
       editing.originalIds.forEach((id) => {
         if (!cart[id] && !lines.some((l) => l.menuItemId === id)) lines.push({ menuItemId: id, quantity: 0 });
@@ -437,7 +404,7 @@ const PartnerPortal = () => {
   };
 
   const copyCode = () => {
-    try { navigator.clipboard?.writeText(partner?.email || ''); } catch { /* noop */ }
+    try { navigator.clipboard?.writeText(partner?.email || ''); } catch {  }
     setCopied(true);
     setTimeout(() => setCopied(false), 1600);
   };
@@ -446,7 +413,6 @@ const PartnerPortal = () => {
 
   const card = 'bg-[#051747] border border-[#12275e] rounded-[20px]';
 
-  // ── render helpers (plain functions) ──────────────────────────────────────
   const renderCalendar = ({ cellH = 46, radius = 14 }) => (
     <>
       <div className="flex items-center gap-2">
@@ -570,10 +536,6 @@ const PartnerPortal = () => {
     );
   };
 
-  // Shared by both the desktop and mobile layouts (just a different `cols`),
-  // so organizing it by category here covers both at once.
-  // Filter chips above the menu — All plus one per meal type actually
-  // available that day, each with a live count.
   const renderMenuFilters = () => {
     if (menuLoading || menu.length === 0) return null;
     const chips = [['all', 'All', menu.length], ...Object.keys(MEAL_TYPE_LABEL)
@@ -800,7 +762,7 @@ const PartnerPortal = () => {
 
   const copyJoinLink = () => {
     if (!invite?.joinUrl) return;
-    try { navigator.clipboard?.writeText(invite.joinUrl); } catch { /* noop */ }
+    try { navigator.clipboard?.writeText(invite.joinUrl); } catch {  }
     setLinkCopied(true);
     setTimeout(() => setLinkCopied(false), 1600);
   };
@@ -884,7 +846,6 @@ const PartnerPortal = () => {
     </div>
   );
 
-  // checkout body — shared by the mobile sheet and the desktop rail
   const renderCheckoutBody = () => (
     <>
       <div className="flex flex-col gap-2">
@@ -960,7 +921,6 @@ const PartnerPortal = () => {
     </AnimatePresence>
   );
 
-  // ════════════════════ DESKTOP ════════════════════
   if (isDesktop) {
     return (
       <div className="h-screen overflow-hidden bg-[#050f2b] text-[#ede5de] flex" style={SANS}>
@@ -1094,7 +1054,6 @@ const PartnerPortal = () => {
     );
   }
 
-  // ════════════════════ MOBILE ════════════════════
   return (
     <div className="h-screen overflow-hidden bg-[#04102b] text-[#ede5de]" style={SANS}>
       <div className="mx-auto w-full max-w-[430px] h-screen flex flex-col bg-[#050f2b] sm:border-x sm:border-[#12275e]">
@@ -1173,7 +1132,6 @@ const PartnerPortal = () => {
           </div>
         )}
 
-        {/* bottom tabs — fixed to the viewport, never scrolls with content */}
         <nav className="fixed left-0 right-0 bottom-0 z-30 mx-auto max-w-[430px] flex bg-[#051747] border-t border-[#12275e] px-3.5 pt-2.5 pb-5 sm:border-x sm:border-b-0">
           {TABS.map((id) => {
             const on = tab === id;

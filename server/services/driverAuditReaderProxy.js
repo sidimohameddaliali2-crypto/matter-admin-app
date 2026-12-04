@@ -37,8 +37,6 @@ function unavailable(response) {
   response.end('Driver Reports is temporarily unavailable. Your saved reports and reviews are retained.');
 }
 
-// Keep report decoding and rendering outside the business API's event loop.
-// The worker only listens on loopback, and only the parent holds its ingress key.
 export function createDriverAuditReaderProxy({ env = process.env, spawn = fork, now = Date.now } = {}) {
   if (env.DRIVER_AUDIT_SERVING_STORE !== 'supabase' || env.DRIVER_AUDIT_ENABLED !== '1'
     || env.DRIVER_AUDIT_IMPORT_ENABLED !== '0') throw Error('Explicit Supabase report serving is required');
@@ -55,8 +53,6 @@ export function createDriverAuditReaderProxy({ env = process.env, spawn = fork, 
     entry.closing = true;
     clearTimeout(entry.startTimer);
     entry.rejectReady(Error('Report reader stopped'));
-    // IPC can disconnect while the reader is still draining requests. Keep
-    // ownership until the OS reports that its process actually exited.
     entry.stopTimer = setTimeout(() => entry.child.kill('SIGKILL'), 7500);
     entry.stopTimer.unref();
     if (entry.child.connected) entry.child.disconnect();

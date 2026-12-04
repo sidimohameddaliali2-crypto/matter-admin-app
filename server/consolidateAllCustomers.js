@@ -9,7 +9,6 @@ const consolidateAllCustomers = async () => {
     await mongoose.connect(process.env.MONGODB_URI);
     console.log('Connected to MongoDB');
 
-    // Find all customers with selected meals
     const customers = await Customer.find({
       'selectedMeals.0': { $exists: true }
     });
@@ -21,7 +20,6 @@ const consolidateAllCustomers = async () => {
     for (const customer of customers) {
       const originalCount = customer.selectedMeals.length;
       
-      // Consolidate duplicates
       const consolidatedMap = new Map();
       
       customer.selectedMeals.forEach(meal => {
@@ -46,7 +44,6 @@ const consolidateAllCustomers = async () => {
       
       const consolidatedMeals = Array.from(consolidatedMap.values());
       
-      // Only update if consolidation changed something
       if (consolidatedMeals.length !== originalCount) {
         customer.selectedMeals = consolidatedMeals;
         await customer.save();

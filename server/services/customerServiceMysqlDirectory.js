@@ -3,8 +3,6 @@ import mongoose from 'mongoose';
 const HOST='read-only-production-do-user-27569392-0.m.db.ondigitalocean.com';
 const PROJECTION='id,name,first_name,last_name,telephone,whatsapp_number,email,deleted_at,anonymized_at,created_at,updated_at';
 const assertLocalPreview=()=>{if(!/^matter_service_test_[a-f0-9]{32}$/.test(mongoose.connection.name||'')||!['127.0.0.1','localhost','::1'].includes(mongoose.connection.host))throw Error();};
-// Local preview only. The owner explicitly approved this source's existing
-// REQUIRED encryption-only mode; this is not certificate-verified transport.
 export async function readMysqlCustomerDirectory({env=process.env,assertLocal=assertLocalPreview,clientFactory=async options=>(await import('mysql2/promise')).createConnection(options),clock=()=>new Date(),pageSize=1000,maxRecords=10000,maxIdentityRecords=25000,maxBytes=16*1024*1024,timeoutMs=30000}={}){
  let connection,timer,expired=false,transaction=false;
  try{

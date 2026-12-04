@@ -1,4 +1,3 @@
-// Bounded real-provider/durable-capture observation. Does not establish DOM visibility.
 import fs from 'node:fs/promises';import dotenv from 'dotenv';import {createCloudStore,cloudSqlText as lit} from '../services/customerServiceCloudStore.js';
 const [providerEnv,cloudEnv,cutoff,output]=process.argv.slice(2);if(!output||!Number.isFinite(Date.parse(cutoff)))throw Error('Supply private env paths, cutoff and private output');
 const env=dotenv.parse(await fs.readFile(providerEnv)),store=createCloudStore({env:dotenv.parse(await fs.readFile(cloudEnv))});

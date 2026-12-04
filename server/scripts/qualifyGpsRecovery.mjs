@@ -1,5 +1,3 @@
-// Explicit, synthetic qualification only. Never loads application environment or startup.
-// Supply an absolute path to a separately installed mongodb-memory-server/index.js.
 import { pathToFileURL } from 'node:url';
 import { isAbsolute, join, dirname, basename } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -34,7 +32,6 @@ let rs;
 let time=+new Date('2026-01-01T00:00:00Z'); let owner=0;
 const opts={batches:Batch,history:History,clock:()=>new Date(time),ownerId:()=>`worker-${++owner}`,leaseMs:1000,chunkSize:2};
 const store=()=>createVehicleLocationCaptureStore(opts);
-// Independent originals survive in the test process, never reconstructed from backup.
 const originals = new Map();
 const BSON = mongoose.mongo.BSON;
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -52,7 +49,7 @@ async function captureInput(label, batchId) {
     requestStartedAt: new Date(time - 1000), responseReceivedAt: new Date(time), payload });
   const fleet = normalizeTruckoomLiveData(raw, 'SYNTHETIC').map(row => ({ ...row, sourceReceipt: reference }));
   const { rows, summary } = buildVehicleLocationSamples({ fleet, drivers: [], recordedAt: new Date(time) });
-  assert.deepEqual(rows.map(row => row.sourceRow), [1, 2, 3]); // not capture-row indexes
+  assert.deepEqual(rows.map(row => row.sourceRow), [1, 2, 3]);
   originals.set(batchId, structuredClone({ payload, reference, rows,
     requestStartedAt: new Date(time - 1000), responseReceivedAt: new Date(time), scope: { company: 'SYNTHETIC' } }));
   return { rows, summary, sourceReferences: [reference] };
@@ -120,7 +117,7 @@ const evidence=[];
 try {
  rs=await MongoMemoryReplSet.create({...(faultMode?{binary:{systemBinary}}:{}),replSet:{count:faultMode?3:1,ip:'127.0.0.1',storageEngine:'wiredTiger',...(faultMode?{configSettings:{electionTimeoutMillis:2000}}:{})}});
  const uri=rs.getUri('qualification');
- assert.match(uri,/^mongodb:\/\/127\.0\.0\.1:\d+(?:,127\.0\.0\.1:\d+)*\/qualification\?/); // newly spawned loopback-only database
+ assert.match(uri,/^mongodb:\/\/127\.0\.0\.1:\d+(?:,127\.0\.0\.1:\d+)*\/qualification\?/);
  await mongoose.connect(uri,{autoIndex:true}); await Promise.all([Batch.init(),History.init(),Receipt.init()]);
  const [a,b]=await Promise.all([store().claimTick(new Date(time)),store().claimTick(new Date(time))]);
  assert.equal([a,b].filter(Boolean).length,1); evidence.push('competing workers: exactly one claim');
@@ -152,13 +149,10 @@ try {
  await verifyDatabaseLinks(mongoose.connection.db);
  evidence.push('lost completion ack: complete batch cannot reopen; all 9 rows linked');
  await mongoose.disconnect();
- // The tooling resolves stop on process exit, before Windows closes its pipes.
- // Await old child close events so they cannot reject the next start listeners.
  const oldChildrenClosed = Promise.all(rs.servers.map(server => {
    const child = server.instanceInfo?.instance.mongodProcess;
    assert.ok(child, 'test mongod child missing before restart');
    return new Promise((resolve, reject) => {
-     // This referenced deadline also keeps Node alive after tooling unrefs children.
      const deadline = setTimeout(() => reject(new Error('test mongod close event timed out')), 10000);
      child.once('close', (code, signal) => {
        clearTimeout(deadline);
@@ -195,7 +189,6 @@ try {
  const linked = await verifyDatabaseLinks(restoreDb);
  assert.equal(linked.receipts.length, 3);
  evidence.push('BSON restore: 3 original responses linked to all 9 exact history rows through batch membership');
- // Negative controls are in-memory only; intact restored evidence is not changed.
  const clone = () => BSON.deserialize(BSON.serialize(linked));
  const missing = clone(); missing.receipts.shift();
  assert.throws(() => verifyLinks(missing), /original receipt inventory changed/);
@@ -226,8 +219,6 @@ try {
  assert.throws(() => verifyLinks(changedQuality), /original normalized field changed: qualityFlags/);
  evidence.push('negative controls reject missing batch/receipt inventories, wrong source-row index, changed hash, coherent receipt substitution and normalized-field mutation');
  if(faultMode){
-  // All process handles below belong to this harness. Never read a production
-  // PID, accept a remote URI, or change another database's replica configuration.
   time+=60000;const crashClaim=await store().claimTick(new Date(time));
   const crashLease=await store().saveBatch(crashClaim,await captureInput('worker-sigkill-response',crashClaim.batchId));
   const worker=fork(new URL('./qualifyGpsCrashWorker.mjs',import.meta.url),[],{
@@ -274,9 +265,6 @@ try {
   await assert.rejects(store().persistBatch(failoverLease),{code:'CAPTURE_LEASE_LOST'});
   await store().persistBatch(promoted);await verifyDatabaseLinks(mongoose.connection.db);assert.equal(await History.countDocuments(),15);
   evidence.push('actual primary SIGKILL: surviving replicas elected a different primary and recovered all 15 exact linked rows');
-  // This library retains a stopped ChildProcess handle after an external kill.
-  // Clear only that confirmed-dead harness-owned handle so normal cleanup can
-  // remove its temporary data directory without touching any running process.
   assert.equal(processToKill.signalCode,'SIGKILL');
   await victim.stop({doCleanup:false,force:false});victim.instanceInfo.instance.mongodProcess=undefined;
  }

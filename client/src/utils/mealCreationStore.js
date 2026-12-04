@@ -8,8 +8,6 @@ export const readLegacyMealDraft = () => {
     const obsoleteSamples = new Set();
     if (!Array.isArray(catalogue?.meals)) {
       catalogue = read('matter-admin-v2:workbook-cycle-v1');
-      // The v1 April seed was bundled demo data. Custom meals added alongside
-      // it survive; real later imports (including v2 April files) are retained.
       if (catalogue?.source === 'April_Cycle_1_Meals_and_Exclusions.xlsx' && Array.isArray(catalogue.meals)) {
         catalogue.meals.forEach(meal => { if (/^APR1-/.test(meal?.id)) obsoleteSamples.add(meal.id); });
         catalogue = { ...catalogue, meals: catalogue.meals.filter(meal => !obsoleteSamples.has(meal?.id)), source: '' };
@@ -23,7 +21,7 @@ export const readLegacyMealDraft = () => {
     for (const [key, days] of Object.entries(saved)) if (key.startsWith('Main menu:')) {
       if (!legacyBoardShape(days)) continue;
       try { boards[key] = days.map(groups => groups.map(entries => entries.filter(entry => !obsoleteSamples.has(entry.mealId)).map(({ mealId, isMatterCore }) => ({ mealId, isMatterCore: !!isMatterCore })))); }
-      catch { /* A damaged board must not prevent migration of valid meals. */ }
+      catch {  }
     }
     for (const [key, days] of Object.entries(saved)) if (key.startsWith('Matter Core menu:')) {
       if (!legacyBoardShape(days)) continue;

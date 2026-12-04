@@ -3,11 +3,9 @@ import multer from 'multer';
 import multerS3 from 'multer-s3';
 import path from 'path';
 
-// Lazy initialization - these will be populated after env vars are loaded
 let s3 = null;
 let uploadToSpaces = null;
 
-// Function to initialize Spaces config (call this after dotenv.config())
 export function initializeSpaces() {
   const {
     SPACES_KEY,
@@ -35,7 +33,6 @@ export function initializeSpaces() {
 
   const endpointUrl = `https://${(SPACES_ENDPOINT || 'nyc3.digitaloceanspaces.com').replace(/^https?:\/\//, '')}`;
 
-  // Configure DigitalOcean Spaces (S3-compatible)
   s3 = new S3Client({
     region: SPACES_REGION || 'nyc3',
     endpoint: endpointUrl,
@@ -52,7 +49,6 @@ export function initializeSpaces() {
     cb(null, `photos/${filename}`);
   };
 
-  // Multer upload to Spaces with optional overrides
   uploadToSpaces = (options = {}) => {
     const keyBuilder = options.keyBuilder || defaultKeyBuilder;
     const sizeLimit = options.maxFileSize || 10 * 1024 * 1024;
@@ -85,10 +81,8 @@ export function initializeSpaces() {
   console.log('✅ DigitalOcean Spaces configured successfully');
 }
 
-// Export a getter function that returns the current uploadToSpaces
 export function getUploadToSpaces(options = {}) {
   if (!uploadToSpaces) {
-    // Fallback to memory storage if not initialized
     return multer({ 
       storage: multer.memoryStorage(),
       limits: { fileSize: options.maxFileSize || 10 * 1024 * 1024 }

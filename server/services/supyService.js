@@ -3,15 +3,7 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-// Supy's public API has no server-side "search by name" filter for recipes
-// (only category/state/type/date/location), so we pull every available
-// recipe once and search in memory. Refreshed on a TTL rather than per
-// request since the retailer's recipe list changes rarely.
 const CACHE_TTL_MS = 10 * 60 * 1000;
-// Kick off a background refresh this long before the cache would actually go
-// stale, so a real user's search almost never pays for the ~2500-recipe,
-// 5-page fetch (each page fetched concurrently, but a cold fetch is still
-// the slowest single page's round trip + overhead — worth avoiding).
 const REFRESH_AHEAD_MS = 60 * 1000;
 
 let recipeCache = { data: [], fetchedAt: 0 };
@@ -67,14 +59,6 @@ class SupyService {
     };
   }
 
-  /**
-   * Fetches every available recipe. The retailer has ~2500 recipes, so this
-   * is several hundred-KB of JSON across multiple pages — fetched
-   * concurrently (after learning the total from page 1) rather than one
-   * page at a time, since a sequential fetch measured ~20s cold, which is
-   * long enough that a mid-flight page-1 result silently looked like "no
-   * matches" once the query resolved after the user had already given up.
-   */
   async fetchAllRecipes() {
     const limit = 500;
     const first = await this.fetchRecipesPage(0, limit);
@@ -93,7 +77,6 @@ class SupyService {
     return pages.flat().map(normalizeRecipe);
   }
 
-  /** Populates the cache, coalescing concurrent callers onto one fetch. */
   async refreshCache() {
     if (!inFlightFetch) {
       inFlightFetch = this.fetchAllRecipes()
@@ -112,19 +95,16 @@ class SupyService {
     const age = Date.now() - recipeCache.fetchedAt;
 
     if (recipeCache.data.length === 0 || age > CACHE_TTL_MS) {
-      // Cold or expired — callers need to wait for real data.
       return this.refreshCache();
     }
 
     if (age > CACHE_TTL_MS - REFRESH_AHEAD_MS && !inFlightFetch) {
-      // Getting stale — refresh in the background, serve what we have now.
       this.refreshCache().catch((err) => console.error('Supy recipe cache background refresh failed:', err.message));
     }
 
     return recipeCache.data;
   }
 
-  /** Best-effort cache warm-up — call once at server startup so the first real search isn't the one paying for a cold fetch. */
   warmCache() {
     if (!this.apiKey) return;
     this.refreshCache().catch((err) => console.error('Supy recipe cache warm-up failed:', err.message));

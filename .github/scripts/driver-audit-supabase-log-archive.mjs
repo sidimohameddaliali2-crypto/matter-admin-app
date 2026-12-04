@@ -78,7 +78,7 @@ async function pm2Implementation(exec, filesystem) {
     const output = await exec('pm2', ['--version'], { timeout: 10000, maxBuffer: 8192 });
     const text = String(output.stdout).replace(/\x1b\[[0-9;]*m/g, '').trim();
     if (/^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.-]{1,64})?$/.test(text)) result.observedCliVersion = text;
-  } catch { /* Optional installed-runtime evidence remains explicitly unknown. */ }
+  } catch {  }
   try {
     const output = await exec('/usr/bin/which', ['pm2'], { timeout: 10000, maxBuffer: 8192 }), requested = String(output.stdout).trim();
     need(requested.length <= 4096 && !/[\r\n\0]/.test(requested) && path.isAbsolute(requested) && path.normalize(requested) === requested);
@@ -86,7 +86,7 @@ async function pm2Implementation(exec, filesystem) {
     need(info.isFile() && [0n, BigInt(process.getuid())].includes(info.uid) && !(Number(info.mode) & 0o6022)
       && info.size > 0n && info.size <= 2n * 1024n ** 2n && await filesystem.realpath(resolved) === resolved);
     result.cli = { requestedPath: requested, resolvedPath: resolved, stat: stat(info) };
-  } catch { /* No arbitrary fallback path, import, installation or source call. */ }
+  } catch {  }
   return result;
 }
 
@@ -131,7 +131,6 @@ async function savePlan(filesystem, server, raw, planSha, handles) {
   await root.fd.sync(); await readback(); return { path: file, sha256: planSha, bytes: raw.length };
 }
 
-// Planning writes one metadata file. Log bytes and process registrations remain untouched.
 export async function runDriverAuditSupabaseLogArchive(args, adapters = {}) {
   let phase = 'inputs', lock; const handles = [], guards = [];
   const filesystem = adapters.filesystem ?? fs, now = adapters.now ?? (() => new Date());

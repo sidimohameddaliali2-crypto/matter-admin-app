@@ -4,10 +4,7 @@ import api from '../utils/api';
 import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import { recordActivityChange } from '../utils/activityCapture';
 
-// Google Maps API Key - stored server-side to avoid exposure
-// Component will request key from backend if needed
 const GOOGLE_API_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY || '';
-// Dedicated Geocoding API key; falls back to the Maps key.
 const GEOCODING_API_KEY = process.env.REACT_APP_GOOGLE_GEOCODING_API_KEY || GOOGLE_API_KEY;
 const libraries = ['drawing', 'geometry', 'places'];
 const mapContainerStyle = { width: '100%', height: '100%' };
@@ -273,8 +270,6 @@ function DispatcherMapAssignModal({ open, onClose, deliveries = [], drivers = []
     setSelectedDeliveryIds(computeSelected());
   }, [drawnShape, deliveriesWithCoords, computeSelected]);
 
-  // Observe geometry only at its manual boundary. Recalculation after a delivery
-  // load is kept out of capture so hydration cannot impersonate a user edit.
   const changeShape = next => {
     recordActivityChange({ field: 'Map selection shape', before: shapeValue(drawnShape), after: shapeValue(next), form: 'Map assignment' });
     changeSelection(computeSelected(next));
@@ -553,8 +548,6 @@ function DispatcherMapAssignModal({ open, onClose, deliveries = [], drivers = []
                   overlay.setMap(null);
                 }}
                 onDrawingModeChanged={() => {
-                  // Maps also invokes this while mounting/updating. Only an
-                  // immediately preceding toolbar gesture is a browser edit.
                   const manual = drawingGestureRef.current && Date.now() - drawingGestureRef.current < 1000;
                   drawingGestureRef.current = 0;
                   if (manual) changeShape(null);

@@ -23,7 +23,6 @@ const seed = meals => {
   return board;
 };
 
-// A one-way copy into a NEW dated menu. The saved library and cycles are never written.
 export function importCycleMenu({ catalogue, boards, cycles = [], cycleId, week, startDate, endDate }) {
   const cycle = cycleId ? cycles.find(item => item.id === cycleId) : null;
   if (cycleId && !cycle) fail('The selected saved cycle could not be found. Reload the saved cycles.');

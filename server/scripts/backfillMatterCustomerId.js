@@ -1,18 +1,3 @@
-// One-time backfill: save Matter's permanent customer id (Customer.matterCustomerId)
-// on every internal Customer that is already linked to a LIVE Matter subscription.
-//
-// Matter's subscription id changes on every renewal (leaving
-// Customer.matterSubscriptionId dead); its customer id never does. After this
-// runs, lookups go through the customer id and re-point the subscription id
-// themselves (see services/matterNutritionLookup.js).
-//
-// Usage (from server/):
-//   node scripts/backfillMatterCustomerId.js            # dry run — prints what it WOULD do
-//   node scripts/backfillMatterCustomerId.js --apply    # writes matterCustomerId (and re-points dead subscription ids found by email)
-//
-// Only ever sets matterCustomerId, plus matterSubscriptionId when the stored one
-// is dead and the customer's email finds exactly one live subscription. Never
-// clears or overwrites a live link.
 import '../loadEnv.js';
 import mongoose from 'mongoose';
 import Customer from '../models/Customer.js';
@@ -46,8 +31,6 @@ for (const customer of customers) {
     continue;
   }
 
-  // Dead or missing link: only trust an email that finds exactly one live subscription
-  // that no other internal customer already holds.
   const viaEmail = byEmail.get(String(customer.email || '').trim().toLowerCase()) || [];
   if (viaEmail.length === 1 && !subscriptionIdsTaken.has(String(viaEmail[0].subscription_id))) {
     plan.repointedByEmail.push({

@@ -11,7 +11,6 @@ test('worker claim and recovery compound indexes are declared for normal model i
 
 const uri = process.env.MATTER_IMPORT_TEST_MONGO_URI;
 test('Mongo explain uses both indexes with completed history and no matching jobs', { skip: !uri }, async () => {
-  // This test never loads app environment files and refuses non-isolated URIs.
   const target = new URL(uri);
   assert.equal(target.protocol, 'mongodb:');
   assert.ok(['127.0.0.1', 'localhost'].includes(target.hostname));
@@ -19,7 +18,6 @@ test('Mongo explain uses both indexes with completed history and no matching job
   const connection = await mongoose.createConnection(uri, { autoIndex: true, serverSelectionTimeoutMS: 5000 }).asPromise();
   try {
     const Job = connection.model('MatterImportJob', MatterImportJob.schema.clone());
-    // Same schema/init index mechanism used by the app's enqueue path.
     await Job.init();
     const collection = Job.collection;
     const now = new Date('2026-11-22T00:00:00Z');

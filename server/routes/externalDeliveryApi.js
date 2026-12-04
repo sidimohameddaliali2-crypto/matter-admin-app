@@ -5,13 +5,6 @@ import Customer from '../models/Customer.js';
 import { apiKeyAuth, isReportingApiClient } from '../middleware/apiKeyAuth.js';
 import { isDateKey, businessDayStart } from '../utils/businessDate.js';
 
-// Read-only delivery API for external/third-party consumers (logistics
-// partners, kitchen systems, etc.) — authenticated with a static API key
-// (see middleware/apiKeyAuth.js), not the app's own JWT login.
-//
-// Every delivery in the response carries the assigned driver's details and
-// the customer's current meal count (Customer.mealPerDay), so a consumer
-// never has to make a second call to look either up.
 
 const router = express.Router();
 
@@ -19,21 +12,8 @@ router.use(apiKeyAuth);
 
 const MAX_LIMIT = 200;
 
-// Same business-day convention as the rest of the app (utils/businessDate.js)
-// so "give me the 11th" matches the business day drivers actually see, not a
-// UTC slice of it.
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// Turns a `date`/`dateFrom`/`dateTo` query value into a real Date.
-// - A bare "YYYY-MM-DD" is treated as a LOCAL calendar day: `endOfDay`
-//   picks whether it becomes that day's 00:00:00.000 or 23:59:59.999.
-//   This is what makes `?date=2026-09-11` or
-//   `?dateFrom=2026-09-01&dateTo=2026-09-07` return every delivery
-//   scheduled anywhere in those local days, not just ones at exact UTC
-//   midnight.
-// - Anything else (a full ISO datetime) is parsed as-is, so a caller who
-//   wants exact instant boundaries can still get them.
-// Returns null for an unparseable value.
 function parseDateBoundary(value, endOfDay) {
   if (!value) return null;
   if (isDateKey(value)) {
@@ -57,10 +37,6 @@ function driverPayload(driver) {
   };
 }
 
-// early / on-time / late, recomputed from the two timestamps (3-hour early
-// threshold) so it's correct even when lateMinutes/earlyMinutes/deliveryType
-// were never persisted — same rule used across the app (see
-// enrichDeliveryTiming in routes/deliveries.js).
 function timingFor(delivery) {
   const scheduled = delivery.scheduledTime ? new Date(delivery.scheduledTime) : null;
   const delivered = delivery.deliveredTime ? new Date(delivery.deliveredTime) : null;
@@ -84,9 +60,6 @@ function timingFor(delivery) {
   };
 }
 
-// `customersById` is a Map keyed by Customer.customerId (delivery.customerId
-// is the same string, not a Mongo ref) — pass it pre-fetched so a list
-// endpoint doesn't do one Customer lookup per delivery.
 export function serializeDelivery(delivery, customersById, { includeProofEvidence = false } = {}) {
   const d = typeof delivery.toObject === 'function' ? delivery.toObject() : delivery;
   const t = timingFor(d);
@@ -137,14 +110,6 @@ export function serializeDelivery(delivery, customersById, { includeProofEvidenc
     gpsLocation: d.gpsLocation?.lat != null && d.gpsLocation?.lng != null
       ? { lat: d.gpsLocation.lat, lng: d.gpsLocation.lng, link: d.gpsLocation.link || null }
       : null,
-    // The customer's own details, grouped together — name, this delivery's
-    // timing/zone/address/GPS from the customer's point of view, and
-    // location type (Villa/Apartment), plus meal count/plan. Owner,
-    // 2026-09-23: "include the customer name, customer timing, customer
-    // zone, customer address, customer gps location, and Location Type."
-    // The same values already exist as flat top-level fields above (kept
-    // as-is — an existing consumer may already read them there); this is
-    // purely additive, not a breaking rename.
     customer: {
       customerId: d.customerId || null,
       name: d.customerName || null,
@@ -193,9 +158,6 @@ router.get('/', async (req, res) => {
       query.driver = driverId;
     }
 
-    // `date` is the single-day shortcut ("give me the 11th"); `dateFrom`/
-    // `dateTo` cover a range. Both accept either a bare YYYY-MM-DD (expanded
-    // to that local day/range) or a full ISO datetime for exact bounds.
     if (date) {
       const start = parseDateBoundary(date, false);
       const end = parseDateBoundary(date, true);

@@ -2,11 +2,6 @@ import React from 'react';
 import { useParams } from 'react-router-dom';
 import MenuSelectionLink from '../components/menuSelectionLink/MenuSelectionLink';
 
-// The redesigned flow is now live for every weekly menu's customer link.
-// (It used to be gated to one test menu via config.js's token allowlist —
-// that allowlist/isTestMenuToken is no longer consulted here. The old
-// component, ../components/MenuSelection, is left in place, unreferenced,
-// in case of a rollback.)
 const MenuSelectPage = () => {
   const { token } = useParams();
 

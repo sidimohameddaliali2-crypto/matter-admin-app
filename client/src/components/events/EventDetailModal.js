@@ -58,7 +58,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
     }
   }, [selectedEvent]);
 
-  // Function to get company color based on company name
   const getCompanyColor = (companyName) => {
     const colorMap = {
       'Yellow Block': {
@@ -268,7 +267,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
       const file = new File([pdfBlob], fileName, { type: 'application/pdf' });
       const shareText = `Food items for ${eventData?.eventName || 'event'}`;
 
-      // On mobile devices, native share usually includes WhatsApp directly.
       if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
         await navigator.share({
           files: [file],
@@ -278,7 +276,6 @@ const EventDetailModal = ({ isOpen, onClose }) => {
         return;
       }
 
-      // Desktop fallback: download PDF then open WhatsApp chat text.
       const objectUrl = URL.createObjectURL(pdfBlob);
       const link = document.createElement('a');
       link.href = objectUrl;

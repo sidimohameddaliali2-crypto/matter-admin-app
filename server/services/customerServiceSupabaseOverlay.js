@@ -1,6 +1,5 @@
 import {normalizeCombinedMatterDirectory} from './customerServiceMatterDirectory.js';
 
-// A reread of an imported copy is a new observation, not a new upstream edit.
 export function overlaySupabaseDirectory(directory, supabase, api) {
  const customers=new Map(directory.customers.map(c=>[c.customerId,c]));
  const byDelivery=new Map(directory.customers.flatMap(c=>(c.deliveryProfiles||[]).map(p=>[p.customerId,c])));
@@ -11,8 +10,6 @@ export function overlaySupabaseDirectory(directory, supabase, api) {
   const profile=normalized.deliveryProfiles[0];
   let customer=byDelivery.get(profile.customerId)||customers.get(normalized.customerId);
   const isNew=!customer;
-  // An absent source Matter ID cannot contradict an already verified delivery alias.
-  // Only an explicit incoming Matter ID can conflict with its retained owner.
   const conflict=Boolean(customer&&normalized.matterCustomerId&&customer.customerId!==normalized.customerId);
   if(isNew){customer=normalized;customers.set(customer.customerId,customer);}
   const updatedAt=raw.updatedAt?.$date||raw.updatedAt||null;

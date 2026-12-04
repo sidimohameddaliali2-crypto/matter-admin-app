@@ -22,12 +22,12 @@ const AddDeliveryChange = () => {
     zone: '',
     scheduledTime: '',
     notes: '',
-    reason: 'address change' // 'address change' or 'timing change'
+    reason: 'address change'
   });
 
   const [dateRange, setDateRange] = useState({ from: undefined, to: undefined });
-  const [selectionMode, setSelectionMode] = useState('range'); // 'range' | 'multiple'
-  const [selectedDates, setSelectedDates] = useState([]); // for multiple-date selection
+  const [selectionMode, setSelectionMode] = useState('range');
+  const [selectedDates, setSelectedDates] = useState([]);
   const changeDateRange = next => {
     const labels = range => [range?.from, range?.to].filter(Boolean).map(dateLabel);
     recordActivityChange({ field: 'Delivery date range', form: 'Add delivery change', before: labels(dateRange), after: labels(next) });
@@ -42,7 +42,6 @@ const AddDeliveryChange = () => {
     setSelectionMode(next);
   };
 
-  // Customer registry search for Section 1
   const [customerSearch, setCustomerSearch] = useState('');
   const [customerResults, setCustomerResults] = useState([]);
   const [customerSearchLoading, setCustomerSearchLoading] = useState(false);
@@ -84,13 +83,12 @@ const AddDeliveryChange = () => {
     setManualForm((prev) => ({ ...prev, customerId: '', customerName: '' }));
   };
 
-  // Keep dateRange and manualForm in sync
   useEffect(() => {
     if (selectionMode !== 'range') return;
     if (!dateRange || !dateRange.from) return;
     const fmt = (d) => (d ? new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())).toISOString().slice(0, 10) : '');
     const startDate = fmt(dateRange.from);
-    const endDate = dateRange.to ? fmt(dateRange.to) : startDate; // If no end date, use start date
+    const endDate = dateRange.to ? fmt(dateRange.to) : startDate;
     setManualForm((prev) => ({
       ...prev,
       scheduledDate: startDate,
@@ -98,7 +96,6 @@ const AddDeliveryChange = () => {
     }));
   }, [dateRange, selectionMode]);
 
-  // Sync manualForm when multiple dates are selected: set to earliest date for validation/display
   useEffect(() => {
     if (selectionMode !== 'multiple') return;
     if (!Array.isArray(selectedDates) || selectedDates.length === 0) {
@@ -211,13 +208,11 @@ const AddDeliveryChange = () => {
       </div>
 
       <form id="add-delivery-change-form" onSubmit={handleManualSubmit}>
-        {/* Hidden required inputs to allow browser validation */}
         <input type="hidden" name="scheduledDate" value={manualForm.scheduledDate || ''} required />
         <input type="hidden" name="customerIdHidden" value={manualForm.customerId || ''} required />
         <input type="hidden" name="customerNameHidden" value={manualForm.customerName || ''} required />
 
       <div className="hidden lg:block bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
-        {/* Section 1: Select Customer */}
         <div className="p-5 border-b border-gray-100">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-7 h-7 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold flex-shrink-0">1</div>
@@ -316,7 +311,6 @@ const AddDeliveryChange = () => {
           )}
         </div>
 
-        {/* Section 2: Choose Dates */}
         <div className="p-5 border-b border-gray-100 bg-gray-50/50">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-7 h-7 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-xs font-bold flex-shrink-0">2</div>
@@ -393,7 +387,6 @@ const AddDeliveryChange = () => {
           </div>
         </div>
 
-        {/* Section 3: New Delivery Info */}
         <div className="p-5">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-7 h-7 rounded-full bg-gray-200 text-gray-600 flex items-center justify-center text-xs font-bold flex-shrink-0">3</div>
@@ -487,7 +480,6 @@ const AddDeliveryChange = () => {
       </div>
 
       <div className="lg:hidden space-y-5">
-        {/* Section 1: Select Customer */}
         <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
           <h2 className="text-base font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <span className="material-symbols-outlined text-blue-600 text-[20px]">person_search</span>
@@ -581,7 +573,6 @@ const AddDeliveryChange = () => {
           )}
         </section>
 
-        {/* Section 2: Choose Dates */}
         <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
           <h2 className="text-base font-semibold text-gray-900 mb-4 flex items-center gap-2">
             <span className="material-symbols-outlined text-blue-600 text-[20px]">calendar_month</span>
@@ -656,7 +647,6 @@ const AddDeliveryChange = () => {
           </div>
         </section>
 
-        {/* Section 3: New Delivery Info */}
         <section className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
           <h2 className="text-base font-semibold text-gray-900 mb-5 flex items-center gap-2">
             <span className="material-symbols-outlined text-blue-600 text-[20px]">edit_document</span>
@@ -735,7 +725,6 @@ const AddDeliveryChange = () => {
       </div>
       </form>
 
-      {/* Mobile fixed bottom actions */}
       <div className="lg:hidden fixed bottom-0 left-0 w-full bg-white border-t border-gray-200 p-4 z-40 shadow-[0_-4px_12px_rgba(0,0,0,0.05)]">
         <div className="flex gap-3 max-w-md mx-auto">
           <button

@@ -3,7 +3,6 @@ import { parseTruckoomAlertTime } from './truckoomVisitRules.js';
 export const UAE_OFFSET = 4 * 60 * 60000;
 
 export function parseTrackLogTime(value) {
-  // Verified live: dd-MM-yyyy hh:mm:ss AM/PM, in UAE time, unlike UTC alerts.
   const match = String(value || '').match(/^(\d{2}-\d{2}-\d{4}) (\d{2}):(\d{2}):(\d{2}) (AM|PM)$/);
   if (!match) return null;
   const [, date, h, m, s, period] = match;

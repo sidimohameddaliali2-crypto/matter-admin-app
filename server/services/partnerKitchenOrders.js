@@ -2,9 +2,6 @@ import SpaceOrder from '../models/SpaceOrder.js';
 import OrderLine from '../models/OrderLine.js';
 import { isDateKey } from '../utils/businessDate.js';
 
-// Partner deliveryDate is a calendar date stored at UTC midnight, unlike
-// Delivery.scheduledTime. Read the original orders so edits/cancellations can
-// never leave a second, stale copy in customer MenuSelectionRecord data.
 export async function getPartnerKitchenOrders(date) {
   if (!isDateKey(date)) throw Object.assign(new Error('A valid delivery date is required.'), { statusCode: 400 });
   const start = new Date(`${date}T00:00:00Z`);
@@ -37,8 +34,6 @@ export async function getPartnerKitchenOrders(date) {
 }
 
 export function emitPartnerKitchenChange(req, order) {
-  // Only the date is broadcast; the authenticated kitchen endpoint supplies
-  // order details. Slack/invoicing/acknowledgement are never production gates.
   try { req.app?.get('io')?.emit('partner:ordersChanged', { date: new Date(order.deliveryDate).toISOString().slice(0, 10) }); }
-  catch { /* A disconnected socket must not fail a saved order. */ }
+  catch {  }
 }

@@ -1,4 +1,3 @@
-// Registry-wide persistence acceptance; every record here is synthetic and local.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -72,7 +71,6 @@ for(const topic of scenarios)test(topic.id+(topic.subtopic?'/'+topic.subtopic:''
 });
 test('all outcome drilldowns reconcile across every registry case and page',{skip:!enabled},async()=>{
  const report=await listRequestReport({actor:head,filters:{period:'all',limit:20}});
- // All terminal cases were explicitly reopened, so previous outcomes cannot count as resolved.
  assert.equal(report.outcomeCounts.pending,coverage.length);
  for(const group of ['information','fulfilled','not_fulfilled','withdrawn'])assert.equal((await listRequestReport({actor:head,filters:{period:'all',outcomeGroup:group}})).requests.length,0);
  let offset=0,total=0;do{const page=await listRequestReport({actor:head,filters:{period:'all',outcomeGroup:'pending',limit:20,offset}});total+=page.requests.length;offset=page.nextOffset;}while(offset!==null);

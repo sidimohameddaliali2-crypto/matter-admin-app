@@ -10,9 +10,6 @@ import CustomerMatterDetails, { CustomerTypeTag, CustomerTagBadges } from '../co
 import UpcomingPlanSection from '../components/UpcomingPlanSection';
 import { websiteMetadataCustomer, hasUpcomingPlan, typeLabel, matchesCustomerType } from '../utils/customerMatterMetadata';
 
-// "Due for renewal" = fewer than 6 days left until renewal_due_date, and the
-// cycle hasn't already ended (a cycle-ended customer belongs in that tab
-// instead, not "due for renewal").
 const isDueForRenewal = (s) => {
   if (isCycleEnded(s.cycle_end_date)) return false;
   const d = daysUntil(s.renewal_due_date);
@@ -21,8 +18,6 @@ const isDueForRenewal = (s) => {
 
 const PAGE_STEP = 60;
 
-// Real subscription_status values are active/paused/cancelled/expired.
-// renewal_eligible is a separate real flag layered on top of that.
 const STATUS_PILL = {
   active: 'bg-matter-green/25 text-matter-navy',
   paused: 'bg-matter-dust/60 text-matter-charcoal',
@@ -38,9 +33,6 @@ function StatusPill({ status }) {
   );
 }
 
-/* ---------------------------------------------------------------------- */
-/* Left panel: searchable / filterable customer list                      */
-/* ---------------------------------------------------------------------- */
 
 function CustomerListPanel({ selectedId, onSelect, onRefresh }) {
   const [allSubscriptions, setAllSubscriptions] = useState([]);
@@ -74,10 +66,6 @@ function CustomerListPanel({ selectedId, onSelect, onRefresh }) {
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
-  // Which of these subscriptions have no internal customer match, computed
-  // in bulk in one call (the same email -> name cascade as GET
-  // /customers/match, minus phone — the list endpoint doesn't return phone
-  // numbers, only the full per-subscription detail does).
   useEffect(() => {
     if (allSubscriptions.length === 0) {
       setNoMatchIds(new Set());
@@ -256,9 +244,6 @@ function CustomerListPanel({ selectedId, onSelect, onRefresh }) {
   );
 }
 
-/* ---------------------------------------------------------------------- */
-/* Right panel: selected customer's profile                               */
-/* ---------------------------------------------------------------------- */
 
 function MiniField({ label, value }) {
   return (
@@ -575,8 +560,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
   const [showPauseModal, setShowPauseModal] = useState(false);
   const [activeTab, setActiveTab] = useState('logistics');
 
-  // Manual "Internal Customer Match" linking — for when the automatic
-  // email/phone/name match finds nothing (or finds the wrong record).
   const [showLinkPicker, setShowLinkPicker] = useState(false);
   const [linkSearch, setLinkSearch] = useState('');
   const [linkResults, setLinkResults] = useState([]);
@@ -623,7 +606,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
     return () => { mounted = false; };
   }, [profile]);
 
-  // Search internal customers to manually link one to this subscription.
   useEffect(() => {
     if (!showLinkPicker) return undefined;
     const q = linkSearch.trim();
@@ -700,8 +682,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
   };
 
   const websiteExclusions = profile?.exclusions || [];
-  // Owner (2026-11-24): apply to every selected Matter subscription; never
-  // substitute internal customer allergies or exclusions for API allergens.
   const websiteAllergens = Array.isArray(profile?.allergens)
     ? profile.allergens.filter(allergen => typeof allergen?.name === 'string' && allergen.name.trim())
     : [];
@@ -806,8 +786,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
             )}
           </div>
           <div className="grid grid-cols-2 gap-y-4 gap-x-3 mb-4">
-            {/* API's total_meals is the meal count for the whole cycle, not a
-                daily figure — the per-day count lives at plan.meal_frequency. */}
             <MiniField label="Meal per day" value={profile.plan?.meal_frequency} />
             <MiniField label="Snacks / Day" value={profile.snacks_per_day} />
             <MiniField label="Duration" value={durationDays !== null ? `${durationDays} days` : '—'} />
@@ -1195,9 +1173,6 @@ function CustomerProfilePanel({ subscriptionId, refreshVersion }) {
   );
 }
 
-/* ---------------------------------------------------------------------- */
-/* Page: Customer Management                                              */
-/* ---------------------------------------------------------------------- */
 
 const WebsiteSubscription = () => {
   const { id } = useParams();

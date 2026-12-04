@@ -9,14 +9,10 @@ const cookieValue=header=>String(header||'').split(';').map(x=>x.trim()).find(x=
 export async function reportingActor(store,user){
  const row=await store.query(`SELECT jsonb_build_object('id',l.subject,'email',(SELECT email FROM auth.users WHERE id=l.subject::uuid),'membership',public.matter_hosted_membership_lookup(l.subject::uuid)) FROM gallabox_private.staff_login l WHERE l.staff_id=${lit(String(user._id))} AND l.provider='supabase' AND l.active;`);
  if(row?.membership?.active&&['owner','reviewer','viewer'].includes(row.membership.role)&&typeof row.email==='string'&&row.email)return {id:row.id,name:user.profile?.firstName||'Staff',email:row.email,role:row.membership.role};
- // Explicit customer-service reporting grant; no driver role or Supabase
- // membership is manufactured. This local bridge remains read-only.
  const grant=await store.query(`SELECT jsonb_build_object('id',d.id,'email',d.email) FROM gallabox_private.staff_directory d WHERE d.id=${lit(String(user._id))} AND d.active AND EXISTS(SELECT 1 FROM gallabox_private.staff_login l WHERE l.staff_id=d.id AND l.active) AND EXISTS(SELECT 1 FROM gallabox_private.inbox_record p WHERE p.kind='servicestaffprofiles' AND p.body->>'userId'=d.id AND p.body->>'enabled'='true' AND p.body->>'mode'='supervisor' AND p.body->'grants' ? 'reportingAccess');`);
  if(!grant?.email)throw fail(403);
  return {id:'matter-staff:'+grant.id,name:user.profile?.firstName||'Staff',email:grant.email,role:'owner'};
 }
-// Same staff login, independently checked reporting membership. Cookie contains only
-// an opaque short-lived capability; upstream credentials never reach report HTML.
 export function createStaffReportingBridge({authenticate,authorize,origin,now=Date.now}){
  const sessions=new Map();const cookie=(id,age=120)=>`${cookieName}=${id}; HttpOnly; SameSite=Strict; Path=${prefix}; Max-Age=${age}${origin.startsWith('https:')?'; Secure':''}`;
  const digest=value=>createHash('sha256').update(value).digest('hex');

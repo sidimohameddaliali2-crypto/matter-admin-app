@@ -1,4 +1,3 @@
-// Fixed owner-requested range only. Read-only unless --apply is supplied.
 import '../loadEnv.js';
 import mongoose from 'mongoose';
 import fs from 'node:fs/promises';
@@ -17,7 +16,6 @@ try{
   const plan=planABagRegistration(before);
   const output=path.resolve('../tmp/bag-a-series-registration.json');
   await fs.mkdir(path.dirname(output),{recursive:true});
-  // Preserve the bounded preflight evidence before attempting any insertion.
   await fs.writeFile(output,JSON.stringify({apply,range:{first:plan.ids[0],last:plan.ids.at(-1),count:500},before,missing:plan.missing},null,2)+'\n',{mode:0o600});
   let inserted=0;
   if(apply&&plan.operations.length){

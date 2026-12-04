@@ -120,8 +120,6 @@ export async function reclaimReportingMetadata(work) {
 }
 
 export async function reclaimArchivedAuditCopies(data, receipts, files, apply) {
-  // Build output may have a normal directory mode, inside its owned private attempt.
-  // The selected files and the independent receipt directory are still owner-only.
   const parent = path.dirname(data);
   const container = await stat(parent);
   if (!container?.isDirectory() || container.uid !== process.getuid() || (container.mode & 0o077) ||
@@ -315,8 +313,6 @@ async function verifiedArchiveChunk(receipts, sha256, size) {
     saved.bytes === size && saved.verified === true;
 }
 
-// The caller holds the worker and replica writer locks. Only files in the
-// previous published package are eligible, with its manifest and source kept.
 export async function reclaimPreviousRuntimeCopies({ directory, receipts, files, manifestFiles, readFile, apply }) {
   if (!await ownsDirectory(directory, false) || !await ownsDirectory(path.dirname(directory)) ||
       !await ownsDirectory(receipts)) throw Error('Expected a private previous runtime directory');
@@ -644,7 +640,6 @@ export async function readAuditSyncStatus({ appRoot, pm2Home, entry }) {
   };
 }
 
-// This payload is limited to the exact reviewed code-only export.
 const candidateBuilder = '5780bdb95450558e4cc7dba91b3ed593fdd0b149648a6602b7c5ed441dec84c3';
 const previousBuilder = '5ee269b38fa25a6ccb2f418822155a1255b2237a80bb0156ddb24100b47c6729';
 const reviewedAppCommit = '55b3519d2ad759a4c1ac5ccd0e78cce8c7bf8f5e';
@@ -1390,7 +1385,6 @@ async function offloadRetiredScratch(appRoot, entry, expected, mode) {
     if (beforeBytes < maximumScratchBytes + 256 * 1024 * 1024) throw Error('Insufficient safe temporary archive space');
     const directory = path.join(work, 'retained-audit-builds');
     if (!await ownsDirectory(directory)) throw Error('Expected private audit backup directory');
-    // Read concurrently with neither the reporting worker nor another recovery.
     const files = [];
     for (const file of plan.files) {
       const bytes = await readTail(path.join(plan.attempts, file.relative), file.size, true, true);
@@ -1414,7 +1408,6 @@ async function offloadRetiredScratch(appRoot, entry, expected, mode) {
       const { archive, save } = await reportingBackupTransport(appRoot, root, size + 512 * 1024 * 1024);
       const backupResult = await offloadReportingBackup({backup, verify: archive.verify,
         save: value => save(receipt, { ...value, kind: 'retired-reporting-scratch-tar-gzip', files }) });
-      // Keep the exact recovery manifest after a partial local cleanup.
       for (const item of files) await fs.unlink(path.join(plan.attempts, item.file));
       const after = await fs.statfs(work);
       return { ...summary, archiveBytes: backupResult.bytes, afterBytes: after.bavail * after.bsize };

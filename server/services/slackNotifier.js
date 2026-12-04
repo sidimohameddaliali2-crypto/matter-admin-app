@@ -15,7 +15,6 @@ import SlackLog from '../models/SlackLog.js';
 export async function sendAndLogSlack({ type, text, webhookEnvKey, meta = {}, payload, channelId, preferWebhook = false }) {
   const notificationsDisabled = process.env.ENABLE_SLACK_NOTIFICATIONS === '0';
 
-  // Resolve webhook URL with fallbacks similar to existing code
   const resolvedWebhook =
     (webhookEnvKey && process.env[webhookEnvKey]) ||
     process.env.SLACK_WEBHOOK_URL ||
@@ -27,7 +26,6 @@ export async function sendAndLogSlack({ type, text, webhookEnvKey, meta = {}, pa
 
   const slackPayload = payload || { text };
   const botToken = process.env.SLACK_BOT_TOKEN;
-  // Derive channel env var from webhook key, or use provided channelId
   let resolvedChannelId = channelId;
   if (!resolvedChannelId && webhookEnvKey) {
     const channelEnvKey = webhookEnvKey.replace('WEBHOOK_URL', 'CHANNEL_ID');
@@ -37,7 +35,6 @@ export async function sendAndLogSlack({ type, text, webhookEnvKey, meta = {}, pa
     resolvedChannelId = process.env.SLACK_DEFAULT_CHANNEL_ID;
   }
 
-  // If disabled or no webhook, skip send but still log intent for audit
   let responseStatus;
   let responseError;
   let usedChannel;
@@ -46,7 +43,6 @@ export async function sendAndLogSlack({ type, text, webhookEnvKey, meta = {}, pa
     responseStatus = 0;
     responseError = 'Slack notifications disabled';
   } else if (botToken && resolvedChannelId && !(preferWebhook && resolvedWebhook)) {
-    // Prefer Slack Web API to enable future edits
     try {
       const resp = await axios.post('https://slack.com/api/chat.postMessage', {
         channel: resolvedChannelId,
@@ -69,7 +65,6 @@ export async function sendAndLogSlack({ type, text, webhookEnvKey, meta = {}, pa
       responseError = err.message;
     }
   } else if (resolvedWebhook) {
-    // Fallback to webhook
     try {
       const resp = await axios.post(resolvedWebhook, slackPayload, { timeout: 8000 });
       responseStatus = resp.status;
@@ -102,7 +97,6 @@ export async function sendAndLogSlack({ type, text, webhookEnvKey, meta = {}, pa
       userId: meta.userId,
     });
   } catch (e) {
-    // Don't crash on log failure
     console.warn('Failed to log Slack message:', e?.message || e);
   }
 

@@ -1,6 +1,5 @@
 import {isDeepStrictEqual} from 'node:util';
 import {normalizeServiceMessage} from './customerServiceCaptureFormat.js';
-// Metadata-only recovery: never rewrite message evidence, ownership, or reviews.
 export function recoveredContextPatch(existing, raw, {source,scope}) {
   const message=normalizeServiceMessage(raw,{source,scope});
   if(existing.source!==source||existing.scope!==scope||existing.externalMessageId!==message.externalMessageId||existing.externalConversationId!==message.externalConversationId||+new Date(existing.sentAt)!==+message.sentAt||existing.type!==message.type||existing.text!==message.text||existing.externalAuthorId!==message.externalAuthorId)throw new Error('Source evidence differs from the saved message');

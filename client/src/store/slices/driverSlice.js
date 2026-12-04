@@ -1,7 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 
-// Async thunks
 export const fetchDrivers = createAsyncThunk(
   'drivers/fetchDrivers',
   async ({ includeInactive = true, search } = {}, { rejectWithValue }) => {
@@ -145,7 +144,6 @@ const driverSlice = createSlice({
       .addCase(fetchDriverById.fulfilled, (state, action) => {
         state.currentDriver = action.payload;
       })
-      // Update driver
       .addCase(updateDriver.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -247,10 +245,8 @@ export const updateDriverLocation = createAsyncThunk(
   }
 );
 
-// Add to your initialState
 
 
-// Add to your extraReducers
 
 
 

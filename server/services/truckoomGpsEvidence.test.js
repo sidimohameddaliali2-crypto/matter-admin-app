@@ -5,7 +5,6 @@ import TruckoomGpsReceipt from '../models/TruckoomGpsReceipt.js';
 import { createGpsEvidenceStore, decodeGpsReceipt, scopedLiveGpsPayload, scopedHistoryGpsPayload } from './truckoomGpsEvidence.js';
 const input = { kind: 'live', scope: { company: 'Fixture' }, requestStartedAt: '2026-01-01T00:00:00Z', responseReceivedAt: '2026-01-01T00:00:01Z', payload: { rows: [{ GPSActualTime: null, Latitude: 'invalid' }] } };
 test('receipt durability and timeout survive real Mongoose create/save and driver serialization', async () => {
-  // Exercise Mongoose's option filtering without opening a database connection.
   const connection = mongoose.createConnection();
   const Receipt = connection.model('ReceiptWriteConcernFixture', TruckoomGpsReceipt.schema.clone());
   let command;

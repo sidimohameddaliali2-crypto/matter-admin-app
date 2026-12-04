@@ -1,5 +1,3 @@
-// Manual deliveries use Matter's customer_addresses field names. Retain the
-// existing aliases for maps, exports and older driver clients.
 export function structuredDeliveryAddress(details) {
   if (!details?.category) return null;
   const category = String(details.category).trim().toLowerCase();

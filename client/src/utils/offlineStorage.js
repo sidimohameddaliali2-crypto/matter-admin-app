@@ -1,16 +1,9 @@
-/**
- * Offline Storage Utility
- * Handles storing photos and delivery updates in IndexedDB for offline support
- */
 
 const DB_NAME = 'MatterDeliveryOffline';
 const DB_VERSION = 2;
 const PHOTOS_STORE = 'offlinePhotos';
 const QUEUE_STORE = 'syncQueue';
 
-/**
- * Initialize IndexedDB
- */
 const initDB = () => {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -21,14 +14,12 @@ const initDB = () => {
     request.onupgradeneeded = (event) => {
       const db = event.target.result;
 
-      // Create photos store
       if (!db.objectStoreNames.contains(PHOTOS_STORE)) {
         const photoStore = db.createObjectStore(PHOTOS_STORE, { keyPath: 'id', autoIncrement: true });
         photoStore.createIndex('deliveryId', 'deliveryId', { unique: false });
         photoStore.createIndex('timestamp', 'timestamp', { unique: false });
       }
 
-      // Create or upgrade sync queue store
       let queueStore;
       if (!db.objectStoreNames.contains(QUEUE_STORE)) {
         queueStore = db.createObjectStore(QUEUE_STORE, { keyPath: 'id', autoIncrement: true });
@@ -36,16 +27,13 @@ const initDB = () => {
         queueStore.createIndex('syncStatus', 'syncStatus', { unique: false });
       } else {
         queueStore = event.currentTarget.transaction.objectStore(QUEUE_STORE);
-        // Ensure new index exists
         if (!queueStore.indexNames.contains('syncStatus')) {
           queueStore.createIndex('syncStatus', 'syncStatus', { unique: false });
         }
-        // Ensure timestamp index exists (older DBs should already have it)
         if (!queueStore.indexNames.contains('timestamp')) {
           queueStore.createIndex('timestamp', 'timestamp', { unique: false });
         }
 
-        // Migrate existing records: copy legacy status -> syncStatus if missing
         try {
           const migrateRequest = queueStore.openCursor();
           migrateRequest.onsuccess = (e) => {
@@ -60,7 +48,6 @@ const initDB = () => {
             }
           };
         } catch (e) {
-          // Best-effort migration; ignore errors
           console.warn('Queue store migration skipped:', e?.message || e);
         }
       }
@@ -117,7 +104,7 @@ export const queueDeliveryUpdate = async (deliveryUpdate) => {
     const queueItem = {
       ...deliveryUpdate,
       timestamp: new Date().toISOString(),
-      syncStatus: 'pending', // 'pending' | 'syncing' | 'synced' | 'failed'
+      syncStatus: 'pending',
       retries: 0,
       lastSyncAttempt: null,
       syncError: null
@@ -137,8 +124,6 @@ export const queueDeliveryUpdate = async (deliveryUpdate) => {
   }
 };
 
-// Collection success on the handset means the original proof and its replay
-// instruction committed together, not merely that an individual add succeeded.
 export const queueCollectionAttemptOffline = async (deliveryUpdate, photoDataUrl = null) => {
   if (!deliveryUpdate?.deliveryId || !deliveryUpdate.eventId || !deliveryUpdate.occurredAt) throw new Error('A collection, update ID and attempt time are required.');
   if (deliveryUpdate.noBagsAvailable !== true && !photoDataUrl) throw new Error('Capture a collection proof photo first.');
@@ -205,11 +190,10 @@ export const getPendingSyncQueue = async () => {
     try {
       index = store.index('syncStatus');
     } catch (e) {
-      // Fallback for legacy DBs
       try {
         index = store.index('status');
       } catch {
-        throw e; // Re-throw original if no legacy index
+        throw e;
       }
     }
 
@@ -228,8 +212,6 @@ export const getPendingSyncQueue = async () => {
   }
 };
 
-// Keep the provider URL and its original together before sending a delivery
-// update. A lost HTTP response must replay the same file after reopening.
 export async function saveQueuedPhotoUpload(queueId, photoId, uploadedPhotoUrl) {
   const db = await initDB();
   return new Promise((resolve, reject) => {
@@ -320,9 +302,6 @@ export const markQueueItemSynced = async (queueId) => {
   }
 };
 
-/**
- * Delete synced photos older than 7 days
- */
 export const cleanupOldPhotos = async () => {
   try {
     const db = await initDB();
@@ -356,9 +335,6 @@ export const cleanupOldPhotos = async () => {
   }
 };
 
-/**
- * Delete synced queue items older than 7 days
- */
 export const cleanupOldQueueItems = async () => {
   try {
     const db = await initDB();

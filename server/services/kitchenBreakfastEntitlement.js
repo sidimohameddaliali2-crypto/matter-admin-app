@@ -2,12 +2,9 @@ import Record from '../models/MenuSelectionRecord.js';
 import { toBusinessDateKey } from '../utils/businessDate.js';
 import { matchSavedKitchenInputs } from './kitchenSelectionWrite.js';
 
-// Reconcile obsolete kitchen-generated extras only. Never remove a customer's
-// breakfast choice, another date's food, or anything based on missing inputs.
 export const reconcileCoreBreakfast = async (record, date, nutrition, now = new Date()) => {
   if (!record || nutrition?.breakfast_included !== false
     || String(nutrition.plan_name || '').trim().toLowerCase() !== 'matter core') return record;
-  // Current subscription terms cannot prove an old day's breakfast entitlement.
   if (date < toBusinessDateKey(now) || !Array.isArray(nutrition.active_delivery_dates)
     || !nutrition.active_delivery_dates.includes(date)) return record;
   const removed = (record.selectedMeals || []).filter(meal => meal.mealType === 'breakfast' && meal.isAutoAssigned === true

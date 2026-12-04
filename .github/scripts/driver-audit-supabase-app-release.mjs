@@ -98,8 +98,6 @@ async function atomic(name, bytes, mode = 0o600, expectedSha256) {
   const recheck = async () => check(identity(await parent.stat()) === identity(info)
     && identity(await directory(parentName)) === identity(info), 'The release directory changed');
   const base = process.platform === 'linux' ? '/proc/self/fd/' + parent.fd : parentName;
-  // A killed environment promotion may leave a private temporary file. Keep
-  // it inside the existing ignored environment namespace, never as new code.
   const temporary = path.join(base, '.env.reader-release-' + randomUUID() + '.tmp');
   try {
     await recheck();
@@ -115,8 +113,6 @@ async function atomic(name, bytes, mode = 0o600, expectedSha256) {
 async function immutable(name, bytes) {
   const prior = await read(name, 16 * 1024 ** 2, { privateMode: true, optional: true });
   if (prior) { check(prior.sha256 === sha(bytes), 'A private release receipt conflicts'); return; }
-  // All callers hold the existing operator exclusion in this owner-private
-  // namespace. Finalize complete, fsynced bytes rather than a partial receipt.
   await atomic(name, bytes);
 }
 const git = async (root, args, maximum = 4 * 1024 ** 2) => (await exec('git', ['--no-optional-locks',
@@ -275,9 +271,6 @@ export async function planLightAppReaderStartup({ lightView, deliveryView, cache
     check(period && ['limitBytes', 'usedBytes', 'reservedBytes'].every(key => Number.isSafeInteger(period[key]) && period[key] >= 0));
     return period.limitBytes - period.usedBytes - period.reservedBytes;
   }));
-  // The actual child health route prewarms, then rereads the 768 KiB bounded
-  // pointer for exact readiness. Preserve the existing 2 MiB startup reserve;
-  // a cold index has its own ordinary admission in addition to those reads.
   const requiredBytes = 2 * 1024 ** 2 + (remoteBytesRequired ? remoteBytesRequired + 128 * 1024 : 0);
   if (availableTransferBytes < requiredBytes) throw Object.assign(
     Error('The remaining standard transfer allowance cannot admit lightweight reader startup'),
@@ -287,8 +280,6 @@ export async function planLightAppReaderStartup({ lightView, deliveryView, cache
 
 async function loopbackReportRequest(port, origin, pathname, signal, cookie) {
   const stop = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
-  // fetch may replace a supplied Host header with its loopback destination.
-  // Keep the real configured-origin check in the actual staff middleware.
   return new Promise((resolve, reject) => {
     const request = httpRequest({ hostname: '127.0.0.1', port, path: pathname, method: 'GET', signal: stop,
       headers: { host: new URL(origin).host, ...(cookie ? { cookie } : {}) } }, response => {
@@ -420,8 +411,6 @@ export function verifyAppReaderHistoryLanding({ status, cacheControl, body }) {
 }
 
 export function requireAppReaderMemory(availableBytes) {
-  // Local genuine current/previous/history rehearsal peaked at 2036 MiB RSS.
-  // Keep room above that measured envelope; actual host admission is separate.
   check(Number.isSafeInteger(availableBytes) && availableBytes >= 2304 * 1024 ** 2,
     'The existing app must retain the measured two-generation reader memory envelope');
   return true;
@@ -453,8 +442,6 @@ export async function preflightAppReader({ selectedRoot, env, expected, cacheDir
   check(descriptor.sourceManifestSha256 === head.servingPackage.manifestSha256
     && descriptor.generation === head.generation && descriptor.reportHash === head.reportHash, 'Selected report descriptor differs');
   const usage = await backend.readTransferUsage();
-  // With less than the existing cache reserve, preflight RAM cannot make the
-  // restarted API's second cold load free. Both loads must fit the real cap.
   const disk = await fs.statfs(cacheDirectory);
   const plan = await planAppReaderTransfer({ descriptor, cacheDirectory, usage, freeBytes: disk.bavail * disk.bsize });
   const privateSession = { actor: { id: 'private-release-preflight', email: 'preflight@example.invalid', role: 'viewer' }, csrf: '0'.repeat(64) };
@@ -464,8 +451,6 @@ export async function preflightAppReader({ selectedRoot, env, expected, cacheDir
       async loadPackage(input) { loaded = await options.loadPackage(input); return loaded; } }),
     auth: { authenticate: async value => { if (value !== 'private-release-preflight') throw Object.assign(Error('Sign in'), { status: 401 }); return privateSession; }, csrfMatches: () => false } } });
   check(await integration.prewarm(), 'The selected report could not prewarm');
-  // Core bytes are read by the actual immutable package loader. A named GPS
-  // projection and photo exercise real staff routes without issuing a staff JWT.
   check(loaded, 'The actual app reader did not retain a verified package');
   const view = JSON.parse(gunzipSync(loaded.read('preview-read-view.private.json.gz')));
   const index = JSON.parse(gunzipSync(loaded.read('gps-index.private.json.gz'), { maxOutputLength: 256 * 1024 ** 2 }));
@@ -556,7 +541,7 @@ export async function releaseSupabaseAppReader({ appRoot, request, apply = true,
   await directory(appRoot); await directory(path.join(appRoot, 'server'));
   const processes = dependencies.inspectProcesses ?? defaultProcesses, restart = dependencies.restart ?? defaultRestart;
   const memoryGate = async () => {
-    if (dependencies.preflight) return; // The explicit local fixture boundary.
+    if (dependencies.preflight) return;
     const memory = /\bMemAvailable:\s+(\d+) kB/.exec(await fs.readFile('/proc/meminfo', 'utf8'));
     requireAppReaderMemory(memory ? Number(memory[1]) * 1024 : null);
   };
@@ -713,8 +698,6 @@ export async function releaseSupabaseAppReader({ appRoot, request, apply = true,
       'The original private recovery evidence changed');
     };
     await recheck(); stop.signal.throwIfAborted();
-    // Only a completely admitted recorded state can be recovered. Foreign
-    // input drift above must leave the app untouched for private review.
     if (previous && apply) { codeAttempted = changedCode; envAttempted = changedEnv; }
     let proof;
     if (!currentProof) {
@@ -731,8 +714,6 @@ export async function releaseSupabaseAppReader({ appRoot, request, apply = true,
         && Object.keys(proof).every(key => ['generation', 'reportHeadSha256', 'prewarmed', 'namedEvidenceVerified',
           'remoteBytesRequired', 'availableTransferBytes', 'coldLoads', 'requiredBytes', 'lightweight'].includes(key)),
       'Selected report preflight was not verified');
-      // No durable mutation intent can coexist with its abandoned large
-      // preflight tree after a hard kill at the app cutover boundary.
       await fs.rm(staged, { recursive: true, force: true }); staged = null;
     }
     await recheck(); stop.signal.throwIfAborted();

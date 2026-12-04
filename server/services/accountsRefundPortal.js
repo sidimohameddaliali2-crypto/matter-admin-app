@@ -10,7 +10,6 @@ export function portalToken(nonce) {
   if ((process.env.JWT_SECRET?.length || 0) < 16) throw refundError('Accounts portal is not configured.', 503);
   return createHmac('sha256', process.env.JWT_SECRET).update(`matter:accounts-refund-portal:v1:${nonce}`).digest('base64url');
 }
-// Separate purpose/model: an old single-refund capability never grants portal access.
 export async function ensureAccountsPortal(now = new Date()) {
   await Portal.init();
   const fields = '+tokenHash +tokenNonce';

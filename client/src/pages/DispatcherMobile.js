@@ -65,7 +65,6 @@ const DispatcherMobile = () => {
   const { drivers = [], isLoading: driversLoading } = useSelector((state) => state.driver);
   const { user } = useSelector((state) => state.auth);
 
-  // Helper function to get tomorrow's date in YYYY-MM-DD format
   const getTomorrowDate = () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -75,8 +74,8 @@ const DispatcherMobile = () => {
   const [areaFilters, setAreaFilters] = useState([]);
   const [driverFilters, setDriverFilters] = useState([]);
   const [searchTerm, setSearchTerm] = useState('');
-  const [areaSearchTerm, setAreaSearchTerm] = useState(''); // Search within area dropdown
-  const [timingFilters, setTimingFilters] = useState([]); // 'morning', 'afternoon', 'evening'
+  const [areaSearchTerm, setAreaSearchTerm] = useState('');
+  const [timingFilters, setTimingFilters] = useState([]);
   const [selectedDeliveryIds, setSelectedDeliveryIds] = useState([]);
   const [assigningDriverId, setAssigningDriverId] = useState(null);
   const [activeAssignmentDeliveries, setActiveAssignmentDeliveries] = useState([]);
@@ -87,12 +86,12 @@ const DispatcherMobile = () => {
   const [timingDropdownOpen, setTimingDropdownOpen] = useState(false);
   const [driverListOpen, setDriverListOpen] = useState(false);
   const [driverSearchTerm, setDriverSearchTerm] = useState('');
-  const [viewMode, setViewMode] = useState('list'); // 'list' or 'grid'
-  const [showUnassignedOnly, setShowUnassignedOnly] = useState(false); // Filter for unassigned
-  const [showCollectionsOnly, setShowCollectionsOnly] = useState(false); // Filter for collections
-  const [singleDriverMode, setSingleDriverMode] = useState(null); // Filter to single driver or 'all'
-  const [printMode, setPrintMode] = useState(false); // Print preview mode
-  const [printDriverFilter, setPrintDriverFilter] = useState(null); // Filter driver for print
+  const [viewMode, setViewMode] = useState('list');
+  const [showUnassignedOnly, setShowUnassignedOnly] = useState(false);
+  const [showCollectionsOnly, setShowCollectionsOnly] = useState(false);
+  const [singleDriverMode, setSingleDriverMode] = useState(null);
+  const [printMode, setPrintMode] = useState(false);
+  const [printDriverFilter, setPrintDriverFilter] = useState(null);
   const [showEventsModal, setShowEventsModal] = useState(false);
   const [eventsSelectedDay, setEventsSelectedDay] = useState(null);
   const [eventsDayEvents, setEventsDayEvents] = useState([]);
@@ -108,7 +107,7 @@ const DispatcherMobile = () => {
     notes: '',
     scheduledTime: ''
   });
-  const [selectedDeliveryDetail, setSelectedDeliveryDetail] = useState(null); // For detail modal
+  const [selectedDeliveryDetail, setSelectedDeliveryDetail] = useState(null);
   const [mapModalOpen, setMapModalOpen] = useState(false);
   const [bagAssignModalOpen, setBagAssignModalOpen] = useState(false);
   const [bagAssigningDriverId, setBagAssigningDriverId] = useState(null);
@@ -118,7 +117,6 @@ const DispatcherMobile = () => {
   const [bagScanMessage, setBagScanMessage] = useState('');
   const [bagDriverSearchTerm, setBagDriverSearchTerm] = useState('');
   
-  // Initialize with tomorrow's date
   const [selectedDate, setSelectedDate] = useState(() => getTomorrowDate());
   
   const areaButtonRef = useRef(null);
@@ -126,7 +124,6 @@ const DispatcherMobile = () => {
   const timingButtonRef = useRef(null);
   const bagLastScanTimestampRef = useRef(0);
   const bagLastScannedValueRef = useRef('');
-  // Loads and assignment responses update state without becoming browser edits.
   const observedValues = useRef({});
   observedValues.current = {
     'Delivery areas': areaFilters,
@@ -161,7 +158,6 @@ const DispatcherMobile = () => {
   };
 
   useEffect(() => {
-    // Fetch deliveries for the selected date
     const start = new Date(`${selectedDate}T00:00:00+04:00`);
     if (!Number.isNaN(start.getTime())) {
       const end = new Date(start);
@@ -240,12 +236,10 @@ const DispatcherMobile = () => {
     const uniqueExtras = extraZones.filter(
       (zone) => !AREA_FILTER_OPTIONS.some((base) => base.toLowerCase() === zone.toLowerCase())
     );
-    // Sort areas alphabetically
     const allAreas = [...AREA_FILTER_OPTIONS.filter((item) => item !== 'All'), ...uniqueExtras];
     return allAreas.sort((a, b) => a.localeCompare(b));
   }, [deliveries]);
 
-  // Calculate unassigned deliveries count per area
   const unassignedCountPerArea = useMemo(() => {
     const counts = {};
     (deliveries || []).forEach((delivery) => {
@@ -257,7 +251,6 @@ const DispatcherMobile = () => {
     return counts;
   }, [deliveries, showUnassignedOnly]);
 
-  // Filter areas based on search term
   const filteredAreaOptions = useMemo(() => {
     if (!areaSearchTerm.trim()) {
       return areaOptions;
@@ -271,7 +264,6 @@ const DispatcherMobile = () => {
   const normalizedAreaFiltersKey = normalizedAreaFilters.join('|');
   const driverFiltersKey = driverFilters.join('|');
 
-  // Helper function to check if delivery is within timing filter
   const isWithinTimingFilter = (scheduledTime) => {
     if (timingFilters.length === 0) return true;
     const date = new Date(scheduledTime);
@@ -283,12 +275,10 @@ const DispatcherMobile = () => {
   const filteredDeliveries = useMemo(() => {
     const processedDeliveries = deliveries || [];
     const filtered = processedDeliveries.filter((delivery) => {
-      // Filter for unassigned deliveries if toggled
       if (showUnassignedOnly && delivery.driver) {
         return false;
       }
 
-      // Filter for collections only if toggled
       if (showCollectionsOnly && delivery.type !== 'Collection') {
         return false;
       }
@@ -309,16 +299,13 @@ const DispatcherMobile = () => {
         return false;
       }
 
-      // Driver filter with single driver mode
       let driverMatch = true;
       if (singleDriverMode === 'all' || singleDriverMode === null) {
-        // Show all drivers or filter by selected drivers
         driverMatch =
           driverFilters.length === 0 ||
           driverFilters.includes(delivery.driver?._id) ||
           (driverFilters.includes('unassigned') && !delivery.driver);
       } else if (singleDriverMode) {
-        // Show only deliveries for specific driver
         driverMatch = delivery.driver?._id === singleDriverMode;
       }
 
@@ -577,7 +564,6 @@ const DispatcherMobile = () => {
         message: `Assigned ${assignmentTitle} to ${getDriverDisplayName(driver)}`,
         error: false
       });
-      // Keep the selected date instead of fetching 'today' which might show yesterday's deliveries
       const start = new Date(`${selectedDate}T00:00:00+04:00`);
       const end = new Date(start);
       end.setUTCDate(end.getUTCDate() + 1);
@@ -590,7 +576,6 @@ const DispatcherMobile = () => {
       setDriverListOpen(false);
       setSelectedDeliveryIds([]);
       closeAssignmentSheet();
-      // Clear all filters after successful assignment
       setAreaFilters([]);
       setTimingFilters([]);
       setDriverFilters([]);
@@ -2119,7 +2104,6 @@ const DispatcherMobile = () => {
               {events.length === 0 ? (
                 <p className="text-center text-gray-400 py-10">No events found.</p>
               ) : eventsSelectedDay ? (
-                /* Day Detail View */
                 <div className="space-y-3">
                   {eventsDayEvents.length === 0 ? (
                     <p className="text-center text-gray-400 py-10">No events on this day.</p>

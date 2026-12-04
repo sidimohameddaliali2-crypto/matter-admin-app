@@ -4,8 +4,6 @@ import api from '../../utils/api';
 
 const displayName = (u) => [u?.profile?.firstName, u?.profile?.lastName].filter(Boolean).join(' ') || 'Driver';
 
-// Planned times are seconds from shift start (the optimizer doesn't know the
-// clock time a shift begins), so show them as an offset into the shift.
 const formatShiftOffset = (s) => (s == null ? '—' : `+${Math.floor(s / 3600)}h${String(Math.round((s % 3600) / 60)).padStart(2, '0')}`);
 
 const STATUS_LABEL = {

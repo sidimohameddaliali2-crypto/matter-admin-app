@@ -1,18 +1,3 @@
-// Read-only: cross-checks the external "Matter Address and Pin Master" CSV
-// (customer name, standardized address, lat/lng, verification status)
-// against this app's internal Customer.gpsLocation — the cached geocode
-// used by every delivery/route-optimizer run for that customer (see
-// services/geocoding.js resolveDeliveryCoordinatesCached).
-//
-// Matches rows to internal customers by normalized name (the sheet has no
-// internal customerId column). Reports, per matched customer: whether the
-// sheet's lat/lng agrees with the internal gpsLocation (haversine distance,
-// same function used elsewhere in this codebase), and whether the sheet's
-// address text looks like the same place as the internal Customer.address.
-//
-// Makes NO changes.
-//
-// Usage: node scripts/compareAddressPinMasterToInternal.js "<path to csv>"
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -24,8 +9,6 @@ import { haversineKm } from '../services/geocoding.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// Minimal RFC4180-ish CSV parser — handles quoted fields with embedded
-// commas/newlines, which the sheet's "Standardized address" column has.
 const parseCsv = (text) => {
   const rows = [];
   let row = [];
@@ -41,7 +24,7 @@ const parseCsv = (text) => {
     } else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }
@@ -59,9 +42,6 @@ const run = async () => {
 
   const raw = fs.readFileSync(csvPath, 'utf8');
   const allRows = parseCsv(raw);
-  // Header row is "Address ID,Customer,Standardized address,..." — find it
-  // rather than assume a fixed line number, since the sheet has a variable
-  // number of title/caption rows above it.
   const headerIdx = allRows.findIndex((r) => r[0] === 'Address ID');
   if (headerIdx === -1) throw new Error('Could not find the "Address ID" header row in this CSV');
   const header = allRows[headerIdx];

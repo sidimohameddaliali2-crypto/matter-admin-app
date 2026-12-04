@@ -85,8 +85,6 @@ export default function useDeliveryHistory(delivery, { watchEvidence = false } =
     }
   }, [id, watchEvidence]);
 
-  // Reload when an existing list update supplies a new row revision. The
-  // open popup also refreshes independently through this read-only route.
   useEffect(() => {
     if (!id) return undefined;
     loadPage();

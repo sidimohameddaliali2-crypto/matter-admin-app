@@ -1,28 +1,3 @@
-// Read-only report: internal Customers created with no real name captured —
-// the exact signature is customerId === email.split('@')[0] (see
-// server/routes/menus.js POST /customers/:email/select-meals, the fallback
-// `new Customer({ email: cleanEmail, customerId: cleanEmail.split('@')[0] })`
-// when resolveCustomerMatch finds nothing) AND firstName/lastName both
-// blank. That blank name is what makes Kitchen List/Counting show them as
-// "Unknown" (client/src/lib/kitchenData.js getCustomerName falls through to
-// entry.email, but several raw-entry.customerName reads elsewhere show
-// "Unknown"/"Unknown customer" once neither firstName/lastName nor a
-// resolved customerName exists).
-//
-// For each match, this also checks Matter for a subscription under the
-// same email:
-//   - a subscription IS found under this email  -> the customer just never
-//     had their name backfilled; report Matter's real name for reference,
-//     no email change needed.
-//   - a subscription is found under matterSubscriptionId but its Matter
-//     email differs from the internal email -> likely candidate for the
-//     "update internal email to match Matter" fix.
-//   - no subscription found at all -> can't auto-resolve; needs a human to
-//     find the right account (phone, name search, etc).
-//
-// Makes NO changes.
-//
-// Usage: node scripts/findUnnamedEmailPrefixCustomers.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';

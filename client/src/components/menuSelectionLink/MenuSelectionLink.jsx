@@ -18,7 +18,6 @@ import {
 } from './demoData';
 import './menuSelectionLink.css';
 
-/* ------------------------------------------------------------------ helpers */
 
 const DAYS = DEMO_DAYS;
 const MONTHS = DEMO_MONTHS;
@@ -56,11 +55,6 @@ const fmtShort = (value) => {
   return `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}`;
 };
 
-// Index of the first day whose deadline hasn't passed yet — so a customer
-// opening the link after some days have already closed lands straight on a
-// day they can still act on, instead of a closed Monday. Falls back to 0
-// (and the "Selection closed" banner takes it from there) when every day is
-// already closed, or there's nothing to check.
 const firstAvailableDayIndex = (dayKeys, selectionDeadlines) => {
   if (!Array.isArray(dayKeys) || dayKeys.length === 0) return 0;
   const idx = dayKeys.findIndex((k) => !isPastSelectionDeadline(k, selectionDeadlines));
@@ -73,14 +67,9 @@ const tokens = (value) =>
     .map((t) => t.trim().toLowerCase())
     .filter(Boolean);
 
-// portion/carb/vegIngredients are tagged [{name, visible}] lists — every
-// ingredient is checked here regardless of its visible flag, since hiding
-// an ingredient from the customer must never hide it from an allergy check.
 const tagTokens = (list) =>
   (Array.isArray(list) ? list : []).map((t) => String(t?.name || '').trim().toLowerCase()).filter(Boolean);
 
-// Display counterpart to tagTokens — only ingredients marked visible, in
-// their original casing, for what's actually shown to the customer.
 const visibleIngredientNames = (list) =>
   (Array.isArray(list) ? list : [])
     .filter((t) => t?.visible !== false)
@@ -88,8 +77,6 @@ const visibleIngredientNames = (list) =>
     .filter(Boolean)
     .join(', ');
 
-// Labels only: exclusion checking continues to use the original private snapshot.
-// Salad and its dressing retain their deliberately private display policy.
 const componentDisplayName = (item, type, value) => {
   const name = toTitleCase(String(value || '').trim());
   const components = item.cycleMeal?.components || [];
@@ -98,15 +85,8 @@ const componentDisplayName = (item, type, value) => {
   return flags.length ? `${name} (w/ ${flags.join(', ')})` : name;
 };
 
-// Every ingredient's own display name (unfiltered by visible, like
-// tagTokens) — used to report exactly which carb/veg/sauce/garnish
-// ingredient triggered an exclusion match, for Kitchen List/kitchen paper.
 const tagNames = (list) => (Array.isArray(list) ? list : []).map((t) => t?.name).filter(Boolean);
 
-// Which of `names` (a meal component's own ingredient names) match any of
-// the customer's exclusion phrases — mirrors MenuSelection.jsx's
-// matchAgainstExclusions, kept here so carb/veg/sauce/garnish swaps can be
-// flagged to Kitchen List the same way the legacy selection flow did.
 const matchAgainstExclusions = (names, exclusionPhrases) =>
   (Array.isArray(names) ? names : []).filter((name) =>
     (exclusionPhrases || []).some((phrase) => exclusionMatchesTerm(phrase, String(name).trim().toLowerCase()))
@@ -122,12 +102,7 @@ const initialsOf = (name) =>
     .join('')
     .toUpperCase();
 
-/* ---------------------------------------------------------- data models */
 
-// Normalized meal shape used by the renderer regardless of source:
-//   { key, dayIndex, dayKey, type, name, sub, allergens[], dietTags[],
-//     allergenMatchTokens[], exclMatchTokens[], item? }
-// (demo meals carry `allergens` / `dietTags` and are matched directly.)
 
 function buildDemoModel() {
   const dayKeys = [0, 1, 2, 3, 4, 5, 6].map((i) => {
@@ -166,11 +141,7 @@ function buildRealModel(weeklyMenu, profile) {
   const weekendOk = !!profile?.weekend;
   const rows = Array.isArray(weeklyMenu?.meals) ? weeklyMenu.meals : [];
 
-  // The customer's own Matter delivery calendar decides which days they see
-  // (paused / skipped days are not in it). Only when Matter sent no calendar
-  // do we fall back to the weekend rule.
   const matterDays = Array.isArray(profile?.deliveryDates) ? new Set(profile.deliveryDates) : null;
-  // Keep submitted skips visible even after Matter removes them from active deliveries.
   (profile?.skippedDays || []).forEach((d) => matterDays?.add(toDateKey(d.date || d)));
 
   const keySet = new Set();
@@ -192,8 +163,6 @@ function buildRealModel(weeklyMenu, profile) {
   rows.forEach((row) => {
     const dayKey = toDateKey(row?.date);
     if (!dayIndexByKey.has(dayKey)) return;
-    // 'lunch'/'dinner' were merged into 'main' — normalize here so menus
-    // saved before the migration still render instead of silently dropping.
     const rawType = String(row?.mealType || '').toLowerCase();
     const type = (rawType === 'lunch' || rawType === 'dinner') ? 'main' : rawType;
     if (!COURSES.some((c) => c.key === type)) return;
@@ -201,14 +170,6 @@ function buildRealModel(weeklyMenu, profile) {
       if (!item) return;
       const itemId = String(item._id || item);
 
-      // Dietary tokens live on the MenuItem's intolerances / proteinSource /
-      // carbs / veg / sauce (comma/semicolon/pipe separated), matched by
-      // exact token — same fields and matching the live MenuSelection.jsx
-      // uses (its allergenBlockedIds also now checks proteinSource + sauce).
-      // proteinSource/carbs/veg/sauce hold the searched recipe's own name;
-      // portion/carb/veg/sauceIngredients hold that recipe's actual
-      // ingredients — both get scanned so matching stays precise even though
-      // only the name is shown to the customer.
       const intoleranceTokens = tokens(item.intolerances);
       const proteinTokens = [...tokens(item.proteinSource), ...tagTokens(item.portionIngredients)];
       const carbTokens = [...tokens(item.carbs), ...tagTokens(item.carbIngredients)];
@@ -219,16 +180,9 @@ function buildRealModel(weeklyMenu, profile) {
         ? item.allergens.map((a) => String(a).trim().toLowerCase()).filter(Boolean)
         : tokens(item.allergens);
 
-      // Hard-block set (vs the customer's allergies): every component,
-      // sauce/garnish included — a real allergy must always block, no matter
-      // which component it's hiding in.
       const allergenMatchTokens = Array.from(
         new Set([...declaredAllergens, ...intoleranceTokens, ...proteinTokens, ...carbTokens, ...vegTokens, ...sauceTokens, ...garnishTokens, ...(item.cycleMeal?.components || []).flatMap(c => [c.name, ...(c.exclusions || [])])])
       );
-      // Soft-warn set (vs the customer's exclusion phrases) — portion/carb/veg
-      // only. A sauce or garnish exclusion match is never shown to the
-      // customer here (this component has no per-field modal like
-      // MenuSelection.jsx's change-carb/change-veg flow to route it through).
       const exclMatchTokens = Array.from(
         new Set([...proteinTokens, ...carbTokens, ...vegTokens])
       );
@@ -257,12 +211,6 @@ function buildRealModel(weeklyMenu, profile) {
         allergens: allergensDisplay,
         allergenMatchTokens,
         exclMatchTokens,
-        // Own ingredient display names per component, for reporting exactly
-        // which carb/veg/sauce/garnish ingredient conflicts with a
-        // customer's exclusion (see matchAgainstExclusions below). Each
-        // combines the tagged ingredient list AND the recipe's own plain
-        // carbs/veg/sauce field — matching carbTokens/vegTokens/sauceTokens
-        // above, since a customer's exclusion can hit either one.
         carbNames: [...tokens(item.carbs).map(titleCase), ...tagNames(item.carbIngredients)],
         vegNames: [...tokens(item.veg).map(titleCase), ...tagNames(item.vegIngredients)],
         sauceNames: [...tokens(item.sauce).map(titleCase), ...tagNames(item.sauceIngredients)],
@@ -281,30 +229,24 @@ function buildRealModel(weeklyMenu, profile) {
   return { menuName, menuRange, dayKeys, meals };
 }
 
-/* ---------------------------------------------------------------- component */
 
 const MenuSelectionLink = ({ token }) => {
   const preview = !token;
 
   const [model, setModel] = useState(() => (preview ? buildDemoModel() : null));
-  const [loadState, setLoadState] = useState(preview ? 'ready' : 'loading'); // loading | ready | error
+  const [loadState, setLoadState] = useState(preview ? 'ready' : 'loading');
   const [loadError, setLoadError] = useState('');
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [rawMenu, setRawMenu] = useState(null); // real weeklyMenu (for submit)
+  const [rawMenu, setRawMenu] = useState(null);
   const selectionDeadlines = rawMenu?.selectionDeadlines?.length ? rawMenu.selectionDeadlines : FIXED_SELECTION_DEADLINES;
 
-  const [step, setStep] = useState('signin'); // signin | menu | done
+  const [step, setStep] = useState('signin');
   const [email, setEmail] = useState('');
   const [emailError, setEmailError] = useState('');
-  const [account, setAccount] = useState(null); // normalized customer
+  const [account, setAccount] = useState(null);
   const [day, setDay] = useState(0);
   const [qty, setQty] = useState({});
   const [manualSkipped, setSkipped] = useState({});
-  // Snapshot of `skipped` taken at the moment of a successful submit. Once a
-  // day has been submitted as skipped, "Change my selections" can no longer
-  // un-skip (or re-skip) it — a skip actually pauses that delivery on the
-  // backend once submitted, so undoing it here would silently desync from
-  // that. Days that had real meal selections stay fully editable.
   const [lockedSkipDays, setLockedSkipDays] = useState({});
   const skippedDateKeys = useMemo(() => {
     const keys = model?.dayKeys || [];
@@ -315,18 +257,10 @@ const MenuSelectionLink = ({ token }) => {
   const skipped = useMemo(() => Object.fromEntries((model?.dayKeys || []).map((date, index) => [index, skippedDateKeys.has(date)])),
     [model, skippedDateKeys]);
   const [acknowledged, setAcknowledged] = useState({});
-  // Per-meal-key exclusion flags to carry through to submit: carbVegAction
-  // ('kept'/'replace', from the modal below) plus the silent sauce/garnish
-  // swap flags Kitchen List reads — see computeSauceGarnishFlags/addWithCap.
   const [mealFlags, setMealFlags] = useState({});
   const [modal, setModal] = useState(null);
-  // Pause-confirmation calendar: open only when the customer hits final
-  // submit with >=1 day skipped (see onSubmitButton). `skipPauseReview` holds
-  // the availability from skip-pause-preview; nothing is sent to select-meals until
-  // the customer confirms it (SkipPauseCalendarModal's onConfirm -> doSubmit).
-  const [skipPauseReview, setSkipPauseReview] = useState(null); // Availability and pause dates, without generated resume dates.
+  const [skipPauseReview, setSkipPauseReview] = useState(null);
   const [pausePreviewLoading, setPausePreviewLoading] = useState(false);
-  // Recheck the renewal window while the page stays open and on return.
   const [renewalNow, setRenewalNow] = useState(() => Date.now());
   useEffect(() => {
     const refresh = () => setRenewalNow(Date.now());
@@ -339,14 +273,9 @@ const MenuSelectionLink = ({ token }) => {
   const [toast, setToast] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const toastTimer = useRef(null);
-  const phoneRef = useRef(null); // the scrollable container (see msl-phone below)
-  const activeTabRef = useRef(null); // the current day's tab, inside the horizontally-scrolling strip
+  const phoneRef = useRef(null);
+  const activeTabRef = useRef(null);
 
-  // "Save and go to next day" (and picking a day tab directly) should always
-  // land at the top of that day's meals, not wherever the page happened to be
-  // scrolled to from the day before. In `preview` mode the phone frame itself
-  // scrolls (overflowY: auto on msl-phone); otherwise the real page/window
-  // does.
   useEffect(() => {
     if (preview) {
       phoneRef.current?.scrollTo?.({ top: 0 });
@@ -355,15 +284,10 @@ const MenuSelectionLink = ({ token }) => {
     }
   }, [day, preview]);
 
-  // Bring the current day's tab into view within the horizontally-scrolling
-  // strip — matters most right after sign-in, when the landing day may not
-  // be Monday (see firstAvailableDayIndex) and would otherwise sit
-  // off-screen to the right with no visual cue which day is showing.
   useEffect(() => {
     activeTabRef.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [day]);
 
-  /* -- load the real menu by share token -- */
   useEffect(() => {
     if (preview) return;
     let alive = true;
@@ -399,7 +323,6 @@ const MenuSelectionLink = ({ token }) => {
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  /* -- sign in -- */
   const signIn = useCallback(async () => {
     const v = email.trim().toLowerCase();
     if (!v) return setEmailError('Enter your email address to continue.');
@@ -427,10 +350,6 @@ const MenuSelectionLink = ({ token }) => {
 
     try {
       setEmailError('');
-      // Resolves identity/plan data straight from Matter by exact email —
-      // not internal Customer Management matching — so a typed email either
-      // matches a real subscription or gets a clear "contact customer
-      // service" error, never a guessed/fuzzy match to someone else's data.
       const res = await api.get(
         `/menus/customers/${encodeURIComponent(v)}/subscription-profile`,
         { params: { email: v, menuId: rawMenu?._id } }
@@ -440,8 +359,6 @@ const MenuSelectionLink = ({ token }) => {
 
       const built = buildRealModel(rawMenu, profile);
       const allergensDisplay = (Array.isArray(profile.allergies) ? profile.allergies : []).map((x) => titleCase(String(x)));
-      // Same parser the live component uses — turns the stored mealExclusion
-      // string into canonical exclusion phrases.
       const exclusionPhrases = groupExclusions(profile.mealExclusion);
 
       setAccount({
@@ -463,24 +380,17 @@ const MenuSelectionLink = ({ token }) => {
         weekend: !!profile.weekend,
         deliveryDates: profile.deliveryDates || built.dayKeys,
         restoredSkipDates: profile.restoredSkipDates || [],
-        // Menu-selection Partner members (Customer.unlimitedMeals) have no daily cap.
         unlimitedMeals: !!profile.unlimitedMeals,
         allergensDisplay,
         allergensLc: allergensDisplay.map((x) => x.toLowerCase()),
         exclusionsDisplay: exclusionPhrases,
         exclusionPhrases,
         exclusionsLc: exclusionPhrases.map((x) => x.toLowerCase()),
-        // The exact Matter subscription this profile was resolved from —
-        // sent back with the submission so it's logged on the selection record.
         subscriptionId: profile.subscriptionId || null,
-        // Billing-cycle boundary — see lastCycleDayKey below for how "last
-        // day of your cycle" is derived from this against the real delivery
-        // calendar, rather than treating this raw date as a delivery day.
         cycleEndDate: profile.cycleEndDate || null,
       });
       setModel(built);
 
-      // preload a previously submitted selection for this menu
       const preQty = {};
       const preFlags = {};
       const alreadySubmitted =
@@ -504,15 +414,9 @@ const MenuSelectionLink = ({ token }) => {
       setSkipped(savedSkips);
       setLockedSkipDays(savedSkips);
       setAcknowledged({});
-      // Land on the first day that isn't already closed, instead of always
-      // opening on Monday even when Monday (and maybe more) has passed.
       setDay(firstAvailableDayIndex(built.dayKeys, selectionDeadlines));
       setStep('menu');
     } catch (err) {
-      // Prefer the server's own message (e.g. "We could not find an account
-      // under this email. Kindly contact customer service.") over a generic
-      // client-side fallback, since meal-profile no longer guesses at a
-      // possible match — a 404 here means exactly what it says.
       setEmailError(
         err.response?.data?.message
         || (err.response?.status === 404
@@ -522,11 +426,8 @@ const MenuSelectionLink = ({ token }) => {
     }
   }, [email, preview, rawMenu, selectionDeadlines]);
 
-  /* -- selection helpers -- */
   const dayKeys = useMemo(() => model?.dayKeys || [], [model]);
   const lastDay = Math.max(0, dayKeys.length - 1);
-  // Menu-selection Partner members (account.unlimitedMeals) have no daily cap —
-  // Infinity means addWithCap below never blocks another meal being added.
   const targetForDay = useCallback(index => account?.unlimitedMeals ? Infinity
     : (account?.plansByDate?.[dayKeys[index]]?.mealPerDay ?? account?.perDay ?? 3), [account, dayKeys]);
   const target = targetForDay(day);
@@ -536,28 +437,13 @@ const MenuSelectionLink = ({ token }) => {
       allergies: plan?.allergies ?? account?.allergensLc ?? [] };
   }, [account]);
 
-  // "Last day of your cycle" is the last REAL delivery day (dayKeys is
-  // already filtered to the customer's own Matter calendar + the published
-  // menu) on or before the subscription's cycle_end_date — not that raw
-  // boundary itself, since it isn't necessarily a delivery day. null when
-  // cycleEndDate is unknown. Renewal eligibility is checked separately against today.
   const lastCycleDayKey = useMemo(() => {
     if (!account?.cycleEndDate || dayKeys.length === 0) return null;
-    // Owner (2026-10-21): the cycle must actually END somewhere within this
-    // menu's days for the banner to be relevant. Without this check, a cycle
-    // ending weeks from now (well past the whole menu) made every day in
-    // dayKeys "eligible" (all <= a far-future cycleEndDate), so `.pop()`
-    // silently picked the LAST day of the menu instead — the banner showed
-    // every week regardless of whether the cycle was actually ending.
     if (account.cycleEndDate > dayKeys[dayKeys.length - 1]) return null;
     const eligible = dayKeys.filter((k) => k <= account.cycleEndDate);
     return eligible.length ? eligible[eligible.length - 1] : null;
   }, [dayKeys, account]);
 
-  // The day deliveries would resume on with a renewal — the day right after
-  // the subscription's own cycle_end_date (the actual billing boundary, not
-  // just the last scheduled delivery day, which can land a day or two before
-  // it if that boundary itself isn't a delivery day).
   const continuesFromDate = useMemo(() => {
     if (!account?.cycleEndDate) return '';
     const next = dateFromKey(account.cycleEndDate);
@@ -573,10 +459,6 @@ const MenuSelectionLink = ({ token }) => {
     [model, qty]
   );
 
-  // Whether a delivery day's selection deadline has passed (see
-  // isPastSelectionDeadline above) — mirrors the formula in the old
-  // MenuSelection.jsx / the Menu Management admin tools. Preview/demo mode
-  // never locks — there's no real menu (or real deadlines) behind it.
   const isDayDeadlineLocked = useCallback(
     (dateKey) => (preview ? false : isPastSelectionDeadline(dateKey, selectionDeadlines)),
     [preview, selectionDeadlines]
@@ -596,14 +478,10 @@ const MenuSelectionLink = ({ token }) => {
         return null;
       }
 
-      // Hard block using complete ingredient phrases, including hidden tags.
       const allergenTokens = preview ? m.allergens || [] : m.allergenMatchTokens || [];
       const al = account.allergensLc.filter((allergy) => allergenMatchesAny(allergy, allergenTokens));
       if (al.length) return { kind: 'allergen', items: Array.from(new Set(al.map(titleCase))) };
 
-      // soft warn — customer's exclusions found among the meal's dietary tokens.
-      // exclusionMatchesAny covers umbrella phrases like "All Nuts"/"All Fish"
-      // (see constants/exclusionList.js) as well as an exact match.
       let ex;
       if (preview) {
         ex = (m.dietTags || []).filter((t) => account.exclusionsLc.includes(String(t).toLowerCase()));
@@ -611,11 +489,6 @@ const MenuSelectionLink = ({ token }) => {
         ex = (account.exclusionPhrases || []).filter((p) => exclusionMatchesAny(p, m.exclMatchTokens || []));
       }
       if (ex.length) {
-        // Which of the meal's own carb/veg ingredients actually caused the
-        // match — lets the modal offer a "keep it / have the kitchen
-        // replace it" choice instead of the generic "pick something else"
-        // one, and lets that choice be recorded (carbVegAction) for Kitchen
-        // List, same as the legacy MenuSelection.jsx change-carb/veg flow.
         const exclusionPhrases = preview ? [] : (account.exclusionPhrases || []);
         const matchedCarb = matchAgainstExclusions(m.carbNames || [], exclusionPhrases);
         const matchedVeg = matchAgainstExclusions(m.vegNames || [], exclusionPhrases);
@@ -630,10 +503,6 @@ const MenuSelectionLink = ({ token }) => {
     setQty((s) => ({ ...s, [key]: Math.max(0, (s[key] || 0) + delta) }));
   }, []);
 
-  // Sauce/garnish exclusion matches are never shown to the customer or
-  // blocked — the meal is added normally either way, this just carries the
-  // flag through to Kitchen List so staff know to swap that component
-  // before it goes out (mirrors MenuSelection.jsx's sauceGarnishFlags).
   const computeSauceGarnishFlags = useCallback(
     (m, preference) => {
       if (!preview) {
@@ -654,10 +523,6 @@ const MenuSelectionLink = ({ token }) => {
     [account, preview, restrictionsForMeal]
   );
 
-  // Adds one meal but never lets a day exceed the customer's meals-per-day.
-  // `extraFlags` (carbVegAction + its conflict lists, from the exclusion
-  // modal) are merged with the always-computed silent sauce/garnish flags
-  // and stashed per meal key so doSubmit can attach them to the selection.
   const addWithCap = useCallback(
     (m, extraFlags = {}) => {
       if (!preview && (account?.allergensKnown !== true || account?.exclusionsKnown !== true)) return false;
@@ -774,20 +639,11 @@ const MenuSelectionLink = ({ token }) => {
     [acknowledged, addWithCap, conflictOf, openAllergen, openExclusion]
   );
 
-  /* -- submit -- */
-  // `pauseDecisions` is only non-null when the pause-confirmation calendar
-  // was shown and confirmed (see openSkipPauseReview/handleConfirmPauseReview
-  // below) — one {date, action:'pause'|'decline', resumeDate, alreadyPaused}
-  // per skipped day, exactly what the customer saw and approved. Nothing
-  // about pausing is ever recomputed server-side from this; the server
-  // applies these decisions verbatim (routes/menus.js select-meals).
   const doSubmit = useCallback(async (pauseDecisions) => {
     if (!preview && (account?.allergensKnown !== true || account?.exclusionsKnown !== true)) {
       flash(`${account?.allergensKnown !== true ? 'Allergy' : 'Exclusion'} information is unavailable from Matter. Please retry or contact customer service.`);
       return;
     }
-    // Recheck restored selections too: a customer's allergy profile may have
-    // changed since their previous submission, without going through tryAdd.
     const blockedMeal = (model?.meals || []).find((m) => qty[m.key] > 0 && !skipped[m.dayIndex]
       && !isDayDeadlineLocked(m.dayKey) && conflictOf(m)?.kind === 'allergen');
     if (blockedMeal) {
@@ -811,8 +667,6 @@ const MenuSelectionLink = ({ token }) => {
           menuItemId: m.item?._id || undefined,
           mealName: m.name,
           quantity: n,
-          // carbVegAction/carbConflict/vegConflict (from the exclusion modal)
-          // and needsSauceChange/needsGarnishChange (silent) — see addWithCap.
           ...(mealFlags[m.key] || {}),
           ...(!preview ? computeSauceGarnishFlags(m, mealFlags[m.key]?.carbVegPreference) : {}),
         });
@@ -856,10 +710,6 @@ const MenuSelectionLink = ({ token }) => {
     }
   }, [account, computeSauceGarnishFlags, conflictOf, flash, isDayDeadlineLocked, mealFlags, model, preview, qty, rawMenu, skipped, skippedDateKeys]);
 
-  // Fetches available dates for the currently-skipped days and opens
-  // the pause-confirmation calendar. Never calls select-meals itself — the
-  // whole submission (meals + pauses) waits for the modal's confirm action
-  // (handleConfirmPauseReview below).
   const openSkipPauseReview = useCallback(async (skippedDateKeys) => {
     setPausePreviewLoading(true);
     setSkipPauseReview({ pauses: skippedDateKeys.map((date) => ({ date, alreadyPaused: false, resumeDate: null })) });
@@ -871,9 +721,6 @@ const MenuSelectionLink = ({ token }) => {
       const pauses = res.data?.data?.pauses;
       setSkipPauseReview({ ...res.data?.data, pauses: Array.isArray(pauses) && pauses.length ? pauses : skippedDateKeys.map((date) => ({ date, alreadyPaused: false, resumeDate: null })) });
     } catch (err) {
-      // Never block the customer from reviewing/confirming their skips just
-      // because the suggestion lookup failed — they can still pick resume
-      // dates by hand in the calendar.
       setSkipPauseReview({ pauses: [], availabilityError: 'Could not verify your active deliveries. Go back and submit again to retry.' });
     } finally {
       setPausePreviewLoading(false);
@@ -889,14 +736,8 @@ const MenuSelectionLink = ({ token }) => {
   }, []);
 
   const onSubmitButton = useCallback(() => {
-    // A day is either skipped entirely, or filled to exactly the customer's
-    // meals-per-day count — no partial days (e.g. 1 of 3) get through to the
-    // next day or the final submit. That requirement is waived once the
-    // day's own deadline has already passed — there's nothing left for the
-    // customer to fix, so it shouldn't block them from moving on.
     const isSkipped = !!skipped[day];
     const chosen = dayCount(day);
-    // Unlimited customers have no required minimum either — any count (including 0) submits.
     if (!isSkipped && !deadlineLockedToday && !account?.unlimitedMeals && chosen < target) {
       flash(
         chosen === 0
@@ -933,11 +774,8 @@ const MenuSelectionLink = ({ token }) => {
     setDay(0);
   }, []);
 
-  /* ------------------------------------------------------- derived render */
 
   const skippedToday = !!skipped[day];
-  // Locked once this day was submitted as skipped (see doSubmit) — "Change
-  // my selections" can revisit it, but the skip itself can't be undone.
   const skipLockedToday = !!lockedSkipDays[day];
   const currentDate = dayKeys[day] ? dateFromKey(dayKeys[day]) : null;
   const previousDate = currentDate ? new Date(currentDate) : null;
@@ -986,18 +824,10 @@ const MenuSelectionLink = ({ token }) => {
             proteinText: m.proteinText,
             carbText: m.carbText,
             vegText: m.vegText,
-            // sauceText / garnish are intentionally never shown to the
-            // customer — see needsSauceChange/needsGarnishChange, which flag
-            // a swap to the kitchen instead (Kitchen List: "Change sauce" /
-            // "Change garnish"). Keep sauceNames/garnishNames (used by
-            // computeSauceGarnishFlags above) out of what reaches the card.
             typeLabel: c.label,
             bagBg: blocked ? '#FEE2E2' : bag.bg,
             bagFg: blocked ? '#991B1B' : bag.fg,
             cardBorder: blocked ? '#DC2626' : q ? 'var(--color-accent)' : 'var(--color-neutral-300)',
-            // Blocked cards stay at full opacity — the red styling itself is
-            // the "don't pick this" signal, so nothing about it (including
-            // the Ask customer service button) should be faded/harder to see.
             cardOpacity: 1,
             statusLabel: blocked
               ? 'Blocked · allergen'
@@ -1047,12 +877,6 @@ const MenuSelectionLink = ({ token }) => {
         const isComplete = !isSkip && (account?.unlimitedMeals ? n > 0 : dayTarget > 0 && n >= dayTarget);
         const isPastDeadline = isDayDeadlineLocked(k);
 
-        // Status color always shows — skipped days are amber, fully-picked
-        // days (exactly their meal count) are green, and a day whose
-        // deadline passed with nothing decided is greyed out — regardless of
-        // whether it's the day currently being viewed. The currently-viewed
-        // day gets a ring on top of that (see `current` below) instead of
-        // losing its status color to a solid highlight fill.
         let bg = 'transparent';
         let fg = 'var(--color-text)';
         let border = 'var(--color-neutral-300)';
@@ -1107,9 +931,6 @@ const MenuSelectionLink = ({ token }) => {
         initials: initialsOf(account.name),
         plan: account.plansByDate?.[dayKeys[day]]?.mealPlan || account.plan,
         perDay: account.unlimitedMeals ? 'Unlimited' : `${target} meal${target === 1 ? '' : 's'}`,
-        // Split so allergens (hard-block, from the customer's profile) and
-        // dietary exclusions (soft-warn, from mealExclusion) each get their
-        // own labeled section instead of one merged, ambiguous tag list.
         allergenFlags: (account.plansByDate?.[dayKeys[day]]?.allergies || account.allergensDisplay).map((x) => ({
           label: x,
           bg: 'var(--color-accent-200)',
@@ -1123,15 +944,8 @@ const MenuSelectionLink = ({ token }) => {
       }
     : null;
 
-  // Before sign-in `model` is still null on a real link (it's only built from
-  // the customer's profile after they submit their email) — but the menu
-  // itself (`rawMenu`) is already loaded via the share token, so the sign-in
-  // screen can and should show its real title instead of the demo
-  // placeholder. The demo value is the true fallback only in `preview` mode,
-  // where there's no real menu at all.
   const menuName = model?.menuName || rawMenu?.title || (preview ? DEMO_MENU_NAME : 'This week’s menu');
 
-  /* --------------------------------------------------------------- markup */
 
   const OUTER = {
     minHeight: '100vh',

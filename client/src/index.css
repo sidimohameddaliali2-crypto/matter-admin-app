@@ -75,12 +75,6 @@
   }
 }
 
-/* Stop mobile browsers (iOS Safari especially) from auto-zooming the page when
-   a form control is focused. That zoom fires whenever the focused field's
-   font-size is < 16px, which our search inputs / filter selects hit via
-   Tailwind text-sm / text-xs. Forcing 16px on the mobile view (matches the
-   <1024px "mobile" breakpoint used by ResponsiveDispatcher) removes the zoom
-   without disabling pinch-to-zoom. */
 @media (max-width: 1023px) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']),
   select,
@@ -89,13 +83,11 @@
   }
 }
 
-/* Leaflet map styles */
 .leaflet-container {
   height: 100%;
   width: 100%;
 }
 
-/* Custom scrollbar styles for chart containers */
 .scrollbar-thin {
   scrollbar-width: thin;
 }
@@ -132,7 +124,6 @@
   background: #60a5fa;
 }
 
-/* Matter Analytics dashboard: Inter + Material Symbols, scoped to this page only */
 .matter-analytics {
   font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
 }
@@ -161,8 +152,6 @@
   scrollbar-width: none;
 }
 
-/* Customer Management (website subscriptions): Lora serif headings, Matter
-   Brand Guidelines colors, scoped to this page only */
 .customer-mgmt {
   font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
   background-color: #ffffff;
@@ -196,11 +185,6 @@
   scrollbar-width: none;
 }
 
-/* Weekly Menu management page: this design's real fonts are Caprasimo
-   (headings) + Figtree (body), per its imported "organic" design-system
-   styles.css — not the Lora/Inter used by the other matter-brand pages.
-   Layered on top of .customer-mgmt (same element) purely for the shared
-   color tokens; this block wins on font-family since it's declared after. */
 .menu-mgmt {
   font-family: 'Figtree', ui-sans-serif, system-ui, sans-serif;
 }
@@ -210,11 +194,6 @@
   font-weight: 400;
 }
 
-/* The app shell (Layout.js) uses a fixed h-screen + overflow-y-auto scroll
-   region for the main content, so printing would otherwise only capture
-   whatever portion happened to be scrolled into view. Release those height/
-   overflow constraints for print so the full page content flows and
-   paginates normally instead of being clipped to the on-screen viewport. */
 @media print {
   html, body {
     height: auto !important;

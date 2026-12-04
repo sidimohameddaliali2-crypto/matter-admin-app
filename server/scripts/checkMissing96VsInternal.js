@@ -1,13 +1,3 @@
-// Read-only: for the 96 Oct 14 deliveries NOT covered by the correction
-// list (scripts/output/oct14-deliveries-not-in-correction-list.csv),
-// compares each delivery's own address/gpsLocation against the internal
-// Customer record, excluding Abu Dhabi deliveries (the correction list was
-// scoped to Dubai only, so Abu Dhabi addresses were never expected to be in
-// it — not itself a sign of a problem).
-//
-// Makes NO changes.
-//
-// Usage: node scripts/checkMissing96VsInternal.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -32,7 +22,7 @@ const parseCsv = (text) => {
     else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }

@@ -2,8 +2,6 @@ import {Buffer} from 'node:buffer';
 import {gallaboxInboxState} from './customerServiceProviderInbox.js';
 import {nativeContentFromWhatsapp} from './customerServiceNativeContext.js';
 import {normalizeContactPhone,normalizeContactEmail} from './customerServiceContactFormat.js';
-// Verified contract: https://developers.gallabox.com/gallabox-api/users
-// This probe is read-only and intentionally independent of renewal-message keys.
 export async function checkGallaboxConnection({env=process.env,fetchImpl=fetch}={}) {
  const key=env.CUSTOMER_SERVICE_GALLABOX_API_KEY?.trim();
  const secret=env.CUSTOMER_SERVICE_GALLABOX_API_SECRET?.trim();
@@ -16,7 +14,6 @@ export async function checkGallaboxConnection({env=process.env,fetchImpl=fetch}=
    method:'GET',headers:{apiKey:key,apiSecret:secret,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(10000),cache:'no-store',
   });
   if(!response.ok) return result([401,403].includes(response.status)?'access_denied':'unavailable',[401,403].includes(response.status)?'Gallabox denied account access. Check the key permissions and account.':'Gallabox is unavailable. Retry the check later.');
-  // Bound the body while streaming, including responses without Content-Length.
   if(Number(response.headers.get('content-length')||0)>1024*1024) return result('unverified','Gallabox returned an unsupported account response.');
   const reader=response.body?.getReader();if(!reader) return result('unverified','Gallabox returned no account evidence.');
   let size=0;const parts=[];
@@ -45,17 +42,11 @@ async function nativeGet(path,{env,fetchImpl,object=false}){
   const rows=JSON.parse(Buffer.concat(parts).toString('utf8'));if(object?(!rows||typeof rows!=='object'||Array.isArray(rows)):(!Array.isArray(rows)||rows.length>500))throw fail('Gallabox returned an unsupported or oversized response.');return rows;
  }catch(error){if(error.statusCode)throw error;throw fail('Gallabox could not be reached or returned unsupported data. Retry later.');}
 }
-// These two native read contracts were verified against this account on
-// 2026-11-06. Message page=1/2/3 yielded distinct pages then an empty page.
-// Verified 2026-11-07: conversation page/offset/skip repeat the same window;
-// channelId must be sent to discover each authorized channel. Even exhausted message pages do
-// not prove source retention or a stable snapshot while new messages arrive.
 export async function listGallaboxConversations({env=process.env,fetchImpl=fetch,includeOpen=false}={}){
  const {account,channel}=configuration(env);
  const query=new URLSearchParams({limit:'100',...(channel?{channelId:channel}:{})});
  let rows=await nativeGet(`conversations?${query}`,{env,fetchImpl});
  if(includeOpen){
-  // Verified read-only status filter includes open chats outside the recent window.
   const open=await nativeGet(`conversations?${query}&status=OPEN`,{env,fetchImpl});
   if(open.some(c=>c.status!=='OPEN'))throw fail('Gallabox did not honor the open-conversation filter.');
   rows=[...new Map([...rows,...open].map(c=>[c.id,c])).values()];
@@ -97,8 +88,6 @@ export async function readGallaboxConversation({conversationId,env=process.env,f
 function normalizeNativeMessages(rows,conversation,knownUsers,allConversations=false){
  return rows.filter(m=>allConversations||m.conversationId===conversation.id).map(m=>{
   if(m.conversationId!=null&&typeof m.conversationId!=='string')throw fail('Gallabox conversation identity has an unsupported format.');
-  // Some source messages have no conversation ID. Retain them under an
-  // explicit contact group instead of inventing an assignment or dropping them.
   const externalConversationId=m.conversationId||`unthreaded:${conversation.contactId}`;
   if(!m.whatsapp&&m.log&&typeof m.log.time==='string'&&Number.isFinite(Date.parse(m.log.time))){
    return {externalMessageId:m.id,externalConversationId,customerName:conversation.name,externalAuthorId:'',authorType:'system',authorName:'Gallabox system event',sentAt:m.log.time,type:'other',text:'',sourceMetadata:{externalContactId:conversation.contactId,systemEvent:{action:m.log.action?.event,actorType:m.log.actor?.type,trigger:m.log.actor?.source,actorName:m.log.actor?.user?.name,assigneeName:m.log.action?.assign?.user?.name}}};
@@ -119,8 +108,6 @@ function normalizeNativeMessages(rows,conversation,knownUsers,allConversations=f
  });
 }
 
-// A single bounded page supports durable automatic checkpoints. Only trusted
-// server discovery supplies the conversation; every returned row is re-scoped.
 export async function readGallaboxMessagePage({conversation,page=1,pageSize=20,env=process.env,fetchImpl=fetch}){
  const {account,channel}=configuration(env);
  if(!conversation?.id||!conversation.contactId||conversation.channelId!==channel||!Number.isInteger(page)||page<1||page>1000||![20,100].includes(pageSize))throw fail('Invalid sync checkpoint.',422);
@@ -136,8 +123,6 @@ export async function readGallaboxMessagePage({conversation,page=1,pageSize=20,e
  return {source:'gallabox',scope:`${account}:${channel}`,staffDirectory:users.map(u=>({id:u.id,name:u.name,email:u.email,active:u.exists!==false})),contacts,rawMessages:rows,ids:rows.map(m=>m.id),messages:normalizeNativeMessages(rows,conversation,new Map(users.map(u=>[u.id,u])),conversation.allContactConversations===true),exhausted:rows.length===0};
 }
 
-// Verified against known IDs preserved in the historical workbook on 2026-11-06.
-// This recovers native contact scope without relying on names or guessed threads.
 export async function readGallaboxSourceMessage({messageId,env=process.env,fetchImpl=fetch}={}){
  const {account,channel}=configuration(env);
  if(!channel||typeof messageId!=='string'||!/^[a-zA-Z0-9_-]{1,180}$/.test(messageId))throw fail('Invalid historical message identity.',422);
@@ -150,7 +135,6 @@ export async function readGallaboxSourceMessage({messageId,env=process.env,fetch
  return{source:'gallabox',scope:`${account}:${channel}`,contact,messages,sourceCreatedAt:row.createdAt||null};
 }
 
-// https://developers.gallabox.com/gallabox-api/contacts (GET contact by ID).
 export async function readGallaboxSourceContact({contactId,env=process.env,fetchImpl=fetch}={}){
  const {account,channel}=configuration(env);
  if(typeof contactId!=='string'||!/^[a-zA-Z0-9_-]{1,120}$/.test(contactId))throw fail('Invalid source contact identity.',422);

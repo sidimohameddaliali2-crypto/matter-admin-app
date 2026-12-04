@@ -81,10 +81,6 @@ const DeliveryDetail = () => {
 
   useEffect(() => {
     if (currentDelivery) {
-      // Populate with the fixed business timezone (Dubai), not the viewer's
-      // own device timezone — scheduledTime is a business-local time, and
-      // showing it in whatever zone the browser happens to be set to is what
-      // caused edits to silently save the wrong hour.
       const businessDate = formatBusinessDateInput(currentDelivery.scheduledTime);
       const businessTime = formatBusinessTimeInput(currentDelivery.scheduledTime);
       setEditForm({
@@ -103,7 +99,6 @@ const DeliveryDetail = () => {
     }
   }, [currentDelivery]);
 
-  // For Collections with no address, fetch from customer's last delivery
   useEffect(() => {
     if (
       currentDelivery?.type === 'Collection' &&
@@ -123,9 +118,6 @@ const DeliveryDetail = () => {
   }, [currentDelivery, id]);
 
 
-  // Format date and time in the fixed business timezone (Dubai) — not the
-  // viewer's own device timezone, which can differ from where deliveries
-  // actually happen.
   const formatDateTime = formatBusinessDateTime;
   const formatTime = formatBusinessTime;
 
@@ -137,7 +129,6 @@ const DeliveryDetail = () => {
       .replace(/\b\w/g, (char) => char.toUpperCase());
   };
 
-  // Get status color and icon
   const getStatusInfo = (status) => {
     switch (status) {
       case 'delivered':
@@ -200,7 +191,6 @@ const DeliveryDetail = () => {
     };
   };
 
-  // Early UI guards
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -282,7 +272,6 @@ const DeliveryDetail = () => {
         </div>
       </div>
 
-      {/* Page header (desktop only — covered by the mobile Header Status card below) */}
       <div className="hidden lg:flex mb-6 flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1 text-gray-500">
@@ -306,7 +295,6 @@ const DeliveryDetail = () => {
         </div>
       </div>
 
-      {/* Mobile-only single-column layout, matching the mobile Delivery Details design */}
       <div className="flex flex-col gap-3 lg:hidden">
         <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col gap-3">
           <div className="flex justify-end items-start">
@@ -708,7 +696,6 @@ const DeliveryDetail = () => {
             </div>
           </motion.div>
 
-          {/* Collection Details Card — shown only for Collection type */}
           {currentDelivery.type === 'Collection' && (
             <motion.div
               initial={{ opacity: 0, y: 20 }}
@@ -1006,7 +993,6 @@ const DeliveryDetail = () => {
                   return;
                 }
                 const updatePayload = {};
-                // Basic fields
                 if (editForm.customerName !== currentDelivery.customerName) updatePayload.customerName = editForm.customerName;
                 if (editForm.customerPhone !== (currentDelivery.customerPhone || '')) updatePayload.customerPhone = editForm.customerPhone;
                 if (editForm.address !== (currentDelivery.address || '')) updatePayload.address = editForm.address;
@@ -1014,11 +1000,6 @@ const DeliveryDetail = () => {
                 if (editForm.notes !== (currentDelivery.notes || '')) updatePayload.notes = editForm.notes;
                 if (editForm.zone !== (currentDelivery.zone || '')) updatePayload.zone = editForm.zone;
 
-                // Scheduled time: combine business-local date + time if provided.
-                // editForm.date/time are business-timezone (Dubai) values, so
-                // convert them back through the same fixed offset rather than
-                // treating them as UTC — that mismatch was silently saving
-                // the wrong hour on every edit.
                 if (editForm.date && editForm.time) {
                   const newDate = businessComponentsToUtcDate(editForm.date, editForm.time);
                   const currentIso = currentDelivery.scheduledTime ? new Date(currentDelivery.scheduledTime).toISOString() : '';
@@ -1027,7 +1008,6 @@ const DeliveryDetail = () => {
                   }
                 }
 
-                // Pin location
                 const prevLat = currentDelivery.gpsLocation?.lat ?? null;
                 const prevLng = currentDelivery.gpsLocation?.lng ?? null;
                 const prevLink = currentDelivery.gpsLocation?.link || '';

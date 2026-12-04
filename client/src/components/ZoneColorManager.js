@@ -5,13 +5,11 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
   const [zoneColors, setZoneColors] = useState({});
   const [hasChanges, setHasChanges] = useState(false);
 
-  // Load saved zone colors from localStorage
   useEffect(() => {
     if (isOpen && zones.length > 0) {
       const savedColors = localStorage.getItem('zoneColors');
       const colorMap = savedColors ? JSON.parse(savedColors) : {};
       
-      // Initialize colors for all zones (including new ones)
       const initialColors = {};
       zones.forEach(zone => {
         initialColors[zone] = colorMap[zone] || generateZoneColor(zone);
@@ -22,7 +20,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
     }
   }, [isOpen, zones]);
 
-  // Generate a deterministic color for a zone
   const generateZoneColor = (zoneName) => {
     const str = zoneName.trim().toLowerCase();
     let hash = 0;
@@ -58,7 +55,6 @@ const ZoneColorManager = ({ isOpen, onClose, zones }) => {
   const handleSave = () => {
     localStorage.setItem('zoneColors', JSON.stringify(zoneColors));
     setHasChanges(false);
-    // Trigger a custom event to notify other components
     window.dispatchEvent(new CustomEvent('zoneColorsUpdated', { detail: zoneColors }));
     alert('Zone colors saved successfully!');
   };

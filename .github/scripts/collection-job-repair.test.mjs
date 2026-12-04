@@ -40,7 +40,7 @@ test('the normal npm → shell → node launch chain is eligible, but extra appl
   };
   const read = async pid => structuredClone(processes[pid]);
   assert.equal((await qualifiedProcessTree(1, true, root, read)).applicationPid, 3);
-  processes[1].children = [3]; // A shell can exec node directly.
+  processes[1].children = [3];
   assert.equal((await qualifiedProcessTree(1, true, root, read)).applicationPid, 3);
   assert.equal((await qualifiedProcessTree(3, false, root, read)).applicationPid, 3);
   const wrong = path.resolve('/other');

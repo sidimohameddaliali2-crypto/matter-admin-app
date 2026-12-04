@@ -1,7 +1,3 @@
-/**
- * Offline Sync Manager
- * Handles syncing photos and delivery updates when connection is restored
- */
 
 import { uploadPhoto } from './fileUpload';
 import api from '../utils/api';
@@ -23,7 +19,7 @@ let syncCallbacks = [];
 let autoSyncTimer = null;
 let autoRetryTimer = null;
 const MAX_RETRIES = 10;
-const RETRY_DELAYS = [1000, 5000, 30000, 5 * 60000, 10 * 60000]; // exponential backoff: 1s, 5s, 30s, 5m, 10m
+const RETRY_DELAYS = [1000, 5000, 30000, 5 * 60000, 10 * 60000];
 const STALE_SYNC_MS = 2 * 60000;
 export const syncAttemptTime = value => typeof value === 'number' ? value : Date.parse(value) || 0;
 
@@ -38,9 +34,6 @@ export const onSyncStatusChange = (callback) => {
   };
 };
 
-/**
- * Notify all listeners of sync status
- */
 const notifyListeners = (status) => {
   syncCallbacks.forEach(callback => {
     try {
@@ -95,7 +88,6 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
       await updateQueueItemSyncStatus(queueItem.id,'synced');
       return;
     }
-    // Mark as syncing
     await updateQueueItemSyncStatus(queueItem.id, 'syncing');
 
     const updateData = {
@@ -104,16 +96,13 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
       proof: queueItem.proof && { ...queueItem.proof }
     };
 
-    // Get bag IDs - support both old bagId and new bagIds format
     const bagIds = queueItem.bagIds || (queueItem.bagId ? [queueItem.bagId] : []);
 
-    // Replace local photo URL with uploaded URL
     if (photoUrl && updateData.proof) {
       updateData.proof.images = [photoUrl];
       updateData.proof.photoUrl = photoUrl;
     }
 
-    // Update delivery status via API
     console.log('📤 Sending delivery update to server:', {
       deliveryId: queueItem.deliveryId,
       status: updateData.status,
@@ -124,7 +113,6 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
     const deliveryResponse = await api.patch(`/deliveries/${queueItem.deliveryId}/status`, {
       status: updateData.status,
       proof: updateData.proof,
-      // Provide a primary bag for association on the delivery record
       bagIds,
       bagId: queueItem.proof?.type === 'bag_collection' ? undefined : bagIds[0],
       operationId: `web-offline:${queueItem.id}:${queueItem.timestamp || ''}`
@@ -137,7 +125,6 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
       status: deliveryResponse.data?.delivery?.status
     });
 
-    // Mark as synced
     await updateQueueItemSyncStatus(queueItem.id, 'synced');
     console.log('✅ Delivery update processed successfully');
   } catch (error) {
@@ -146,7 +133,6 @@ const processDeliveryUpdate = async (queueItem, photoUrl = null) => {
       error: error.response?.data || error.message,
       fullError: error
     });
-    // Mark as failed with error message
     await updateQueueItemSyncStatus(queueItem.id, 'failed', error.message);
     throw error;
   }
@@ -173,8 +159,6 @@ export const syncOfflineData = async () => {
 
   try {
     notifyListeners({ syncing: true, progress: 0 });
-    // Recover work interrupted by a closed tab, crashed browser or expired
-    // session. A persisted 'syncing' flag is not proof of server completion.
     const interrupted = await getQueueItemsByStatus('syncing');
     for (const item of interrupted) {
       if (Date.now() - syncAttemptTime(item.lastSyncAttempt) >= STALE_SYNC_MS) {
@@ -182,7 +166,6 @@ export const syncOfflineData = async () => {
       }
     }
 
-    // Get all pending items
     const [pendingPhotos, pendingQueue] = await Promise.all([
       getPendingPhotos(),
       getPendingSyncQueue()
@@ -198,7 +181,6 @@ export const syncOfflineData = async () => {
 
     console.log(`🔄 Starting sync: ${pendingPhotos.length} photos, ${pendingQueue.length} deliveries`);
 
-    // Create a map to link photos with their delivery updates
     const photoMap = new Map();
     pendingPhotos.forEach(photo => {
       if (!photoMap.has(photo.deliveryId)) {
@@ -214,7 +196,6 @@ export const syncOfflineData = async () => {
       && item.proof?.type !== 'bag_collection' && item.status === 'delivered';
     let processedItems = 0;
 
-    // Process each delivery update with its photos
     for (const queueItem of pendingQueue) {
       let submissionStarted = false;
       try {
@@ -229,7 +210,6 @@ export const syncOfflineData = async () => {
           const available = deliveryPhotos.filter(item => !reservedPhotoIds.has(item.id));
           const competing = allQueueItems.some(item => item.id !== queueItem.id
             && item.deliveryId === queueItem.deliveryId && needsLegacyPhoto(item));
-          // Legacy multi-bag queues may contain identical copies of one photo.
           if (available.length && (competing || available.some(item => item.photoDataUrl !== available[0].photoDataUrl))) {
             throw new Error('Cannot identify the original photo for this legacy delivery update.');
           }
@@ -248,7 +228,6 @@ export const syncOfflineData = async () => {
           successCount++;
         }
 
-        // Process the delivery update
         submissionStarted = true;
         await processDeliveryUpdate(queueItem, uploadedPhotoUrl);
         await markQueueItemSynced(queueItem.id);
@@ -266,7 +245,6 @@ export const syncOfflineData = async () => {
       }
     }
 
-    // Upload any remaining orphaned photos (photos without a matching queue item)
     const processedDeliveryIds = new Set(allQueueItems.map(q => q.deliveryId));
     const orphanedPhotos = pendingPhotos.filter(p => !processedDeliveryIds.has(p.deliveryId));
 
@@ -285,7 +263,6 @@ export const syncOfflineData = async () => {
       }
     }
 
-    // Cleanup old synced items
     await Promise.all([
       cleanupOldPhotos(),
       cleanupOldQueueItems()
@@ -311,9 +288,6 @@ export const syncOfflineData = async () => {
   }
 };
 
-/**
- * Auto-retry failed items with exponential backoff
- */
 export const setupAutoRetry = () => {
   const retryLoop = async () => {
     if (isSyncing || !navigator.onLine) return;
@@ -325,13 +299,11 @@ export const setupAutoRetry = () => {
       console.log(`⏱️ Auto-retry: Found ${failedItems.length} failed items`);
 
       for (const item of failedItems) {
-        // Check if max retries exceeded
         if ((item.retries || 0) >= MAX_RETRIES) {
           console.log(`⚠️ Auto-retry: Skipping ${item.deliveryId} - max retries (${MAX_RETRIES}) exceeded`);
           continue;
         }
 
-        // Calculate delay based on retry count
         const delayIndex = Math.min(item.retries || 0, RETRY_DELAYS.length - 1);
         const timeSinceLastAttempt = Date.now() - syncAttemptTime(item.lastSyncAttempt);
 
@@ -341,12 +313,10 @@ export const setupAutoRetry = () => {
           continue;
         }
 
-        // Reset status to pending and trigger sync
         console.log(`🔄 Auto-retry: Retrying ${item.deliveryId} (attempt ${(item.retries || 0) + 1})`);
         await updateQueueItemSyncStatus(item.id, 'pending', null);
       }
 
-      // Trigger sync for any pending items
       const pending = await getQueueItemsByStatus('pending');
       if (pending.length > 0) {
         console.log(`🔄 Auto-retry: Starting sync for ${pending.length} pending items`);
@@ -357,16 +327,12 @@ export const setupAutoRetry = () => {
     }
   };
 
-  // Start retry loop every 10 seconds
   if (!autoRetryTimer) {
     autoRetryTimer = setInterval(retryLoop, 10000);
     console.log('✅ Auto-retry configured (10s check interval)');
   }
 };
 
-/**
- * Stop auto-retry
- */
 export const stopAutoRetry = () => {
   if (autoRetryTimer) {
     clearInterval(autoRetryTimer);
@@ -375,21 +341,16 @@ export const stopAutoRetry = () => {
   }
 };
 
-/**
- * Auto-sync when connection is restored
- */
 export const setupAutoSync = () => {
   window.addEventListener('online', async () => {
     console.log('🟢 Connection restored - starting auto-sync');
     
-    // Wait a bit to ensure connection is stable
     setTimeout(async () => {
       const result = await syncOfflineData();
       console.log('Auto-sync result:', result);
     }, 2000);
   });
 
-  // Start periodic auto-sync loop
   if (!autoSyncTimer) {
     autoSyncTimer = setInterval(async () => {
       try {
@@ -403,13 +364,12 @@ export const setupAutoSync = () => {
       } catch (e) {
         console.warn('Auto-sync loop error:', e?.message || e);
       }
-    }, 30000); // every 30s while online
+    }, 30000);
     console.log('✅ Auto-sync configured (with periodic check)');
   } else {
     console.log('ℹ️ Auto-sync already configured');
   }
 
-  // Note: no cleanup here; app lifecycle manages timers
 };
 
 /**

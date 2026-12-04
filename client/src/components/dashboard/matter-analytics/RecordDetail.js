@@ -48,7 +48,6 @@ export function RecordDetails({ record: r, updatedLabel, onCustomer }) {
   );
 }
 
-// Non-modal companion panel on wide screens; focus stays on the originating row.
 export function RecordPanel({ onClose, ...props }) {
   const previous = useRef(null);
   const recordId = props.record._id;
@@ -72,7 +71,6 @@ export function RecordPanel({ onClose, ...props }) {
   );
 }
 
-// Focused dialog on phones and tablets.
 export function RecordDialog({ onClose, ...props }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };

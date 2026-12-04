@@ -1,6 +1,3 @@
-// Demo data transcribed from "Menu Selection Link.dc.html" (the Claude Design
-// mockup). Used only when the page is opened without a share token, so the
-// redesign can be previewed standalone exactly like the design canvas.
 
 export const DEMO_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const DEMO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

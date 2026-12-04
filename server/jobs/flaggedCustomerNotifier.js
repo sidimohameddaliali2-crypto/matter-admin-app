@@ -6,7 +6,7 @@ import Delivery from '../models/Delivery.js';
 import FlaggedAlert from '../models/FlaggedAlert.js';
 
 const DEFAULT_THRESHOLD = parseInt(process.env.FLAGGED_BAG_THRESHOLD || '3', 10);
-const DEFAULT_RUN_HOURS = parseInt(process.env.FLAGGED_ALERT_HOUR || '8', 10); // local hour to attempt
+const DEFAULT_RUN_HOURS = parseInt(process.env.FLAGGED_ALERT_HOUR || '8', 10);
 
 function buildCustomerKey(customerId, customerName) {
   if (customerId && String(customerId).trim()) return String(customerId).trim().toLowerCase();
@@ -15,7 +15,6 @@ function buildCustomerKey(customerId, customerName) {
 }
 
 async function findFlaggedCustomers(threshold = DEFAULT_THRESHOLD) {
-  // Aggregate bags grouped by customer key
   const pipeline = [
     { $match: { 'assignedTo.customer': { $exists: true, $ne: null } } },
     { $project: {
@@ -41,7 +40,6 @@ async function findFlaggedCustomers(threshold = DEFAULT_THRESHOLD) {
 
   const results = await Bag.aggregate(pipeline).exec();
 
-  // Normalize to objects
   return results.map(r => ({
     key: String(r._id.key).toLowerCase(),
     bagCount: r.count,
@@ -52,8 +50,6 @@ async function findFlaggedCustomers(threshold = DEFAULT_THRESHOLD) {
 
 async function hasCollectionAssignedForCustomer(key) {
   if (!key) return false;
-  // try by customerId first then by name
-  // search deliveries with taskType 'Bag Collection' and matching customerId or customerName with active statuses
   const q = {
     taskType: 'Bag Collection',
     $or: [
@@ -71,7 +67,6 @@ function escapeRegex(s) {
 }
 
 async function sendSlackMessage(payloadText) {
-  // Check if Slack notifications are enabled
   if (process.env.ENABLE_SLACK_NOTIFICATIONS === '0') {
     console.log('Slack notifications disabled; skipping message send');
     return;
@@ -93,17 +88,14 @@ export async function runFlaggedNotifierOnce(threshold = DEFAULT_THRESHOLD) {
       for (const c of flagged) {
         const key = c.key;
 
-        // check if a collection task already exists for this customer
         const assigned = await hasCollectionAssignedForCustomer(key);
-        if (assigned) continue; // skip sending
+        if (assigned) continue;
 
-        // check last sent timestamp
         const existing = await FlaggedAlert.findOne({ key }).exec();
         const today = new Date();
         const alreadySentToday = existing && existing.lastSent && existing.lastSent.toDateString() === today.toDateString();
-        if (alreadySentToday) continue; // already sent today
+        if (alreadySentToday) continue;
 
-        // Prepare payload
         const name = existing?.customerName || c.bags[0]?.assignedTo?.customer?.customerName || null;
         const id = existing?.customerId || c.bags[0]?.assignedTo?.customer?.customerId || null;
         const bagIds = c.bagIds || [];
@@ -119,7 +111,6 @@ export async function runFlaggedNotifierOnce(threshold = DEFAULT_THRESHOLD) {
           await sendSlackMessage(textLines.join('\n'));
           sentCount++;
 
-          // upsert flagged alert record
           await FlaggedAlert.findOneAndUpdate({ key }, { key, customerName: name, customerId: id, lastSent: new Date() }, { upsert: true }).exec();
         } catch (err) {
           console.error('Failed to send Slack alert for', key, err.message);
@@ -135,10 +126,8 @@ export async function runFlaggedNotifierOnce(threshold = DEFAULT_THRESHOLD) {
 }
 
 export function startFlaggedNotifier(intervalMs = 24 * 60 * 60 * 1000, threshold = DEFAULT_THRESHOLD) {
-  // run once immediately
   runFlaggedNotifierOnce(threshold).catch(err => console.error(err));
 
-  // schedule repeating
   const id = setInterval(() => {
     runFlaggedNotifierOnce(threshold).catch(err => console.error(err));
   }, intervalMs);

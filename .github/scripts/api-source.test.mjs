@@ -11,8 +11,6 @@ const run = promisify(execFile);
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 
 test('the deployment archive resolves shared rules and runtime assets without the live checkout or client dependencies', async () => {
-  // Read the path selection used by the workflow itself. Archive tracked HEAD,
-  // not the working directory: .env, uploads and untracked files cannot enter.
   const workflow = await fs.readFile(path.join(repository, '.github/workflows/deploy-digitalocean.yml'), 'utf8');
   const match = workflow.match(/^\s*git archive --format=tar HEAD (.+) \| gzip > api-source\.tar\.gz\s*$/m);
   assert.ok(match, 'Locate the production API archive command');
@@ -50,8 +48,6 @@ test('the deployment archive resolves shared rules and runtime assets without th
     for (const omitted of ['server/.env', 'server/.env.local', 'server/node_modules', 'server/uploads', 'client/node_modules', 'client/build']) {
       await assert.rejects(fs.stat(path.join(release, omitted)), { code: 'ENOENT' });
     }
-    // All dependencies come from the runner's exact server lockfile, as with a
-    // real release npm ci. No source files link back to the live checkout.
     await linkDependencies(release);
     await run(process.execPath, ['--input-type=module', '-e', `
       import assert from 'node:assert/strict';
@@ -74,8 +70,6 @@ test('the deployment archive resolves shared rules and runtime assets without th
     `], { cwd: release, timeout: 10000 });
     assert.deepEqual(JSON.parse(await fs.readFile(path.join(release, 'client/package.json'), 'utf8')),
       JSON.parse((await run('git', ['show', 'HEAD:client/package.json'], { cwd: repository })).stdout));
-    // Check literal module-relative assets in runtime source, not just imports.
-    // Private per-host state within server remains a separately shared input.
     const sources = (await run('git', ['ls-files', '-z', '--', 'server/observability', 'server/routes', 'server/services', 'server/config', 'server/middleware'], { cwd: repository })).stdout.split('\0')
       .filter(file => /\.(?:js|mjs)$/.test(file) && !/\.test\./.test(file));
     const assets = new Set();
@@ -93,7 +87,6 @@ test('the deployment archive resolves shared rules and runtime assets without th
     assert.ok(assets.has('docs/traceability/routes.json'));
     assert.ok(assets.has('supabase/migrations/20261109120000_gallabox_request_issue_keys.sql'));
   } finally {
-    // Only the unique temporary extraction directory is removed.
     assert.equal(path.dirname(await fs.realpath(temporary)), await fs.realpath(os.tmpdir()));
     await fs.rm(temporary, { recursive: true, force: true });
   }

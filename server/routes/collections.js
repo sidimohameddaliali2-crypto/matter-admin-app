@@ -44,7 +44,6 @@ router.post('/refund-email-demo', async (req, res) => {
     if (!canRecordCollectionRefund(req.user)) throw refundError('Management access is required to email Accounts.', 403);
     if (!refundEmailEnabled()) throw refundError('Refund email configuration is missing or sending is paused.', 503);
     if (typeof req.body.messageKey !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.body.messageKey)) throw refundError('A valid demo send ID is required.');
-    // No collection lookup, link creation, ledger update or payment operation.
     const result = await sendDemoRefundEmail(req.body.messageKey);
     res.json({ success: true, message: 'Brevo accepted the demo email to accounts@matternutrition.xyz. No real refund was changed.', messageId: result.messageId, duplicate: result.duplicate === true });
   } catch (error) { res.status(error.statusCode || 502).json({ success: false, message: error.statusCode ? error.message : 'Brevo did not confirm the demo email. Retry with the same send ID to avoid duplicate emails.' }); }
@@ -117,7 +116,6 @@ router.post('/archive', authorize(['admin', 'super_admin']), async (req, res) =>
     const data = await withReportingEvents(async (session, enqueue) => {
       const rows = await Delivery.find({ ...filter, _id: { $in: ids } }).session(session).lean();
       if (rows.length !== ids.length || rows.some(row => new Date(row.updatedAt).toISOString() !== expected.find(item => item.id === String(row._id)).updatedAt)) throw refundError('These records changed. Preview again before archiving.', 409);
-      // Validate the reason before any writes, including standalone Mongo deployments.
       const updates = rows.map(row => ({ row, update: collectionArchiveUpdate(row, req.user, req.body.reason) }));
       for (const { row, update } of updates) {
         const result = await Delivery.updateOne(collectionArchiveRevisionFilter(filter, row), update, { session, runValidators: true });
@@ -296,7 +294,7 @@ router.post('/historical-result', authorize(['admin', 'super_admin']), (req, res
     if (!mongoose.isValidObjectId(req.body.driverId)) throw refundError('Choose a driver.');
     const driver = await User.findOne({ _id: req.body.driverId, role: 'driver' }).lean();
     const input = { ...req.body, photoUrl: req.file ? 'upload-pending' : null, photoSha256: undefined };
-    historicalCollectionUpdate(record, input, driver, req.user); // Validate before uploading.
+    historicalCollectionUpdate(record, input, driver, req.user);
     if (req.file) Object.assign(input, await storeHistoricalCollectionPhoto(req.file, input.eventId));
     else { delete input.photoUrl; delete input.photoSha256; }
     const update = historicalCollectionUpdate(record, input, driver, req.user);

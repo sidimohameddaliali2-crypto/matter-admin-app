@@ -2,8 +2,6 @@ import {useEffect} from 'react';
 import {useDispatch} from 'react-redux';
 import {useSocket} from '../contexts/SocketContext';
 import {fetchDriverDeliveries} from '../store/slices/driverMobileSlice';
-// Refetch the authenticated driver's own feed rather than trusting a broadcast
-// payload, including when work is reassigned away. Offline queues stay intact.
 export default function useDriverAssignmentRefresh(){
  const dispatch=useDispatch(),{socket}=useSocket();
  useEffect(()=>{

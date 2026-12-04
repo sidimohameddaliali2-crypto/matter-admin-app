@@ -98,8 +98,6 @@ export function assignmentHistoryEvent(previous, next, meta) {
   });
 }
 
-// When reporting is enabled it owns the transaction and sequence. Otherwise
-// the business operation still requires a transaction and publishes no outbox.
 export async function withDeliveryHistoryTransaction(write) {
   if (reportingCaptureEnabled()) return withReportingEvents(write);
   let result;
@@ -113,8 +111,6 @@ export async function recordDeliveryHistoryReporting(session, enqueue, deliveryI
   if (enqueue) await recordReportingDeliveryChanges(session, enqueue, deliveryIds, Delivery.collection);
 }
 
-// Compute the diff after normal model hooks and validators have run, while
-// keeping both writes private to the transaction until the receipt commits.
 export async function updateDeliveryWithHistory(original, fields, { session, actor, operationId, kind, notes, changeId, recordNoOp = false, at = new Date() }) {
   guardCollectionEdit(original, fields, actor);
   const updated = await Delivery.findByIdAndUpdate(original._id, { $set: fields }, {
@@ -136,7 +132,6 @@ export async function updateDeliveryWithHistory(original, fields, { session, act
   const eventKind = driverChanged ? assignmentHistoryKind(oldValues.driver, newValues.driver) : kind;
   const event = deliveryHistoryEvent(eventKind, {
     at, actor, operationId, notes: changeId ? undefined : notes, changeId, changedFields,
-    // Change receipts supply restricted fields through the authorized reader.
     oldValues: changeId ? (driverChanged ? { driver: oldValues.driver } : undefined) : oldValues,
     newValues: changeId ? (driverChanged ? { driver: newValues.driver } : undefined) : newValues,
   });
@@ -202,8 +197,6 @@ export function replayDeliveryAction(delivery, operationId, status) {
   return delivery;
 }
 
-// Ownership, duplicate detection, bag movements and delivery history share
-// a session. A retried transaction starts from fresh delivery and bag state.
 export async function saveDriverDeliveryAction(id, actor, operationId, status, write) {
   const result = await withDeliveryHistoryTransaction(async (session, enqueue) => {
     const delivery = await Delivery.findById(id).select('+fleetProofReceipt').session(session);
@@ -336,7 +329,6 @@ export async function readDeliveryHistory(id, user, query = {}, now = new Date()
   }
   const coverage = { timeline: delivery.timeline == null ? 'unavailable' : Array.isArray(delivery.timeline) ? 'complete' : 'error' };
   let changes = [];
-  // Match the admin role gate on the change log and the configured page permission.
   if (['admin', 'super_admin'].includes(user.role) && permissions.delivery_changes) {
     try {
       changes = await DeliveryChange.find({

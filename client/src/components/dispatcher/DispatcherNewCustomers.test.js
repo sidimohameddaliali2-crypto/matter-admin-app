@@ -29,7 +29,6 @@ test('count failure shows unavailable, never a false zero',async()=>{api.get.moc
 test('driver completion automatically removes a customer from the list and notification count',async()=>{
  const handlers=new Map();mockSocket={on:jest.fn((name,handler)=>handlers.set(name,handler)),off:jest.fn()};
  await act(async()=>root.render(<DispatcherNewCustomers/>));await open();
- // Return to the list; a customer detail remains read-only until its next server validation.
  await click('← Back to new customers');
  api.get.mockImplementation(async()=>({data:{data:{count:0,rows:[],pages:0}}}));
  jest.useFakeTimers();

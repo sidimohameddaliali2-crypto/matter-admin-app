@@ -23,8 +23,6 @@ export const snapshotIsFresh = (snapshot, sourceVersion, now = Date.now()) => sn
   && snapshot.sourceVersion === sourceVersion && now >= new Date(snapshot.updatedAt).getTime()
   && now - new Date(snapshot.updatedAt).getTime() < 60000;
 
-// Production downloads check the already identified dated subscriptions.
-// Ordinary preview reads keep the lightweight snapshot path.
 const sortedTerms = terms => Array.isArray(terms) ? [...terms].sort() : null;
 const sameTerms = (left, right) => JSON.stringify(sortedTerms(left)) === JSON.stringify(sortedTerms(right));
 const datedFallback = (meal, date) => isFallbackSnack(meal) && String(meal.date instanceof Date
@@ -32,8 +30,6 @@ const datedFallback = (meal, date) => isFallbackSnack(meal) && String(meal.date 
 
 const matterAllergiesAreCurrent = async (inputs, date, verifyExclusions) => {
   const unchanged = await boundedMap(inputs, 20, async input => {
-    // Scheduled standalone details can be unavailable. Read the verified
-    // parent when known, then resolve the applicable plan on this food date.
     const live = input.is_upcoming_plan && !input.source_parent_subscription_id
       ? await matterApiService.getKitchenNutrition({ customerId: input.customer_id, date })
       : menuNutritionForDate(buildNutritionResult((await matterApiService.getSubscription(input.source_parent_subscription_id || input.subscription_id))?.data || {}), date);
@@ -133,8 +129,6 @@ const readKitchenPreview = async (menuId, date, selectionWindow) => {
 export const readKitchenState = async (menuId, date, jobId, { refresh = false, verifyAllergies = false } = {}) => {
   const selectionWindow = await readKitchenSelectionWindow(menuId, date);
   if (!selectionWindow.canAutoAssign) {
-    // Reading an open day must never run the assignment or pause-reconciliation
-    // paths. Missing records are transient preview rows, never database inserts.
     return { state: 'selection-open', data: await readKitchenPreview(menuId, date, selectionWindow) };
   }
   if (jobId) {
@@ -168,7 +162,6 @@ const verifyReadyKitchenState = async (snapshot, menuId, date, verifyAllergies, 
     return { state: 'stale', allergyChanged: true, message: `${source} changed. Refresh preparation before exporting.` };
   }
   if (hasFallbackSnacks) {
-    // Restore only the active confirmations already verified by this snapshot.
     const records = selections.map(row => ({ ...row, kitchenAllergyConfirmations: (row.selectedMeals || [])
       .flatMap(meal => (meal.kitchenAllergyCases || []).filter(item => item.confirmation)
         .map(item => ({ fingerprint: item.fingerprint, ...item.confirmation }))) }));

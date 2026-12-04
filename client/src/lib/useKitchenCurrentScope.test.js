@@ -116,7 +116,7 @@ test('switching menus after a sleeping tab wakes uses current time even if the m
   const prepared = jest.fn();
   await act(async () => root.render(<Harness menus={[active, next]} prepared={prepared} lockMenu />));
   await switchMenu('scheduled');
-  jest.setSystemTime(new Date('2026-11-01T08:00:00Z')); // Deliberately do not run timers.
+  jest.setSystemTime(new Date('2026-11-01T08:00:00Z'));
   await switchMenu('active');
   expect(prepared.mock.calls.at(-1)).toEqual(['active', '2026-11-01']);
 });

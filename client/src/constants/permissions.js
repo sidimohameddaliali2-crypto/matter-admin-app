@@ -1,9 +1,3 @@
-// Canonical page-permission model for the app.
-//
-// MUST stay in sync with server/models/User.js (PERMISSION_KEYS,
-// ROLE_DEFAULT_KEYS, getDefaultPermissions). Every navigable page has exactly
-// one key here; the sidebar (Layout.js), the route guards (App.js) and the
-// permissions editor (UserPermissionsModal.js) all key off this list.
 
 export const PERMISSION_GROUPS = [
   {
@@ -60,15 +54,12 @@ export const PERMISSION_GROUPS = [
   },
 ];
 
-// Page keys, in display order.
 export const PERMISSION_KEYS = PERMISSION_GROUPS.flatMap((g) => g.items.map((i) => i.key));
 
-// Legacy / non-page keys the server still stores. Not shown in the editor.
 export const LEGACY_PERMISSION_KEYS = ['late_deliveries', 'live_map', 'settings', 'yellowblock'];
 
 const ALL_KEYS = [...PERMISSION_KEYS, ...LEGACY_PERMISSION_KEYS];
 
-// Which keys default to ON for each role. Keep identical to the server.
 const ROLE_DEFAULT_KEYS = {
   super_admin: ALL_KEYS,
   admin: [

@@ -54,7 +54,6 @@ export async function refreshMatterSales() {
         return profile;
       })));
     }
-    // No write happens until every source profile has been verified.
     const observedAt = new Date();
     profiles.sort((a, b) => a.subscriptionId.localeCompare(b.subscriptionId));
     const sourceHash = hashSalesValue(profiles);
@@ -83,8 +82,6 @@ export async function capturePendingMatterRevenue(profiles, observedAt = new Dat
     if (!profiles) {
       if (Snapshot.db.readyState !== 1) return 0;
       const latest = await Snapshot.findOne().sort({ observedAt: -1 }).lean();
-      // Import remains fast and independent of Matter availability. A stale
-      // source is never promoted to a fresh price just because a delivery exists.
       if (!latest || Date.now() - +new Date(latest.lastVerifiedAt || latest.observedAt) > 7200000) return 0;
       profiles = latest.profiles;
     }
@@ -125,9 +122,6 @@ export async function getMatterSalesReport(from, to) {
     Delivery.find({ type: 'Delivery', company: /^matter$/i, scheduledTime: { $gte: getBusinessDayBounds(from).startOfDay, $lt: getBusinessDayBounds(to).endOfDayExclusive } }).select('customerId customerName matterCustomerId matterSubscriptionId +matterRevenue scheduledTime status type company deliveredTime completedAt').lean(),
   ]);
   const subscriptionIds = [...new Set(deliveries.filter((delivery) => ['captured', 'verified-history'].includes(delivery.matterRevenue?.state)).map((delivery) => delivery.matterRevenue.matterSubscriptionId).filter(Boolean))];
-  // Load earlier completed deliveries too: selecting a new month must not grant
-  // a fresh allowance. Legacy completion can consume entitlement even when its
-  // historical price is unavailable. Failed/cancelled/pending work cannot.
   const entitlementHistory = subscriptionIds.length ? await Delivery.find({ type: 'Delivery', company: /^matter$/i,
     status: { $in: ['delivered', 'completed'] }, scheduledTime: { $lt: getBusinessDayBounds(to).endOfDayExclusive },
     $or: [{ 'matterRevenue.matterSubscriptionId': { $in: subscriptionIds } }, { matterSubscriptionId: { $in: subscriptionIds } }],

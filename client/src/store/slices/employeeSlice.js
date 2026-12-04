@@ -56,7 +56,6 @@ export const fetchEmployeeDetail = createAsyncThunk(
   }
 );
 
-// Cross-employee leave request list (e.g. pending approvals)
 export const fetchLeaveRequests = createAsyncThunk(
   'employees/fetchLeaveRequests',
   async (filters = {}, { rejectWithValue }) => {
@@ -182,7 +181,6 @@ const employeeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to create employee';
       })
-      // Update employee
       .addCase(updateEmployee.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -216,7 +214,6 @@ const employeeSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch employee';
       })
-      // Fetch leave requests (cross-employee)
       .addCase(fetchLeaveRequests.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -250,7 +247,6 @@ const employeeSlice = createSlice({
       .addCase(approveLeaveRequest.rejected, (state, action) => {
         state.error = action.payload?.message || 'Failed to approve leave request';
       })
-      // Reject leave request
       .addCase(rejectLeaveRequest.fulfilled, (state, action) => {
         state.leaveRequests = state.leaveRequests.map(r =>
           r._id === action.payload._id ? { ...r, ...action.payload } : r

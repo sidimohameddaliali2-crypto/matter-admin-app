@@ -6,8 +6,6 @@ import { topicDetailName, workflowTopic } from '../../components/customerService
 import { useCommand } from './common';
 import './ticketActions.css';
 
-// Keep the existing action registry and command validation. A cancellation
-// detail should not offer a financial refund as its completion outcome.
 export function ticketActionDefinitions(ticket, definitions) {
   if (!definitions?.actions) return definitions;
   const classification = ticket.classification || {};

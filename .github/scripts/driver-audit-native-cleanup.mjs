@@ -155,8 +155,6 @@ export async function applyNativeStagingCleanup({ db, client, plan, inventoryByt
     try { await session.withTransaction(async () => { await guard(session); await operation(session); }, options); }
     finally { await session.endSession(); }
   };
-  // All file pointers go first. Every chunk deletion then independently proves
-  // that NO remaining native file refers to it. No writes increase data usage.
   for (let offset = 0; offset < plan.selectedFiles.length; offset += 500) {
     const ids = plan.selectedFiles.slice(offset, offset + 500);
     const planned = new Map(plan.before.files.filter(row => ids.includes(row._id)).map(row => [row._id, row]));
@@ -182,9 +180,6 @@ export async function applyNativeStagingCleanup({ db, client, plan, inventoryByt
   const removedFiles = new Set(plan.selectedFiles), removedChunks = new Set(plan.removeChunks.map(row => row._id));
   check(!final.files.some(row => removedFiles.has(row._id)) && !final.chunks.some(row => removedChunks.has(row._id))
     && final.chunks.reduce((sum, row) => sum + row.size + 1024, 0) === plan.expectedUsedBytes, 'Cleanup deletion readback differs');
-  // Atlas may reject updates while over quota. Deletion commits deliberately
-  // precede this non-growing refund. A failed refund leaves conservative usage
-  // and the exact immutable plan/intent; retry reconciles this same plan only.
   if (final.capacity.usedBytes !== plan.expectedUsedBytes) await run(async session => {
     const result = await db.collection('driverAuditNativeControl').updateOne({ _id: 'capacity', limitBytes: capacityBytes,
       usedBytes: plan.before.capacity.usedBytes }, { $set: { usedBytes: plan.expectedUsedBytes } }, { session });

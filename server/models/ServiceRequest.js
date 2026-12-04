@@ -17,7 +17,5 @@ const schema=new Schema({
  acknowledged:{type:[Schema.Types.Mixed],default:[]},localRead:{type:[Schema.Types.Mixed],default:[]},
  history:{type:[Schema.Types.Mixed],default:[]},version:{type:Number,default:1},
 },{timestamps:true});
-// Existing Mongo indexes are not changed by this declaration. See the prepared
-// migration note before enabling split writes in any legacy Mongo deployment.
 schema.index({originMessageId:1,originIssueKey:1},{unique:true});
 export default cloudWorkflowModel(mongoose.models.ServiceRequest||mongoose.model('ServiceRequest',schema));

@@ -1,28 +1,17 @@
-// Meeting-point candidates (petrol stations / parking) for van↔bike handoffs,
-// from OpenStreetMap via the Overpass API — free, and the same underlying
-// map data as the self-hosted OSRM routing, so no Google billing involved.
-//
-// The public Overpass instance is fair-use rate-limited, so this never
-// queries per candidate. handoffPlanner asks ONCE per plan for a bounding
-// box; results are cached per ~2 km grid cell (POIs are effectively static,
-// 30-day TTL) in Redis via config/cache.js — which returns null/false
-// gracefully when Redis is down — with an in-process Map in front so a
-// Redis outage still doesn't re-hit Overpass within the same server run.
 
 import axios from 'axios';
 import { cacheGet, cacheSet } from '../config/cache.js';
 
 export const OVERPASS_BASE_URL = process.env.OVERPASS_BASE_URL || 'https://overpass-api.de/api/interpreter';
 const OVERPASS_TIMEOUT_MS = 8000;
-const CELL_DEG = 0.02; // ~2 km at Dubai's latitude
+const CELL_DEG = 0.02;
 const CACHE_TTL_SECONDS = 30 * 24 * 60 * 60;
 const CACHE_PREFIX = 'handoff:poi:v1';
 
-const memoryCache = new Map(); // cellKey -> { expiresAt, pois }
+const memoryCache = new Map();
 
 const cellKey = (latCell, lngCell) => `${CACHE_PREFIX}:${latCell}:${lngCell}`;
 
-/** Grid cells (as {latCell, lngCell, key}) covering a bbox. */
 export function cellsForBbox({ south, west, north, east }) {
   const cells = [];
   const latStart = Math.floor(south / CELL_DEG);
@@ -49,7 +38,6 @@ export function buildOverpassQuery({ south, west, north, east }) {
   return `[out:json][timeout:25];(node[amenity=fuel]${box};node[amenity=parking]${box};way[amenity=parking]${box};);out center;`;
 }
 
-/** Normalize Overpass elements (nodes have lat/lon; ways carry a center). */
 export function parseOverpassElements(elements = []) {
   const pois = [];
   for (const el of elements) {
@@ -108,9 +96,6 @@ export async function findMeetingPois(bbox, { fetchFn = defaultFetch } = {}) {
   if (missing.length > 0) {
     const elements = await fetchFn(buildOverpassQuery(cellBbox(missing)));
     const fetched = parseOverpassElements(elements);
-    // Bucket the results into the cells they belong to and cache every
-    // missing cell — including empty ones, so an area with no POIs isn't
-    // re-queried on every plan.
     for (const cell of missing) {
       const inCell = fetched.filter((p) =>
         Math.floor(p.lat / CELL_DEG) === cell.latCell && Math.floor(p.lng / CELL_DEG) === cell.lngCell);
@@ -123,7 +108,6 @@ export async function findMeetingPois(bbox, { fetchFn = defaultFetch } = {}) {
   return pois.filter((p) => p.lat >= bbox.south && p.lat <= bbox.north && p.lng >= bbox.west && p.lng <= bbox.east);
 }
 
-/** Test hook: forget everything held in-process. */
 export function clearPoiMemoryCache() {
   memoryCache.clear();
 }

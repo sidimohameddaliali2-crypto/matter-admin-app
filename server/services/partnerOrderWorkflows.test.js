@@ -15,7 +15,6 @@ import Waste from '../models/WasteLog.js';
 import { normalizePartnerLines, validatePartnerOrder, partnerUnitPrice } from './partnerOrderValidation.js';
 import { partnerReportScope } from './partnerReportScope.js';
 
-// Notification delivery is disabled before the route's email module loads.
 delete process.env.BREVO_API_KEY;
 delete process.env.ORDER_NOTIFY_EMAIL;
 const { default: partnerRouter } = await import('../routes/partnerPortal.js');
@@ -38,7 +37,6 @@ async function call(router, method, path, request = {}) {
   return response;
 }
 function fixtures(t, status = 'submitted') {
-  // Tests never send real order alerts or touch the Slack audit collection.
   t.mock.method(axios, 'post', async () => ({ status: 200, data: { ok: true, channel: 'fixture-channel', ts: '1.0' } }));
   t.mock.method(SlackLog, 'create', async () => ({}));
   const item = doc({ _id: ITEM, name: 'Meal', price: 20, sellingPrice: null, isAvailable: true });
@@ -402,7 +400,6 @@ test('editing keeps referenced duplicate IDs and prices, and explicit removal de
   response = await call(partnerRouter, 'post', '/orders', {body: {deliveryDate: DAY, lines: [{menuItemId: ITEM, quantity: 0}, {menuItemId: other._id, quantity: 5}]}});
   assert.equal(response.code, 200);
   assert.deepEqual(f.lines().map(line => [line.menuItem, line.quantity]), [[other._id, 5]]);
-  // Orders that already contain both copies must expose both independently.
   Line.find.mock.mockImplementation(() => query([{menuItem: ITEM}, {menuItem: canonical._id}]));
   const both = await call(partnerRouter, 'get', '/menu', {query: {date: DAY, orderId: ORDER}});
   assert.deepEqual(both.body.data.filter(item => item.mealType === 'main').map(item => String(item._id)), [canonical._id, ITEM]);

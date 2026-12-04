@@ -100,8 +100,6 @@ async function inDirectory(folder, callback, privateMode = true) {
     && directoryIdentity(await fs.lstat(folder, { bigint: true })) === directoryIdentity(before) && await fs.realpath(folder) === folder);
   try {
     await check();
-    // Linux mutations stay attached to the opened parent if its name is moved.
-    // The pathname is still checked before and after every mutation.
     const anchored = process.platform === 'linux' ? '/proc/self/fd/' + handle.fd : folder;
     const result = await callback(anchored); await check(); await handle.sync(); return result;
   } finally { await handle.close(); }
@@ -114,7 +112,6 @@ async function mkdirPrivate(folder) {
     try { await fs.lstat(parent); break; }
     catch (error) { if (error.code !== 'ENOENT') throw error; missing.push(path.basename(parent)); parent = path.dirname(parent); }
   }
-  // Reject an existing symlink ancestor before mkdir can traverse through it.
   await directory(parent, missing.length === 0);
   for (const name of missing.reverse()) {
     need(relative(name) && !name.includes('/'));
@@ -921,7 +918,6 @@ async function enabledEnvironment(context, commitChange = false) {
     await inDirectory(context.controlRoot, async source => {
       need((await read(context.envFile, { maximum: 256 * 1024 })).data.equals(before.data)
         && (await read(pending, { maximum: 256 * 1024 })).data.equals(afterBytes));
-      // Preserve an independent setting edit rather than restoring old bytes.
       need((await read(context.envFile, { maximum: 256 * 1024 })).data.equals(before.data));
       await fs.rename(path.join(source, path.basename(pending)), path.join(target, '.env.local'));
     });
@@ -1050,7 +1046,7 @@ async function startReport(context, controls) {
           }
         }
         await controls.stopOwned('matter-driver-reports-api', ownId); break;
-      } catch { /* Lost ACK/observation must not release exclusion or stop a foreign registration. */ }
+      } catch {  }
       await controls.wait(250);
     }
     throw error;
@@ -1149,8 +1145,6 @@ async function syncRetarget(context, controls) {
         need(started.length === 1); newId = started[0].pm_id;
       }
     } finally {
-      // A rejected/lost start acknowledgement can still have created a live
-      // process. Keep exclusion until the actual registration is resolved.
       for (;;) {
         try {
           const matches = (await controls.rows()).filter(row => row.name === 'matter-driver-audit-sync'); need(matches.length <= 1);
@@ -1249,8 +1243,6 @@ async function compareCandidateBusiness(context) {
     allDeclaredFilesEqual: differences.length === 0, differences: differences.map(name => ({ name, before: before[name] ?? null, after: after[name] ?? null })),
     permittedMetadataDeltas: [] };
   if (differences.length) {
-    // Keep an unexplained change available privately; never rebaseline a golden
-    // or omit a clock/policy field to make the pre-publication comparison pass.
     const raw = Buffer.from(JSON.stringify(comparison));
     await writeOnce(path.join(context.controlRoot, 'report-business-difference-' + sha(raw) + '.private.json'), raw);
     need(false);
@@ -1271,8 +1263,6 @@ async function compareCandidateBusiness(context) {
   return { ...generated, comparison };
 }
 
-// Fixed internal runner: paths and pins arrive over the parent-owned pipe, not
-// command arguments, workflow strings or a new public command interface.
 const tickChildCode = String.raw`
 import fs from 'node:fs/promises';import path from 'node:path';import {pathToFileURL} from 'node:url';
 import{createHash}from'node:crypto';import{getHeapStatistics}from'node:v8';
@@ -1472,13 +1462,9 @@ async function runReportOnce(context, controls, args) {
           if (!savedIntents.includes(path.basename(intentFile))) need(savedIntents.length < 8);
           await writeOnce(intentFile, Buffer.from(JSON.stringify(planned)));
           intentBytes = await read(intentFile); intent = JSON.parse(intentBytes.data); intentMatches(intent);
-          // The final source/review reads remain real responses. No replacement
-          // body, revision or receipt is supplied to the actual Sync service.
           need(same(await sourceSnapshot(), source) && same(await protectedHeads(), protectedBefore));
       };
       controls.phase('one-report-build');
-      // This factory owns its real worker and heavy-work locks. The parent only
-      // holds deployment/source exclusion; preflight drain locks were released.
       childResult = await runTickChild(context, controls, admit);
     }
     controls.phase('one-report-readback');
@@ -1516,7 +1502,7 @@ function boundedFailureText(value, maximum) {
 function boundedFailureCause(cause) {
   const result = {};
   for (const [name, maximum] of [['name', 128], ['code', 128], ['message', 2048], ['stack', 4096], ['stdout', 2048], ['stderr', 4096]]) {
-    let value; try { value = cause?.[name]; if (name === 'code' && Number.isSafeInteger(value)) value = String(value); } catch { /* Optional error getters cannot replace the stopped result. */ }
+    let value; try { value = cause?.[name]; if (name === 'code' && Number.isSafeInteger(value)) value = String(value); } catch {  }
     const part = boundedFailureText(value, maximum); result[name] = part.text;
     if (!['name', 'code'].includes(name)) { result[name + 'Bytes'] = part.bytes; result[name + 'Truncated'] = part.truncated; }
   }
@@ -1634,7 +1620,7 @@ export async function runDriverAuditSupabaseControl(args = {}, adapters = {}) {
             await pm2(['save']);
             const stopped = (await rows()).find(row => row.name === name);
             if (stopped?.pm_id === id && stopped.pid === 0 && stopped.pm2_env.status === 'stopped') return;
-          } catch { /* Retain exclusion until the owned process is stopped and saved. */ }
+          } catch {  }
           await this.wait(250);
         }
       } };
@@ -1688,13 +1674,11 @@ export async function runDriverAuditSupabaseControl(args = {}, adapters = {}) {
         metadataSha256: sha(metadata), metadataGzipSha256: sha(packed), metadataGzipBase64: packed.toString('base64') });
       Object.defineProperty(failure, 'supabaseControlStopped', { value: { status: 'supabase-control-stopped', applicationCommit: args.expectedSha,
         operatorPhase: phase, metadataSha256: sha(metadata), capsule } });
-    } catch { /* A diagnostic cannot replace the original closed guard. */ }
+    } catch {  }
     throw failure;
   } finally {
     let failure = false;
     for (const value of [...locks.values()].reverse()) try { await value.release(); } catch { failure = true; }
-    // Keep our interruption handlers installed through the final awaited
-    // release. Cancellation during sealing/cleanup cannot mint a success.
     const interrupted = signal.aborted;
     for (const [event, handler] of listeners) process.off(event, handler);
     if (failure) throw Object.assign(Error('Supabase control stopped at cleanup'), { phase: 'cleanup' });
@@ -1702,8 +1686,6 @@ export async function runDriverAuditSupabaseControl(args = {}, adapters = {}) {
   }
 }
 
-// The release continuation reuses the exact reviewed host admissions without
-// invoking a preparation, publication or process action.
 export const driverAuditSupabaseControlHost = Object.freeze({ version: 1, admittedContext, copiedArchiveReceiptPrefix,
   read, fileHash, directory, inDirectory, mkdirPrivate, writeOnce, checkout, dependencyInventory, checkedNode, checkedNpm,
   selectedServing, qualificationReceipt, enabledEnvironment, environmentBackup, health, processIdentity, launch,

@@ -1,19 +1,3 @@
-// For every MISMATCH row in oct14-deliveries-not-in-correction-list.csv,
-// overwrites the internal Customer's address + gpsLocation with the
-// DELIVERY's address/coordinates (the delivery was built from Matter's
-// current live subscription address as of Oct 13, more likely current than
-// whatever stale value the internal record had — same reasoning as every
-// other "apply the fresher source" step this session).
-//
-// Then rewrites the report CSV: removes ABU_DHABI_EXCLUDED_FROM_CHECK rows
-// entirely (out of scope, not actionable), and updates the fixed rows'
-// status to reflect the applied fix.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply.
-//
-// Usage:
-//   node scripts/fixMismatchesAndCleanReport.js            (dry run)
-//   node scripts/fixMismatchesAndCleanReport.js --apply    (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -36,7 +20,7 @@ const parseCsv = (text) => {
     else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }
@@ -69,10 +53,9 @@ const run = async () => {
     const internalLat = r[idx('internalLat')];
     const internalLng = r[idx('internalLng')];
 
-    if (status === 'ABU_DHABI_EXCLUDED_FROM_CHECK') continue; // dropped from the report
+    if (status === 'ABU_DHABI_EXCLUDED_FROM_CHECK') continue;
 
     if (!status.startsWith('MISMATCH')) {
-      // Keep as-is (MATCH, DELIVERY_HAS_NO_GPS, INTERNAL_HAS_NO_GPS, NOT_CHECKED)
       updatedRows.push({ customerId, name, status, distanceKm: r[idx('distanceKm')], deliveryAddress, deliveryLat: r[idx('deliveryLat')], deliveryLng: r[idx('deliveryLng')], internalAddress, internalLat, internalLng });
       continue;
     }

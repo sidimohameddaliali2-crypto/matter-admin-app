@@ -22,8 +22,6 @@ test('startup enqueue failure retries the captured date even after the next dail
   await retry.queue('2026-11-22');
   assert.deepEqual(calls, ['2026-11-22']);
   assert.equal(time.scheduled[0].delay, 60000);
-  // A subsequent daily run calculates tomorrow anew. The prior retry retains
-  // its original date, rather than calling tomorrowDateKey again.
   unavailable = false;
   await retry.queue('2026-11-23');
   time.scheduled[0].callback();

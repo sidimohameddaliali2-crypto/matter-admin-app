@@ -1,4 +1,3 @@
-// Only the existing-login preview and isolated tests import this fixture.
 import mongoose from 'mongoose';
 import { encodeCloudRecord } from '../services/customerServiceCloudStore.js';
 

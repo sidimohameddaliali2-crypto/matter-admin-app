@@ -66,7 +66,6 @@ const EditEmployeeModal = ({ isOpen, onClose, employee, onSubmit }) => {
         }
       });
     } catch (err) {
-      // Error handled by Redux
     }
   };
 

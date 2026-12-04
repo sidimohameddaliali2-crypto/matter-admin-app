@@ -5,9 +5,6 @@ import {createCloudTransport} from './customerServiceCloudTransport.js';
 export const cloudKinds=Object.freeze(['servicerequests','servicerules','servicemessages','serviceconversations','serviceissues','servicereviews','serviceactions','servicecommands','servicestaffprofiles','serviceallocationstates','servicecapturebatches','servicegallaboxsyncs','servicesourcecontacts','servicecustomers','servicecustomerdirectorystates']);
 const EJSON=mongoose.mongo.BSON.EJSON;
 const hash=value=>createHash('sha256').update(value).digest('hex');
-// E literals escape both SQL delimiters and backslashes, independently of
-// standard_conforming_strings. A constant lets Postgres use partial indexes;
-// convert_from(hex) is STABLE and forced full archive scans on access checks.
 export const cloudSqlText=value=>{const text=String(value);if(text.includes('\0'))throw Error('SQL text cannot contain NUL');return "E'"+text.replace(/\\/g,'\\\\').replace(/'/g,"''")+"'";};
 export function encodeCloudRecord(kind,doc){
  if(!cloudKinds.includes(kind)||!doc?._id)throw Error('Invalid cloud record kind or ID');
@@ -23,8 +20,6 @@ export function createCloudStore({env,transport=createCloudTransport(env)}){
  };
  return {
   query,
-  // Source reads in a workflow reuse its client. The read callback retains a
-  // database-enforced read-only scope; another store never inherits this one.
   async withWorkflowReads(read,operation){
    if(typeof read!=='function')return operation();
    const scope={read,open:true};
@@ -68,8 +63,6 @@ SELECT row_to_json(c) FROM gallabox_private.inbox_commit c WHERE run_id=${run};`
   async archivePage(kind,after='',size=500){if(!cloudKinds.includes(kind)||!Number.isInteger(size)||size<1||size>1000)throw Error('Invalid archive page');return await query(`SELECT COALESCE(json_agg(r),'[]'::json) FROM (SELECT kind,id,payload,sha256 FROM gallabox_private.inbox_record WHERE kind=${cloudSqlText(kind)} AND id>${cloudSqlText(after)} ORDER BY id LIMIT ${size}) r;`)||[];},
  };
 }
-// Mongo is the existing transactional worker cache. Supabase is the durable
-// published store; no success is reported by callers until publication succeeds.
 export function createCloudPublisher({db,store,origin,intervalMs=2000,onError=()=>{},kinds=cloudKinds,concurrent=false,checkpointKey=null}){
  if(concurrent&&kinds.some(k=>['servicemessages','serviceconversations','servicecapturebatches','servicegallaboxsyncs','servicesourcecontacts'].includes(k)))throw Error('Concurrent publication cannot own source records');
  let inFlight=null,timer,stopped=false,watermark=null,revision=null,pendingCommit=null,pendingHashes=null;const publishedHashes=new Map();
@@ -107,7 +100,6 @@ export function configureCloudInbox(value){runtime=value;}
 export const cloudInbox=()=>runtime;
 export async function publishCloudInbox(){if(runtime)await runtime.publisher.flush();}
 
-// Recovery target must be an empty service cache. No existing cache is replaced.
 export async function restoreCloudCache({db,store}){
  for(const kind of cloudKinds)if(await db.collection(kind).countDocuments({},{limit:1}))throw Error('Recovery requires an empty service cache');
  const before=await store.head();if(!before)throw Error('Cloud inbox has not been published');

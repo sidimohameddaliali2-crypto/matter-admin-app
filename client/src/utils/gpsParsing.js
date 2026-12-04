@@ -1,5 +1,3 @@
-// Extracts { lat, lng } from a Google/Apple Maps link, a raw "lat,lng" string, or any
-// text containing coordinates. Returns null if nothing parseable is found.
 export function parseGPSFromLink(link) {
   if (!link || typeof link !== 'string') return null;
 

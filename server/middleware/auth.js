@@ -2,7 +2,6 @@ import { activityActor } from '../observability/activityPolicy.js';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
 
-// Shared by HTTP and Socket.IO. Never accept a built-in fallback signing key.
 export const authenticateStaffToken = async (token) => {
   if (typeof token !== 'string' || !token || !process.env.JWT_SECRET) {
     throw new Error('Not authorized');
@@ -55,12 +54,10 @@ export const authorize = (roles = []) => {
       return res.status(401).json({ message: 'Not authorized' });
     }
 
-    // Convert single role to array
     if (typeof roles === 'string') {
       roles = [roles];
     }
 
-    // Allow access if no roles specified or user has one of the required roles
     if (roles.length === 0 || roles.includes(req.user.role)) {
       return next();
     }
@@ -72,7 +69,6 @@ export const authorize = (roles = []) => {
   };
 };
 
-// Alias for common role checks
 export const admin = authorize(['admin', 'super_admin']);
 export const superAdmin = authorize(['super_admin']);
 export const manager = authorize(['manager', 'admin', 'super_admin']);
@@ -84,7 +80,6 @@ export const checkPermission = (permission) => {
       return res.status(401).json({ message: 'Not authorized' });
     }
 
-    // Super admin has all permissions
     if (req.user.role === 'super_admin') {
       return next();
     }

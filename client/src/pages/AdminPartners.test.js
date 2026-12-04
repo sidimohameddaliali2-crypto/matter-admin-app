@@ -127,7 +127,7 @@ test('closed Details and single-field edits preserve contacts changed by another
   await click('Edit');
   expect(container.querySelector('form details').open).toBe(false);
   await setInput('[name="businessName"]', 'Renamed Cafe');
-  storedPartner.financeContact.email = 'new@example.com'; // Another admin saves after this modal opened.
+  storedPartner.financeContact.email = 'new@example.com';
   await submit();
   for (const role of ['pointOfContact', 'financeContact', 'ownerContact']) expect(api.patch.mock.calls[0][1]).not.toHaveProperty(role);
   expect(storedPartner.financeContact.email).toBe('new@example.com');

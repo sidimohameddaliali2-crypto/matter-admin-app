@@ -1,7 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 
-// Async thunks
 export const fetchBags = createAsyncThunk(
   'bags/fetchBags',
   async ({ page = 1, limit = 50, status, search, location, driverId, bagType } = {}, { rejectWithValue }) => {
@@ -74,7 +73,7 @@ export const createBulkBags = createAsyncThunk(
       console.log('🔄 Creating bulk bags:', bagsData.length);
       const response = await api.post('/bags/bulk', { bags: bagsData });
       console.log('✅ Bulk bags response:', response.data);
-      return response.data.data || response.data.bags || response.data; // FIXED: Handle different response structures
+      return response.data.data || response.data.bags || response.data;
     } catch (error) {
       console.error('❌ Bulk bags error:', error);
       return rejectWithValue(error.response?.data || { message: 'Failed to create bulk bags' });
@@ -137,7 +136,6 @@ const bagSlice = createSlice({
     clearSuccess: (state) => {
       state.success = false;
     },
-    // Add a manual set bags action for debugging
     setBags: (state, action) => {
       state.bags = action.payload;
     }
@@ -184,7 +182,6 @@ const bagSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to create bag';
       })
-      // Create bulk bags - FIXED THIS
       .addCase(createBulkBags.pending, (state) => {
         state.isLoading = true;
         state.error = null;
@@ -192,7 +189,6 @@ const bagSlice = createSlice({
       })
       .addCase(createBulkBags.fulfilled, (state, action) => {
         state.isLoading = false;
-        // Handle different response structures
         const newBags = Array.isArray(action.payload) ? action.payload : (action.payload.data || []);
         state.bags = [...state.bags, ...newBags];
         state.success = true;

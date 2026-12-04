@@ -4,7 +4,6 @@ import { emitTelemetry, inTraceContext, newTraceId, newSpanId } from './telemetr
 
 export function createRequestTrace({ resolveRoute = () => null, sink } = {}) {
   return (req, res, next) => {
-    // Public input cannot choose log IDs, route names or sampling decisions.
     const action = req.headers['x-matter-activity-id'];
     const actionId =
       typeof action === 'string' && /^[a-f0-9-]{36}$/i.test(action) ? action : undefined;

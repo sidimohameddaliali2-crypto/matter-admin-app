@@ -8,8 +8,6 @@ const MAX_COMPRESSED_BYTES = 8 * 1024 * 1024;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const error = code => Object.assign(new Error(code), { code });
 
-// Keep all fields on permitted source rows, including rejected coordinates and
-// clocks. Do not archive other companies or request/authentication credentials.
 export function scopedLiveGpsPayload(payload, companyName) {
   const rows = payload?.root?.VehicleData;
   if (!Array.isArray(rows)) return { shape: 'invalid_live_envelope', result: payload?.result ?? null };
@@ -39,9 +37,6 @@ export function createGpsEvidenceStore({ store = TruckoomGpsReceipt,
     const document = { _id: receiptId, kind, scope, requestStartedAt: started,
       responseReceivedAt: received, payloadSha256: sha256, payloadBytes: bytes.length,
       encoding: 'gzip-json-v1', payload: compressed };
-    // A single immutable document avoids a partially published multi-object
-    // receipt. Unknown acknowledgements are not treated as successful captures.
-    // Model.create uses save(), whose Mongoose option filter accepts wtimeout.
     await store.create([document], { writeConcern: { w: 'majority', j: true, wtimeout: 10000 } });
     return { receiptId, sha256, kind, responseReceivedAt: received.toISOString() };
   };
@@ -49,8 +44,6 @@ export function createGpsEvidenceStore({ store = TruckoomGpsReceipt,
 
 export function decodeGpsReceipt(receipt) {
   if (receipt.encoding !== 'gzip-json-v1' || receipt.payloadBytes > MAX_JSON_BYTES) throw error('GPS_ARCHIVE_INVALID_RECEIPT');
-  // Lean/native Mongo reads return BSON Binary, while hydrated documents and
-  // fixture inputs expose Buffer. Buffer.from(Binary) silently yields no bytes.
   const payload = receipt.payload?._bsontype === 'Binary'
     ? receipt.payload.value(true) : receipt.payload;
   const bytes = gunzipSync(Buffer.from(payload), { maxOutputLength: MAX_JSON_BYTES });

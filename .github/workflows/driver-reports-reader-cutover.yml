@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ vars.DRIVER_AUDIT_CUTOVER_RELEASE_SHA }}
           fetch-depth: 0
@@ -89,7 +89,7 @@ jobs:
           NODE
 
       - name: Check and switch only the selected reader
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
         env:
           DRIVER_AUDIT_APP_PATH: ${{ secrets.DO_APP_PATH }}
           READER_OPERATOR_GZIP: ${{ steps.reader.outputs.operator }}

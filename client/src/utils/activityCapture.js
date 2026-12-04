@@ -1,5 +1,3 @@
-// Browser observations describe edits and submission attempts. The server alone
-// identifies the signed-in person and determines whether a business action saved.
 const MASK = '[Not recorded]';
 const EDIT_DELAY = 600;
 const SEND_DELAY = 900;
@@ -32,8 +30,6 @@ const shorten = (value, max = 300) => {
 };
 const readable = value => shorten(String(value || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_\[\].-]+/g, ' ').replace(/\s+/g, ' ').trim(), 120);
 const safeLabel = value => SECRET_VALUE.test(String(value || '')) ? 'Private field' : readable(value);
-// Explicit control labels are already human-readable. Keep their record IDs,
-// dates and punctuation intact rather than treating them as source-code keys.
 const safeControlLabel = value => SECRET_VALUE.test(String(value || '')) ? 'Private field' : shorten(String(value || '').replace(/[\x00-\x1f\x7f]/g, ' ').replace(/\s+/g, ' ').trim(), 120);
 function labelText(element) {
   if (!element) return '';
@@ -47,8 +43,6 @@ function accessibleLabel(element) {
   return safeLabel(labelled || element.getAttribute('aria-label'));
 }
 function nearbyLabel(field) {
-  // Older screens place a visible label beside an input without for/id.
-  // Use it only when a small enclosing group contains this single control.
   for (let group = field.parentElement, depth = 0; group && depth < 3 && group !== document.body; group = group.parentElement, depth += 1) {
     const controls = Array.from(group.querySelectorAll('input,textarea,select,[contenteditable]')).filter(candidate => editable(candidate) === candidate);
     if (controls.length !== 1 || controls[0] !== field) continue;
@@ -104,8 +98,6 @@ function customText(value) {
 function customSnapshot(value, field, isPrivate) {
   if (isPrivate || PRIVATE_FIELD.test(field)) return { value: MASK, redacted: true };
   const scalar = item => item == null || ['string', 'boolean'].includes(typeof item) || (typeof item === 'number' && Number.isFinite(item));
-  // Callers supply readable values, never whole records. Unknown structures
-  // fail closed rather than serializing credentials or private domain objects.
   if (!(Array.isArray(value) ? value.every(scalar) : scalar(value))) return { value: MASK, redacted: true };
   const text = customText(value);
   return SECRET_VALUE.test(text) ? { value: MASK, redacted: true } : { value: shorten(text), redacted: false };
@@ -148,7 +140,6 @@ function apiBase() {
 }
 function currentContext(includeExcluded = false) {
   const page = window.location.pathname;
-  // Public links can carry credentials in their path and have no verified actor.
   if (!includeExcluded && (/^\/(?:traceability|login|join|menu-select|m)(?:\/|$)/.test(page) || /^\/partner\/login(?:\/|$)/.test(page))) return null;
   const scheme = /^\/partner(?:\/|$)/.test(page) ? 'partner' : /^\/member(?:\/|$)/.test(page) ? 'member' : 'staff';
   const key = scheme === 'staff' ? 'token' : `${scheme}Token`;
@@ -157,7 +148,7 @@ function currentContext(includeExcluded = false) {
   try {
     token = window.localStorage.getItem(key);
     account = JSON.parse(window.localStorage.getItem(scheme === 'staff' ? 'user' : `${scheme}User`) || 'null');
-  } catch { /* A missing cached account disables durable replay, not live capture. */ }
+  } catch {  }
   if (!token) return null;
   const id = account?._id || account?.id;
   const owner = (typeof id === 'string' || typeof id === 'number') && String(id).length <= 160 ? `${scheme}:${id}` : null;
@@ -177,8 +168,6 @@ function visibleValidationIndicator(indicator, container) {
     if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || style.opacity === '0') return false;
     if (node === container) break;
   }
-  // Colour alone is not evidence: required asterisks, empty placeholders and
-  // red action buttons must not become a rejected submission.
   return indicator.matches('[aria-invalid="true"],.Mui-error,[data-validation-error]') || /[^\s*✱✳:!]/.test(indicator.textContent || '');
 }
 function validationField(indicator, container) {
@@ -195,8 +184,6 @@ function validationField(indicator, container) {
   return grouped.length === 1 ? grouped[0] : null;
 }
 
-// A separate store leaves the driver's delivery/photo queue untouched. Only
-// sanitized observations and a local account partition are stored, never auth.
 function openCaptureQueue() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) { reject(new Error('Storage unavailable')); return; }
@@ -236,16 +223,11 @@ export function readCaptureStatus() {
   return runtime ? runtime.status() : { ...previousStatus };
 }
 
-// Display names are not unique. Keep the actual record reference in observed
-// entity choices, while bounding the readable name so repeated-row context fits.
 export function activityReference(label, id) {
   const name = shorten(safeControlLabel(label) || 'Record', 40);
   return (typeof id === 'string' && id) || (typeof id === 'number' && Number.isFinite(id)) ? `${name} (${id})` : name;
 }
 
-// Custom widgets call this at the user-change boundary, including when the
-// value never reaches Save. Initial rendering and remote loads do not call it.
-// Actor identity is deliberately absent; capture authentication supplies it.
 export function recordActivityChange(change) {
   return runtime?.recordChange(change) || false;
 }
@@ -317,7 +299,6 @@ export function installActivityCapture() {
   }
   function persist(item) {
     if (!item.auth.owner) { queueIssue = queueIssue || 'identity-unavailable'; notify(); return; }
-    // Stored records deliberately omit auth, names and browser actor claims.
     const record = { eventId: item.event.eventId, owner: item.auth.owner, event: item.event, queuedAt: Date.now() };
     diskOperation(async () => {
       const result = await updateCaptureQueue(database, (rows, store) => {
@@ -404,9 +385,6 @@ export function installActivityCapture() {
   }
   function checkRenderedValidation(container, context, session) {
     window.clearTimeout(validationChecks.get(container));
-    // React finishes its discrete submit/click update before this next task.
-    // Read only this form's visible validation state, without retaining the
-    // application's error text or any rejected values.
     const timer = window.setTimeout(() => {
       validationChecks.delete(container);
       if (stopped || !container.isConnected || !sameSession(context) || currentContext()?.page !== context.page || sessions.get(container) !== session) return;
@@ -619,8 +597,6 @@ export function installActivityCapture() {
   };
 }
 
-// This header is a correlation label only. It never identifies or authorizes a
-// person. Keep it on a retried operation, but leave polling and capture alone.
 export function attachActivityContext(client) {
   client.interceptors.request.use(config => {
     const method = String(config.method || 'get').toLowerCase();

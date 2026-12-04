@@ -1,5 +1,3 @@
-// Live Tracking data: a tracker pin AND the driver app's pin per driver, each
-// with a street address; drivers with no tracker come back as app-only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import axios from 'axios';
@@ -119,7 +117,7 @@ test('every position is looked up at most once per request (cached), and a faili
     fleet: [{ vehicleNo: 'V1', latitude: 25.2, longitude: 55.27 }, { vehicleNo: 'V2', latitude: 25.2, longitude: 55.27 }],
     drivers: []
   });
-  assert.equal(r.lookups.length, 1); // two vehicles at the same spot share one lookup
+  assert.equal(r.lookups.length, 1);
   _resetReverseGeocodeStateForTests();
   const origFleet = truckoomApiService.getFleetStatus;
   const origFind = User.find;

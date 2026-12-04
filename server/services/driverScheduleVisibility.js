@@ -1,6 +1,5 @@
 import { openCollectionStatuses } from './collectionOperations.js';
 
-// An unfinished collection keeps its booking date but remains actionable after midnight.
 export function driverScheduleFilter(now = new Date(), env = process.env) {
   const offset = Number.parseInt(env.LOCAL_TIMEZONE_OFFSET_MINUTES || '240', 10) * 60000;
   const local = new Date(now.getTime() + offset);

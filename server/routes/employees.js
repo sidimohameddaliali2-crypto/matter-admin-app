@@ -15,7 +15,6 @@ function countInclusiveDays(startDate, endDate) {
   return Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
 }
 
-// GET /api/employees - list employees
 router.get('/', async (req, res) => {
   try {
     const { search, department, status, page = 1, limit = 10 } = req.query;
@@ -52,7 +51,6 @@ router.get('/', async (req, res) => {
   }
 });
 
-// POST /api/employees - create employee profile
 router.post('/', async (req, res) => {
   try {
     const {
@@ -81,7 +79,6 @@ router.post('/', async (req, res) => {
   }
 });
 
-// GET /api/employees/leave-requests - cross-employee list (pending approvals, etc.)
 router.get('/leave-requests', async (req, res) => {
   try {
     const { status, type, employee } = req.query;
@@ -105,7 +102,6 @@ router.get('/leave-requests', async (req, res) => {
   }
 });
 
-// PUT /api/employees/leave-requests/:requestId/approve
 router.put('/leave-requests/:requestId/approve', async (req, res) => {
   try {
     const leaveRequest = await LeaveRequest.findById(req.params.requestId);
@@ -133,7 +129,6 @@ router.put('/leave-requests/:requestId/approve', async (req, res) => {
   }
 });
 
-// PUT /api/employees/leave-requests/:requestId/reject
 router.put('/leave-requests/:requestId/reject', async (req, res) => {
   try {
     const { rejectionReason } = req.body;
@@ -157,7 +152,6 @@ router.put('/leave-requests/:requestId/reject', async (req, res) => {
   }
 });
 
-// DELETE /api/employees/leave-requests/:requestId - cancel a request
 router.delete('/leave-requests/:requestId', async (req, res) => {
   try {
     const leaveRequest = await LeaveRequest.findById(req.params.requestId);
@@ -181,7 +175,6 @@ router.delete('/leave-requests/:requestId', async (req, res) => {
   }
 });
 
-// GET /api/employees/:id - employee detail
 router.get('/:id', async (req, res) => {
   try {
     const employee = await Employee.findById(req.params.id)
@@ -206,7 +199,6 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// PUT /api/employees/:id - update employee profile
 router.put('/:id', async (req, res) => {
   try {
     const {
@@ -249,7 +241,6 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// GET /api/employees/:id/leave-requests - leave history for one employee
 router.get('/:id/leave-requests', async (req, res) => {
   try {
     const leaveRequests = await LeaveRequest.find({ employee: req.params.id })
@@ -265,7 +256,6 @@ router.get('/:id/leave-requests', async (req, res) => {
   }
 });
 
-// POST /api/employees/:id/leave-requests - create a leave request
 router.post('/:id/leave-requests', async (req, res) => {
   try {
     const { type, startDate, endDate, reason } = req.body;

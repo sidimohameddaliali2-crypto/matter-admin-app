@@ -11,20 +11,12 @@ import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { QRCodeCanvas } from 'qrcode.react';
 
-// Batch QR label sheet (owner, 2026-10-07) — mirrors the "QR Setting.pdf"
-// reference layout: a 9-column grid of cut-apart cells, each holding one
-// bag's code + QR, filled left-to-right then top-to-bottom. The QR payload
-// is the plain bagId string, same convention as the search bar above (a
-// handheld scanner just types the decoded text in, no URL/JSON wrapper).
 const QR_PDF_COLUMNS = 9;
 const QR_PDF_ROW_HEIGHT_MM = 24;
 const QR_PDF_MARGIN_MM = 10;
-const QR_PDF_PAGE_W_MM = 210; // A4
+const QR_PDF_PAGE_W_MM = 210;
 const QR_PDF_PAGE_H_MM = 297;
 
-// Renders one QRCodeCanvas per id into a detached, off-screen container so
-// each canvas's pixel data (toDataURL) can be read for jsPDF's addImage —
-// jsPDF can't embed a live React component, only an image data URL.
 async function renderQrDataUrls(ids, pxSize = 240) {
   const container = document.createElement('div');
   container.style.position = 'fixed';
@@ -43,7 +35,6 @@ async function renderQrDataUrls(ids, pxSize = 240) {
         ))}
       </>
     );
-    // Two frames: one to commit the render, one to be sure each canvas has painted.
     requestAnimationFrame(() => requestAnimationFrame(resolve));
   });
 
@@ -78,7 +69,7 @@ async function downloadBulkQrPdf(bagIds) {
     const y = QR_PDF_MARGIN_MM + row * QR_PDF_ROW_HEIGHT_MM;
 
     doc.setDrawColor(180);
-    doc.rect(x, y, colW, QR_PDF_ROW_HEIGHT_MM); // cut guide
+    doc.rect(x, y, colW, QR_PDF_ROW_HEIGHT_MM);
 
     doc.setFontSize(7);
     doc.setFont('courier', 'bold');
@@ -510,7 +501,6 @@ const BagTracking = () => {
         </div>
       </div>
 
-      {/* Flagged toolbar (export buttons) */}
       {activeTab === 'flagged' && flaggedCustomers.length > 0 && (
         <div className="flex justify-end gap-2 mb-4">
           <button

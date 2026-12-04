@@ -7,12 +7,6 @@ const router = express.Router();
 
 const DRIVER_POPULATE = 'profile.firstName profile.lastName profile.phone profile.vehicleType';
 
-// Which status a participant may move a handoff to, from where. Both
-// drivers tap independently ("I've arrived"), and either may close it out
-// once the bags have changed hands.
-// The two "arrived" states are informational and may be set in either order
-// (the second driver to arrive must not be blocked by a 409), so they can
-// move between each other; only completed/cancelled are terminal.
 const ALLOWED_TRANSITIONS = {
   planned: ['van_arrived', 'bike_arrived', 'completed', 'cancelled'],
   van_arrived: ['bike_arrived', 'completed', 'cancelled'],
@@ -21,7 +15,6 @@ const ALLOWED_TRANSITIONS = {
   cancelled: []
 };
 
-// Dispatcher view: all handoffs for a business day.
 router.get('/', protect, authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
     const { date } = req.query;
@@ -41,7 +34,6 @@ router.get('/', protect, authorize(['admin', 'super_admin', 'dispatcher', 'manag
   }
 });
 
-// Either participant (van or bike driver) advances the status from their app.
 router.patch('/:id/status', protect, async (req, res) => {
   try {
     const { id } = req.params;

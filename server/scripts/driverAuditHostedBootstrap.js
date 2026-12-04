@@ -37,9 +37,6 @@ export function driverAuditHostedWorkerPlan() {
     workerArmed: false, networkRequests: 0 };
 }
 
-// This receipt binds original API metadata bytes supplied by the provisioning
-// operator. Offline validation does not authenticate their live GitHub origin
-// or make an environment/secret change, qualify Linux, or enroll a worker.
 export function createDriverAuditHostedEnvironmentActivation({ captures, observedAt } = {}) {
   need(exact(captures, ['repository', 'environment', 'branches', 'secrets']) && iso(observedAt) && Date.parse(observedAt) <= Date.now());
   const source = Object.fromEntries(Object.entries(captures).map(([key, bytes]) => [key, parse(bytes)]));

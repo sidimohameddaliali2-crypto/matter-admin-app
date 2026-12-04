@@ -31,8 +31,6 @@ test('account identifier cannot inject paths or queries into the provider URL',a
  const result=await checkGallaboxConnection({env:{...env,CUSTOMER_SERVICE_GALLABOX_ACCOUNT_ID:'../me?key=secret'},fetchImpl:()=>{throw new Error('Must not call provider')}});assert.equal(result.state,'not_configured');
 });
 
-// Fictional fixtures preserve the field shapes independently observed in the
-// authenticated read-only API on 2026-11-06; never check in captured customer data.
 const conversation={id:'conversation-fixture',accountId:'account-fixture',channelId:'channel-fixture',contactId:'contact-fixture',contact:{id:'contact-fixture',name:'Fictional customer'},updatedAt:'2026-11-06T06:00:00Z'};
 const message={id:'message-fixture',accountId:'account-fixture',channelId:'channel-fixture',contactId:'contact-fixture',conversationId:'conversation-fixture',sender:'contact-fixture',createdAt:'2026-11-06T06:00:01Z',whatsapp:{from:'fictional',time:'2026-11-06T06:00:00Z',type:'text',text:{body:'Fictional question'}}};
 const users=[{id:'agent-fixture',name:'Fictional agent',accounts:[{accountId:'account-fixture',channelIds:['channel-fixture']}]}];

@@ -152,8 +152,6 @@ async function baseSettings(file) {
   } finally { await handle.close(); }
 }
 
-// Dispatch provides public identities only. The host derives all private paths.
-// Adapters are limited to isolated fixture execution, never workflow inputs.
 export async function runDriverAuditNativeActivation({ operation, sessionId, profileSha256, templateSha256, expectedSha, appRoot }, adapters = {}) {
   let phase = 'checkout', lock, connection, pauseWorkers, startAttempted = false;
   const heldLocks = [];
@@ -238,8 +236,6 @@ export async function runDriverAuditNativeActivation({ operation, sessionId, pro
     check(config.configSha256 === settings.sourceConfigSha256 && config.manifestSha256 === sourceManifest
       && config.dataStore === 'mongo' && config.archiveCacheDirectory === cache, 'The qualified source configuration differs');
     const localFile = path.join(server, '.env.local'), baseFile = path.join(server, '.env');
-    // The base file is not required to be secret, but must be the exact owned
-    // regular file whose bytes the settings proposal reviewed.
     const base = await baseSettings(baseFile); check(hash(base) === settings.baseSha256, 'The base settings changed');
     const originalEnv = { ...dotenv.parse(base), ...dotenv.parse(before) }, nativeEnv = { ...dotenv.parse(base), ...dotenv.parse(after) };
     const changed = ['DRIVER_AUDIT_DATA_STORE', 'DRIVER_AUDIT_NATIVE_CAPACITY_BYTES', 'MATTER_AUDIT_ARCHIVE_CACHE_DIRECTORY'];
@@ -337,9 +333,6 @@ export async function runDriverAuditNativeActivation({ operation, sessionId, pro
             'The serving or candidate head changed after settings preparation');
         } else check(currentAuthority.verified === true && currentAuthority.oldWritersFenced === true
           && currentAuthority.oldReviewsFenced === true, 'The active authority is not verified');
-        // After activation, a previous startup may already have published a
-        // newer report. Freeze the observed heads for this attempt and retain
-        // them; never replace them with pre-activation profile pointers.
         check((!admittedHeadSha256 || admittedHeadSha256 === headSha)
           && (!admittedPointerSha256 || admittedPointerSha256 === pointerSha), 'The held native serving or candidate head changed');
         admittedHeadSha256 = headSha; admittedPointerSha256 = pointerSha;
@@ -443,8 +436,6 @@ export async function runDriverAuditNativeActivation({ operation, sessionId, pro
     heldLocks.push(await acquireWorkerLock(path.join(path.dirname(sourceRoot), 'source-worker.lock')));
     const { requireDriverAuditSourceHostQualification, withDriverAuditHeldQualificationSync } = await load('scripts/driverAuditSourceQualify.js');
     check(typeof withDriverAuditHeldQualificationSync === 'function', 'The deployed real held qualification lifecycle is required');
-    // Use the actual durable backend selection during this read-only cycle.
-    // In particular, never force Mongo before its authority has been admitted.
     const heldValues = { ...dotenv.parse(base), ...dotenv.parse(await safety()) }, heldShell = { ...shell, ...heldValues };
     for (const key of changed) if (!Object.hasOwn(heldValues, key)) delete heldShell[key];
     await withDriverAuditHeldQualificationSync({ config, supervisor: readProcesses,

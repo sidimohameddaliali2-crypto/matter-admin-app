@@ -1,5 +1,3 @@
-// Explicit release setup only. Application startup never configures access,
-// seeds accounts, runs migrations or starts a second capture writer.
 import '../loadEnv.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';

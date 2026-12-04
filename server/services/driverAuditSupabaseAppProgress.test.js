@@ -34,7 +34,6 @@ before(async () => {
   if (!bin) return;
   assert(path.isAbsolute(bin));
   assert.match((await execute(path.join(bin, 'pg_ctl'), ['--version'])).stdout, /PostgreSQL\) 17\./);
-  // macOS's per-user temporary directory exceeds PostgreSQL's socket-path bound.
   root = await fs.realpath(await fs.mkdtemp('/tmp/driver-audit-progress-pg-'));
   data = path.join(root, 'data'); socket = path.join(root, 's'); await fs.mkdir(socket, { mode: 0o700 });
   const env = { ...process.env, LC_ALL: 'C', PGHOST: socket, PGPORT: '58497', PGUSER: 'postgres', PGDATABASE: 'postgres' };

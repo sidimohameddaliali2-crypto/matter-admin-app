@@ -34,7 +34,6 @@ async function searchEmailInLeads() {
   try {
     console.log(`Searching for email: ${searchEmail}\n`);
 
-    // Get all leads and search locally
     const response = await axios.get(
       `${baseURL}/fmi/data/vLatest/databases/${database}/layouts/Leads%3A%20Web%20Data/records?_limit=100`,
       {

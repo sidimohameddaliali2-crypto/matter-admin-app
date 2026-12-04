@@ -10,8 +10,6 @@ import { findRegisteredBag } from './bagRecordLookup.js';
 const repository = session => ({
   find:bagId=>findRegisteredBag(Bag.collection,bagId,session),
   create:async(bag,plan)=>{
-    // The new record and its first customer handover are one insert. There is
-    // no intermediate available/warehouse record and no fabricated receipt.
     const document={_id:new mongoose.Types.ObjectId(),bagId:bag.bagId,bagType:'standard',...plan.set,custodyVersion:1,createdAt:plan.set.updatedAt,history:[plan.event]};
     try{await Bag.collection.insertOne(document, {session});return document;}
     catch(e){if(e.code===11000 && !session)return null;throw e;}
@@ -45,7 +43,6 @@ export async function moveBag(bagId,command,user,{session,enqueue}={}) {
       const result = await executeBagMovement(repository(movementSession),bagId,movement,actor);
       if (publish && command.action==='deliver' && !result.duplicate) {
         const affected = affectedBagDeliveries(result.bag,movement.eventId);
-        // Old bag custody can refer to an order subsequently deleted.
         const existing = await Delivery.find({_id:{$in:affected}}).session(movementSession).select('_id').lean();
         await recordReportingDeliveryChanges(movementSession,publish,existing.map(row=>row._id),Delivery.collection);
       }
@@ -59,8 +56,6 @@ export async function moveBag(bagId,command,user,{session,enqueue}={}) {
   }
   if(command.action==='deliver'&&!command.deliveryId)throw Object.assign(new Error('Delivery is required.'),{statusCode:400});
   const result=await executeBagMovement(repository(),bagId,command,actor);
-  // Bag state + receipt are authoritative and atomic. Updating the related
-  // delivery is retryable from that same receipt, never from all historical uses.
   if(command.action==='receive'){
     const receipt=result.bag.history.find(event=>event.eventId===command.eventId);
     if(receipt?.before?.currentDelivery){

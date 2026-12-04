@@ -18,8 +18,6 @@ const buildScratchNames = new Set([
   'automatic-validation.private.json',
 ]);
 
-// The saved-data replay used 1.32 GB of working space. Retain additional room
-// for a larger capture.
 const minimumBuildBytes = 2560 * 1024 * 1024;
 const compactBuildBytes = 1024 * 1024 * 1024;
 const remainingBuildBytes = 256 * 1024 * 1024;
@@ -53,8 +51,6 @@ async function optionalJson(file) {
   });
 }
 
-// Called only by the single sync writer between builds. Original staging data,
-// the current/previous candidates and all MongoDB-protected generations stay.
 export async function pruneDriverAuditWorkspace({root, receiptRoot, retirement, protectedManifests = [], maxCacheBytes = 512 * 1024 * 1024, abandoned = 'off'}) {
   if (!path.isAbsolute(root) || !Array.isArray(protectedManifests) || protectedManifests.some(value => !digest.test(value))
     || !Number.isSafeInteger(maxCacheBytes) || maxCacheBytes < 0 || !['off','plan','apply'].includes(abandoned)) {
@@ -94,7 +90,6 @@ export async function pruneDriverAuditWorkspace({root, receiptRoot, retirement, 
     const accepted=await optionalJson(acceptedPath).catch(()=>null);
     const seedPath=path.join(directory,'direct-seed.private.json');
     if(!accepted&&abandoned!=='off'&&pointer&&lastBuildAt&&entry.name!==latestAttempt&&(await fs.lstat(directory)).birthtimeMs<=lastBuildAt){
-      // Existing seed metadata still protects an attempt when its config cannot be read.
       const present=async file=>fs.lstat(file).then(()=>true,error=>error.code!=='ENOENT');
       if(await present(acceptedPath)||await present(seedPath))continue;
       const before=abandoned==='apply'?await freeDisk():0;
@@ -136,8 +131,6 @@ export async function pruneDriverAuditWorkspace({root, receiptRoot, retirement, 
     ...await pruneArchiveCache(root,{maxCacheBytes})};
 }
 
-// The saved source loader fills this cache only from hash-verified immutable
-// archive objects. A cache miss uses its normal verified archive read.
 export async function reclaimDriverAuditBuildCache(root, availableBytes,policy) {
   if (!path.isAbsolute(root) || !Number.isSafeInteger(availableBytes) || availableBytes < 0) {
     throw Error('Invalid audit cache headroom');
@@ -146,8 +139,6 @@ export async function reclaimDriverAuditBuildCache(root, availableBytes,policy) 
   return pruneArchiveCache(root,{bytesToReclaim:buildReserve(policy)-availableBytes+buildStartOverheadBytes});
 }
 
-// Keep exact copies of prior build inputs on disk in a smaller form. Neither
-// the live report nor the active build baseline reads these files.
 export async function compactPreviousDriverAuditInputs({root,head,stage,retentionStatus}) {
   if (retentionStatus!=='qualified'||stage!==null||!head?.previous) return false;
   const pointer=await optionalJson(path.join(root,'current.private.json'));
@@ -161,8 +152,6 @@ export async function compactPreviousDriverAuditInputs({root,head,stage,retentio
   return compactRetainedInputs(directory,{includeSources:true});
 }
 
-// The next refresh uses the published server-data as its baseline. Its build
-// scratch is only needed for offline inspection and can be stored losslessly.
 export async function compactActiveDriverAuditBuildFiles({root,head,stage,retentionStatus}) {
   if(retentionStatus!=='qualified'||stage!==null)return false;
   const pointer=await optionalJson(path.join(root,'current.private.json'));
@@ -171,8 +160,6 @@ export async function compactActiveDriverAuditBuildFiles({root,head,stage,retent
   return compactRetainedInputs(active.directory,{includeSources:false});
 }
 
-// The abandoned retirement inventory is terminal. Preserve the remaining
-// inputs byte for byte, even when their provenance was insufficient for removal.
 export async function compactRetiredDriverAuditInputs({root,protectedManifests,stage,retentionStatus}) {
   if(retentionStatus!=='qualified'||stage!==null)return false;
   const pointer=await optionalJson(path.join(root,'current.private.json'));
@@ -238,7 +225,6 @@ async function discardInterruptedCompactions(directory,names) {
       if(error.code==='ENOENT')return null;
       throw error;
     });
-    // A duplicate link is safe to drop even after the original was replaced.
     const sameCopy=retained?.isFile()&&retained.dev===stat.dev&&retained.ino===stat.ino;
     const raw=sameCopy?null:await fs.lstat(original).catch(error=>{
       if(error.code==='ENOENT')return null;
@@ -305,8 +291,6 @@ async function syncFile(file) {
   try{await handle.sync();}finally{await handle.close();}
 }
 
-// Preserve all validation receipts and inputs byte-for-byte in compressed form.
-// Only hash-addressed replicas with an exact archive receipt are removed.
 async function compactFiles(root, directory, receiptRoot, record, names) {
   for (const entry of await fs.readdir(directory,{withFileTypes:true})) {
     if (names&&!names.has(entry.name)) continue;

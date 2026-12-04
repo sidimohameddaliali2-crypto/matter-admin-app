@@ -37,8 +37,6 @@ const technicalNames = new Set([
   'hosted-password-login-throttle',
 ]);
 
-// Unknown keys stay protected. Acceptance-named namespaces contain genuine
-// review and household history, so a namespace is never a technical category.
 export function isDriverAuditTechnicalKey(key) {
   if (typeof key !== 'string') return false;
   return technicalNames.has(key.split(':').at(-1))
@@ -78,8 +76,6 @@ export function createDriverAuditReceiptSelection({ backup, originalReceiptSha25
   } };
 }
 
-// Only bounded control metadata is read here. Current evidence and archived
-// reports are preserved independently; their rows are never a selection filter.
 export async function collectDriverAuditReceiptRoots({ db, documents, syncRoot }) {
   const source = documents.find(row => row.key === 'collector-state');
   if (!Number.isSafeInteger(source?.revision) || source.revision < 1 || typeof source.body_text !== 'string') {
@@ -132,8 +128,6 @@ export async function collectDriverAuditReceiptRoots({ db, documents, syncRoot }
     await requirePrivateDriverAuditSourceDirectory(syncRoot);
     const signatures = new Map();
     async function bytes(relative, optional) {
-      // Package inventories use the same bounded contract as qualification;
-      // small control receipts keep their separate one MiB limit.
       const maxBytes = path.basename(relative) === 'files.private.json' || relative === DRIVER_AUDIT_HISTORICAL_SOURCE_FILE
         ? 16 * 1024 * 1024 : 1024 * 1024;
       try { return await readPrivateDriverAuditSource(path.join(syncRoot, relative), maxBytes); }
@@ -174,8 +168,6 @@ export async function collectDriverAuditReceiptRoots({ db, documents, syncRoot }
     async function seedMetadata(relative, mode, bundleRoot) {
       const value = await metadata(relative, true);
       if (!value) return null;
-      // Use the same complete seed schema as direct import; this reads no
-      // evidence bytes and never stages or activates a package.
       const { readDriverAuditSeedConfig } = await import('./driverAuditDirectImport.js');
       const checked = await readDriverAuditSeedConfig(path.join(syncRoot, relative));
       requireRoot(isDeepStrictEqual(value, checked) && value.mode === mode && value.bundleRoot === bundleRoot);
@@ -305,8 +297,6 @@ export async function collectDriverAuditReceiptRoots({ db, documents, syncRoot }
       retain('sync-current', record.identity);
       if (pointer.previous) retain('sync-previous', resolve(pointer.previous));
     }
-    // A local accepted candidate can precede bundle preparation/publication.
-    // Protect it alongside both Mongo serving roots, without rewriting either.
     await checkServing();
     for (const relative of absentHistorical) await assertAbsent(relative);
     requireRoot(isDeepStrictEqual(names, await directories()), 'Workspace roots changed during the census');

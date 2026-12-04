@@ -3,18 +3,6 @@ import { X, ChevronUp, ChevronDown, Loader2, ListOrdered } from 'lucide-react';
 import saveRoutePlan from '../utils/saveRoutePlan';
 import { recordActivityChange } from '../utils/activityCapture';
 
-// Owner (2026-10-09): "create an option to choose the number of delivery —
-// which one should be first, each one should be last — and this should feed
-// the route tab." Lets a dispatcher manually sequence one driver's deliveries
-// for a day directly from Dispatcher Hub, writing the same `routeOrder` field
-// Optimize Routes writes, via the same /optimize-routes/apply endpoint — so
-// this order is exactly what Driver Routes, the driver app, and ETA logic
-// already read.
-//
-// Always operates on the driver's FULL set of deliveries for the day (not
-// just whatever rows happen to be checked in the table), because routeOrder
-// is a 0..n-1 sequence per driver — reordering only a subset would leave
-// stale/overlapping order numbers on the rest of that driver's stops.
 
 function getDriverDisplayName(driver) {
   if (!driver) return 'Unassigned';
@@ -33,12 +21,12 @@ function stopSort(a, b) {
 
 export default function ManualOrderModal({ open, onClose, deliveries, drivers, defaultDriverId, onSaved }) {
   const [driverId, setDriverId] = useState('');
-  const [order, setOrder] = useState([]); // delivery ids, in edited order
+  const [order, setOrder] = useState([]);
   const latestOrder = useRef(order);
   const pendingRoutePlan = useRef(null);
   latestOrder.current = order;
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState(null); // { text, error }
+  const [msg, setMsg] = useState(null);
 
   const driverOptions = useMemo(() => {
     const idsWithDeliveries = new Set(
@@ -47,13 +35,6 @@ export default function ManualOrderModal({ open, onClose, deliveries, drivers, d
     return drivers.filter((d) => idsWithDeliveries.has(d._id));
   }, [deliveries, drivers]);
 
-  // Only re-initialize on the open=false→true transition, not on every
-  // `driverOptions` recompute — a successful save triggers the parent to
-  // refresh its delivery list, which reaches here as a new `deliveries`
-  // (and therefore `driverOptions`) reference while the modal is still
-  // open, and would otherwise wipe the just-shown success message
-  // immediately (same class of bug as LiveTracking/geocode's earlier
-  // optimistic-state-vs-prop-refresh issue).
   const wasOpenRef = useRef(false);
   useEffect(() => {
     if (open && !wasOpenRef.current) {

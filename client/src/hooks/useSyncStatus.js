@@ -2,15 +2,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { getQueueItemsByStatus } from '../utils/offlineStorage';
 import { onSyncStatusChange } from '../utils/offlineSync';
 
-/**
- * Hook to track sync status of pending deliveries
- * Returns object mapping deliveryId to syncStatus
- */
 export const useSyncStatus = () => {
   const [syncStatus, setSyncStatus] = useState({});
   const [isSyncing, setIsSyncing] = useState(false);
 
-  // Refresh sync status from IndexedDB
   const refreshSyncStatus = useCallback(async () => {
     try {
       const [pending, syncing, failed] = await Promise.all([
@@ -21,7 +16,6 @@ export const useSyncStatus = () => {
 
       const newStatus = {};
       
-      // Map pending items
       pending.forEach(item => {
         newStatus[item.deliveryId] = {
           status: 'pending',
@@ -30,7 +24,6 @@ export const useSyncStatus = () => {
         };
       });
 
-      // Map syncing items
       syncing.forEach(item => {
         newStatus[item.deliveryId] = {
           status: 'syncing',
@@ -39,7 +32,6 @@ export const useSyncStatus = () => {
         };
       });
 
-      // Map failed items with error message
       failed.forEach(item => {
         newStatus[item.deliveryId] = {
           status: 'failed',
@@ -54,17 +46,13 @@ export const useSyncStatus = () => {
     }
   }, []);
 
-  // Initial load and setup listeners
   useEffect(() => {
-    // Load initial status
     refreshSyncStatus();
 
-    // Subscribe to sync status changes
     const unsubscribe = onSyncStatusChange((status) => {
       if (status.syncing !== undefined) {
         setIsSyncing(status.syncing);
       }
-      // Refresh status when sync starts or completes
       if (status.syncing === false || status.completed) {
         setTimeout(() => {
           refreshSyncStatus();
@@ -89,9 +77,6 @@ export const useSyncStatus = () => {
   };
 };
 
-/**
- * Get visual indicator for sync status
- */
 export const getSyncStatusIndicator = (status) => {
   switch (status?.status) {
     case 'pending':

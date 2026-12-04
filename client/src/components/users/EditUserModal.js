@@ -95,7 +95,6 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
 
       setProfilePicture(file);
       
-      // Create preview
       const reader = new FileReader();
       reader.onload = (e) => {
         setProfilePreview(e.target.result);
@@ -129,12 +128,10 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
       newErrors.email = 'Email is invalid';
     }
 
-    // Role validation
     if (formData.role === 'super_admin' && currentUser.role !== 'super_admin') {
       newErrors.role = 'Only super admin can assign super admin role';
     }
 
-    // Prevent changing own role to non-admin
     if (user?._id === currentUser._id && formData.role !== currentUser.role) {
       newErrors.role = 'You cannot change your own role';
     }
@@ -151,14 +148,12 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
     try {
       const userData = { ...formData };
       
-      // Remove password fields since we're not changing password here
       delete userData.password;
       delete userData.confirmPassword;
 
       await onSubmit(userData);
 
     } catch (error) {
-      // Error handled by Redux
     }
   };
 
@@ -184,14 +179,14 @@ const EditUserModal = ({ isOpen, onClose, user, onSubmit, currentUser }) => {
   const canEditRole = () => {
     if (currentUser.role === 'super_admin') return true;
     if (currentUser.role === 'admin' && user?.role !== 'super_admin') return true;
-    if (user?._id === currentUser._id) return false; // Users can't change their own role
+    if (user?._id === currentUser._id) return false;
     return false;
   };
 
   const canEditStatus = () => {
     if (currentUser.role === 'super_admin') return true;
     if (currentUser.role === 'admin' && user?.role !== 'super_admin') return true;
-    if (user?._id === currentUser._id) return false; // Users can't deactivate themselves
+    if (user?._id === currentUser._id) return false;
     return false;
   };
 

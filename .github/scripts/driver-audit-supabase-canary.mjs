@@ -18,8 +18,6 @@ const block = (kind, body, indentation = '') => indentation + '# BEGIN MATTER RE
   + body + indentation + '# END MATTER REPORTS CANARY ' + kind + '\n';
 const once = (text, needle, replacement) => { need(text.split(needle).length === 2); return text.replace(needle, replacement); };
 
-// The plan and diff contain the private selector/configuration. Store or seal
-// them privately; the executing functions return only status and hashes.
 export function createDriverAuditSupabaseCanaryPlan({ main, site, selector = randomBytes(32).toString('hex'),
   entryNonce = randomBytes(32).toString('hex'), issuedAt = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(), ttlSeconds = 600 }, adapters = {}) {
   const pins = adapters.hashes ?? hashes;
@@ -28,9 +26,6 @@ export function createDriverAuditSupabaseCanaryPlan({ main, site, selector = ran
     && /^[a-f0-9]{64}$/.test(entryNonce) && selector !== entryNonce && Number.isInteger(ttlSeconds) && ttlSeconds >= 60 && ttlSeconds <= 900);
   const start = Date.parse(issuedAt); need(Number.isFinite(start) && start % 1000 === 0 && new Date(start).toISOString() === issuedAt);
   const expiresAt = new Date(start + ttlSeconds * 1000).toISOString();
-  // Nginx rejects a single 4096-byte configuration token. Keep each exact
-  // epoch allowlist row small instead of growing one token with the window.
-  // https://github.com/nginx/nginx/blob/release-1.18.0/src/core/ngx_conf_file.c
   const epochs = Array.from({ length: Math.ceil(ttlSeconds / 60) }, (_, chunk) =>
     Array.from({ length: Math.min(60, ttlSeconds - chunk * 60) }, (_, i) => start / 1000 + chunk * 60 + i).join('|'));
   const scope = '(?:/driver-audit-view|/api/driver-audits/session|/api/session(?:/refresh)?|/api/reporting/.*|/report-data/.*|/report-assets/.*)';
@@ -50,19 +45,12 @@ export function createDriverAuditSupabaseCanaryPlan({ main, site, selector = ran
   need(api?.includes('proxy_pass http://127.0.0.1:5000/api/;'));
   const proxyHeaders = api.split('\n').filter(line => /^        proxy_(?:http_version|set_header|cache_bypass) /.test(line)).join('\n');
   need(proxyHeaders.includes('proxy_set_header Host $host;') && proxyHeaders.includes('proxy_set_header X-Forwarded-Proto $scheme;'));
-  // A named error redirect preserves POST/URI; proxy_pass without a URI keeps
-  // the original full path and arguments. No regex location or variable URI.
-  // https://nginx.org/en/docs/http/ngx_http_core_module.html#error_page
-  // https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass
   const proxy = block('PROXY', '    location @matter_driver_reports_canary {\n'
     + '        proxy_pass http://127.0.0.1:5002;\n' + proxyHeaders + '\n    }\n', '    ');
   need(sealedSite.endsWith('}\n')); sealedSite = sealedSite.slice(0, -2) + proxy + '}\n';
   const inheritedHeaders = originalSite.slice(0, originalSite.indexOf('    location / {\n')).split('\n')
     .filter(line => /^    add_header /.test(line)).map(line => '    ' + line).join('\n');
   need(inheritedHeaders.includes('X-Frame-Options') && inheritedHeaders.includes('Strict-Transport-Security'));
-  // add_header on the entry disables ordinary inherited headers; repeat the
-  // exact server directives there, preserving the inspected security policy.
-  // https://nginx.org/en/docs/http/ngx_http_headers_module.html#add_header
   const entryPath = '/_matter-driver-reports-canary/' + entryNonce;
   const entry = block('ENTRY', '    location = ' + entryPath + ' {\n'
     + '        if ($request_method != GET) { return 404; }\n'
@@ -130,14 +118,12 @@ export async function executeDriverAuditSupabaseCanary({ operation, plan }, exec
         authGranted: false, defaultRoutingChanged: false, reloadRequested: true, liveRoutingVerified: false };
     } catch {
       let restored = false;
-      try { await writeVariant('before'); await verifyAndReload('before'); restored = true; } catch { /* Preserve independent edits and private backup. */ }
+      try { await writeVariant('before'); await verifyAndReload('before'); restored = true; } catch {  }
       throw Object.assign(Error('Driver Reports canary change stopped'), { rollbackRestored: restored, rollbackBlocked: !restored });
     }
   });
 }
 
-// This executor has no configurable file, command, profile, environment or port.
-// Adapters are exclusively a local test boundary. Live mutation requires UID0.
 export function createDriverAuditSupabaseCanaryExecutor(adapters = {}) {
   const io = adapters.filesystem ?? fs, uid = adapters.uid ?? (() => process.getuid()), platform = adapters.platform ?? process.platform;
   const command = adapters.exec ?? promisify(execFile);

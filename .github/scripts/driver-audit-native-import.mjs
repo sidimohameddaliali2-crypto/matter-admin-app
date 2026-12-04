@@ -65,8 +65,6 @@ async function prepareArchiveByteVerification({ appRoot, folder, transferRoot, d
   const clean = async () => {
     await execute('git', ['ls-files', '--error-unmatch', '--', ...Object.values(paths)],
       { cwd: appRoot, timeout: 5000, maxBuffer: 4096 });
-    // The CLI's imported readers and validation helpers must be the same reviewed
-    // application code as the exact byte-pass entry point.
     await execute('git', ['diff', '--quiet', expectedSha, '--', 'server', paths.verifier],
       { cwd: appRoot, timeout: 5000, maxBuffer: 4096 });
   };
@@ -82,8 +80,6 @@ async function prepareArchiveByteVerification({ appRoot, folder, transferRoot, d
   const codeBytes = {};
   for (const [name, relative] of Object.entries(paths)) codeBytes[name] = await publicBytes(relative);
   const implementationIdentities = Object.fromEntries(Object.entries(codeBytes).map(([name, bytes]) => [name + 'Sha256', hash(bytes)]));
-  // Import only the tracked deployed verifier, with its content identity in the
-  // module URL so a long-lived test/operator cannot reuse another implementation.
   const parity = await import(pathToFileURL(path.join(appRoot, paths.verifier)).href + '?sha256=' + implementationIdentities.verifierSha256);
   requireImport(typeof parity.captureNativeDriverAuditArchiveMetadata === 'function'
     && typeof parity.createDriverAuditNativeCliByteAttestation === 'function'
@@ -124,9 +120,6 @@ async function prepareArchiveByteVerification({ appRoot, folder, transferRoot, d
     try { priorBytes = await read(file, 1024 * 1024); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (priorBytes) {
-      // An earlier profile or fresh parity pass may already prove this exact
-      // immutable physical union. Validate its original code, clock and metadata
-      // after validating the new CLI result, then retain its bytes unchanged.
       parity.validateDriverAuditNativeArchiveByteAttestation(JSON.parse(priorBytes), after, implementationIdentities, Date.now());
       requireImport(hash(await read(file, 1024 * 1024)) === hash(priorBytes), 'The prior native byte attestation changed');
       return hash(priorBytes);
@@ -257,9 +250,6 @@ async function stageBuilder({ folder, received, bundleSha256, syncRoot, db, clie
     requireImport(bytes.length <= 8 * 1024 * 1024 && hash(bytes) === expected, 'The replacement builder file differs');
     candidate.push([name, bytes]);
   }
-  // The complete original and replacement code, including the other deployed
-  // fixes, must be recoverable from Sidi's own native store before a swap. The
-  // transferred delta alone is not an independent maintenance source.
   if (pins.codeArchives) {
     const { createDriverAuditMongoArchive } = await load('services/driverAuditMongoArchive.js');
     const { createDriverAuditNativeObjectStore } = await load('services/driverAuditNativeObjectStore.js');
@@ -612,8 +602,6 @@ async function diagnoseRoots({ db, syncRoot, read, privateDirectory, load, recip
   return output;
 }
 
-// The optional adapters are for isolated fixture tests. Dispatch supplies only
-// reviewed public identities; all private paths/modules come from the host.
 export async function runDriverAuditNativeImport({ operation, sessionId, templateSha256, profileSha256, qualificationFixtureSha256,
   expectedSha, appRoot, recipientPublicKey, diagnosticPage = 0 }, adapters = {}) {
   let phase = 'checkout', lock, connection;

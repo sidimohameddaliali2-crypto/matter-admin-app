@@ -51,8 +51,6 @@ async function basePolicy({ head, archive, reviewState, includeOriginalOverlay }
     corrections, decisions, households: households.arrangements, householdRevision: households.revision };
 }
 
-// Nearby rows are read-only context for a selected case. The slot never calls
-// the complete report builder or changes a neighbor's saved presentation.
 async function openCaseScopes({ head, pages, source, archive, reviewState, plan }) {
   const existingDays = new Set((await pages.index(head)).days.map(item => item.day));
   const selected = new Set(plan.selected.map(candidate => candidate.key)), sourceDays = new Map(), cachedDays = new Map();
@@ -76,8 +74,6 @@ async function openCaseScopes({ head, pages, source, archive, reviewState, plan 
           changed.set(candidate.key, await source.readCase(candidate.key));
         }
       }
-      // Keep only the active day resident. Immutable archive/cache identities
-      // provide reuse if a subsequent slot opens this date.
       cachedDays.clear();
       cachedDays.set(day, { records, incoming, changed });
     }
@@ -154,8 +150,6 @@ export function createDriverAuditDeliveryPublisher({ archive, replica, sourceSta
     }
     const source = await readSource({ archive, publication: latest.publication });
     let baseline;
-    // The morning decision only uses key membership. The noon decision must
-    // compare with each case's last published inputs, including the frozen base.
     if (minutes === 720) {
       const base = before.servingPackage;
       if (retainedSource?.revision !== base.collectorRevision || retainedSource?.basis !== base.sourceBasis) {

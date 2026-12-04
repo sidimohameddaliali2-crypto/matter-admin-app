@@ -54,8 +54,6 @@ async function jsonFile(file) {
   return JSON.parse(await fs.readFile(file, 'utf8'));
 }
 
-// The Spaces adapter can access only this session's newly generated encrypted
-// object. The archive adapter owns immutable native objects, never app deliveries.
 export function createDriverAuditTransferSessions({ root, targetDatabase, capacityBytes, spaces, archive,
   canStage, clock = Date.now }) {
   if (!path.isAbsolute(root || '') || path.resolve(root) !== root || !archive?.putVerifiedObject
@@ -80,7 +78,6 @@ export function createDriverAuditTransferSessions({ root, targetDatabase, capaci
       const context = { sessionId, targetDatabase, inventorySha256: request.plan.inventorySha256 };
       const state = { version: 1, ...context, capacityBytes, plan: request.plan, createdAt: clock(),
         key: randomBytes(32).toString('base64'), baseNonce: randomBytes(8).toString('base64') };
-      // Check the recipient before creating a remote upload capability.
       sealTransferSecrets(request.recipientPublicKey, { sessionId });
       await durableFile(path.join(folder, 'session.private.json'), Buffer.from(JSON.stringify(state)));
       const upload = await spaces.prepare(sessionId, request.plan.cipherBytes);
@@ -132,8 +129,6 @@ export function createDriverAuditTransferSessions({ root, targetDatabase, capaci
       const receipt = { version: 1, status: 'transfer-received', ...proof, sessionId, targetDatabase,
         inputFiles, completedAt: new Date(clock()).toISOString(), authorityChanged: false };
       await durableFile(proofFile, Buffer.from(JSON.stringify(receipt)));
-      // The only deleted remote object is this session's transient ciphertext.
-      // Plain source evidence and original backups are never cleanup targets.
       await spaces.remove(sessionId);
       return receipt;
     },

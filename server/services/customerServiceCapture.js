@@ -70,10 +70,6 @@ export async function ingestServiceBatch({ messages, source='gallabox_export', s
         }
         if(conversation.customerId&&customerId&&conversation.customerId!==customerId) {
           if(source!=='gallabox'||m.customerId||!externalContactId) throw Object.assign(new Error('Conversation has conflicting customer IDs'),{statusCode:409});
-          // Native conversation/contact IDs establish the message's source
-          // thread, not its Matter customer. Retain the old association for
-          // review provenance and expose the conflict rather than blocking
-          // source capture or choosing either customer automatically.
           const conflict={savedCustomerId:conversation.customerId,candidateCustomerId:customerId,sourceName:m.customerName||''};
           if(JSON.stringify(conversation.sourceMetadata?.captureIdentityConflict)!==JSON.stringify(conflict)) {
             conversation.sourceMetadata={...conversation.sourceMetadata,captureIdentityConflict:conflict};
@@ -83,7 +79,6 @@ export async function ingestServiceBatch({ messages, source='gallabox_export', s
         if(!conversation.customerId&&customerId) {
           conversation.customerId=customerId;conversation.customerName=customerName;
           await conversation.save({session});
-          // Directory identity enrichment does not alter captured evidence or reviews.
           await ServiceIssue.updateMany({conversationId:conversation._id},{$set:{customerId,customerName}},{session});
         }
         const identity={source,scope,externalMessageId:m.externalMessageId};
@@ -102,7 +97,6 @@ export async function ingestServiceBatch({ messages, source='gallabox_export', s
           if(m.sourceMetadata?.location&&JSON.stringify(prior.sourceMetadata?.location)!==JSON.stringify(m.sourceMetadata.location))await ServiceMessage.updateOne({_id:prior._id},{$set:{'sourceMetadata.location':m.sourceMetadata.location}},{session});
           if(m.sourceMetadata?.replyContext&&JSON.stringify(prior.sourceMetadata?.replyContext)!==JSON.stringify(m.sourceMetadata.replyContext))await ServiceMessage.updateOne({_id:prior._id},{$set:{'sourceMetadata.replyContext':m.sourceMetadata.replyContext}},{session});
           if(m.sourceMetadata?.systemEvent&&JSON.stringify(prior.sourceMetadata?.systemEvent)!==JSON.stringify(m.sourceMetadata.systemEvent))await ServiceMessage.updateOne({_id:prior._id},{$set:{'sourceMetadata.systemEvent':m.sourceMetadata.systemEvent}},{session});
-          // Refresh access metadata only; immutable source evidence and review revisions stay intact.
           if(m.sourceMetadata?.media && JSON.stringify(prior.sourceMetadata?.media)!==JSON.stringify(m.sourceMetadata.media)) {
             await ServiceMessage.updateOne({_id:prior._id},{$set:{'sourceMetadata.media':m.sourceMetadata.media,mediaState:'available'}},{session});
           }
@@ -144,7 +138,6 @@ export async function ingestServiceBatch({ messages, source='gallabox_export', s
           }
           issue.sourceRevision=conversation.sourceRevision;issue.contributorIds=contributors;
           issue.sourceMetadata={...issue.sourceMetadata,unmappedStaff};
-          // Reopened primary candidates require an explicit fresh span; submitted revisions retain old evidence.
           issue.boundaryState='needs_review';issue.episodeFrom=undefined;issue.episodeTo=undefined;
           if(issue.outcome==='resolved') issue.outcome='open';
           await issue.save({session});

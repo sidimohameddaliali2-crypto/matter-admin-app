@@ -3,8 +3,6 @@ import { toBusinessDateKey } from '../utils/businessDate.js';
 
 export function collectionScheduledTime(collectionDate, now = new Date()) {
   const fail = message => { throw Object.assign(new Error(message), { statusCode: 400 }); };
-  // Date-only requests use the start of the chosen Dubai day for the existing
-  // dispatch date index. This is not a promised collection appointment time.
   if (typeof collectionDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(collectionDate)) fail('Choose a valid collection date.');
   const calendarDate = new Date(`${collectionDate}T00:00:00Z`);
   if (!Number.isFinite(calendarDate.getTime()) || calendarDate.toISOString().slice(0, 10) !== collectionDate) fail('Choose a valid collection date.');

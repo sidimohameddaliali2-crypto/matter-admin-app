@@ -1,6 +1,5 @@
 import React from 'react';
 
-// MATTER wordmark — from assets/matter.svg in the design project.
 const MatterLogo = ({ height = 24, fill = '#051747', style }) => (
   <svg
     viewBox="0 0 700.45 131.53"

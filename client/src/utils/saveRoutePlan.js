@@ -1,7 +1,5 @@
 import api from './api';
 
-// Keep the operation key across a lost response. A different reviewed plan
-// gets its own key, and a confirmed save ends the pending attempt.
 export default async function saveRoutePlan(pending, plan) {
   const revision = JSON.stringify(plan);
   if (pending.current?.revision !== revision) {

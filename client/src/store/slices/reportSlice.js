@@ -1,10 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 
-// The report API treats "YYYY-MM-DD" as a Dubai business date and owns the
-// timezone math (server/utils/businessDate.js). Sending the picked calendar
-// date — not browser-local midnight as an ISO instant — keeps reports correct
-// even when the browser isn't on Dubai time.
 const toDateKey = (value) => {
   if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const d = value instanceof Date ? value : new Date(value);
@@ -87,7 +83,6 @@ const reportSlice = createSlice({
       })
       .addCase(exportReport.fulfilled, (state, action) => {
         state.exportLoading = false;
-        // Handle file download
         const { data, format } = action.payload;
         const blob = new Blob([data]);
         const url = window.URL.createObjectURL(blob);

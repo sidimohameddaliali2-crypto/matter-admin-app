@@ -1,14 +1,3 @@
-/**
- * Redis Cache Configuration & Utilities
- * 
- * Provides centralized Redis connection management and cache utilities.
- * Used for caching frequently-accessed data like menus and customer profiles.
- * 
- * Initialize: await initRedis()
- * Cache data: await cacheSet('key', data, 3600) // 1 hour TTL
- * Get data: await cacheGet('key')
- * Invalidate: await cacheDelete('key')
- */
 
 import redis from 'redis';
 import dotenv from 'dotenv';
@@ -18,10 +7,6 @@ dotenv.config();
 let redisClient = null;
 let isConnected = false;
 
-/**
- * Initialize Redis connection
- * Called once during server startup
- */
 export const initRedis = async () => {
   if (redisClient && isConnected) {
     console.log('ℹ️  Redis already initialized');
@@ -35,13 +20,11 @@ export const initRedis = async () => {
       url: redisUrl,
       socket: {
         reconnectStrategy: (retries) => {
-          // Stop reconnecting after 3 attempts
           if (retries > 3) {
             console.warn('💡 Redis unavailable - continuing without cache (performance may be slower)');
             console.warn('   To enable caching: Install Redis or set REDIS_URL in .env');
-            return false; // Stop reconnecting
+            return false;
           }
-          // Exponential backoff: 1s, 2s, 3s
           return retries * 1000;
         },
         connectTimeout: 5000,
@@ -95,7 +78,6 @@ export const cacheGet = async (key) => {
       try {
         return JSON.parse(stored);
       } catch {
-        // If not JSON, return as string
         return stored;
       }
     }
@@ -191,20 +173,10 @@ export const cacheClearAll = async () => {
   }
 };
 
-/**
- * Get Redis client instance
- * Useful for advanced operations
- */
 export const getRedisClient = () => redisClient;
 
-/**
- * Check if Redis is connected
- */
 export const isRedisConnected = () => isConnected;
 
-/**
- * Gracefully close Redis connection
- */
 export const closeRedis = async () => {
   if (redisClient && isConnected) {
     try {

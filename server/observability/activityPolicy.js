@@ -61,7 +61,6 @@ export function safeChanges(before = {}, after = {}, keys = Object.keys(after)) 
       try {
         if (JSON.stringify(old) === JSON.stringify(next)) return;
       } catch {
-        /* Non-JSON database values remain summarized. */
       }
     }
     changes.push({

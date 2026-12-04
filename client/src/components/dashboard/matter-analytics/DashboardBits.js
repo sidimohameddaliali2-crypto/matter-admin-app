@@ -1,12 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 
-// Small "i" next to a card title; the description is exposed as a tooltip and to screen readers.
 export function InfoTip({ text }) {
   return <span className="mo-info-icon" role="img" aria-label={text} title={text}>i</span>;
 }
 
-// Dropdown menu. Defaults to the "···" trigger in a card's corner; pass `trigger`
-// ({ open, toggle }) => node to use another button (e.g. the period selector).
 export function CardMenu({ label, items, trigger, className = '' }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);

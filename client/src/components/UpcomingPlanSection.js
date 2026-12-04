@@ -26,8 +26,6 @@ function FoodLabels({ items, allergen = false }) {
     className={`rounded-full px-2.5 py-1 text-xs font-semibold ${allergen ? 'bg-red-600 text-white' : 'bg-matter-dust/40 text-matter-charcoal'}`}>{name}</span>)}</div>;
 }
 
-// Read only the nested Matter response. Scheduled IDs may return 404 when
-// requested directly; current-plan and internal customer values are not defaults.
 export default function UpcomingPlanSection({ subscription }) {
   const plan = subscription?.upcoming_plan;
   const available = plan && typeof plan === 'object' && !Array.isArray(plan);

@@ -27,8 +27,6 @@ export function lookupPhonePattern(phone) {
   return new RegExp('^\\s*(?:' + variants.join('|') + ')\\s*$');
 }
 
-// Read-only, bounded discovery. Local phones/emails supply candidates only;
-// permanent IDs and the final phone/status/dates are verified against Matter.
 export function createGallaboxSubscriptionLookup({ findCustomers, matter, now = () => new Date() }) {
   return async (value, { signal } = {}) => {
     const phone = normalizeLookupPhone(value);

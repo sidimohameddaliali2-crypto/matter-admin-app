@@ -19,12 +19,6 @@ const router = express.Router();
 const DRIVER_SELECT = 'profile.firstName profile.lastName profile.phone';
 const CREATOR_SELECT = 'profile.firstName profile.lastName';
 
-/**
- * GET /api/vehicles
- * List vehicles with search/filter/pagination, plus fleet-wide stats for
- * the KPI cards (computed independently of the current page/filter so the
- * cards always reflect the whole fleet).
- */
 router.get('/', protect, async (req, res) => {
   try {
     const { search, status, type, page = 1, limit = 20 } = req.query;
@@ -78,7 +72,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// GET /api/vehicles/:id
 router.get('/:id', protect, async (req, res) => {
   try {
     const vehicle = await Vehicle.findById(req.params.id).populate('assignedDriver', DRIVER_SELECT);
@@ -92,7 +85,6 @@ router.get('/:id', protect, async (req, res) => {
   }
 });
 
-// POST /api/vehicles
 router.post('/', protect, admin, async (req, res) => {
   try {
     const { vehicleId, type, plateNumber, assignedDriver, status, fuelLevel, notes } = req.body;
@@ -123,7 +115,6 @@ router.post('/', protect, admin, async (req, res) => {
   }
 });
 
-// PUT /api/vehicles/:id — also used to assign/unassign a driver and change status/fuel level
 router.put('/:id', protect, admin, async (req, res) => {
   try {
     const { vehicleId, type, plateNumber, assignedDriver, status, fuelLevel, notes } = req.body;
@@ -186,7 +177,6 @@ router.put('/:id', protect, admin, async (req, res) => {
   }
 });
 
-// DELETE /api/vehicles/:id
 router.delete('/:id', protect, admin, async (req, res) => {
   try {
     await withFleetAssignmentWrite(async session => {
@@ -207,10 +197,6 @@ router.delete('/:id', protect, admin, async (req, res) => {
   }
 });
 
-/**
- * GET /api/vehicles/:id/fuel-logs
- * Petrol expense history for one vehicle, newest first, plus a spend summary.
- */
 router.get('/:id/fuel-logs', protect, async (req, res) => {
   try {
     const vehicle = await Vehicle.findById(req.params.id).select('_id vehicleId').lean();
@@ -247,10 +233,6 @@ router.get('/:id/fuel-logs', protect, async (req, res) => {
   }
 });
 
-/**
- * POST /api/vehicles/:id/fuel-logs
- * Record a petrol expense for a vehicle.
- */
 router.post('/:id/fuel-logs', protect, async (req, res) => {
   try {
     const vehicle = await Vehicle.findById(req.params.id).select('_id').lean();
@@ -284,9 +266,6 @@ router.post('/:id/fuel-logs', protect, async (req, res) => {
   }
 });
 
-/**
- * DELETE /api/vehicles/:id/fuel-logs/:logId
- */
 router.delete('/:id/fuel-logs/:logId', protect, admin, async (req, res) => {
   try {
     const deleted = await FuelLog.findOneAndDelete({ _id: req.params.logId, vehicle: req.params.id });

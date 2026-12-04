@@ -13,7 +13,6 @@ export function deliveryChangeFields(delivery, changes, { alwaysDetectZone = fal
   if (typeof fields.location === 'string' && !fields.address) fields.address = fields.location;
   delete fields.location;
   if (Object.hasOwn(fields, 'scheduledTime')) {
-    // Time-of-day amendments stay on the delivery's Dubai business date.
     fields.scheduledTime = setBusinessTimeOfDay(delivery.scheduledTime, fields.scheduledTime);
   }
   if (fields.address && (alwaysDetectZone || fields.zone === undefined)) {

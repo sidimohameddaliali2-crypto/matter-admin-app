@@ -1,5 +1,3 @@
-// One serializable registry drives the staff form and authoritative validation.
-// Templates record work, never perform operational/provider actions.
 export const ACTION_VERSION='matter-actions-2026-11-10.sidebar-qa.1';
 const field=(id,label,type='text',required=true)=>({id,label,type,required});
 const informed=field('customerInformed','Customer informed','checkbox');

@@ -3,8 +3,6 @@ import {cloudInbox,encodeCloudRecord} from './customerServiceCloudStore.js';
 import {cloudWorkflowTransaction} from './customerServiceCloudWorkflow.js';
 import Staff from '../models/ServiceStaffProfile.js';
 const APPROVED_ADMIN_GRANTS=Object.freeze(['assignRequests','approveExceptions','closeSensitive','managePolicies','reportingAccess']);
-// Explicit CLI-only operations. The reviewed subject set is supplied privately;
-// no real staff IDs or implicit account grants are shipped in application code.
 export function createApprovedAdminOperations({approvedIds}={}){
  if(!Array.isArray(approvedIds)||approvedIds.length!==3||new Set(approvedIds).size!==3||approvedIds.some(id=>typeof id!=='string'||!/^[a-f\d]{24}$/i.test(id)))throw Error('An exact reviewed three-person subject set is required.');
  const APPROVED_ADMIN_IDS=Object.freeze([...approvedIds]);

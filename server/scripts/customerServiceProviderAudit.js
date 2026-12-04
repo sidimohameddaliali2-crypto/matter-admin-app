@@ -1,4 +1,3 @@
-// Bounded GET-only independent provider observation, never a whole-population claim.
 import fs from 'node:fs/promises';import dotenv from 'dotenv';import {createHash} from 'node:crypto';import {createCloudStore,cloudSqlText} from '../services/customerServiceCloudStore.js';import {checkGallaboxConnection} from '../services/customerServiceGallabox.js';
 const [providerEnvFile,cloudEnvFile,output]=process.argv.slice(2);if(!output)throw Error('Supply private provider env, cloud env, output file');const env=dotenv.parse(await fs.readFile(providerEnvFile));const store=createCloudStore({env:dotenv.parse(await fs.readFile(cloudEnvFile))});const account=env.CUSTOMER_SERVICE_GALLABOX_ACCOUNT_ID;const hash=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');const observations=[];
 try{

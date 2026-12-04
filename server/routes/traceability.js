@@ -17,7 +17,6 @@ const captureStaff = (req, res, next) =>
     ? protectService(req, res, next)
     : protect(req, res, next);
 
-// An injectable auth boundary allows isolated tests without production sessions.
 export function createTraceabilityRouter({
   authenticate = protect,
   authorize = requireActivityHistoryReader,

@@ -4,7 +4,6 @@ async function test() {
   try {
     console.log('=== Testing Order Schedule Meal with uuid_Customer ===\n');
     
-    // Step 1: Get customer by email
     console.log('Step 1: Fetching customer by email: abigail.e.swetz@gmail.com');
     const customerData = await athleatService.getCustomerByEmail('abigail.e.swetz@gmail.com');
     
@@ -24,7 +23,6 @@ async function test() {
     console.log('   Name:', customerData.firstName, customerData.lastName);
     console.log('   Email:', customerData.email);
     
-    // Step 2: Query scheduled meals using uuid_Customer
     console.log('\nStep 2: Querying scheduled meals with uuid_Customer');
     
     const today = new Date();

@@ -1,6 +1,3 @@
-// Issue #6: a manual pin correction must only touch the requested delivery.
-// Runs the real POST /:id/manual-coords handler with the Mongoose model
-// statics stubbed (no database).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Delivery from '../models/Delivery.js';
@@ -63,8 +60,6 @@ test('no addressId: saves only that delivery and never bulk-updates other delive
   assert.equal(r.status, 200);
   assert.equal(delivery.saves, 1);
   assert.deepEqual({ lat: delivery.gpsLocation.lat, lng: delivery.gpsLocation.lng }, { lat: 25.1, lng: 55.2 });
-  // The old completed delivery at LOCATION-OLD (same customer, no GPS) can only be
-  // reached through a bulk write — there must be none.
   assert.equal(r.calls.updateMany.length, 0);
 });
 
@@ -78,7 +73,7 @@ test('repeating the same correction does not expand the target set', async () =>
   const first = await callHandler({ delivery, body: { lat: 25.1, lng: 55.2 } });
   const second = await callHandler({ delivery, body: { lat: 25.1, lng: 55.2 } });
   assert.equal(first.calls.updateMany.length + second.calls.updateMany.length, 0);
-  assert.equal(delivery.saves, 2); // same single delivery each time
+  assert.equal(delivery.saves, 2);
   assert.equal(first.calls.findById.length, 1);
   assert.equal(second.calls.findById.length, 1);
 });
@@ -129,20 +124,20 @@ test('addressId: propagates only to same customer + same addressId, still-editab
   assert.deepEqual(f._id, { $ne: 'd-future' });
   assert.equal(f.customerId, 'CUST-A');
   assert.equal(f.addressId, '1042');
-  assert.deepEqual(f.status, { $in: ['pending', 'assigned'] }); // never delivered history / in-progress stops
-  assert.ok(f.scheduledTime.$gte instanceof Date); // nothing before today
+  assert.deepEqual(f.status, { $in: ['pending', 'assigned'] });
+  assert.ok(f.scheduledTime.$gte instanceof Date);
   assert.equal(r.calls.updateMany.length, 1);
   const [filter, update] = r.calls.updateMany[0];
-  assert.deepEqual(filter, { _id: { $in: ['f2', 'f3'] } }); // exactly the audited targets
+  assert.deepEqual(filter, { _id: { $in: ['f2', 'f3'] } });
   assert.equal(update.$set['gpsLocation.lat'], 25.1);
 });
 
 test('addressId: with no same-place job there is no write at all, and other locations cannot match', async () => {
   const r = await callHandler({ delivery: fakeDelivery({ addressId: '1042' }), body: { lat: 25.1, lng: 55.2 }, siblings: [] });
   const f = r.calls.find[0];
-  assert.equal(f.addressId, '1042'); // other addressIds can't match
+  assert.equal(f.addressId, '1042');
   assert.ok(!('status' in f) || !f.status.$in.includes('delivered'));
-  assert.equal(r.calls.updateMany.length, 0); // no matching same-place job -> no write at all
+  assert.equal(r.calls.updateMany.length, 0);
 });
 
 test('addressId: audit line lists exactly which deliveries received the pin; repeating does not widen it', async () => {
@@ -168,7 +163,7 @@ test('editing the address text drops the stale addressId (pre-save hook)', async
   const kept = new Delivery({ customerId: 'C', customerName: 'N', scheduledTime: new Date(), address: 'Old', addressId: '1042' });
   kept.isNew = false;
   kept.$__reset?.();
-  kept.scheduledTime = new Date(Date.now() + 1000); // unrelated edit
+  kept.scheduledTime = new Date(Date.now() + 1000);
   await new Promise((resolve, reject) => {
     Delivery.schema.s.hooks.execPre('save', kept, [], (err) => (err ? reject(err) : resolve()));
   });
@@ -178,7 +173,7 @@ test('editing the address text drops the stale addressId (pre-save hook)', async
 test('update-style address edits ($set.address) also drop the stale addressId, unless the same write sets one', async t => {
   t.mock.method(Delivery, 'findOne', () => ({ select: () => ({ lean: async () => ({ address: 'Old', addressId: '1042' }) }) }));
   const run = async (update) => {
-    const query = Delivery.findOneAndUpdate({ _id: '6a1bbd6a925161da6ed226e9' }, update); // built, never executed
+    const query = Delivery.findOneAndUpdate({ _id: '6a1bbd6a925161da6ed226e9' }, update);
     await new Promise((resolve, reject) => {
       Delivery.schema.s.hooks.execPre('findOneAndUpdate', query, [], (err) => (err ? reject(err) : resolve()));
     });

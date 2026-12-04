@@ -36,8 +36,6 @@ function originalHandsetFix(input, proof, orderId, actorId, photoSha, handsetSha
   return {version:1,observedAt,accuracyMetres:accuracy,sha256};
 }
 
-// The legacy multipart endpoint timestamps submissions at the server. An
-// explicitly bound camera clock can carry the submitting device's own time.
 export function multipartProofTimestamp(incoming, receivedAt) {
   const submitted = zonedClock.test(incoming?.timestamp) ? +new Date(incoming.timestamp) : NaN;
   return incoming?.cameraBinding && Number.isFinite(submitted) && submitted <= +receivedAt
@@ -56,8 +54,6 @@ export function cameraRequestMatches(incoming, orderId, actorId, otherPhotoRefer
     && binding.capturedAt === incoming.photoCapturedAt && Number.isFinite(Date.parse(binding.capturedAt));
 }
 
-// The caller supplies the authenticated request actor and the location from
-// this write. Existing proof.location is never an input to the receipt.
 export function captureFleetProofReceipt(delivery, incoming, assignedDriverId, context) {
   const { actor, previousPhoto, previousReceipt, handsetLocation } = context || {};
   const actorId = String(actor?._id ?? actor?.id ?? '');

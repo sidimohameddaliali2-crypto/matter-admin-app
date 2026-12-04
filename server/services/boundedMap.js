@@ -1,5 +1,3 @@
-// Preserve input order while keeping a fixed number of requests busy. A slow
-// request must not hold up the other nineteen workers at a batch boundary.
 export const boundedMap = async (items, limit, mapper) => {
   const output = new Array(items.length);
   let next = 0;

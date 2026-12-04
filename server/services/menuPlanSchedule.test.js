@@ -44,13 +44,10 @@ test('an activated renewal replaces its embedded copy in the roster and dated lo
   assert.deepEqual((await readRoster()).map(row => [row.subscription_id, row.is_upcoming_plan]), [[2, false]]);
   assert.equal((await readKitchen()).is_upcoming_plan, false);
 
-  // The embedded copy can lag a pause made on the activated subscription.
   active.delivery_schedule = [{ date: thursday, status: 'paused' }];
   assert.deepEqual(await readRoster(), []);
   await assert.rejects(readKitchen, { statusCode: 409 });
 
-  // A stale embedded copy can even advertise a later end date than the
-  // activated cycle. The roster must suppress it without a detail lookup.
   active.cycle_end_date = '2099-11-04';
   assert.deepEqual(await readRoster(), []);
   await assert.rejects(readKitchen, { statusCode: 409 });

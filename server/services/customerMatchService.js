@@ -1,19 +1,6 @@
 import Customer from '../models/Customer.js';
 import { nextCustomerId } from './customerIdSequence.js';
 
-/**
- * Single place that decides "which internal Customer does this external
- * (Matter website) record belong to". Used by both the single-record match
- * (GET /api/customers/match) and the bulk match (POST /api/customers/match/bulk),
- * so the two views can no longer disagree about whether a subscription is
- * matched — and by the Kitchen auto-populate job (menus.js) that resolves an
- * entire batch of Matter subscriptions against internal customers at once.
- *
- * Match order, stopping at the first hit: a saved manual link (highest
- * confidence — a human already confirmed it) -> email -> phone (last-9-digit
- * suffix) -> name. See Customer.matterSubscriptionId for why manual always
- * wins over the automatic guesses.
- */
 
 const escapeRegex = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const buildEmailRegex = (email) => {
@@ -22,21 +9,11 @@ export const buildEmailRegex = (email) => {
 };
 const normalizePhoneDigits = (value) => String(value || '').replace(/\D/g, '');
 const phoneSuffix = (value, len = 9) => normalizePhoneDigits(value).slice(-len);
-// Collapses internal whitespace too, not just leading/trailing — a Matter
-// subscription's `name` field arriving with a double space or stray tab
-// (e.g. "Charles  Thompson") would otherwise silently fail to match a
-// customer whose name normalizes to a single space, creating a duplicate
-// customer instead of linking the existing one.
 const collapseWhitespace = (value) => String(value || '').trim().replace(/\s+/g, ' ');
 const normalizeName = (first, last) => collapseWhitespace([first, last].filter(Boolean).join(' ')).toLowerCase();
 
 export const MATCH_PROJECTION = 'customerId email firstName lastName phone company planStartDate cycleDuration amountPaid discount mealExclusion matterSubscriptionId gpsLocation';
 
-/**
- * resolveCustomerMatch({ email, phone, name, subscriptionId })
- *   -> { customer: <Customer doc|null>, matchedBy: 'manual'|'email'|'phone'|'name'|null }
- * Single-record version — hits the DB directly for each cascade level.
- */
 export async function resolveCustomerMatch({ email, phone, name, subscriptionId } = {}) {
   let customer = null;
   let matchedBy = null;
@@ -74,20 +51,6 @@ export async function resolveCustomerMatch({ email, phone, name, subscriptionId 
   return { customer, matchedBy };
 }
 
-/**
- * resolveCustomerMatchBulk(customers, subscriptions)
- *   -> Map<subscriptionId, { customer, matchedBy }>
- * In-memory version of the same cascade, run over a pre-fetched customer list
- * against a pre-fetched subscription list — for callers matching hundreds of
- * records at once (the subscription list's "no internal match" filter, and
- * the Kitchen auto-populate job) where a per-record DB round trip would be
- * far too slow.
- *
- * `customers` should include `phone` (and the usual email/name fields) for
- * phone-level matching to work here — callers that can't supply phone (e.g.
- * a subscription payload that itself has no phone) simply won't produce a
- * 'phone' match for that entry, same as if phone were blank.
- */
 export function resolveCustomerMatchBulk(customers, subscriptions) {
   const byManualLink = new Map();
   const byEmail = new Map();
@@ -106,14 +69,6 @@ export function resolveCustomerMatchBulk(customers, subscriptions) {
 
   const results = new Map();
   for (const sub of subscriptions) {
-    // Two different callers hand this two different shapes: the /match/bulk
-    // REST endpoint's client payload uses `subscriptionId` (camelCase), the
-    // Kitchen auto-populate job passes matterApiService's raw output, which
-    // uses `subscription_id` (snake_case, Matter's own field name). Missing
-    // either one meant every subscription from that caller silently matched
-    // nothing — no manual link, no email, no phone, no name — and got a
-    // brand-new duplicate customer created every time, regardless of
-    // whether a real linked account already existed.
     const rawSubId = sub?.subscriptionId ?? sub?.subscription_id;
     if (!sub || rawSubId == null) continue;
     const subId = String(rawSubId);
@@ -145,17 +100,10 @@ export function resolveCustomerMatchBulk(customers, subscriptions) {
   return results;
 }
 
-/** Manual link always wins — the one place that decides which Matter subscription a customer's data should come from. */
 export function resolveMatterSubscriptionId(customer) {
   return customer?.matterSubscriptionId || null;
 }
 
-/**
- * The one canonical way a Customer gets created from external Matter data —
- * used by the Kitchen auto-populate job (and anywhere else that needs to seed
- * an internal record from a subscription with no internal match at all)
- * instead of each call site inventing its own shape.
- */
 export async function createCustomerFromMatterSubscription(sub) {
   const email = String(sub?.email || sub?.customer_email || '').trim().toLowerCase();
   const name = String(sub?.name || sub?.customer_name || '').trim();

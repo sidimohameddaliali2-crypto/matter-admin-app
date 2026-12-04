@@ -1,4 +1,3 @@
-// Offline reconciliation over a coherent preservation export. No live queries.
 import fs from 'node:fs/promises';import path from 'node:path';import {gunzipSync} from 'node:zlib';import {decodeCloudRecord} from '../services/customerServiceCloudStore.js';
 const [backup,workbookFile,providerFile,statusFile,output]=process.argv.slice(2);if(!output)throw Error('Supply backup, workbook provenance, provider audit, status and private output');
 const manifest=JSON.parse(await fs.readFile(path.join(backup,'manifest.private.json'))),workbook=JSON.parse(await fs.readFile(workbookFile)),provider=JSON.parse(await fs.readFile(providerFile)),status=JSON.parse(await fs.readFile(statusFile));const conversations=new Map(),contacts=new Map(),messages=[],nativeIds=new Map(),records=[];const key=(s,c)=>JSON.stringify([s,c]);

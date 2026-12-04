@@ -4,8 +4,6 @@ import { protect } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// GET /api/bag-notes?date=YYYY-MM-DD
-// Returns all notes for a given calendar date
 router.get('/', protect, async (req, res) => {
   try {
     const { date } = req.query;
@@ -28,8 +26,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// POST /api/bag-notes
-// Create or upsert a note for a customer on a specific date
 router.post('/', protect, async (req, res) => {
   try {
     const { customerId, customerName, bagId, date, note } = req.body;
@@ -43,7 +39,6 @@ router.post('/', protect, async (req, res) => {
     const dayEnd = new Date(date);
     dayEnd.setUTCHours(23, 59, 59, 999);
 
-    // Upsert: update existing note for same customer+day, or create new
     const existing = await BagNote.findOne({
       customerId,
       date: { $gte: dayStart, $lte: dayEnd }
@@ -82,7 +77,6 @@ router.post('/', protect, async (req, res) => {
   }
 });
 
-// DELETE /api/bag-notes/:id
 router.delete('/:id', protect, async (req, res) => {
   try {
     const bagNote = await BagNote.findByIdAndDelete(req.params.id);

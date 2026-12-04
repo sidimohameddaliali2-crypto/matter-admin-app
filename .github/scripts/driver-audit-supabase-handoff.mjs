@@ -256,8 +256,6 @@ async function inDirectory(folder, callback, privateMode = true) {
     && directoryIdentity(await fs.lstat(folder, { bigint: true })) === directoryIdentity(before) && await fs.realpath(folder) === folder);
   try {
     await check();
-    // Linux mutations stay attached to the opened parent if its name is moved.
-    // The pathname is still checked before and after every mutation.
     const anchored = process.platform === 'linux' ? '/proc/self/fd/' + handle.fd : folder;
     const result = await callback(anchored); await check(); await handle.sync(); return result;
   } finally { await handle.close(); }
@@ -270,7 +268,6 @@ async function mkdirPrivate(folder) {
     try { await fs.lstat(parent); break; }
     catch (error) { if (error.code !== 'ENOENT') throw error; missing.push(path.basename(parent)); parent = path.dirname(parent); }
   }
-  // Reject an existing symlink ancestor before mkdir can traverse through it.
   await directory(parent, missing.length === 0);
   for (const name of missing.reverse()) {
     need(relative(name) && !name.includes('/'));
@@ -507,9 +504,6 @@ function localServingArchive({ head, objectsRoot, runtimeRoot, sourcePackage, bo
         } finally { await f.close(); }
       });
     }
-    // The real verifier validates this descriptor and every declared reference.
-    // A legacy object bundle may omit bytes still present in the pinned runtime;
-    // those exact extents are read in place, never copied or remotely fetched.
     if (key === head.descriptor.sha256 + '.gz') descriptor = JSON.parse(bytes);
     return [bytes];
   } };
@@ -711,8 +705,6 @@ async function secureReleasePackageCopies({ releaseRoot, targetServer, exec, rel
         }
         need((await handle.read(Buffer.alloc(1), 0, 1, bytes.length)).bytesRead === 0 && bytes.equals(blob));
       }
-      // Only these new checkout copies are tightened. Never follow a changed
-      // pathname or chmod a shared inode, original package or retained data.
       await releaseCheck(); await serverCheck(before);
       const fileCheck = async ({ file, handle }, expected) => {
         const opened = await handle.stat({ bigint: true }), named = await fs.lstat(file, { bigint: true });
@@ -986,8 +978,6 @@ async function prepareHost({ appRoot, server, before, environment, bootstrapSha2
     const partial = () => requirePartialRelease({ releaseRoot, appRoot, baseSha: before.metadata.applicationCommit,
       releaseSha: bootstrap.releaseSha, exec });
     if (!freshRelease) { setPhase('release-partial-check'); await partial(); }
-    // A dissociated clone retains advertised refs, not a FETCH_HEAD-only commit.
-    // Fetch that exact object from this already verified LOCAL checkout only.
     await releaseGit('local-commit', ['cat-file', '-e', bootstrap.releaseSha + '^{commit}']);
     await releaseGit('local-fetch', ['-C', releaseRoot, 'fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules',
       '--no-auto-maintenance', '--', appRoot, bootstrap.releaseSha], 120_000);
@@ -1143,8 +1133,6 @@ async function prepareHost({ appRoot, server, before, environment, bootstrapSha2
     sourceEnvironmentSha256: sha(environmentBytes), appEnvironmentSha256: sha(envBytes), offHostRebasedEnvironmentBackupPending: true,
     seedSelected: false, registrationsChanged: false, workersStarted: false, routingChanged: false,
     bootstrapTransport: 'private-supabase-https-sha256', sourceEnvironmentValuesExported: false };
-  // Keep staging.private.json byte-compatible with prior preparation. The
-  // separately pinned prefix can be adopted without rewriting that receipt.
   const stagingBytes = Buffer.from(JSON.stringify({ version: 1, kind: 'supabase-sidi-host-staging-receipt-v1',
     inspectionMetadataSha256: sha(JSON.stringify(before.metadata)), ...prepared }));
   const existingStaging = await read(path.join(syncRoot, 'staging.private.json'), { maximum: 2 * 1024 ** 2, optional: true });
@@ -1191,8 +1179,6 @@ async function sealedPackageFailure({ target, phase, operation, expectedSha, rec
     declaredSha256: digest(target.declaredSha256) ? target.declaredSha256 : null,
     alreadyReadSha256: digest(target.alreadyReadSha256) ? target.alreadyReadSha256 : null };
   const raw = Buffer.from(JSON.stringify(value)); if (raw.length > 8192) return null;
-  // No unsafe file is opened for diagnostics. A hash can only have come from
-  // the already completed, guarded reader; this branch reads metadata only.
   if ((await exec('git', ['rev-parse', 'HEAD'])).stdout.trim() !== expectedSha) return null;
   await exec('git', ['ls-files', '--error-unmatch', 'server/services/driverAuditTransferCodec.js']);
   await exec('git', ['diff', '--quiet', 'HEAD', '--', 'server/services/driverAuditTransferCodec.js']);
@@ -1316,7 +1302,7 @@ export async function runDriverAuditSupabaseHandoff({ operation, appRoot, expect
         ?? await sealedPreparationFailure({ phase, operation, expectedSha, recipientKey, exec, load, error: cause,
           appRoot, releaseSha: (adapters.pins ?? preparationPins).release });
       if (receipt) Object.defineProperty(failure, 'supabaseHostStopped', { value: receipt });
-    } catch { /* Preserve the original closed guard if private sealing fails. */ }
+    } catch {  }
     throw failure;
   }
   finally {

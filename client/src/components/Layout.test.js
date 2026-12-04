@@ -21,8 +21,6 @@ jest.mock('./users/UserAvatar', () => () => <span>QA</span>);
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 let root, container, desktop, listeners;
-// jsdom has no top layer. Assert the component calls the native lifecycle;
-// keyboard containment and focus restoration are checked in a real browser.
 const showModal = jest.fn(function () { this.setAttribute('open', ''); });
 const close = jest.fn(function () { this.removeAttribute('open'); });
 // ReactDOM's renderer needs act; this does not use Testing Library's wrapped render.

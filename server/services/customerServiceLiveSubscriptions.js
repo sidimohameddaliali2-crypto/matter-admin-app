@@ -1,5 +1,3 @@
-// Share Customer Management's server-side client. Defer loading its environment
-// and HTTP transport until a live read, so isolated fixtures stay offline.
 async function listMatterSubscriptions(options) {
   const {default: matter} = await import('./matterApiService.js');
   return matter.listSubscriptions(options);

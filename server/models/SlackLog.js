@@ -10,7 +10,6 @@ const SlackLogSchema = new mongoose.Schema(
     ts: { type: String },
     responseStatus: { type: Number },
     responseError: { type: String },
-    // Associations
     communicationId: { type: mongoose.Schema.Types.ObjectId, ref: 'Communication' },
     deliveryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Delivery' },
     partnerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Partner' },

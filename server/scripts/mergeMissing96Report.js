@@ -1,13 +1,3 @@
-// Read-only: rewrites scripts/output/oct14-deliveries-not-in-correction-list.csv
-// in place, merging in everything already computed (missing96-vs-internal.csv)
-// so it's one single, clearly-labeled file instead of two — every row shows
-// its delivery address/coords, the internal customer's address/coords,
-// distance apart, and a clear status (including Abu Dhabi rows, explicitly
-// labeled as excluded from the comparison rather than just missing).
-//
-// Makes NO changes to the database — only rewrites this one report CSV.
-//
-// Usage: node scripts/mergeMissing96Report.js
 
 import fs from 'fs';
 import path from 'path';
@@ -27,7 +17,7 @@ const parseCsv = (text) => {
     else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }

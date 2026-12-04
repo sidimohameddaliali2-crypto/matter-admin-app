@@ -147,8 +147,6 @@ export function createDriverAuditLightReader({ store, archive, rpcForResponseLim
         if (!issue || input.issueId !== issueId || input.snapshotHash !== reviewHash)
           fail(409, 'The review evidence changed');
         return send(request, response, await reviews.save(input, actor, { recordKey, async beforeWrite() {
-          // An exact retry of a committed event does not call compareAndSwap.
-          // New replies recheck the current evidence just before the journal write.
           const currentHead = await current(true);
           const liveEntry = await pages.record(currentHead, recordKey);
           if (!isDeepStrictEqual(liveEntry, entry)) fail(409, 'The review evidence changed');

@@ -1,4 +1,3 @@
-// Nutrition helper functions: calories, distribution, and lookup tables
 export const calculateCalories = ({ C = 0, P = 0, F = 0 }) => {
   const c = Number(C) || 0;
   const p = Number(P) || 0;
@@ -40,7 +39,6 @@ const lookupRange = (ranges, grams) => {
     const r = ranges[i];
     if (g >= r.min && g <= r.max) return r.val;
   }
-  // If outside, choose nearest boundary
   if (g < ranges[0].min) return ranges[0].val;
   return ranges[ranges.length - 1].val;
 };
@@ -48,12 +46,10 @@ const lookupRange = (ranges, grams) => {
 export const lookupProteinWeight = (grams) => lookupRange(proteinRanges, grams);
 export const lookupCarbWeight = (grams) => lookupRange(carbRanges, grams);
 
-// Distribute macros across meals with optional presets
 export const distributeMacros = ({ C = 0, P = 0, F = 0 }, mealCount = 1, presets = []) => {
   const totalC = Number(C) || 0;
   const totalP = Number(P) || 0;
   const totalF = Number(F) || 0;
-  // presets: array of { type: 'breakfast'|'snack', C,P,F }
   let remainingC = totalC;
   let remainingP = totalP;
   let remainingF = totalF;
@@ -75,9 +71,7 @@ export const distributeMacros = ({ C = 0, P = 0, F = 0 }, mealCount = 1, presets
   const pPer = distributeCount > 0 ? remainingP / distributeCount : 0;
   const fPer = distributeCount > 0 ? remainingF / distributeCount : 0;
 
-  // Build per-meal array: first include presets as given, then distributed meals
   const perMeal = [];
-  // include presets as they were provided
   presets.forEach((p) => {
     perMeal.push({ C: Number(p.C) || 0, P: Number(p.P) || 0, F: Number(p.F) || 0, V: 80 });
   });

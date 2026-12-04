@@ -5,8 +5,6 @@ const text = (value) => String(value ?? '').trim();
 const plain = (value) => value?.toObject ? value.toObject() : value;
 const same = (a, b) => isDeepStrictEqual(plain(a) ?? null, plain(b) ?? null);
 
-// A new destination must not retain the previous destination's breakdown,
-// identity or numeric pin. Forms may resend unchanged nested objects.
 export function sanitizeDeliveryAddressEdit(original, fields) {
   if (!owns(fields, 'address') || text(fields.address) === text(original?.address)) return fields;
   for (const parent of ['addressDetails', 'gpsLocation']) {
@@ -32,7 +30,6 @@ export function sanitizeDeliveryAddressEdit(original, fields) {
     && Math.abs(pin.lat) <= 90 && Math.abs(pin.lng) <= 180
     && (pin.lat !== oldPin?.lat || pin.lng !== oldPin?.lng);
   if (!newCoordinates) {
-    // Keep a newly supplied Maps link, but never treat it as verified coordinates.
     const link = text(pin?.link) && pin.link !== oldPin?.link ? pin.link : undefined;
     for (const key of Object.keys(fields)) if (key.startsWith('gpsLocation.')) delete fields[key];
     fields.gpsLocation = link ? { link } : null;

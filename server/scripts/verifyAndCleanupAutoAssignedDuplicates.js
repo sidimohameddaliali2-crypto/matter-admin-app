@@ -1,20 +1,3 @@
-// Cleans up orphaned MenuSelectionRecord duplicates that are PURE
-// auto-assigned filler (every meal isAutoAssigned:true, nothing self-picked)
-// AND whose denormalized name EXACTLY matches an existing, real Customer
-// (deliberately not fuzzy — see findOrphanedRecordDuplicates.js's false
-// positive on "Jane James" vs "Dan James"; exact-only avoids that class of
-// mistake here).
-//
-// Before deleting anything, verifies the real customer already has their OWN
-// MenuSelectionRecord (customer ref set to them) for that SAME weeklyMenuId
-// with at least one real (non-auto-assigned) meal. Only then is the orphan
-// considered pure noise and deleted; otherwise it's left alone and logged
-// for manual review, since deleting it would leave that person with nothing
-// selected for that week at all — worse than a stray duplicate.
-//
-// Recomputes each affected WeeklyMenu.selectionCount after any deletion.
-//
-// Usage: node scripts/verifyAndCleanupAutoAssignedDuplicates.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -46,8 +29,6 @@ const run = async () => {
       .select('_id email firstName lastName weeklyMenuId selectedMeals')
       .lean();
 
-    // Pure auto-assigned filler only — every meal isAutoAssigned, and at
-    // least one meal exists (an empty record isn't a duplicate of anything).
     const pureAutoOrphans = orphans.filter((o) => {
       const meals = o.selectedMeals || [];
       return meals.length > 0 && meals.every((m) => m.isAutoAssigned);

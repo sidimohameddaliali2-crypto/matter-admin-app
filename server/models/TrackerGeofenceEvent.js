@@ -1,6 +1,5 @@
 import mongoose from 'mongoose';
 
-// Permanent evidence, independent of Truckoom's remote fence lifecycle.
 const schema = new mongoose.Schema({
   _id: String,
   name: { type: String, required: true },

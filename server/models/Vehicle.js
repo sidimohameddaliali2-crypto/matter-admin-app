@@ -30,9 +30,6 @@ const vehicleSchema = new mongoose.Schema(
       enum: ['active', 'maintenance', 'idle', 'inactive'],
       default: 'idle'
     },
-    // Current fuel tank level, 0-100%. Not the same as fuel *efficiency*
-    // (km/L) — this app has no odometer/fuel-consumption data to derive
-    // real efficiency from, so only tank level is tracked.
     fuelLevel: {
       type: Number,
       min: 0,

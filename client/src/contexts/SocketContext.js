@@ -12,14 +12,6 @@ export const useSocket = () => {
   return context;
 };
 
-// Only opens a connection for a logged-in staff user (SocketProvider wraps
-// the whole app, including public pages like /menu-select/:token and
-// /join/:token, which have no reason to hold a live socket open). Reacts to
-// state.auth.token rather than reading localStorage once on mount, so a
-// socket opens right after login (no page refresh needed) and closes right
-// on logout — previously the one-time read meant a user who logged in
-// without reloading kept an unauthenticated socket open for the rest of
-// their session.
 export const SocketProvider = ({ children }) => {
   const token = useSelector((state) => state.auth.token);
   const serviceOnly = useSelector((state) => state.auth.user?.serviceOnly === true);
@@ -47,7 +39,6 @@ export const SocketProvider = ({ children }) => {
     });
 
     newSocket.on('delivery:statusUpdate', (data) => {
-      // Handle real-time delivery updates
       console.log('Delivery update:', data);
     });
 

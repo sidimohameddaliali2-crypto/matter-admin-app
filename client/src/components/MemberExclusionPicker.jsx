@@ -1,13 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { EXCLUSION_LIST, groupExclusions } from '../constants/exclusionList';
 
-/*
- * Dietary-exclusion picker for the member flow.
- * Controlled: `value` is a comma-joined string, `onChange(nextString)`.
- * Adapted from the checkbox-grid in components/MealPreferences.jsx.
- * `light` switches from the MATTER dark shell (Partner portal) to the
- * white/navy "Organic" skin used by the member ordering flow.
- */
 const MemberExclusionPicker = ({ value = '', onChange, light = false }) => {
   const [search, setSearch] = useState('');
 

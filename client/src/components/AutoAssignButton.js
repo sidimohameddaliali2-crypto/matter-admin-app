@@ -2,10 +2,6 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { Zap, Loader, AlertCircle, CheckCircle, Users } from 'lucide-react';
 
-/**
- * AI Auto-Assignment Component
- * Allows dispatchers to auto-assign deliveries to optimal drivers
- */
 const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
   const [isAssigning, setIsAssigning] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -13,7 +9,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
   const [error, setError] = useState('');
   const [useAI, setUseAI] = useState(false);
 
-  // Get assignment suggestions
   const getSuggestions = async () => {
     try {
       setError('');
@@ -38,7 +33,6 @@ const AutoAssignButton = ({ delivery, onAssignmentComplete }) => {
     }
   };
 
-  // Perform auto-assignment
   const performAutoAssign = async () => {
     try {
       setError('');

@@ -5,9 +5,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { readPrivateDriverAuditSource, requirePrivateDriverAuditSourceDirectory } from './driverAuditSource.js';
 
 export const DRIVER_AUDIT_HISTORICAL_SOURCE_FILE = 'historical-source-lineage.private.json';
-// The original builder's source identity algorithm, independently checked
-// against the original receipt and its restored backup. This file is unchanged
-// in the managed-cache builder. A different algorithm needs explicit review.
 export const DRIVER_AUDIT_ORIGINAL_BASIS_MODULE_SHA256 = '1ed994b9ec1075cc49763273e4604f0ec4900182202e5d7725ecfd858d2b7ad3';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -37,8 +34,6 @@ export function originalDriverAuditSourceBasis(publication) {
     photos: publication.cloudPhotoResults || {}, photoBindingRepair: publication.photoBindingRepair || null })));
 }
 
-// This proves only which ORIGINAL SOURCE RECEIPT must survive selection. It
-// explicitly does not recover or verify an absent temporary rendered workspace.
 export async function validateDriverAuditHistoricalSourceProof({ proof, config }) {
   requireProof(exact(proof, ['version', 'kind', 'origin', 'sourceBasisModuleSha256', 'entries']) && proof.version === 1
     && proof.kind === 'historical-source-receipt-retention-v1'
@@ -47,10 +42,6 @@ export async function validateDriverAuditHistoricalSourceProof({ proof, config }
     && Object.values(proof.origin).every(digest) && Array.isArray(proof.entries) && proof.entries.length > 0 && proof.entries.length <= 8);
   requireProof(digest(config.builderSha256), 'The historical source needs the reviewed actual builder');
   const installed = await fs.lstat(config.codeRoot).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
-  // The existing atomic builder transition may be interrupted after retaining
-  // the old directory and before installing the replacement. Only that exact
-  // retained builder may supply the unchanged source-basis algorithm. A present
-  // corrupt or symlinked canonical builder never gets a fallback.
   const codeRoot = installed ? config.codeRoot : path.join(path.dirname(config.codeRoot), 'builder-retained-' + config.builderSha256);
   await requirePrivateDriverAuditSourceDirectory(codeRoot);
   const { verifyAuditBuilder } = await import('../vendor/driver-audits/integration/cloud/driver-audit-handoff.mjs');

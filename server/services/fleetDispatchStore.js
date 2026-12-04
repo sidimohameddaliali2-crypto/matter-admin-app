@@ -12,8 +12,6 @@ import {
 
 const eventType = 'fleet.assignment-changed';
 export const trackerField = 'profile.truckoomVehicleNo';
-// Keep the database comparison aligned with the provider alias normalization in
-// trackerAlias. Stored aliases are exact, case-sensitive provider values.
 const trackerWhitespace = '\u0009\u000a\u000b\u000c\u000d\u0020\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
 
 export const trackerAliasFilter = aliases => ({
@@ -73,7 +71,6 @@ async function readFleetPlan(command, roster, session = null) {
   const managed = vehicles.map(vehicle => String(vehicle._id)).filter(id => roster.assets.has(id));
   const aliases = managed.map(id => roster.assets.get(id).trackerAlias).filter(Boolean);
   const candidates = [{ _id: { $in: driverIds } }];
-  // A stale mapping can be held by inactive drivers or accounts whose role changed.
   if (aliases.length) candidates.push(trackerAliasFilter(aliases));
   const drivers = await User.find({ $or: candidates }).select('role isActive ' + trackerField)
     .session(session).maxTimeMS(queryTimeout).lean();
@@ -121,7 +118,7 @@ export async function readFleetTrackerBinding(driverId, capturedAt, receivedAt) 
   const custody = opening?.changes.filter(change => change.driverId === driverId);
   if (custody?.length !== 1) return null;
   const alias = custody[0].trackerAlias;
-  if (alias !== trackerAlias(alias)) return null; // Require an explicit untracked null or exact alias.
+  if (alias !== trackerAlias(alias)) return null;
   const closing = await read({ $gt: capturedAt }, 1);
   if (closing && closing.effectiveAt <= receivedAt) return null;
   return { trackerAlias: alias, startsAt: opening.effectiveAt, endsAt: closing?.effectiveAt ?? null };
@@ -179,8 +176,6 @@ export async function dispatchFleet({ phase, command: input, operationId, review
     if (existing) {
       if (existing.actorId !== actorId || existing.requestHash !== requestHash
           || (scopeVehicleId && !existing.changes.some(change => change.sourceVehicleId === scopeVehicleId))) throw fleetChanged();
-      // An acknowledged or previously uncertain save remains recoverable even
-      // after expiry, a clock change or subsequent vehicle/driver changes.
       saved = savedOperation(existing);
       return;
     }
@@ -199,8 +194,6 @@ export async function dispatchFleet({ phase, command: input, operationId, review
     if (previous && +effectiveAt <= +previous.effectiveAt) throw new Error('Fleet receipt clock must advance');
 
     const _id = new mongoose.Types.ObjectId();
-    // The sequence write serializes fleet transactions with all other change
-    // feed writers. A competing commit retries the entire snapshot.
     const [{ sourceVersion }] = await enqueue(eventType, [_id], effectiveAt);
     await applyFleetPlan(command, plan.changes, session);
     const [receipt] = await FleetAssignmentReceipt.create([{

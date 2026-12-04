@@ -1,9 +1,3 @@
-// Run with: npm test (node --test) from server/.
-// Pure-function coverage for the vehicle-based service-time rule (owner,
-// 2026-09-05: flat time at the door by vehicle — bike 10 min, van 5 min —
-// villa and apartment no longer differ). The rest of routeOptimizationService
-// needs a live DB/OSRM/solver and is covered by manual end-to-end runs
-// (see the plan doc), not unit tests.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceSecondsForVehicleType } from './routeOptimizationService.js';

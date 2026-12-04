@@ -12,7 +12,6 @@ import { trackerAliasFilter, trackerField } from '../services/fleetDispatchStore
 
 const router = express.Router();
 
-// Get all drivers
 router.get('/', protect, async (req, res) => {
   try {
     const drivers = await User.find({ role: 'driver' })
@@ -27,11 +26,6 @@ router.get('/', protect, async (req, res) => {
 
     const driverIds = drivers.map(d => d._id);
 
-    // Per-driver stats computed with $group in MongoDB instead of pulling
-    // every matching delivery document into Node and reducing them here —
-    // the all-time query matches ~75k of this collection's 80k+ documents,
-    // which made fetching the raw documents take 10+ seconds even once the
-    // query itself had an index to use.
     const [todayStats, allTimeStats, assignedVehicles] = await Promise.all([
       Delivery.aggregate([
         { $match: { driver: { $in: driverIds }, scheduledTime: { $gte: today, $lt: tomorrow } } },
@@ -44,11 +38,6 @@ router.get('/', protect, async (req, res) => {
           }
         }
       ]),
-      // $in on the two concrete types (not $ne: 'Task') so this can use the
-      // driver+type index below — $ne isn't sargable. Only complaintsCount is
-      // pulled from this any more (score/avgLateTime/accuracyRate now come
-      // from the stored, month-to-date driver.kpi below) — it's an all-time
-      // reputation count, not part of the monthly scorecard.
       Delivery.aggregate([
         { $match: { driver: { $in: driverIds }, type: { $in: ['Delivery', 'Collection'] } } },
         {
@@ -84,10 +73,6 @@ router.get('/', protect, async (req, res) => {
         deliveriesCount: today.deliveriesCount,
         tasksCount: today.tasksCount,
         performedCount: today.performedCount,
-        // score/avgLateTime/accuracyRate/updateRate are the month-to-date
-        // scorecard maintained by services/driverKpiService.js — read as
-        // stored instead of recomputing a separate all-time figure here, so
-        // the driver list card matches the driver detail page exactly.
         kpi: {
           ...(driver.kpi || {}),
           complaintsCount: allTime.complaintsCount
@@ -101,7 +86,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// Get driver locations for live map (must be declared before :id route)
 router.get('/locations', protect, async (req, res) => {
   try {
     const includeInactive = req.query.includeInactive === 'true';
@@ -121,8 +105,6 @@ router.get('/locations', protect, async (req, res) => {
       const longitude = rawLng !== undefined && rawLng !== null ? Number(rawLng) : null;
       const hasCoordinates = Number.isFinite(latitude) && Number.isFinite(longitude);
 
-      // The app sends coordinates only; look the street address up (cached and
-      // throttled per driver — see services/reverseGeocode.js).
       const address = hasCoordinates
         ? driver.location?.address || (await addressForDriver(driver._id, latitude, longitude)) || null
         : null;
@@ -152,8 +134,6 @@ router.get('/locations', protect, async (req, res) => {
   }
 });
 
-// One driver's last reported position and its street address (the app sends
-// coordinates only; the address is looked up server-side).
 router.get('/:id/location', protect, async (req, res) => {
   try {
     const isOwnLocation = String(req.user.id || req.user._id) === String(req.params.id);
@@ -187,7 +167,6 @@ router.get('/:id/location', protect, async (req, res) => {
   }
 });
 
-// Update driver location (drivers can update themselves, admins can update any driver)
 router.put('/:id/location', protect, async (req, res) => {
   try {
     const driverId = req.params.id;
@@ -207,10 +186,6 @@ router.put('/:id/location', protect, async (req, res) => {
       return res.status(400).json({ message: 'Valid latitude and longitude are required' });
     }
 
-    // This endpoint is hit every ~10-30s per active driver (live location
-    // tracking), so it's worth a targeted partial update instead of loading
-    // the full User document (profile, kpi, dashboardLayout, etc.), mutating
-    // one field, and re-validating/re-saving the whole thing.
     const driver = await User.findOneAndUpdate(
       { _id: driverId, role: 'driver' },
       {
@@ -240,10 +215,6 @@ router.put('/:id/location', protect, async (req, res) => {
   }
 });
 
-// Get driving directions through an ordered sequence of points, for the
-// mobile Route Navigator screen (driver's live position + remaining stops,
-// in the dispatch-assigned visit order). Proxies Google Directions so the
-// API key stays server-side — the mobile app never holds it directly.
 router.post('/:id/route-directions', protect, async (req, res) => {
   try {
     const driverId = req.params.id;
@@ -274,7 +245,6 @@ router.post('/:id/route-directions', protect, async (req, res) => {
   }
 });
 
-// Get driver by ID
 router.get('/:id', protect, async (req, res) => {
   try {
     const driver = await User.findById(req.params.id)
@@ -285,7 +255,6 @@ router.get('/:id', protect, async (req, res) => {
       return res.status(404).json({ message: 'Driver not found' });
     }
 
-    // Get driver statistics
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const tomorrow = new Date(today);
@@ -320,11 +289,6 @@ router.get('/:id', protect, async (req, res) => {
         lateMinutes: d.lateMinutes || 0,
         proof: d.proof?.images || []
       })),
-      // score/avgLateTime/accuracyRate/updateRate are the month-to-date
-      // scorecard maintained by services/driverKpiService.js — read as
-      // stored instead of recomputing a separate all-time figure here, so
-      // this matches the driver list card exactly. complaintsCount stays an
-      // all-time reputation count, computed fresh.
       kpi: {
         ...(driver.kpi?.toObject ? driver.kpi.toObject() : driver.kpi || {}),
         complaintsCount: await getComplaintsCount(driver._id)
@@ -337,7 +301,6 @@ router.get('/:id', protect, async (req, res) => {
   }
 });
 
-// Get weekly delivery statistics
 router.get('/:id/stats/weekly', protect, async (req, res) => {
   try {
     const driver = await User.findById(req.params.id);
@@ -347,19 +310,17 @@ router.get('/:id/stats/weekly', protect, async (req, res) => {
 
     const today = new Date();
     const weekStart = new Date(today);
-    weekStart.setDate(today.getDate() - today.getDay()); // Start of current week (Sunday)
+    weekStart.setDate(today.getDate() - today.getDay());
     weekStart.setHours(0, 0, 0, 0);
 
     const weekEnd = new Date(weekStart);
     weekEnd.setDate(weekStart.getDate() + 7);
 
-    // Get deliveries for this week
     const weekDeliveries = await Delivery.find({
       driver: driver._id,
       scheduledTime: { $gte: weekStart, $lt: weekEnd }
     });
 
-    // Get last week's deliveries
     const lastWeekStart = new Date(weekStart);
     lastWeekStart.setDate(weekStart.getDate() - 7);
     const lastWeekEnd = new Date(weekStart);
@@ -407,7 +368,6 @@ router.get('/:id/stats/weekly', protect, async (req, res) => {
   }
 });
 
-// Get monthly delivery statistics
 router.get('/:id/stats/monthly', protect, async (req, res) => {
   try {
     const driver = await User.findById(req.params.id);
@@ -417,11 +377,9 @@ router.get('/:id/stats/monthly', protect, async (req, res) => {
 
     const today = new Date();
     
-    // Current month
     const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
     const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 1);
 
-    // Last month
     const lastMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
     const lastMonthEnd = new Date(today.getFullYear(), today.getMonth(), 1);
 
@@ -479,7 +437,6 @@ router.get('/:id/stats/monthly', protect, async (req, res) => {
   }
 });
 
-// Get delivery statistics for custom date range
 router.get('/:id/stats', protect, async (req, res) => {
   try {
     const { startDate, endDate } = req.query;
@@ -495,7 +452,7 @@ router.get('/:id/stats', protect, async (req, res) => {
 
     const start = new Date(startDate);
     const end = new Date(endDate);
-    end.setDate(end.getDate() + 1); // Include the entire end date
+    end.setDate(end.getDate() + 1);
 
     if (isNaN(start.getTime()) || isNaN(end.getTime())) {
       return res.status(400).json({ message: 'Invalid date format. Use YYYY-MM-DD' });
@@ -535,7 +492,6 @@ router.get('/:id/stats', protect, async (req, res) => {
   }
 });
 
-// Create new driver
 router.post('/', protect, admin, async (req, res) => {
   try {
     const {
@@ -546,7 +502,6 @@ router.post('/', protect, admin, async (req, res) => {
       baseSalary, contractType, joiningDate
     } = req.body;
 
-    // Check if user already exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({ message: 'User already exists with this email' });
@@ -580,7 +535,6 @@ router.post('/', protect, admin, async (req, res) => {
 
     await driver.save();
 
-    // Return driver without password
     const driverResponse = await User.findById(driver._id).select('-password');
     res.status(201).json(driverResponse);
   } catch (error) {
@@ -588,7 +542,6 @@ router.post('/', protect, admin, async (req, res) => {
   }
 });
 
-// Update driver
 router.put('/:id', protect, admin, async (req, res) => {
   try {
     const { firstName, lastName, phone, status, email, colorCode, profile } = req.body;
@@ -615,8 +568,6 @@ router.put('/:id', protect, admin, async (req, res) => {
           if (requested && await User.exists({ _id: { $ne: driver._id }, ...trackerAliasFilter([requested]) }).session(session)) {
             throw fleetError(409, 'This tracker is linked to another account. Release the existing link first.');
           }
-          // Protect an intervening assignment on this account, including an
-          // explicit release. An echo of the same alias does not write it back.
           driver.$where = { role: 'driver', ...trackerAliasFilter([previous ?? '']) };
           driver.set(trackerField, requested);
         }
@@ -662,7 +613,6 @@ router.put('/:id', protect, admin, async (req, res) => {
   }
 });
 
-// Disable/enable driver
 router.patch('/:id/status', protect, admin, async (req, res) => {
   try {
     const { isActive } = req.body;
@@ -701,12 +651,7 @@ router.post('/returns',  async (req, res) => {
     res.status(500).json({ message: 'Server error during bag return' });
   }
 });
-// Helper functions
 
-// score/avgLateTime/accuracyRate/updateRate now come from the month-to-date
-// scorecard in services/driverKpiService.js (stored on driver.kpi) — see
-// that file for the formula. Only complaintsCount (an all-time reputation
-// count, not part of the monthly scorecard) is still computed here.
 
 async function getComplaintsCount(driverId) {
   return await Delivery.countDocuments({
@@ -715,7 +660,6 @@ async function getComplaintsCount(driverId) {
   });
 }
 
-// DEBUG endpoint - check deliveries with drivers
 router.get('/debug/deliveries', protect, admin, async (req, res) => {
   try {
     const deliveries = await Delivery.find({})

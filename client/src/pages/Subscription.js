@@ -6,8 +6,6 @@ import api from '../utils/api';
 import { salesDashboardDates, sumSalesDays, salesTrend, deliveryRevenueLabel, hasSalesComparisonCoverage } from '../lib/salesDashboard';
 import { formatBusinessDateInput } from '../utils/businessTime';
 
-// Day keys ("YYYY-MM-DD") are business-local (Dubai), matching how the server
-// buckets deliveries, not the viewer's own device timezone.
 const keyToUtc = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); };
 const utcToKey = (date) => date.toISOString().slice(0, 10);
 const addDays = (key, n) => { const d = keyToUtc(key); d.setUTCDate(d.getUTCDate() + n); return utcToKey(d); };

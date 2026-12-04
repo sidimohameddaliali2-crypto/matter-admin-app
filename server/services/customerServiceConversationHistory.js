@@ -3,8 +3,6 @@ import Conversation from '../models/ServiceConversation.js';
 import Message from '../models/ServiceMessage.js';
 import {cloudInbox,cloudSqlText as lit} from './customerServiceCloudStore.js';
 
-// A read-only projection of already-authorized records. Capture placeholders
-// remain intact; a conversation preview does not classify or resolve an issue.
 export async function withConversationHistory(issues,{store=cloudInbox()?.store}={}) {
  const ids=[...new Set(issues.map(i=>String(i.conversationId)).filter(Boolean))];
  if(!ids.length)return issues;

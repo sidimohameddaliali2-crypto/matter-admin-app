@@ -41,7 +41,6 @@ test('the real reviewed shell transport stays below the Linux single-argument li
   const script = 'export NATIVE_HANDOFF_CODE=' + gzipSync(core).toString('base64') + '\n'
     + 'export NATIVE_IMPORT_CODE=' + gzipSync(operator).toString('base64') + '\n'
     + 'printf \'%s\' "$NATIVE_HANDOFF_CODE" | base64 -d | gzip -dc';
-  // Leave room for the SSH wrapper, public recipient and fixed environment.
   assert(Buffer.byteLength(script) < 64 * 1024);
   const actual = await promisify(execFile)('/bin/bash', ['-c', script], { maxBuffer: 512 * 1024 });
   assert.deepEqual(Buffer.from(actual.stdout), core);

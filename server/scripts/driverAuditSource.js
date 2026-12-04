@@ -67,7 +67,6 @@ async function childMain(config) {
         });
       } finally { await backend?.close(); }
       await send(result);
-      // Keep the OS lock until this memory-heavy child has exited.
       process.exit(0);
     });
   }

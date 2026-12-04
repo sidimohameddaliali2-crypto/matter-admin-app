@@ -97,8 +97,6 @@ function changedCensus(before, from, to) {
   return { ...result, sha256: hash(JSON.stringify(result)) };
 }
 
-// This operation never starts a process or invokes the auto-resuming deployment
-// wrapper. Public dispatch supplies identities; every private path is host-derived.
 export async function runDriverAuditNativeBuilder({ operation, sessionId, profileSha256, expectedSha, appRoot }, adapters = {}) {
   let phase = 'checkout', connection;
   const locks = [], execute = adapters.exec || exec, env = adapters.env || process.env;

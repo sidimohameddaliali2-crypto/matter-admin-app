@@ -1,5 +1,3 @@
-// Resolve lightweight Matter summary names without consulting Internal names
-// or doing a detail lookup for every selection. Never guess across renewals.
 export const menuSelectionNames = (rows, subscriptions) => {
   const byCustomer = new Map(), byEmail = new Map(), bySubscription = new Map();
   for (const sub of subscriptions) {
@@ -13,8 +11,6 @@ export const menuSelectionNames = (rows, subscriptions) => {
   }
   return new Map(rows.map(row=>{
     const emailMatches=byEmail.get(String(row.matterEmail||row.email||'').trim().toLowerCase())||[];
-    // An exact subscription rescues unlinked legacy rows after an email
-    // change. It must never override a saved permanent Matter customer ID.
     const candidates=row.matterCustomerId ? byCustomer.get(String(row.matterCustomerId))||[]
       : emailMatches.length ? emailMatches : bySubscription.get(String(row.matterSubscriptionId??'').trim())||[];
     const active=candidates.filter(sub=>sub.subscription_status==='active');

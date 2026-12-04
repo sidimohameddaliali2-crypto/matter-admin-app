@@ -1,19 +1,3 @@
-// Applies the "Matter Address and Pin Master" correction CSV onto Oct 14
-// Delivery records (not Customer records this time — those were already
-// updated earlier). For every Oct 14 delivery whose customer name is in the
-// correction list, overwrites Delivery.address + Delivery.gpsLocation with
-// the CSV's standardized address/pin (zone is re-derived the same way the
-// Matter import job does it, via the address text).
-//
-// Separately reports every Oct 14 delivery whose customer is NOT in the
-// correction list at all — these have no vetted address to apply, and need
-// a manual check.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply.
-//
-// Usage:
-//   node scripts/applyCorrectionListToOct14Deliveries.js "<csv path>"            (dry run)
-//   node scripts/applyCorrectionListToOct14Deliveries.js "<csv path>" --apply    (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -40,7 +24,7 @@ const parseCsv = (text) => {
     } else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }

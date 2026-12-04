@@ -88,7 +88,6 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
   await db.exec(
     "INSERT INTO gallabox_private.inbox_head(singleton,origin) VALUES(true,'fictional-workspace'); INSERT INTO gallabox_private.worker_control(singleton,enabled,writer_mode,workflow_mode,token_hash) VALUES(true,false,'cloud','cloud','fictional');"
   );
-  // Serialize independent connections, just as a one-client pg.Pool would.
   let tail = Promise.resolve();
   const pool = {
     async connect() {
@@ -129,7 +128,6 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
     mode: 'supervisor',
     displayName: 'Support lead'
   });
-  // Supply only the isolated staff account lookup. The existing JWT verification and subject mapping run.
   t.mock.method(User, 'findById', (id) => ({
     select: () => (String(id) === staffId ? subject : null)
   }));
@@ -147,8 +145,6 @@ test('isolated staff workspace with canonical PostgreSQL records', async (t) => 
       [kind, r.id, r.body, r.payload, r.sha256]
     );
     if (['servicerequests', 'servicecommands'].includes(kind)) {
-      // Fixture history is loaded in its own transaction. This local setting
-      // cannot leak into the real workflow commands exercised by the test.
       await db.transaction(async tx => {
         await tx.exec("SELECT set_config('gallabox.workflow_writer','cloud',true)");
         await insert(tx);

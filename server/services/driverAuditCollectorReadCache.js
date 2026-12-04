@@ -53,7 +53,6 @@ function diskCache(directory, availableBytes, projectRef) {
     const before = await fs.lstat(file, { bigint: true }).catch(missing);
     if (!before) return { status: 'missing' };
     if (!privateFile(before) || await fs.realpath(file) !== file) return { status: 'unsafe' };
-    // A corrupt oversized disposable file can be replaced, but is never read.
     if (before.size > BigInt(maximum)) return { status: 'private', bytes: null, signature: signature(before) };
     const opened = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -97,8 +96,6 @@ function diskCache(directory, availableBytes, projectRef) {
   }
 
   async function lock() {
-    // Use the SAME SQLite OS exclusion as the immutable archive cache. A short
-    // transaction needs no PID receipt; finally always releases it on FS failure.
     const originalDirectory = await directoryState();
     for (const suffix of ['', '-journal', '-wal', '-shm']) {
       const info = await fs.lstat(lockFile + suffix, { bigint: true }).catch(missing);
@@ -234,8 +231,6 @@ function casSubmission(name, args) {
   } catch { return null; }
 }
 
-// The immutable body uses the existing shared SHA.gz cache format and mutex.
-// Its single pointer is disposable metadata, never an authority or stale fallback.
 export function createDriverAuditCollectorReadCache({ cacheDirectory, cacheFreeBytes = freeBytes,
   projectRef = 'trhhjfgfmxofxhnzocks' } = {}) {
   need(typeof cacheDirectory === 'string' && path.isAbsolute(cacheDirectory) && path.resolve(cacheDirectory) === cacheDirectory
@@ -268,7 +263,7 @@ export function createDriverAuditCollectorReadCache({ cacheDirectory, cacheFreeB
             && result.body_sha256 === hash(submission.body_text)) await remember(submission);
         else if (name === conditional && exact(args, ['p_key', 'p_revision']) && args.p_key === key
             && revision(args.p_revision) && result?.unchanged === false && result.revision > args.p_revision) {
-          try { await remember(state(result, maxResponseBytes)); } catch { /* Cache admission never changes a completed RPC. */ }
+          try { await remember(state(result, maxResponseBytes)); } catch {  }
         }
         return result;
       };

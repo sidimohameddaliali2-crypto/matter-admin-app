@@ -9,11 +9,6 @@ import { groupExclusions } from '../constants/exclusionList';
 import MemberExclusionPicker from '../components/MemberExclusionPicker';
 import { recordActivityChange, activityReference } from '../utils/activityCapture';
 
-/*  MATTER — Member ordering portal
- *  Design source: "Menu Selection Link - Gym Members.dc.html" — à la carte,
- *  per-day cart, weekly date tabs, course sections, exclusion-conflict modal.
- *  White/navy MATTER palette, Caprasimo headings, Figtree body.
- */
 const HEAD = { fontFamily: "'Caprasimo', system-ui, sans-serif" };
 const BODY = { fontFamily: "'Figtree', system-ui, sans-serif" };
 
@@ -30,11 +25,9 @@ const fmtLong = (iso) => {
 };
 const initials = (s = '') =>
   s.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || 'M';
-// Menu item name display: every word capitalised ("Title Case")
 const titleCase = (s = '') => String(s).trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
 const DELIVERY_WINDOW = 'Morning · 5–6am';
-// No deliveries on Sunday — firstOrderableISO/weekTabs below skip it
 const firstOrderableISO = () => {
   const d = new Date();
   d.setDate(d.getDate() + 3);
@@ -75,7 +68,6 @@ const orderTotal = (o) =>
 const orderItemsLine = (o) =>
   (o.lines || []).map((l) => `${l.quantity}× ${titleCase(l.menuItem?.name || l.itemName) || 'Item'}`).join(', ') || 'No items';
 
-// ════════════════════════════════════════════════════════════════════════════
 const MemberPortal = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -83,7 +75,7 @@ const MemberPortal = () => {
   const partner = member?.partner || {};
   const minOrder = partner?.minimumOrder ?? 0;
 
-  const [view, setView] = useState('menu'); // 'menu' | 'orders'
+  const [view, setView] = useState('menu');
   const days = useMemo(() => weekTabs(), []);
   const [sel, setSel] = useState(days[0]);
 
@@ -92,17 +84,16 @@ const MemberPortal = () => {
   const [orders, setOrders] = useState([]);
   const [ordersView, setOrdersView] = useState('up');
 
-  const [cart, setCart] = useState({});           // { [iso]: { [menuItemId]: qty } }
+  const [cart, setCart] = useState({});
   const cartRef = useRef(cart);
   useEffect(() => { cartRef.current = cart; }, [cart]);
-  const [acknowledged, setAcknowledged] = useState({}); // { [menuItemId]: true }
+  const [acknowledged, setAcknowledged] = useState({});
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const [placing, setPlacing] = useState(false);
   const [orderErr, setOrderErr] = useState('');
   const [done, setDone] = useState(null);
 
-  // profile edit
   const [editingProfile, setEditingProfile] = useState(false);
   const [pName, setPName] = useState(member?.name || '');
   const [pExcl, setPExcl] = useState(member?.dietaryExclusions || '');
@@ -113,7 +104,6 @@ const MemberPortal = () => {
 
   const flash = (msg) => { setToast(msg); clearTimeout(flash._t); flash._t = setTimeout(() => setToast(''), 2200); };
 
-  // ── loaders ───────────────────────────────────────────────────────────────
   const loadMenu = useCallback(async (date) => {
     setMenuLoading(true);
     try {
@@ -130,13 +120,12 @@ const MemberPortal = () => {
     try {
       const res = await memberApi.get('/member/orders');
       setOrders(res.data.data || []);
-    } catch { /* silent */ }
+    } catch {  }
   }, []);
 
   useEffect(() => { loadOrders(); }, [loadOrders]);
   useEffect(() => { loadMenu(sel); }, [sel, loadMenu]);
 
-  // ── derived ───────────────────────────────────────────────────────────────
   const exclusions = useMemo(
     () => groupExclusions(member?.dietaryExclusions || '').map((s) => s.toLowerCase()).filter(Boolean),
     [member?.dietaryExclusions]
@@ -183,10 +172,6 @@ const MemberPortal = () => {
   const orderList = ordersView === 'up' ? upcoming : past;
   const existingCount = ordersByDate[sel]?.length || 0;
 
-  // 'lunch'/'dinner' predate the Bowl/Wraps-Buns/Oats categories
-  // and are no longer valid on PartnerMenuItem — normalize here so any menu
-  // item still saved under one of those still groups under Main Meal instead
-  // of disappearing from every course.
   const normalizeCourseKey = (mealType) => {
     const t = String(mealType || '').toLowerCase();
     return (t === 'lunch' || t === 'dinner') ? 'main' : (t || 'main');
@@ -198,7 +183,6 @@ const MemberPortal = () => {
       .filter((c) => c.meals.length > 0);
   }, [menu]);
 
-  // ── actions ───────────────────────────────────────────────────────────────
   const bump = (id, delta) => {
     setOrderErr('');
     const current = cartRef.current;
@@ -267,12 +251,11 @@ const MemberPortal = () => {
       dispatch(updateMemberProfile(res.data.data));
       setEditingProfile(false);
       flash('Profile updated');
-    } catch { /* silent */ } finally { setSavingP(false); }
+    } catch {  } finally { setSavingP(false); }
   };
 
   const logout = () => { dispatch(memberLogout()); navigate(localStorage.getItem('memberInvitePath') || '/'); };
 
-  // ── styles ────────────────────────────────────────────────────────────────
   const card = 'bg-white border border-[#dde4f0] rounded-3xl';
   const ghostBtn = 'text-[13px] font-semibold text-[#1b60b4] hover:text-[#143f7a] transition-colors px-2 py-1';
 

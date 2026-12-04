@@ -6,7 +6,6 @@ import { createHash } from 'node:crypto';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const check = process.argv.includes('--check');
-// Windows and Linux checkouts must produce the same source hashes and inventory.
 const readText = (file) => readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const modules = new Map();
 const methods = new Set(['get', 'post', 'put', 'patch', 'delete', 'head', 'options', 'all']);
@@ -361,8 +360,6 @@ walk(app.ast, (node) => {
 const unmounted = files('server/routes')
   .filter((file) => !reached.has(file))
   .map((file) => ({ file, declarations: load(file).routes.length }));
-// Raw handlers are inventoried as dispatch evidence because their method and path
-// predicates are not declarative Express registrations.
 const rawDispatch = [];
 for (const file of [
   'server/services/driverAuditIntegration.js',

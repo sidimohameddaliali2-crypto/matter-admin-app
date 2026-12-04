@@ -4,7 +4,6 @@ const terms = value => Array.isArray(value) ? value.flatMap(term => terms(term?.
 const unique = values => [...new Set(values)];
 const matching = (values, exclusions) => unique(values.filter(value => exclusions.some(ex => exclusionMatchesTerm(ex, value))));
 
-// Selection-only rules. Kitchen/auto-assignment deliberately keeps its own policy.
 export function evaluateComponentSelection(item, exclusions = [], allergies = []) {
   const snapshot = item?.cycleMeal || {};
   const components = Array.isArray(snapshot.components) ? snapshot.components : [];
@@ -27,7 +26,6 @@ export function evaluateComponentSelection(item, exclusions = [], allergies = []
   components.forEach(component => groups[componentGroup(component)].push(...terms(component.name), ...terms(component.exclusions), ...terms(component.allergens), ...terms(component.ingredients)));
   const add = (group, ...values) => groups[group].push(...values.flatMap(terms));
   add('portion', item?.proteinSource, item?.portionIngredients);
-  // Protein type is authoritative even when the recipe name is generic.
   for (const type of [item?.portionType, snapshot.mealType]) {
     if (['chicken', 'beef', 'fish'].includes(String(type || '').trim().toLowerCase())) add('portion', type);
   }
@@ -61,8 +59,6 @@ export function evaluateComponentSelection(item, exclusions = [], allergies = []
 }
 
 
-// A customer preference is independent of the kitchen action: keeping a public
-// carb/veg does not cancel the private replacement of salad or its dressing.
 export function selectionPreferenceFlags(result, preference) {
   if (preference !== undefined && !['kept', 'replace'].includes(preference)) {
     throw Object.assign(new Error('Could not save your selections.'), { statusCode: 409 });
@@ -76,7 +72,6 @@ export function selectionPreferenceFlags(result, preference) {
     flags.vegConflict = [];
     flags.carbVegConflict = [];
   } else if (preference === 'kept') {
-    // Audit kept sides separately: carbConflict/vegConflict are kitchen swaps.
     flags.keptCarbConflict = [...result.matchedCarb];
     flags.keptVegConflict = [...result.matchedVeg];
     const hidden = unique(result.hiddenVegConflict || []);

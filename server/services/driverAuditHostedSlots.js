@@ -23,9 +23,6 @@ function parse(row) {
   return value;
 }
 
-// Use the shared report database to claim a calendar slot before an ephemeral
-// runner can open the delivery/GPS/photo source. A crashed owner does not make
-// the same paid or published work eligible again. Noon remains a new slot.
 export function createDriverAuditHostedSlots({ state, clock = Date.now, owner = randomUUID() } = {}) {
   check(typeof state?.read === 'function' && typeof state?.compareAndSwap === 'function'
     && typeof clock === 'function' && uuid(owner), 'A durable report slot owner is required');

@@ -1,6 +1,3 @@
-// Run under more than one OS timezone to prove server-TZ independence, e.g.:
-//   TZ=UTC node --test utils/businessDate.test.js
-//   TZ=America/New_York node --test utils/businessDate.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -46,26 +43,24 @@ test('multi-day range covers every whole business day through the end date', () 
   const range = resolveBusinessDateRange('2026-01-31', '2026-02-02');
   assert.equal(iso(range.start), '2026-01-30T20:00:00.000Z');
   assert.equal(iso(range.endExclusive), '2026-02-02T20:00:00.000Z');
-  assert.ok(inRange(new Date('2026-02-02T19:00:00.000Z'), range)); // Feb 2, 23:00 Dubai
-  assert.ok(!inRange(new Date('2026-02-02T23:00:00.000Z'), range)); // Feb 3, 03:00 Dubai
+  assert.ok(inRange(new Date('2026-02-02T19:00:00.000Z'), range));
+  assert.ok(!inRange(new Date('2026-02-02T23:00:00.000Z'), range));
 });
 
 test('full ISO timestamps (what the Reports page sends) are exact instants, not re-anchored to the server day', () => {
-  // Browser in Dubai: local 00:00 and 23:59:59.999 of Oct 13, serialized.
   const range = resolveBusinessDateRange('2026-10-12T20:00:00.000Z', '2026-10-13T19:59:59.999Z');
   assert.equal(iso(range.start), '2026-10-12T20:00:00.000Z');
   assert.equal(iso(range.endExclusive), '2026-10-13T20:00:00.000Z');
-  // Next morning's 03:00 Dubai stop must NOT leak in (the old setHours bug).
   assert.ok(!inRange(new Date('2026-10-13T23:00:00.000Z'), range));
 });
 
 test('daily grouping reconciles with the same business-day bounds', () => {
   const stops = [
-    '2026-10-12T20:00:00.000Z', // Oct 13 00:00 Dubai
-    '2026-10-12T23:00:00.000Z', // Oct 13 03:00
-    '2026-10-13T02:00:00.000Z', // Oct 13 06:00
-    '2026-10-13T19:59:59.000Z', // Oct 13 23:59
-    '2026-10-13T23:00:00.000Z' // Oct 14 03:00
+    '2026-10-12T20:00:00.000Z',
+    '2026-10-12T23:00:00.000Z',
+    '2026-10-13T02:00:00.000Z',
+    '2026-10-13T19:59:59.000Z',
+    '2026-10-13T23:00:00.000Z'
   ].map((s) => new Date(s));
   const range = resolveBusinessDateRange('2026-10-13', '2026-10-14');
   const perDay = {};
@@ -95,7 +90,6 @@ test('each business date uses the Dubai day, so Tuesday 03:00 is in and Wednesda
   const nextEarly = new Date('2026-10-13T23:00:00.000Z');
   assert.ok(early >= tuesday.dayStart && early < tuesday.dayEndExclusive);
   assert.ok(!(nextEarly >= tuesday.dayStart && nextEarly < tuesday.dayEndExclusive));
-  // The window starts Monday evening UTC; the weekday must stay Tuesday.
   assert.notEqual(tuesday.dayStart.getUTCDay(), tuesday.weekday);
 });
 
@@ -116,7 +110,6 @@ test('rejects invalid or inverted ranges', () => {
   assert.equal(isDateKey('2026-02-28'), true);
 });
 
-// ---- time-of-day edits (issue #5) ----
 import { parseTimeOfDay, setBusinessTimeOfDay } from './businessDate.js';
 
 test('Tuesday 03:00 Dubai (Mon 23:00Z) edited to 05:00 stays Tuesday: 2026-10-13T01:00:00Z', () => {
@@ -126,7 +119,6 @@ test('Tuesday 03:00 Dubai (Mon 23:00Z) edited to 05:00 stays Tuesday: 2026-10-13
 });
 
 test('boundary times keep the delivery on its own business day', () => {
-  // A delivery on Tue Oct 13 (Dubai), stored 03:00 local = Mon 23:00Z.
   const stored = new Date('2026-10-12T23:00:00.000Z');
   const expected = {
     '00:00': '2026-10-12T20:00:00.000Z',
@@ -142,17 +134,15 @@ test('boundary times keep the delivery on its own business day', () => {
 });
 
 test('month and year boundaries: first day of the month/year, early morning', () => {
-  // Jan 1 2027 02:00 Dubai = Dec 31 2026 22:00Z
   const newYear = new Date('2026-12-31T22:00:00.000Z');
   assert.equal(iso(setBusinessTimeOfDay(newYear, '06:00')), '2027-01-01T02:00:00.000Z');
   assert.equal(toBusinessDateKey(setBusinessTimeOfDay(newYear, '00:00')), '2027-01-01');
-  // Mar 1 2026 01:00 Dubai = Feb 28 21:00Z
   const march = new Date('2026-02-28T21:00:00.000Z');
   assert.equal(iso(setBusinessTimeOfDay(march, '05:30')), '2026-03-01T01:30:00.000Z');
 });
 
 test('repeated edits never shift the date', () => {
-  let t = new Date('2026-10-12T23:00:00.000Z'); // Oct 13 03:00 Dubai
+  let t = new Date('2026-10-12T23:00:00.000Z');
   for (const time of ['05:00', '00:30', '03:00', '23:59', '04:00', '00:00', '05:00']) {
     t = setBusinessTimeOfDay(t, time);
     assert.equal(toBusinessDateKey(t), '2026-10-13', `after ${time}`);

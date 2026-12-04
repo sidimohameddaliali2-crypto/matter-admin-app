@@ -22,8 +22,6 @@ function checkedText(text) {
   requireImport(value && typeof value === 'object' && !Array.isArray(value), 'Invalid original reporting JSON');
 }
 
-// Staging keeps original keys, revisions and receipts. Repeating a verified
-// item reads it back. A differing revision or payload requires a fresh import.
 export async function importDriverAuditMongoDocuments({ db, client, objects, documents, importSha256, previousImportSha256 }) {
   requireImport(sha256.test(importSha256 || ''), 'A pinned reporting import is required');
   const control = db.collection('driverAuditNativeControl');
@@ -64,7 +62,6 @@ export async function importDriverAuditMongoDocuments({ db, client, objects, doc
         const authority = await control.findOne({ _id: 'authority' }, { session });
         requireImport(authority?.status === 'staging' && authority.importSha256 === importSha256,
           'Native reporting import authority changed');
-        // A writer touching this gate conflicts with a concurrent activation.
         await control.updateOne({ _id: 'authority' }, { $inc: { writeFence: 1 } }, { session });
         const prior = await heads.findOne({ _id: row.key }, { session });
         if (prior) {

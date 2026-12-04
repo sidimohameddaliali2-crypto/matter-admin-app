@@ -111,16 +111,6 @@ const Users = () => {
     const formData = new FormData();
     formData.append('profilePicture', file);
 
-    // You'll need to implement this API call in your userSlice
-    // dispatch(uploadProfilePicture({ userId: user._id, formData }))
-    //   .unwrap()
-    //   .then(() => {
-    //     loadUsers();
-    //     setIsUploading(false);
-    //   })
-    //   .catch(() => {
-    //     setIsUploading(false);
-    //   });
   };
 
   const getRoleColor = (role) => {

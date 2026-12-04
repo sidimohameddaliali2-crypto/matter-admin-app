@@ -1,7 +1,5 @@
 import { sendAndLogSlack } from './slackNotifier.js';
 
-// Owner (2026-10-26): partner orders go to #event-matter. The ID was
-// resolved through Slack; an environment override supports another workspace.
 const ORDER_CHANNEL_ID = 'C0AV8KHGWKC';
 const escapeSlack = (value, limit = 200) => String(value ?? '').replace(/[\r\n]+/g, ' ').slice(0, limit)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -28,7 +26,6 @@ export function buildPartnerOrderSlackText({ partner, order, lines, totalAmount,
 }
 
 export async function sendNewPartnerOrderSlack(notification) {
-  // Never let this alert fall through to an unrelated bag/location webhook.
   if (process.env.ENABLE_SLACK_NOTIFICATIONS === '0') return { ok: false, skipped: true };
   const channelId = process.env.SLACK_PARTNER_ORDERS_CHANNEL_ID || ORDER_CHANNEL_ID;
   const webhookEnvKey = process.env.SLACK_PARTNER_ORDERS_WEBHOOK_URL ? 'SLACK_PARTNER_ORDERS_WEBHOOK_URL' : 'SLACK_EVENTS_WEBHOOK_URL';
@@ -38,12 +35,10 @@ export async function sendNewPartnerOrderSlack(notification) {
   try {
     const url = new URL('/admin/partners', base);
     if (['https:', 'http:'].includes(url.protocol)) adminUrl = url.href;
-  } catch { /* The alert still contains the full order ID when no public URL is set. */ }
+  } catch {  }
   const text = buildPartnerOrderSlackText({ ...notification, adminUrl });
   return sendAndLogSlack({
     type: 'partner_order', text, channelId, webhookEnvKey,
-    // The events webhook already has posting permission; the existing bot
-    // token may lack chat:write, so it must not mask a working webhook.
     preferWebhook: !!process.env[webhookEnvKey],
     meta: { partnerId: notification.partner._id, partnerOrderId: notification.order._id },
   });

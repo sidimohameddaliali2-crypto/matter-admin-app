@@ -120,8 +120,6 @@ for (const action of ['add', 'change']) {
     assert.equal(f.write.mock.callCount(), 0);
     assert.equal(f.logs.mock.callCount(), 0);
     assert.equal(f.committed.length, 0);
-    // The same dish and request succeeds when the Matter profile confirms no
-    // peanut allergy, demonstrating that the rejection came from that profile.
     f.nutrition.allergens = [];
     await editKitchenMeals(args);
     assert.equal(f.write.mock.callCount(), 1);

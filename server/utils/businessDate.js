@@ -1,12 +1,3 @@
-// Business-day (Asia/Dubai, UTC+4 by default) date math, shared by every
-// route/service that turns a calendar date into UTC query bounds or groups
-// stored instants by day. scheduledTime is stored as a UTC instant, but
-// "Tuesday" means the Dubai calendar day — a 03:00 Tuesday Dubai delivery is
-// 23:00 Monday UTC, so UTC-midnight bounds or toISOString() day keys put it
-// on the wrong day. Nothing here reads the server's own OS timezone.
-//
-// The offset is read on every call (not captured at import time) so it
-// always reflects the loaded env and tests can set it directly.
 
 export const EARLY_THRESHOLD_MINUTES = 180;
 export function completionTiming(scheduledTime, deliveredTime) {
@@ -37,21 +28,17 @@ export function isDateKey(value) {
   return probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d;
 }
 
-// UTC instant of 00:00 business-local time on dateKey ("YYYY-MM-DD").
 export function businessDayStart(dateKey) {
   const [y, m, d] = String(dateKey).split('-').map(Number);
   return new Date(Date.UTC(y, m - 1, d) - businessOffsetMs());
 }
 
-// Business-local calendar date ("YYYY-MM-DD") an instant falls on.
 export function toBusinessDateKey(dateInput) {
   const instant = dateInput instanceof Date ? dateInput : new Date(dateInput);
   if (Number.isNaN(instant.getTime())) return null;
   return new Date(instant.getTime() + businessOffsetMs()).toISOString().slice(0, 10);
 }
 
-// { startOfDay, endOfDayExclusive } for the business day containing
-// dateInput — a "YYYY-MM-DD" key, or any Date/instant.
 export function getBusinessDayBounds(dateInput) {
   let key;
   if (isDateKey(dateInput)) {
@@ -64,9 +51,6 @@ export function getBusinessDayBounds(dateInput) {
   return { startOfDay, endOfDayExclusive: new Date(startOfDay.getTime() + DAY_MS) };
 }
 
-// Calendar date a caller meant: a "YYYY-MM-DD" key as-is, otherwise the
-// business day of the instant. `new Date("2026-10-13")` is UTC midnight,
-// which is still that Dubai date (04:00), so both forms agree.
 export function businessDateKeyOf(value) {
   if (isDateKey(value)) return value;
   if (typeof value === 'string' && isDateKey(value.trim())) return value.trim();
@@ -79,9 +63,6 @@ export function addDaysToDateKey(dateKey, days) {
   return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
 }
 
-// Inclusive business-day list. weekday is the Dubai calendar weekday
-// (0=Sun..6=Sat), not the UTC weekday of the window start (which is the
-// previous evening). Throws on a missing/invalid date or an inverted range.
 export function eachBusinessDate(startValue, endValue) {
   const startKey = businessDateKeyOf(startValue);
   const endKey = businessDateKeyOf(endValue);
@@ -101,13 +82,6 @@ export function eachBusinessDate(startValue, endValue) {
   return days;
 }
 
-// Turns a caller-supplied range into [start, endExclusive) UTC bounds.
-// - Date-only "YYYY-MM-DD" values are business dates: start → that day's
-//   business-local 00:00, end → the NEXT business day's 00:00 (exclusive),
-//   so the whole end day is included and nothing from the day after is.
-// - Full ISO timestamps are exact instants and used as-is (the end becomes
-//   exclusive by +1ms, so an inclusive "…23:59:59.999" end still works).
-// Returns null if either value is missing/unparseable or end < start.
 export function resolveBusinessDateRange(startValue, endValue) {
   const start = isDateKey(startValue) ? businessDayStart(startValue) : new Date(startValue);
   let endExclusive;
@@ -124,9 +98,6 @@ export function resolveBusinessDateRange(startValue, endValue) {
   return { start, endExclusive };
 }
 
-// Strict "H:mm" / "HH:mm" (24h) parse. Returns { hours, minutes } or null.
-// Deliberately NOT lenient about junk: "", "9", "25:00", "09:75" and "6:00 AM"
-// all return null so callers can reject them instead of silently storing 00:00.
 export function parseTimeOfDay(value) {
   const match = /^(\d{1,2}):(\d{2})$/.exec(String(value ?? '').trim());
   if (!match) return null;
@@ -136,11 +107,6 @@ export function parseTimeOfDay(value) {
   return { hours, minutes };
 }
 
-// The instant that is `timeValue` ("HH:mm", Dubai wall-clock time) on the SAME
-// business day as `existingInstant` — "change this delivery's time", keeping
-// its date. The date is worked out in business time FIRST and only then
-// converted to UTC, so a 03:00 Tuesday (Monday 23:00Z) edited to 05:00 stays
-// Tuesday (01:00Z) instead of landing on Monday. Throws on an invalid time.
 export function setBusinessTimeOfDay(existingInstant, timeValue) {
   const time = parseTimeOfDay(timeValue);
   if (!time) {

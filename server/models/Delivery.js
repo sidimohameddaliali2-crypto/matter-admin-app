@@ -30,43 +30,23 @@ const deliverySchema = new mongoose.Schema({
     type: String,
     required: true
   },
-  // Contact entered by dispatch stays with this delivery snapshot.
   customerPhone: { type: String, trim: true, default: '' },
-  // Set when this delivery was auto-imported from the real Matter
-  // subscription platform (services/matterDeliveryImportService.js,
-  // jobs/importMatterDeliveries.js) — the Matter subscription_id it came
-  // from, as a string (matches Customer.matterSubscriptionId's type). Null
-  // for every manually-entered/CSV-imported delivery, i.e. almost all
-  // existing rows.
   matterSubscriptionId: {
     type: String,
     default: null,
     index: true
   },
   matterCustomerId: { type: String, default: null, index: true },
-  // Immutable identity for newly imported subscription/service-day obligations.
-  // Not derived from editable scheduledTime and absent on historical/manual jobs.
   matterImportKey: { type: String, immutable: true },
   matterImportCustomerKey: { type: String, immutable: true },
   matterImportSourceCustomerKey: { type: String, immutable: true },
-  // Independent of editable delivery names, times and subscription references.
-  // Never reprice completed work from a newer subscription.
   matterRevenue: { type: mongoose.Schema.Types.Mixed, default: undefined, select: false },
   matterBookingObservations: { type: [mongoose.Schema.Types.Mixed], default: undefined, immutable: true, select: false },
   matterSource: { fetchedAt: Date, updatedAt: String, effectiveState: String, pinSource: String },
-  // Matter's own id for the saved address this delivery goes to
-  // (customer_addresses[].id, as a string) — a stable identity for "this
-  // place", unlike customerId (a customer can have several addresses) or the
-  // free-text `address`. Pin corrections only propagate between deliveries
-  // that share it (see POST /:id/manual-coords). Null for manual/CSV
-  // deliveries and for rows created before this field existed — those never
-  // match anything. Cleared automatically if the address text is edited (see
-  // the hooks below), since the id no longer describes the new text.
   addressId: {
     type: String,
     default: null
   },
-  // Change scheduledTime to be within the delivery window
   scheduledTime: {
     type: Date,
     required: true
@@ -78,10 +58,6 @@ const deliverySchema = new mongoose.Schema({
     required: false,
     default: null
   },
-  // Position of this delivery within the assigned driver's route for the
-  // day, as computed by the route optimizer (server/optimizer/solve_routes.py).
-  // Null means no route has been computed for this delivery yet — driver
-  // lists fall back to sorting by scheduledTime in that case.
   routeOrder: {
     type: Number,
     default: null
@@ -90,10 +66,7 @@ const deliverySchema = new mongoose.Schema({
     type: Date,
     default: null
   },
-  // Internal acknowledgments of reviewed plans with no business changes.
   routePlanNoOpIds: { type: [String], default: undefined, select: false },
-  // Set on a bike's second-trip deliveries: the van↔bike meeting where the
-  // bike collects them. Null for everything else.
   handoff: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Handoff',
@@ -119,9 +92,6 @@ const deliverySchema = new mongoose.Schema({
   },
   address: String,
   addressDetails: {
-    // The saved address's own label from the source system (e.g. Matter's
-    // "Home"/"Work") — distinct from locationType below, which is Villa vs
-    // Apartment.
     label: String,
     city: String,
     area: String,
@@ -135,18 +105,9 @@ const deliverySchema = new mongoose.Schema({
     building: String,
     floor: String,
     apartment: String,
-    // This saved address's own status at the source (e.g. Matter's
-    // "active"/"inactive" for that customer_address entry) — distinct from
-    // the delivery's own top-level `status` (pending/assigned/delivered/...).
     addressStatus: String,
-    // Category of the delivery location, settable from the bulk import sheet
-    // (a "Location Type" column, or a batch-wide default) and from manual entry.
     locationType: {
       type: String,
-      // Must explicitly include null — its own default value — or Mongoose's
-      // enum validator rejects it on full-document validation (re-saving ANY
-      // existing delivery that still has the default, which is ~all of them,
-      // e.g. via the manual pin-correction endpoint's delivery.save()).
       enum: ['Villa', 'Apartment', null],
       default: null
     }
@@ -185,10 +146,6 @@ const deliverySchema = new mongoose.Schema({
       default: 'assigned'
     }
   },
-  // Set when a customer-facing field (address, schedule, notes, pin, etc.)
-  // is edited AFTER a driver was already assigned, so the driver app can
-  // surface a "this changed since you were assigned" banner. Cleared when
-  // the assigned driver explicitly acknowledges it.
   changeFlag: {
     active: { type: Boolean, default: false },
     changedAt: Date,
@@ -217,11 +174,10 @@ const deliverySchema = new mongoose.Schema({
       default: false
     }
   },
-  // Refund intent at request creation; does not execute or approve a refund.
   collectionRequest: {
     customerSource: { type: String, enum: ['internal', 'manual'] },
     phone: String,
-    depositAlreadyRefunded: Boolean, // Legacy declaration only; never reinterpret as a refund request.
+    depositAlreadyRefunded: Boolean,
     refundRequestedAfterCollection: Boolean,
     editHistory: [{ _id: false, eventId: String, previousRefundRequested: Boolean, refundRequested: Boolean, reason: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, timestamp: Date }],
     duplicateReason: String,
@@ -259,8 +215,8 @@ deliveryType: {
   default: 'on-time'
 },
    proof: {
-    images: [String], // This should store URLs, not base64
-    photoUrl: String, // Primary photo URL (kept in sync with images[0])
+    images: [String],
+    photoUrl: String,
     signature: String,
     bagId: String,
     bagIds: [String],
@@ -285,14 +241,11 @@ deliveryType: {
     deliveryMethod: String
   },
 
-  // Set by an authenticated completion and read only by the versioned feed.
   fleetProofReceipt: { select: false, type: new mongoose.Schema({
     actorId: String, photoCaptureSha256: String, receivedAt: Date, handsetSha256: String,
     handsetFix: { type: new mongoose.Schema({version:Number,observedAt:Date,accuracyMetres:Number,sha256:String}, { _id: false }), default:undefined },
   }, { _id: false }) },
     
-  // Failed driver completion: retain only the bag references needed to trace
-  // a rejected scan, without treating it as a completed delivery or proof.
   completionFailure: {
     at:Date,
     driver:{type:mongoose.Schema.Types.ObjectId,ref:'User'},
@@ -301,7 +254,6 @@ deliveryType: {
     message:String,
     codes:[{_id:false,source:String,code:String}],
   },
-  // Server-owned tracker evidence, separate from the driver's proof and KPI.
   trackerVisit: {
     geofenceId: String,
     geofenceName: String,
@@ -326,7 +278,6 @@ deliveryType: {
     errorStage: String,
     errorCode: String,
   },
-  // Server-owned evidence preserved across proof resets and changes to verification.
   trackerVisitGpsBaseline: {
     recordedAt: Date,
     evidence: mongoose.Schema.Types.Mixed,
@@ -369,10 +320,8 @@ deliveryType: {
   toObject: { transform: hideFleetProofReceipt },
 });
 
-// One recorded AED 155 deposit refund per customer in the collection tracker.
 deliverySchema.index({ 'collectionRefund.depositKey': 1 }, { unique: true, sparse: true });
 deliverySchema.index({ 'collectionDetails.manualReport.identity': 1 }, { unique: true, sparse: true });
-// Index for better query performance
 deliverySchema.index({ scheduledTime: 1 });
 for (const [field, name] of MATTER_IMPORT_IDENTITIES) {
   deliverySchema.index({ [field]: 1 }, { name, unique: true,
@@ -380,14 +329,12 @@ for (const [field, name] of MATTER_IMPORT_IDENTITIES) {
 }
 deliverySchema.index({ driver: 1, status: 1 });
 deliverySchema.index({ customerId: 1 });
-deliverySchema.index({ driver: 1, scheduledTime: 1 }); // For getDriverTodaysDeliveries query
-deliverySchema.index({ company: 1, zone: 1 }); // For bulk filtering by company/zone
-deliverySchema.index({ status: 1, scheduledTime: 1 }); // For status queries with time range
-deliverySchema.index({ driver: 1, type: 1 }); // For per-driver all-time stats (GET /api/users/drivers)
-deliverySchema.index({ customerId: 1, addressId: 1, scheduledTime: 1 }); // Pin-correction propagation (same customer + address id, future jobs)
+deliverySchema.index({ driver: 1, scheduledTime: 1 });
+deliverySchema.index({ company: 1, zone: 1 });
+deliverySchema.index({ status: 1, scheduledTime: 1 });
+deliverySchema.index({ driver: 1, type: 1 });
+deliverySchema.index({ customerId: 1, addressId: 1, scheduledTime: 1 });
 
-// Editing a delivery's address text makes its addressId stale — it would still
-// point at the old saved address. Drop the id unless the same write sets one.
 deliverySchema.pre('validate', async function clearStaleAddressOnSave() {
   if (this.isNew || !this.isModified('address')) return;
   const original = await this.constructor.findById(this._id)
@@ -404,7 +351,6 @@ deliverySchema.pre('validate', async function clearStaleAddressOnSave() {
 deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], async function clearStaleAddressOnUpdate() {
   const update = this.getUpdate();
   if (!update || Array.isArray(update)) return;
-  // Mongoose casts plain dispatcher updates to $set only AFTER middleware.
   for (const key of Object.keys(update)) {
     if (!key.startsWith('$')) {
       update.$set ||= {};
@@ -414,15 +360,11 @@ deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], async functi
   }
   const set = update.$set;
   if (!set || !Object.prototype.hasOwnProperty.call(set, 'address')) return;
-  // Bulk edits cannot share one old address; invalidate dependent fields
-  // conservatively unless the caller supplies replacements.
   const original = this.op === 'updateMany' ? null : await this.model.findOne(this.getQuery())
     .select('address addressId addressDetails gpsLocation').session(this.getOptions().session ?? null).lean();
   sanitizeDeliveryAddressEdit(original, set);
 });
 
-// Ordinary administrative proof replacements cannot inherit a driver receipt.
-// A background address-label edit leaves the photographed coordinates intact.
 deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function clearReplacedFleetProof() {
   const update = this.getUpdate();
   if (!update || Array.isArray(update)) return;
@@ -436,10 +378,6 @@ deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], function cle
   }
 });
 
-// Automatic zone rules (config/zoneRules.js): emirate Abu Dhabi, or zone
-// "Dubai South", -> zone "Abu Dhabi". Enforced here so it holds on every path:
-// create / bulk insert / save all run 'validate'; the update hook covers
-// findByIdAndUpdate-style edits (applyChangesToDelivery, dispatcher edits).
 deliverySchema.pre('validate', function applyZoneRulesOnValidate(next) {
   const zone = applyZoneRules({ zone: this.zone, city: this.addressDetails?.city });
   if (zone !== this.zone) this.zone = zone;
@@ -455,7 +393,6 @@ deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], async functi
   const touchesZone = Object.prototype.hasOwnProperty.call(set, 'zone');
   if (!touchesZone && cityInUpdate === undefined) return;
 
-  // The emirate being set now, else (single-document edits only) the one on file.
   let city = cityInUpdate;
   if (city === undefined && !Object.prototype.hasOwnProperty.call(set, 'addressDetails') && this.op !== 'updateMany') {
     const existing = await this.model.findOne(this.getQuery()).select('addressDetails.city').session(this.getOptions().session ?? null).lean();
@@ -465,7 +402,7 @@ deliverySchema.pre(['findOneAndUpdate', 'updateOne', 'updateMany'], async functi
   if (touchesZone) {
     set.zone = applyZoneRules({ zone: set.zone, city });
   } else if (isAbuDhabiEmirate(city)) {
-    set.zone = ABU_DHABI_ZONE; // emirate changed to Abu Dhabi without a zone in the same edit
+    set.zone = ABU_DHABI_ZONE;
   }
 });
 
@@ -496,8 +433,6 @@ deliverySchema.methods.updateStatus = async function (status, notes, location, {
   });
 
   if (parsedLocation && typeof parsedLocation === 'object') {
-    // Owner (2026-10-10, enforced on this legacy completion path too):
-    // driver phone coordinates must never move the customer's saved pin.
     if (!this.proof) this.proof = {};
     this.proof.location = {
       lat: parsedLocation.latitude ?? parsedLocation.lat ?? null,

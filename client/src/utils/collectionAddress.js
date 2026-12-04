@@ -1,5 +1,4 @@
 export function parseCollectionAddress(value) {
-  // Accept copied plain text and the backslash line endings in shared addresses.
   const lines = String(value || '').replace(/\\(?=\r?\n)/g, '').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   if (!lines.length) throw new Error('Paste an address first.');
   const latLine = lines.find(line => /^latitude\s*:/i.test(line));

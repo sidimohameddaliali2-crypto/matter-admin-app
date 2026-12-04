@@ -1,10 +1,8 @@
 import { toTitleCase } from './textFormat.js';
 
-// Kept sides are audit details, never replacement lists used by the kitchen.
 export const selectionComponentDetails = meal => [
   ['replace', 'carb', meal?.carbConflict],
   ['replace', 'veg', meal?.vegConflict],
-  // Older records kept scoped side matches in the original conflict arrays.
   ['kept', 'carb', meal?.keptCarbConflict ?? (meal?.carbVegAction === 'kept' ? meal.carbConflict : [])],
   ['kept', 'veg', meal?.keptVegConflict ?? (meal?.carbVegAction === 'kept' ? meal.vegConflict : [])],
 ].filter(([action, , conflicts]) => conflicts?.length && (action === 'kept' || meal?.carbVegAction === 'replace'))

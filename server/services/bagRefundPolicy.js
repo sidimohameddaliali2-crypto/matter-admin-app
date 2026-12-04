@@ -4,8 +4,6 @@ export const refundFault=(message,statusCode=409)=>Object.assign(new Error(messa
 const id=value=>String(value?._id??value??'');
 const customerOf=event=>event.before?.assignedTo?.customer||event.assignedTo?.customer;
 
-// GET derives the queue without creating records. Pair receipt with collection
-// so moving a collected bag into warehouse cannot create a second refund.
 export function bagReturnSources(bag){
   const sources=new Map();let collection=null,returned=null;
   for(const event of bag.history||[]){
@@ -30,7 +28,6 @@ export function refundCandidates(bags,cases){
   const activeCustomers=new Set(cases.filter(c=>c.active).map(c=>c.customerId));
   const groups=new Map();
   for(const bag of bags){
-    // Old exchanges stay in history, rather than becoming presumed debt.
     const latest=new Map();for(const source of bagReturnSources(bag))latest.set(source.customerId,source);
     for(const source of latest.values()){
       if(used.has(source.returnKey)||activeCustomers.has(source.customerId))continue;

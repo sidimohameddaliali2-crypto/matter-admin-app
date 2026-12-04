@@ -1,18 +1,3 @@
-// One-off backfill: for every active/paused Matter subscription that
-// resolves to an internal Customer via email/phone/name (NOT already
-// manually linked), persist that match onto Customer.matterSubscriptionId
-// right now — instead of waiting for runAutoPopulateMissing (server/routes/
-// menus.js) to discover and save it naturally as each customer's delivery
-// date comes up.
-//
-// This is the same persist-on-discovery logic runAutoPopulateMissing now
-// does automatically going forward; this script just applies it immediately
-// to the current customer base so nutrition/macro lookups (Kitchen List/
-// Counting) stop coming back 0/0/0 for customers whose internal email
-// doesn't match their Matter subscription email but who were never manually
-// linked in Customer Management.
-//
-// Usage: node scripts/linkAutoMatchedCustomers.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -49,10 +34,6 @@ const run = async () => {
 
     console.log('Fetching all Matter subscriptions (summary)...');
     const allSubs = await matterApiService.listAllSubscriptions();
-    // Identity linking doesn't need the cycle_end_date bound that gates
-    // kitchen delivery logic (findSubscriptionsWithDeliveryInRange in
-    // matterApiService.js) — a past-cycle subscription's identity is still
-    // worth linking retroactively. "cancelled" just means won't renew.
     const candidates = allSubs.filter((s) => ['active', 'paused', 'cancelled'].includes(s.subscription_status));
     console.log(`${candidates.length} active/paused/cancelled subscription(s) of ${allSubs.length} total. Fetching full detail...\n`);
 

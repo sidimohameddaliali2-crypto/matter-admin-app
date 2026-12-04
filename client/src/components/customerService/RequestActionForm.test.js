@@ -16,7 +16,6 @@ afterEach(async()=>{await act(async()=>root.unmount());el.remove();});
 let renderedProps=props;
 const render=async(p=props)=>{renderedProps=p;await act(async()=>root.render(<RequestActionForm {...p}/>));};
 const directClick=async text=>act(async()=>{const button=[...el.querySelectorAll('button')].find(b=>b.textContent===text);if(!button)throw Error('Button not found: '+text);button.click();});
-// Exercise the universal surface while keeping the earlier action-contract cases.
 const click=async text=>{
  if([...el.querySelectorAll('button')].some(b=>b.textContent===text)){await directClick(text);return;}
  const action=Object.values(renderedProps.definitions.actions||{}).flat().find(a=>a.label===text);if(!action)throw Error('Action not found: '+text);

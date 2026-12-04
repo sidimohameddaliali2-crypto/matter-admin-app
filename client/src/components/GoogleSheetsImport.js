@@ -12,7 +12,6 @@ const GoogleSheetsImport = ({ onImport }) => {
   const [errors, setErrors] = useState([]);
   const [isValidating, setIsValidating] = useState(false);
 
-  // Extract drivers array from Redux state with better debugging
   const driversArray = Array.isArray(drivers) 
     ? drivers 
     : (drivers?.data || drivers?.drivers || []);
@@ -31,13 +30,11 @@ const GoogleSheetsImport = ({ onImport }) => {
 CUST001,John Doe,Downtown,13:00,15:00,14:00,John Smith,Matter,123 Main St,https://maps.google.com/?q=40.7128,-74.0060,,,Leave at front door
 CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 Oak Ave,,40.7218,-74.0160,Ring bell`;
 
-  // Enhanced normalization function
   const normalizeName = (name) => {
     if (!name) return '';
     return name.trim().toLowerCase().replace(/\s+/g, ' ').replace(/[^\w\s]/g, '');
   };
 
-  // SUPER DEBUGGED driver finding function
   const findDriverByName = (driverName) => {
     console.log('🔍 Searching for driver:', driverName);
     
@@ -49,11 +46,9 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
     const normalizedSearchName = normalizeName(driverName);
     console.log('Normalized search name:', normalizedSearchName);
 
-    // Try multiple matching strategies
     let driver = null;
     let matchType = 'none';
 
-    // Strategy 1: Exact full name match
     driver = driversArray.find(d => {
       const fullName = `${d.profile?.firstName || ''} ${d.profile?.lastName || ''}`.trim();
       const normalizedFullName = normalizeName(fullName);
@@ -63,7 +58,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
     });
     if (driver) matchType = 'exact-full';
 
-    // Strategy 2: Case-insensitive contains match
     if (!driver) {
       driver = driversArray.find(d => {
         const fullName = `${d.profile?.firstName || ''} ${d.profile?.lastName || ''}`.trim();
@@ -76,7 +70,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
       if (driver) matchType = 'contains';
     }
 
-    // Strategy 3: First name only match
     if (!driver) {
       driver = driversArray.find(d => {
         const firstName = d.profile?.firstName || '';
@@ -88,7 +81,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
       if (driver) matchType = 'first-name';
     }
 
-    // Strategy 4: Last name only match
     if (!driver) {
       driver = driversArray.find(d => {
         const lastName = d.profile?.lastName || '';
@@ -100,7 +92,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
       if (driver) matchType = 'last-name';
     }
 
-    // Strategy 5: Partial first name match
     if (!driver) {
       driver = driversArray.find(d => {
         const firstName = d.profile?.firstName || '';
@@ -135,7 +126,6 @@ CUST002,Jane Smith,North Zone,14:00,16:00,15:00,Sarah Johnson,Yellow Block,456 O
   if (!link) return null;
   
   try {
-    // Handle Google Maps links
     if (link.includes('google.com/maps') || link.includes('maps.app.goo.gl')) {
       const coordMatch = link.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
       if (coordMatch) {
@@ -169,7 +159,6 @@ if (row['GPS Link']) {
   }
 }
 
-// Also keep existing coordinate parsing as fallback:
 if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
   row.gpsLocation = {
     lat: parseFloat(row['Latitude']),
@@ -220,7 +209,6 @@ if (!row.gpsLocation && row['Latitude'] && row['Longitude']) {
     navigator.clipboard.writeText(sampleData);
   };
 
-  // Refresh drivers list when component mounts
   React.useEffect(() => {
     console.log('🔄 Fetching drivers...');
     dispatch(fetchDrivers());

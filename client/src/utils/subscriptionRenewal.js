@@ -1,8 +1,6 @@
 const DAY_MS = 86400000;
 const DUBAI_OFFSET_MS = 4 * 60 * 60 * 1000;
 
-// Renewal CTA only: use the verified subscription date, never the menu range
-// or its last delivery. Unknown/expired dates do not qualify.
 export function isWithinRenewalWindow(cycleEndDate, now = new Date()) {
   if (typeof cycleEndDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cycleEndDate)) return false;
   const end = new Date(`${cycleEndDate}T00:00:00.000Z`);

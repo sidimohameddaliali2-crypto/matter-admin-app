@@ -1,7 +1,4 @@
 import {createSupportSubscriptionSource} from '../services/customerServiceLiveSubscriptions.js';
-// A disposable local rehearsal: real support routes, auth and PostgreSQL commands,
-// fictional accounts, and a read-only operational fixture. No production server,
-// env loader, collector, remote database, provider send or operational write starts.
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -136,7 +133,6 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
     }
     ticket = await commandRequest({ actor: lead, id: String(ticket._id), version: ticket.version, operation: 'link_operation',
       requestId: randomUUID(), kind: 'delivery', targetId: String(deliveryId), messageId: String(mid) });
-    // Historical fixture snapshots keep their own source message, ticket identity and outcome.
     for (const [days, title, message, outcome] of [
       [7, 'Pause next week’s meals', 'Can I pause next week’s meals?', 'Confirmed the requested pause dates with the customer.'],
       [15, 'Change delivery window', 'Could I use the afternoon delivery window?', 'Confirmed the updated delivery window with the customer.']
@@ -152,7 +148,6 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
   }
   const app = express();
   app.use((req, res, next) => {
-    // Even an accidentally stale absolute-API client build must stay local.
     res.set('Content-Security-Policy', "connect-src 'self'; form-action 'self'; frame-src 'none'");
     next();
   });
@@ -164,7 +159,6 @@ export async function startSupportWorkspaceLocalPreview({ port = 5097 } = {}) {
     return {data:rows,meta:{page,page_size:pageSize,total_pages:Math.ceil(rows.length/pageSize),total_records:rows.length,next_page:null}};
   }});
   app.set('customerServiceAuth', auth);
-  // This endpoint exists only in this explicitly isolated loopback process.
   const fixtureSessions = new Map([['reviewer', reviewerId], ['denied', deniedId], ['delegate', delegateId]]);
   app.get('/__preview/session', (req, res) => { const id = fixtureSessions.get(req.query.role) || leadId; res.set('Cache-Control', 'no-store').json({ token: jwt.sign({ id }, process.env.JWT_SECRET, { expiresIn: '1h' }), user: subjects.get(id), ticketId: String(ticket._id), conversationId: String(cid), olderConversationId: String(oldCid), user_id: '0007', messageId: String(mid), cancellationMessageId: String(cancellationMessage), imageId: String(imageId), deliveryId: String(deliveryId) }); });
   app.get('/__preview/ticket', (_req, res) => res.redirect('/customer-service/workspace/tickets/' + ticket._id));

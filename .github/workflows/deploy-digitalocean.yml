@@ -97,7 +97,6 @@ on:
       sync_min_free_disk_bytes:
         description: Minimum free disk from the reviewed isolated sync replay
         type: string
-  # Main pushes deploy the web/API release; privileged operations stay manual.
 
 concurrency:
   group: production-deploy
@@ -462,7 +461,7 @@ jobs:
 
       - name: Transfer private source files
         if: github.event_name == 'workflow_dispatch' && inputs.operation == 'audit-source-stage'
-        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345
         with:
           host: ${{ secrets.DO_HOST }}
           username: ${{ secrets.DO_USER }}
@@ -544,7 +543,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - name: Check out the reviewed operator
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -578,7 +577,7 @@ jobs:
           printf 'mode=%s\ncode=%s\nsha256=%s\n' "$mode" "$(base64 -w0 "$operator")" "${checksum%% *}" >> "$GITHUB_OUTPUT"
 
       - name: Configure only Preview delivery reporting
-        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17 # v1.2.0
+        uses: appleboy/ssh-action@7eaf76671a0d7eec5d98ee897acda4f968735a17
         env:
           DO_APP_PATH: ${{ secrets.DO_APP_PATH }}
           REPORTING_WORKFLOW_SHA: ${{ github.sha }}

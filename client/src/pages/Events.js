@@ -181,7 +181,6 @@ const Events = ({ showBackButton = false }) => {
         events={dayEvents}
         onClose={() => setShowDayModal(false)}
         onEventClick={(event) => {
-          // hide day list before showing detail so detail sits on top
           setShowDayModal(false);
           dispatch(setSelectedEvent(event));
           setShowDetailModal(true);

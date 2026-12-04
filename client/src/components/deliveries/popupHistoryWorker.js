@@ -1,5 +1,3 @@
-// An older driver worker falls back to Cache Storage for every /api GET.
-// Check the actual controller before requesting permission-dependent history.
 export async function canReadDeliveryHistory(serviceWorker) {
   if (!serviceWorker) return true;
   const controller = serviceWorker.controller;

@@ -22,8 +22,6 @@ export function customerServicePageGrant(account,{initialSetupComplete=false}={}
  if(!account?.isActive||!SERVICE_STAFF_ROLES.includes(account.role))return null;
  const current=effectivePermissions(account);
  if(current.customer_service===true)return null;
- // Explicitly configuring a formerly role-default account must preserve every
- // page it could already use. No role, password or workflow grant changes.
  return account.permissionsConfigured?{'permissions.customer_service':true}:{
   ...Object.fromEntries(Object.entries({...current,customer_service:true}).map(([key,value])=>['permissions.'+key,value])),
   permissionsConfigured:true

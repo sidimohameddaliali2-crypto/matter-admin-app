@@ -32,13 +32,6 @@ const COPY = {
   })
 };
 
-/**
- * Shared low-level sender: pushes one title/body/data payload to every
- * device registered to a driver, drops tokens Expo reports as no-longer-
- * registered, and never throws past its own boundary — callers should fire
- * this with `.catch(...)`, never `await` it in a way that would block the
- * HTTP response, same pattern as `sendAndLogSlack`.
- */
 async function sendPushToDriver(driverId, title, body, data) {
   try {
     if (!driverId) return;

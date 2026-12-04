@@ -117,7 +117,6 @@ function gpsForDelivery(summary, published) {
   const driver = identity(delivery.driver_id) && delivery.driver_id !== 'unassigned' ? delivery.driver_id : null;
   const vehicles = new Set([delivery.vehicle, savedGpsAssessment?.vehicleNo, savedGpsContext?.vehicleNo]
     .map(vehicleId).filter(value => value !== null));
-  // A receipt from the adjacent date can contain fixes for the delivery day.
   const days = new Set([day, uploadDay].filter(Boolean)
     .flatMap(date => [-1, 0, 1].map(offset => addDaysToDateKey(date, offset))));
   const refs = new Map();
@@ -218,15 +217,11 @@ export async function readDriverAuditDeliverySource({ publication, archive, comp
       check(hex(capture.sha256) && hex(capture.urlSha256) && (capture.proofTimestamp === null || clock(capture.proofTimestamp))
         && (capture.observedAt == null || clock(capture.observedAt)),
         'The saved photo receipt binding differs');
-      // A reused image has no fresh download clock. Bind it to the original
-      // collector receipt time without changing the recorded proof timestamp.
       photoCapture = { ...capture, observedAt: capture.observedAt ?? photos.observedAt,
         captureSha256: photos.captureSha256, receiptSha256: photos.receiptSha256 };
     }
     const { gpsHash, ...gps } = gpsForDelivery(summary, gpsWindows);
     const inputs = { ...gps, photoRepair, photoCapture };
-    // The rolling raw GPS receipt and the last delivery capture are separate
-    // from the durable case identity. Expiring a receipt cannot erase evidence.
     const sourceHash = sha(JSON.stringify([1, key, detail.sha256, historyRef?.sha256 ?? null,
       photoRepair ? [photoRepair.urlSha256, photoRepair.proofTimestamp, photoRepair.imageSha256] : null]));
     cases.set(key, { key, day, sourceHash, gpsHash, detail: { sha256: detail.sha256, url: detail.url, count: 1 },
@@ -264,8 +259,6 @@ export async function planDriverAuditDeliveryChanges({ scheduledAt, head, pages,
   const slot = minutes === 630 ? 'morning' : 'noon';
   const index = await pages.index(head);
   const knownDays = new Set(index.days.map(item => item.day));
-  // These are date directories and sparse source hashes. Opening a report
-  // case to decide if it changed would re-read the evidence for every case.
   const directories = new Map(), selected = [];
   let newCount = 0, changedCount = 0, deferredCount = 0, heldGpsCount = 0;
   for (const [key, candidate] of latest.cases) {
@@ -288,9 +281,6 @@ export async function planDriverAuditDeliveryChanges({ scheduledAt, head, pages,
     const seeded = baseline?.cases?.get(key);
     const prior = applied ?? seeded?.sourceHash;
     const previousGps = hex(applied) ? directory.gpsHashes?.get(key) ?? null : seeded?.gpsHash ?? null;
-    // A saved incremental case has already passed admission, even when its
-    // first publication had no bound raw GPS windows. Its first verified
-    // window can be staged through the normal case and evidence checks.
     const gpsBasisKnown = hex(applied) || previousGps !== null || (seeded?.inputs?.gpsCoverage?.sources === 'no-verified-windows'
       && !seeded.inputs.gpsCoverage.pendingPublication);
     const gpsChanged = gpsBasisKnown && candidate.gpsHash != null && candidate.gpsHash !== previousGps;
@@ -300,9 +290,6 @@ export async function planDriverAuditDeliveryChanges({ scheduledAt, head, pages,
     }
     check(hex(prior), 'The last published delivery source is unavailable');
     let newPhoto = false;
-    // A verified capture can arrive independently of the assessed row. Compare
-    // with the visible case's actual binding so a rolling receipt or retry
-    // cannot overwrite or rebuild a photo the report already has.
     const capture = candidate.inputs?.photoCapture;
     if (prior === candidate.sourceHash && !gpsChanged && capture) {
       const saved = (await pages.record(head, key)).photo;

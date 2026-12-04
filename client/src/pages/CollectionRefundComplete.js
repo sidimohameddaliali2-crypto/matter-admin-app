@@ -4,7 +4,6 @@ const date = value => value ? new Date(value).toLocaleDateString('en-GB', { time
 const apiBase = () => process.env.REACT_APP_API_URL || (['localhost', '127.0.0.1'].includes(window.location.hostname) ? 'http://localhost:5000/api' : `${window.location.origin}/api`);
 export default function CollectionRefundComplete() {
   const [token] = useState(() => window.location.hash.slice(1));
-  // Demo mode has no token, makes no API calls and only changes component state.
   const [demo] = useState(() => !window.location.hash.slice(1) && new URLSearchParams(window.location.search).get('demo') === '1');
   const [record, setRecord] = useState(null), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [method, setMethod] = useState('');

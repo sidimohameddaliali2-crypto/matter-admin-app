@@ -2,9 +2,6 @@ import { cycleDayIndexes, mealFormat } from '../pages/adminMealSelectionV2/workb
 
 const nameKey = meal => String(meal.name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-// A title is a label, never a recipe identity. An imported occurrence with a
-// source day identifies this cycle's recipe; manually added library meals may
-// belong to any cycle and therefore cannot establish that identity by name.
 export function cycleRecipeAlternatives(meal, cycleMeals, day) {
   const originals = cycleMeals.filter(candidate => nameKey(candidate) === nameKey(meal)
     && mealFormat(candidate) === mealFormat(meal) && cycleDayIndexes(candidate).length);

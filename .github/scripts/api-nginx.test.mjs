@@ -14,7 +14,6 @@ import { controlRequest } from './api-release.mjs';
 import { createApiRuntime } from '../../server/services/apiRuntime.js';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-// Nginx keeps its client connections; only the gateway target changes.
 test('real Nginx handoff preserves an in-flight POST, keeps GETs online and leaves the job process running', {
   skip: process.platform !== 'linux' || !process.env.NGINX_BIN,
 }, async () => {
@@ -120,8 +119,6 @@ test('real Nginx handoff preserves an in-flight POST, keeps GETs online and leav
     assert.equal((await once(newClient, 'message'))[0].data, 'new');
     assert.equal(worker.pid, workerPid); process.kill(workerPid, 0); assert.ok(beats > 3);
     assert.equal(await (await fetch(base)).text(), 'new');
-    // A failed public check can happen after users have reached the candidate.
-    // Rollback must drain that candidate too, rather than killing its POST.
     const candidateStarted = new Promise(resolve => { writeStarted = resolve; });
     const candidateReleased = new Promise(resolve => { releaseCandidate = resolve; });
     let candidateWrites = 0, discarded = false;

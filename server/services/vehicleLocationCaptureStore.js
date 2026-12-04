@@ -30,8 +30,6 @@ export function captureObservationId(batchId, rowIndex) {
   return new mongoose.Types.ObjectId(digest(`vehicle-location-observation-v1:${batchId}:${rowIndex}`).slice(0, 24));
 }
 
-// Only JSON data crosses the outbox boundary. Date/ObjectId JSON forms are
-// restored by the history model; unsupported values fail rather than disappear.
 function snapshot(value) {
   const bytes = JSON.stringify(value, (_key, item) => {
     if (item === undefined || typeof item === 'function' || typeof item === 'symbol'
@@ -58,8 +56,6 @@ function preparePayload(batchId, input) {
   });
   let bytes = boundedPayloadBytes(payload);
   if (!bytes && payload.rows.some(row => Object.hasOwn(row, 'trackerIdentity'))) {
-    // Admit the original point and outbox evidence at the existing bound.
-    // A retried input makes the same decision before the payload is saved.
     for (const row of payload.rows) delete row.trackerIdentity;
     bytes = boundedPayloadBytes(payload);
   }
@@ -98,8 +94,6 @@ export function createVehicleLocationCaptureStore({
       return null;
     }
     if (batch?.owner === owner && batch.state === 'collecting') return handle(batch);
-    // An interrupted, unsaved poll is an explicit failed tick. A later live
-    // response must never be presented as the response to that original poll.
     await batches.updateOne({ _id: id, state: 'collecting', payloadSha256: { $exists: false }, leaseUntil: { $lte: at } }, {
       $set: { state: 'failed', failureCode: 'CAPTURE_INTERRUPTED', updatedAt: at },
     }, WRITE_OPTIONS);
@@ -108,8 +102,6 @@ export function createVehicleLocationCaptureStore({
 
   async function claimPending() {
     const at = now();
-    // Seal at most one abandoned unsaved poll per call. Keep this bounded so
-    // maintenance cannot starve the next scheduled live capture.
     await batches.findOneAndUpdate({ state: 'collecting', payloadSha256: { $exists: false }, leaseUntil: { $lte: at } }, {
       $set: { state: 'failed', failureCode: 'CAPTURE_INTERRUPTED', updatedAt: at },
     }, { sort: { tickAt: 1, _id: 1 }, new: true, ...WRITE_OPTIONS });
@@ -125,8 +117,6 @@ export function createVehicleLocationCaptureStore({
       $set: { ...saved, state: 'pending', updatedAt: at },
     }, { new: true, ...WRITE_OPTIONS }));
     if (batch) return handle(batch);
-    // A repeated save after an ambiguous acknowledgement may only reuse the
-    // exact immutable payload already saved by this lease.
     const previous = await batches.findOne(ownership(lease)).lean();
     if (previous?.payloadSha256 === saved.payloadSha256) return handle(previous);
     throw failure(previous?.payloadSha256 ? 'CAPTURE_PAYLOAD_CONFLICT' : 'CAPTURE_LEASE_LOST');
@@ -149,9 +139,6 @@ export function createVehicleLocationCaptureStore({
       await renew(lease);
       const chunk = rows.slice(start, start + chunkSize);
       const ids = chunk.map(row => captureObservationId(lease.batchId, row.captureRow));
-      // Replaying a prefix after a partial/unknown acknowledgement cannot
-      // duplicate rows. An expired worker can only insert the same immutable
-      // batch rows; the fenced completion below still refuses its ownership.
       await history.bulkWrite(chunk.map((row, index) => ({ updateOne: {
         filter: { _id: ids[index] }, update: { $setOnInsert: { ...row, _id: ids[index] } }, upsert: true,
       } })), { ordered: false, ...WRITE_OPTIONS });
@@ -172,8 +159,6 @@ export function createVehicleLocationCaptureStore({
 
   async function release(lease, code) {
     const at = now();
-    // Never release a newer owner's lease. A saved payload stays retryable;
-    // an unsaved attempt remains an explicit failure rather than a fresh poll.
     const filter = { _id: lease.batchId, owner: lease.owner, fence: lease.fence, state: { $in: ['collecting', 'pending'] } };
     const batch = await batches.findOne(filter).lean();
     if (!batch) return;

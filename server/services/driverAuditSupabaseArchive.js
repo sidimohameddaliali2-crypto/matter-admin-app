@@ -7,9 +7,6 @@ const keyPattern = /^[a-f0-9]{64}\.(?:gz|json)$/;
 const maximumBytes = 16 * 1024 ** 2;
 const check = (condition, message) => { if (!condition) throw Error(message); };
 
-// Existing Supabase objects stay untouched. Only new, fully verified photo
-// references use the original delivery uploads; no image or archive is copied
-// to Spaces by this adapter.
 export function createDriverAuditSupabaseArchive({ archive, rpc, photoStore, photoRecovery, env = process.env } = {}) {
   check(typeof archive?.readObject === 'function' && typeof archive?.putVerifiedObject === 'function'
     && typeof archive?.assertPrivate === 'function' && typeof rpc === 'function'
@@ -46,9 +43,6 @@ export function createDriverAuditSupabaseArchive({ archive, rpc, photoStore, pho
         try { return await photoRecovery.read(row); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
       }
-      // Admission of a reference must never make a preserved older Supabase
-      // object inaccessible. Only the exact same size/hash can recover it;
-      // the immutable reference and original uploads are never changed.
       try {
         const parts = [];
         let size = 0;
@@ -114,8 +108,6 @@ export function createDriverAuditSupabaseArchive({ archive, rpc, photoStore, pho
               proposed = await photoStore.verifyExistingPhoto({ ...candidate, sha256: key.slice(0, 64) }, options);
             } catch (error) {
               options.signal?.throwIfAborted();
-              // An upload changed before admission cannot represent historical
-              // bytes. Preserve the caller's exact original in Supabase instead.
               if (photoRecovery || !(error?.$metadata?.httpStatusCode === 404 || error?.name === 'NoSuchKey'
                 || /integrity|reference/.test(error?.message || ''))) throw error;
               candidates.delete(key.slice(0, 64));

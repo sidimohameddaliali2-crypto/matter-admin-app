@@ -23,9 +23,6 @@ export async function appendWebsiteDeadline(delivery, observation) {
       customerId: 1, matterSubscriptionId: 1, matterCustomerId: 1, scheduledTime: 1, addressId: 1, [path]: 1,
     } });
     if (!updated) return false;
-    // The guard admitted exactly one new (reference, clock) pair. Removing it
-    // from this atomic postimage recovers the projection before this write,
-    // even if another reader wrote after the caller loaded the delivery.
     const previous = { ...updated, [path]: updated[path].filter(row =>
       row.reference !== record.reference || row.observedAt !== record.observedAt) };
     if (isDeepStrictEqual(bookingDeadlineEvidence(previous), bookingDeadlineEvidence(updated))) return false;
@@ -34,8 +31,6 @@ export async function appendWebsiteDeadline(delivery, observation) {
   });
 }
 
-// Reuse the normal hourly complete subscription detail read, including on
-// installations where the optional creation of tomorrow's deliveries is off.
 export async function captureTomorrowWebsiteDeadlines(sources, observedAt) {
   const date = addDaysToDateKey(toBusinessDateKey(observedAt), 1);
   const bounds = getBusinessDayBounds(date);
@@ -54,8 +49,6 @@ export async function captureTomorrowWebsiteDeadlines(sources, observedAt) {
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   const bySubscription = new Map();
-  // Once a renewal is independently activated its own verified detail takes
-  // precedence over a potentially older embedded copy.
   for (const source of sources) {
     if (!source.embedded || !bySubscription.has(source.subscriptionId)) bySubscription.set(source.subscriptionId, source);
   }

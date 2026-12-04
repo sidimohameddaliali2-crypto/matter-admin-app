@@ -6,8 +6,6 @@ const proteins = ['Chicken', 'Beef', 'Fish'];
 const titleCase = name => String(name || '').trim().toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
 const initials = name => String(name || '').trim().split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase();
 
-// Match the existing partner menu's cards and grouping while keeping the cart
-// scoped to the active delivery day. Unknown meal types remain visible too.
 export default function PartnerDailyMenu({ items, cart, placed, onQuantityChange }) {
   const [filter, setFilter] = useState('all');
   const types = [...Object.keys(labels), ...new Set(items.map(item => item.mealType || 'other').filter(type => !labels[type]))];

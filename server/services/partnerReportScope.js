@@ -1,6 +1,5 @@
 import SpaceOrder from '../models/SpaceOrder.js';
 
-// Financial and waste reports use the order's delivery day, including the last day.
 export const partnerReportScope = async ({ from, to, spaceId } = {}) => {
   const dateFilter = {};
   for (const [key, value, end] of [['$gte', from, false], ['$lte', to, true]]) {

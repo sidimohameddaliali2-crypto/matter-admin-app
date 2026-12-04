@@ -16,7 +16,6 @@ const filename=/^[A-Za-z0-9][A-Za-z0-9._-]{0,239}$/;
 const objectName=/^[a-f0-9]{64}\.gz$/;
 const temporaryGzip=/^(.+\.retained\.gz)\.[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const maxFile=128*1024*1024;
-// Report workspaces contain the immutable archive chunks as well as generated files.
 const maxInventoryEntries=32_768;
 const maxInventoryBytes=16*1024*1024;
 const receiptName='retired-workspace.private.json';
@@ -203,7 +202,6 @@ async function savedSource({directory,seed,transport,readSourceReceipt,sourceBas
   return {revision:source.revision,stateSha256:sha(source.body),browserSha256:sourceHashes[0],reviewsSha256:sourceHashes[1],gpsStateSha256:gps};
 }
 
-// An interrupted compressor may have left a second link to the same gzip.
 async function planScratchCopies(directory,relative,original,files){
   if(!buildFiles.has(relative)&&!relative.startsWith('saved-current/'))return;
   const retained=relative+'.retained.gz';
@@ -273,9 +271,6 @@ async function prepare({directory,seed,accepted,receiptRoot,retirement}){
     files,inventorySha256:sha(JSON.stringify(files)),verifiedAt:new Date().toISOString()};
 }
 
-// Once the published report and original source are independently restorable,
-// the prior attempt's generated build files are disposable. Retain its pointers,
-// preservation receipt and a compact proof of exactly what was retired.
 export async function retireDriverAuditAttempt({directory,seed,accepted,receiptRoot,retirement}){
   if(!await safeDirectory(directory))return false;
   const file=path.join(directory,receiptName);
@@ -337,9 +332,6 @@ export async function acceptedWorkspace(root,candidate,head){
   return {directory,accepted,seed,manifest};
 }
 
-// The sync writer holds both the local worker and MongoDB direct-writer locks.
-// The previous local package can shed verified archive copies. Its source,
-// derived reports, manifest and lineage remain available for later retirement.
 export async function prunePreviousDriverAuditCopies({root,receiptRoot,head,stage,retentionStatus}){
   if(retentionStatus!=='qualified'||stage!==null||!path.isAbsolute(root??'')||!path.isAbsolute(receiptRoot??'')
     ||!await safeDirectory(root)||!await safeDirectory(receiptRoot))return null;
@@ -362,8 +354,6 @@ export async function prunePreviousDriverAuditCopies({root,receiptRoot,head,stag
     const objects=await archivedPackage({directory,seed,receiptRoot,transport:{readObject(){
       throw Error('Missing local audit archive descriptor');
     }}});
-    // Keep descriptor chunks so regular retirement can read the package
-    // inventory locally after these copies have been removed.
     for(const chunk of seed.pointer.descriptor.chunks)objects.delete(chunk.sha256+'.gz');
     const isBound=(relative,hash)=>relative.startsWith('server-data/')
       ?manifest.files[path.basename(relative)]===hash
@@ -437,7 +427,6 @@ async function planAbandoned({directory,manifest,retained,receiptRoot,retirement
     }
   }
   assert(names.size<=maxInventoryEntries,'Abandoned audit workspace exceeds its inventory bound');
-  // Archive receipts establish exact original inputs even if the interrupted build never wrote a manifest.
   const source=await abandonedSource(directory,retirement);
   if(!source)return null;
   const originalReceipt=await bytes(path.join(directory,'receipt.private.json'),2*1024*1024);

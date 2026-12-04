@@ -1,4 +1,3 @@
-// Read-only workbook map; no fabricated messages, identities or operational writes.
 import fs from 'node:fs/promises';import path from 'node:path';import * as XLSX from 'xlsx';import {extractHistoryWorkbook} from '../services/customerServiceHistoryWorkbook.js';
 const [input,output]=process.argv.slice(2);if(!input||!output)throw Error('Supply workbook and private JSON destination');const bytes=await fs.readFile(input),book=XLSX.read(bytes),extracted=extractHistoryWorkbook(bytes);
 function meaning(sheet,header){

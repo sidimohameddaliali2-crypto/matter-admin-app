@@ -11,8 +11,6 @@ function pendingOperations(request){
   if(action&&!action.terminal&&action.code!=='followup_other')pending.set(topic,action);
  };
  for(const entry of request.history||[]){
-  // A recorded terminal outcome ends the old work interval. Reopening keeps
-  // that outcome in history while starting a new interval of pending work.
   if(['resolved','non_customer'].includes(entry.after?.status)){pending.clear();continue;}
   if(entry.event==='work'&&entry.after?.currentActionCode){recordedWork=true;remember(entry.after);}
  }

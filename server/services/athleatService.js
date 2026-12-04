@@ -12,12 +12,8 @@ class AthleatService {
     this.sessionTokenExpiry = null;
   }
 
-  /**
-   * Get a valid session token from Athleat API
-   */
   async getSessionToken() {
     try {
-      // Check if we have a valid cached token
       if (this.sessionToken && this.sessionTokenExpiry > new Date()) {
         return this.sessionToken;
       }
@@ -35,7 +31,6 @@ class AthleatService {
 
       if (response.data?.response?.token) {
         this.sessionToken = response.data.response.token;
-        // Set expiry to 15 minutes from now (FileMaker tokens typically last longer)
         this.sessionTokenExpiry = new Date(Date.now() + 15 * 60 * 1000);
         return this.sessionToken;
       }
@@ -47,9 +42,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get customer data by Athleat recordId from Athleat API
-   */
   async getCustomerByAthleatId(athleatId) {
     try {
       const token = await this.getSessionToken();
@@ -64,7 +56,6 @@ class AthleatService {
         }
       );
 
-      // GET single record returns data as single object, not array
       if (response.data?.response?.data?.[0]) {
         return this.parseCustomerRecord(response.data.response.data[0]);
       }
@@ -72,14 +63,10 @@ class AthleatService {
       return null;
     } catch (error) {
       console.error('Error fetching customer by Athleat ID:', error.message);
-      // Don't throw error, just return null if not found
       return null;
     }
   }
 
-  /**
-   * Get customer data by email from Athleat API
-   */
   async getCustomerByEmail(email) {
     try {
       console.log('\n=== CUSTOMER LAYOUT FETCH ===');
@@ -114,7 +101,6 @@ class AthleatService {
           const record = records[0];
           console.log(`Customer record fieldData keys:`, Object.keys(record.fieldData));
           
-          // Log portal data if it exists (Orders, Lead, etc.)
           if (record.portalData && Object.keys(record.portalData).length > 0) {
             console.log(`\n=== PORTAL DATA AVAILABLE ===`);
             Object.keys(record.portalData).forEach(portalName => {
@@ -146,9 +132,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get leads data by email from Athleat API
-   */
   async getLeadByEmail(email) {
     try {
       const token = await this.getSessionToken();
@@ -200,9 +183,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get leads data by customer ID (fallback when email search fails)
-   */
   async getLeadByCustomerId(customerId) {
     try {
       const token = await this.getSessionToken();
@@ -210,7 +190,6 @@ class AthleatService {
       console.log('\n=== LEAD LAYOUT FETCH BY CUSTOMER ID ===');
       console.log(`Searching Lead layout for customerId: ${customerId}`);
 
-      // Try different possible field names for customer ID reference
       const fieldNamesToTry = ['customerId', 'customerID', 'id', 'customerRecordID', 'recordID'];
       
       for (const fieldName of fieldNamesToTry) {
@@ -262,14 +241,10 @@ class AthleatService {
       if (error.response?.data) {
         console.error('FileMaker error details:', JSON.stringify(error.response.data, null, 2));
       }
-      // Don't throw - this is a fallback method
       return null;
     }
   }
 
-  /**
-   * Get lead data by UUID (the actual link field from Customer)
-   */
   async getLeadByUUID(uuid) {
     try {
       if (!uuid) {
@@ -321,9 +296,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get raw Customer: Web Data records by email
-   */
   async getCustomerRawByEmail(email) {
     try {
       if (!email) {
@@ -352,9 +324,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get raw Leads: Web Data records by email
-   */
   async getLeadRawByEmail(email) {
     try {
       if (!email) {
@@ -395,14 +364,10 @@ class AthleatService {
       if (error.response?.data) {
         console.error('FileMaker error details:', error.response.data);
       }
-      // Return empty array instead of throwing so other fetches continue
       return [];
     }
   }
 
-  /**
-   * Get raw Order: Web Data records by email
-   */
   async getOrderRawByEmail(email) {
     try {
       if (!email) {
@@ -411,7 +376,6 @@ class AthleatService {
 
       const token = await this.getSessionToken();
       
-      // Step 1: Get customer uuid from Customer: Web Data using contactEmail (which is searchable)
       const customerResponse = await axios.post(
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Customer%3A%20Web%20Data/_find`,
         {
@@ -434,7 +398,6 @@ class AthleatService {
       const customerUuid = customerResponse.data.response.data[0].fieldData.uuid;
       console.log(`Found customer uuid: ${customerUuid} for email: ${email}`);
 
-      // Step 2: Query Order: Web Data using uuid_Customer (which is searchable)
       const orderResponse = await axios.post(
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Order%3A%20Web%20Data/_find`,
         {
@@ -456,9 +419,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get raw Order: Web Data records by uuid_Customer
-   */
   async getOrderRawByUUID(uuidCustomer) {
     try {
       if (!uuidCustomer) {
@@ -487,9 +447,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get raw Order: Schedule Meal - Web Data records by uuid_Customer
-   */
   async getOrderScheduleRawByUUID(uuidCustomer, startDate = null, endDate = null) {
     try {
       if (!uuidCustomer) {
@@ -526,9 +483,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get meal preferences from Order layout (CORRECT SOURCE FOR MEAL PREFS)
-   */
   async getOrderMealData(customerEmail) {
     try {
       if (!customerEmail) {
@@ -541,7 +495,6 @@ class AthleatService {
       console.log('\n=== ORDER LAYOUT FETCH ===');
       console.log(`Searching Order: Web Data layout for customerEmail: ${customerEmail}`);
 
-      // Step 1: Get customer uuid from Customer: Web Data using contactEmail
       const customerResponse = await axios.post(
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Customer%3A%20Web%20Data/_find`,
         {
@@ -564,7 +517,6 @@ class AthleatService {
       const customerUuid = customerResponse.data.response.data[0].fieldData.uuid;
       console.log(`Found customer uuid: ${customerUuid}`);
 
-      // Step 2: Query Order: Web Data using uuid_Customer (get all to find earliest dateStart)
       const response = await axios.post(
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Order%3A%20Web%20Data/_find`,
         {
@@ -587,27 +539,22 @@ class AthleatService {
       if (response.data?.response?.data && response.data.response.data.length > 0) {
         const allRecords = response.data.response.data;
         
-        // Sort records by dateStart in descending order (most recent first)
         allRecords.sort((a, b) => {
           const dateA = a.fieldData?.dateStart;
           const dateB = b.fieldData?.dateStart;
           
-          // Handle missing dates
           if (!dateA && !dateB) return 0;
-          if (!dateA) return 1;  // Move records without dates to the end
+          if (!dateA) return 1;
           if (!dateB) return -1;
           
-          // Parse dates (format: MM/DD/YYYY or YYYY-MM-DD)
           const parseDate = (dateStr) => {
             if (!dateStr) return new Date(0);
-            // Try parsing as is first
             const direct = new Date(dateStr);
             if (!isNaN(direct.getTime())) return direct;
             
-            // Try MM/DD/YYYY format
             const parts = dateStr.split('/');
             if (parts.length === 3) {
-              return new Date(parts[2], parts[0] - 1, parts[1]); // Year, Month (0-indexed), Day
+              return new Date(parts[2], parts[0] - 1, parts[1]);
             }
             return new Date(0);
           };
@@ -615,16 +562,14 @@ class AthleatService {
           const timestampA = parseDate(dateA).getTime();
           const timestampB = parseDate(dateB).getTime();
           
-          return timestampB - timestampA; // Descending order (newest first)
+          return timestampB - timestampA;
         });
         
-        // Log all records with their sorted order
         console.log(`\n=== ALL ${allRecords.length} ORDER RECORDS (SORTED BY DATE) ===`);
         allRecords.forEach((rec, idx) => {
           console.log(`Record ${idx + 1}: ID=${rec.recordId}, dateStart=${rec.fieldData?.dateStart}, mealPerDay=${rec.fieldData?.mealPerDay}`);
         });
         
-        // Return all records for the client to use
         const allOrderData = {
           totalRecords: allRecords.length,
           records: allRecords.map(record => {
@@ -645,20 +590,17 @@ class AthleatService {
           })
         };
         
-        // Use the FIRST record (most recent after sorting) for meal preferences
         const latestRecord = allRecords[0];
         const latestFieldData = latestRecord.fieldData || {};
         
         console.log(`\n✅ USING LATEST RECORD: ID=${latestRecord.recordId}, dateStart=${latestFieldData.dateStart}, mealPerDay=${latestFieldData.mealPerDay}`);
         
         return {
-          // Use LATEST record (first in sorted array)
           mealPerDay: latestFieldData.mealPerDay !== undefined ? Number(latestFieldData.mealPerDay) : undefined,
           breakfastInclude: latestFieldData.breakfastInclude === 'Yes' || latestFieldData.breakfastInclude === 'yes' || latestFieldData.breakfastInclude === true,
           mealSnack: latestFieldData.mealSnack !== undefined ? Number(latestFieldData.mealSnack) : undefined,
           mealPlan: latestFieldData.mealPlan || undefined,
           mealExclusion: latestFieldData.mealExclusion || '',
-          // ALL records data
           allOrders: allOrderData.records
         };
       }
@@ -671,9 +613,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Parse order record to extract meal preferences and order details
-   */
   parseOrderRecord(record) {
     const fieldData = record.fieldData || {};
 
@@ -745,10 +684,8 @@ class AthleatService {
       console.log('\n=== ORDER SCHEDULE MEAL LAYOUT FETCH ===');
       console.log(`Searching Order: Schedule Meal - Web Data for uuid_Customer: ${uuidCustomer}`);
       
-      // Build query
       const query = { uuid_Customer: uuidCustomer };
       
-      // Add date range if provided (format: "2/3/2025...2/4/2025")
       if (startDate && endDate) {
         query.date = `${startDate}...${endDate}`;
         console.log(`Date range: ${startDate} to ${endDate}`);
@@ -761,7 +698,7 @@ class AthleatService {
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Order%3A%20Schedule%20Meal%20-%20Web%20Data/_find`,
         {
           query: [query],
-          limit: 100 // Get up to 100 scheduled meals
+          limit: 100
         },
         {
           headers: {
@@ -779,7 +716,6 @@ class AthleatService {
         console.log(`\n=== ORDER SCHEDULE MEAL RECORDS FOUND: ${records.length} ===`);
         console.log(`Fields available:`, Object.keys(records[0].fieldData || {}));
         
-        // Show first 3 records
         records.slice(0, 3).forEach((record, idx) => {
           console.log(`  Meal ${idx + 1}:`, {
             date: record.fieldData.date,
@@ -792,7 +728,6 @@ class AthleatService {
           console.log(`  ... and ${records.length - 3} more scheduled meals`);
         }
         
-        // Return all scheduled meals
         return records.map(rec => rec.fieldData);
       }
 
@@ -807,9 +742,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Parse order schedule meal record to extract meal preferences
-   */
   parseOrderScheduleMealRecord(record) {
     const fieldData = record.fieldData || {};
     
@@ -825,9 +757,6 @@ class AthleatService {
     };
   }
 
-  /**
-   * Get menu items for a specific date range and meal plan
-   */
   async getMenuItems(startDate, endDate, mealPlan = 'Customized') {
     try {
       const token = await this.getSessionToken();
@@ -866,9 +795,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Get raw Menu: Item - Web Data records by date range
-   */
   async getMenuItemsRaw(startDate, endDate) {
     try {
       const token = await this.getSessionToken();
@@ -904,9 +830,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Parse customer record from Athleat API
-   */
   parseCustomerRecord(record) {
     const fieldData = record.fieldData || {};
     const portalData = record.portalData || {};
@@ -950,7 +873,6 @@ class AthleatService {
     console.log('uuid (uuid_Customer):', fieldData.uuid);
     console.log('All available fields in Customer record:', Object.keys(fieldData));
     
-    // Extract all portal data if available
     const allPortals = {};
     Object.keys(portalData).forEach(portalName => {
       if (Array.isArray(portalData[portalName])) {
@@ -962,13 +884,10 @@ class AthleatService {
       }
     });
 
-    // Customer layout field names: nameFirst, nameLast, contactEmail, contactNumber, Address, birthdate, customerAge, gender, dataSource
     return {
-      // Record metadata
       recordId: record.recordId,
       modId: record.modId,
       
-      // Parsed/mapped fields
       athleatId: record.recordId,
       uuid: fieldData.uuid || '',
       email: fieldData.contactEmail || '',
@@ -986,29 +905,22 @@ class AthleatService {
       mealSnack: parseBoolean(fieldData.mealSnack),
       mealPlan: fieldData.mealPlan || undefined,
       mealExclusion: fieldData.mealExclusion || '',
-      // Map weekend flag if present in FileMaker (field name may vary)
       weekend: (() => {
         const weekendKey = Object.keys(fieldData).find(k => /weekend|show.*weekend|week.*end/i.test(k));
         const val = weekendKey ? fieldData[weekendKey] : fieldData.weekend;
         return parseBoolean(val);
       })(),
       
-      // COMPLETE RAW FIELD DATA - ALL FIELDS FROM FILEMAKER
       allFieldData: fieldData,
       
-      // COMPLETE PORTAL DATA - ALL RELATED RECORDS
       allPortalData: allPortals
     };
   }
 
-  /**
-   * Update customer meal preferences in Athleat
-   */
   async updateCustomerInAthleat(athleatId, customerData) {
     try {
       const token = await this.getSessionToken();
 
-      // Prepare field data for Athleat
       const fieldData = {};
       
       if (customerData.email !== undefined) fieldData.contactEmail = customerData.email;
@@ -1029,7 +941,7 @@ class AthleatService {
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Customer%3A%20Web%20Data/records/${athleatId}`,
         {
           fieldData,
-          dateformats: 2 // ISO8601
+          dateformats: 2
         },
         {
           headers: {
@@ -1053,23 +965,18 @@ class AthleatService {
     }
   }
 
-  /**
-   * Create a new lead in Athleat
-   */
   async createLeadInAthleat(customerData) {
     try {
       const token = await this.getSessionToken();
 
-      // Prepare required and optional field data for Lead layout
       const fieldData = {
-        // Required fields
         contactNameFirst: customerData.firstName || '',
         contactNameLast: customerData.lastName || '',
         contactEmail: customerData.email || '',
         contactMobile: customerData.phone || '',
         contactAddress: customerData.address || 'N/A',
         contactGender: customerData.gender || 'N/A',
-        leadDate: new Date().toISOString().split('T')[0], // Today's date
+        leadDate: new Date().toISOString().split('T')[0],
         leadBy: 'Web Data',
         leadSource: 'Web Data',
         leadStatus: 'New',
@@ -1078,7 +985,6 @@ class AthleatService {
         contactWeight: customerData.weight || 0,
         contactAge: customerData.age || 0,
         contactNationality: customerData.nationality || '',
-        // Optional meal preference fields
         mealPerDay: customerData.mealPerDay || 1,
         breakfastInclude: customerData.breakfastInclude ? 'Yes' : 'No',
         mealSnack: customerData.mealSnack ? 'Yes' : 'No',
@@ -1090,7 +996,7 @@ class AthleatService {
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Leads%3A%20Web%20Data/records`,
         {
           fieldData,
-          dateformats: 2 // ISO8601
+          dateformats: 2
         },
         {
           headers: {
@@ -1115,9 +1021,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Parse lead record from Athleat API
-   */
   parseLeadRecord(record) {
     const fieldData = record.fieldData || {};
     const portalData = record.portalData || {};
@@ -1131,7 +1034,6 @@ class AthleatService {
       console.log(`  ${field}: ${fieldData[field]}`);
     });
     
-    // Extract all portal data if available
     const allPortals = {};
     Object.keys(portalData).forEach(portalName => {
       if (Array.isArray(portalData[portalName])) {
@@ -1143,14 +1045,10 @@ class AthleatService {
       }
     });
     
-    // Lead layout field names: contactNameFirst, contactNameLast, contactEmail, contactMobile
-    // Lead layout HAS optional meal preference fields
     return {
-      // Record metadata
       recordId: record.recordId,
       modId: record.modId,
       
-      // Parsed/mapped fields
       athleatId: record.recordId,
       email: fieldData.contactEmail || '',
       mealPerDay: fieldData.mealPerDay !== undefined && fieldData.mealPerDay !== null && fieldData.mealPerDay !== '' 
@@ -1166,17 +1064,12 @@ class AthleatService {
       lastName: fieldData.contactNameLast || fieldData.lastName || '',
       phone: fieldData.contactMobile || fieldData.phone || '',
       
-      // COMPLETE RAW FIELD DATA - ALL FIELDS FROM FILEMAKER
       allFieldData: fieldData,
       
-      // COMPLETE PORTAL DATA - ALL RELATED RECORDS
       allPortalData: allPortals
     };
   }
 
-  /**
-   * Parse menu record from Athleat API
-   */
   parseMenuRecord(record) {
     const fieldData = record.fieldData || {};
     return {
@@ -1193,9 +1086,6 @@ class AthleatService {
     };
   }
 
-  /**
-   * Get Lead records by uuid_Customer and date range
-   */
   async getLeadByUUIDAndDate(uuid_Customer, startDate, endDate) {
     try {
       if (!uuid_Customer) {
@@ -1209,10 +1099,8 @@ class AthleatService {
 
       const token = await this.getSessionToken();
 
-      // Try different date field names that might exist
       const dateFieldsToTry = ['date', 'leadDate', 'createdDate', 'created_date', 'Date'];
       
-      // First, just try uuid_Customer to see what records match
       let response = await axios.post(
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Leads%3A%20Web%20Data/_find`,
         {
@@ -1245,9 +1133,6 @@ class AthleatService {
     }
   }
 
-  /**
-   * Invalidate session token
-   */
   async invalidateToken() {
     try {
       if (this.sessionToken) {
@@ -1267,14 +1152,10 @@ class AthleatService {
     }
   }
 
-  /**
-   * Test Customer layout field queryability
-   */
   async testCustomerFieldQueryability() {
     try {
       const token = await this.getSessionToken();
 
-      // First get a sample record
       const sampleResp = await axios.get(
         `${this.baseURL}/fmi/data/vLatest/databases/${this.database}/layouts/Customer%3A%20Web%20Data/records?_limit=1`,
         {
@@ -1298,7 +1179,6 @@ class AthleatService {
       console.log(`- nameFull: ${sampleRecord.nameFull}`);
       console.log(`- nameFirst: ${sampleRecord.nameFirst}\n`);
 
-      // Test different fields
       const fieldsToTest = [
         { name: 'uuid', value: sampleRecord.uuid },
         { name: 'id', value: sampleRecord.id },

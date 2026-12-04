@@ -15,8 +15,6 @@ import { acquireWorkerLock } from '../vendor/driver-audits/integration/hosted/wo
 
 const exec = promisify(execFile);
 
-// Control inputs must be stageable before preparing the hybrid connection.
-// Archive payloads must never silently fill the app's small database instead.
 export function createDriverAuditTransferArchive({ archive, objectStore }) {
   if (typeof archive?.putVerifiedObject !== 'function') throw Error('Native archive is unavailable');
   return { async putVerifiedObject(key, bytes) {
