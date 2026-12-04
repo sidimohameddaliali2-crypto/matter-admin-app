@@ -8,6 +8,7 @@ import User, { effectivePermissions } from '../models/User.js';
 import { buildChangeNote, CHANGE_TRACKED_FIELDS } from './deliveryChangeFlag.js';
 import { fleetProofForReporting } from './fleetProofReceipt.js';
 import { recordReportingDeliveryChanges, reportingCaptureEnabled, withReportingEvents } from './reportingOutbox.js';
+import { isValidMatterPin } from './matterSubscriptionContract.js';
 
 const editableFields = new Set([
   'customerName', 'customerId', 'customerPhone', 'company', 'otherCompany', 'type', 'taskType',
@@ -162,6 +163,21 @@ export async function editDeliveryWithHistory(deliveryId, fields, { actor, opera
     const { delivery, oldValues, newValues } = await updateDeliveryWithHistory(originalDelivery, fields, {
       session, actor, operationId, kind: 'delivery_edited', changeId, at,
     });
+    const explicitPin = Object.hasOwn(fields, 'gpsLocation');
+    const addressChanged = String(originalDelivery.addressId ?? '') !== String(delivery.addressId ?? '')
+      || String(originalDelivery.address || '').trim() !== String(delivery.address || '').trim();
+    if (explicitPin || (addressChanged && delivery.matterSource?.pinSource === 'internal-manual-same-address')) {
+      const source = { ...plainValue(delivery.matterSource) };
+      if (explicitPin && isValidMatterPin(delivery.gpsLocation)) {
+        Object.assign(source, { pinSource: 'internal-manual-same-address', pinAddressId: delivery.addressId ?? null,
+          pinAddress: String(delivery.address || '').trim(), pinRecordedAt: at });
+      } else {
+        source.pinSource = 'unknown';
+        delete source.pinAddressId; delete source.pinAddress; delete source.pinRecordedAt;
+      }
+      delivery.set('matterSource', source);
+      await Delivery.updateOne({ _id: delivery._id }, { $set: { matterSource: source } }, { session, timestamps: false });
+    }
     if (Object.keys(newValues).length) {
       const changes = Object.fromEntries(Object.entries(newValues)
         .map(([field, newValue]) => [field, { oldValue: oldValues[field], newValue }]));

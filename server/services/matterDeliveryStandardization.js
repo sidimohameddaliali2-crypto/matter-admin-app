@@ -6,6 +6,7 @@ import { displayMatterName } from '../utils/matterName.js';
 import { getBusinessDayBounds, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 import { parseWindowHour, scheduledTimeFor } from './matterDeliveryImportService.js';
 import { recalculateDriverKPI } from './driverKpiService.js';
+import { hasMatterCompletionEvidence, unrecordedMatterEvidenceFilter } from './matterSubscriptionContract.js';
 
 const SYNCHRONIZABLE_STATUSES = ['pending', 'assigned', 'delivered', 'completed', 'failed', 'cancelled'];
 const APPROVED_HISTORY_START = '2026-10-12';
@@ -35,12 +36,14 @@ export async function loadCurrentMatterDeliveryProfiles(deliveries, customers) {
 }
 
 export function planMatterDeliveryStandardization(deliveries, customers, roster, date, now = new Date(), { useCurrentValues = false } = {}) {
+  const historicalOverride = useCurrentValues && date < toBusinessDateKey(now);
   const byInternalId = new Map(customers.map((customer) => [customer.customerId, customer]));
   const updates = [];
   const unresolved = [];
   for (const delivery of deliveries) {
     if ((!useCurrentValues && date < toBusinessDateKey(now)) || toBusinessDateKey(delivery.scheduledTime) !== date
-      || !(useCurrentValues ? SYNCHRONIZABLE_STATUSES : ['pending', 'assigned']).includes(delivery.status) || delivery.type !== 'Delivery'
+      || !(historicalOverride ? SYNCHRONIZABLE_STATUSES : ['pending', 'assigned']).includes(delivery.status)
+      || (!historicalOverride && hasMatterCompletionEvidence(delivery)) || delivery.type !== 'Delivery'
       || String(delivery.company || '').toLowerCase() !== 'matter') continue;
     const customer = byInternalId.get(delivery.customerId);
     const permanentId = String(delivery.matterCustomerId || customer?.matterCustomerId || '').trim();
@@ -62,6 +65,12 @@ export function planMatterDeliveryStandardization(deliveries, customers, roster,
     }
     const scheduledTime = scheduledTimeFor(date, hour);
     const fields = { customerName: name, scheduledTime, matterCustomerId: String(sub.customer_id), matterSubscriptionId: String(sub.subscription_id) };
+    const rebindsIdentity = fields.matterCustomerId !== String(delivery.matterCustomerId || '') || fields.matterSubscriptionId !== String(delivery.matterSubscriptionId || '');
+    if ((delivery.matterBookingObservations?.length || delivery.matterBookingLineage?.length)
+      && rebindsIdentity) {
+      unresolved.push({ deliveryId: String(delivery._id), reason: 'booking-identity-change-requires-review' });
+      continue;
+    }
     if (delivery.customerName === name && +new Date(delivery.scheduledTime) === +scheduledTime
       && String(delivery.matterCustomerId || '') === fields.matterCustomerId
       && String(delivery.matterSubscriptionId || '') === fields.matterSubscriptionId) continue;
@@ -73,7 +82,9 @@ export function planMatterDeliveryStandardization(deliveries, customers, roster,
     }
     updates.push({ deliveryId: String(delivery._id), before: { customerName: delivery.customerName, scheduledTime: delivery.scheduledTime },
       identity: { customerId: delivery.customerId, matterCustomerId: delivery.matterCustomerId ?? null, matterSubscriptionId: delivery.matterSubscriptionId ?? null,
-        status: delivery.status, deliveredTime: delivery.deliveredTime ?? null, completedAt: delivery.completedAt ?? null }, fields });
+        status: delivery.status, deliveredTime: delivery.deliveredTime ?? null, completedAt: delivery.completedAt ?? null,
+        ...(rebindsIdentity && { 'matterBookingObservations.0': { $exists: false }, 'matterBookingLineage.0': { $exists: false } }),
+        ...(!historicalOverride && { updatedAt: delivery.updatedAt ?? null, ...unrecordedMatterEvidenceFilter() }) }, fields });
   }
   return { updates, unresolved };
 }
@@ -83,8 +94,10 @@ export async function standardizeMatterDeliveries(date, { dryRun = false, roster
   if (date < APPROVED_HISTORY_START) return { date, updated: 0, unresolved: [], outsideApprovedHistory: true };
   if (!useCurrentValues && date < toBusinessDateKey(now)) return { date, updated: 0, unresolved: [], historical: true };
   const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(date);
+  const historicalOverride = useCurrentValues && date < toBusinessDateKey(now);
   const deliveries = await Delivery.find({ type: 'Delivery', company: /^matter$/i,
-    status: { $in: useCurrentValues ? SYNCHRONIZABLE_STATUSES : ['pending', 'assigned'] }, scheduledTime: { $gte: startOfDay, $lt: endOfDayExclusive } }).lean();
+    status: { $in: historicalOverride ? SYNCHRONIZABLE_STATUSES : ['pending', 'assigned'] }, scheduledTime: { $gte: startOfDay, $lt: endOfDayExclusive } })
+    .select('+matterBookingObservations +matterBookingLineage').lean();
   if (!deliveries.length) return { date, updated: 0, unresolved: [] };
   const customers = await Customer.find({ customerId: { $in: deliveries.map((delivery) => delivery.customerId) } })
     .select('customerId matterCustomerId').lean();

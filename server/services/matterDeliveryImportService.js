@@ -1,11 +1,13 @@
 import Delivery from '../models/Delivery.js';
+import Customer from '../models/Customer.js';
 import { ensureMatterDeliveryIdempotency, insertMatterDelivery } from './matterDeliveryInsert.js';
 import matterApiService from './matterApiService.js';
-import { resolveCustomerMatch, createCustomerFromMatterSubscription } from './customerMatchService.js';
+import { resolveCustomerMatch, createCustomerFromMatterSubscription, MATCH_PROJECTION } from './customerMatchService.js';
 import { detectAreaFromAddress } from '../config/areas.js';
-import { getBusinessDayBounds } from '../utils/businessDate.js';
+import { applyZoneRules } from '../config/zoneRules.js';
+import { getBusinessDayBounds, toBusinessDateKey, isDateKey, addDaysToDateKey } from '../utils/businessDate.js';
 import { displayMatterName } from '../utils/matterName.js';
-import { resolveMatterDeliveryAddress } from './matterSubscriptionContract.js';
+import { resolveMatterDeliveryForDate, hasMatterCompletionEvidence, unrecordedMatterEvidenceFilter } from './matterSubscriptionContract.js';
 import { compareMatterDelivery } from './matterDeliveryComparison.js';
 import { capturePendingMatterRevenue } from './matterSalesService.js';
 import { appendWebsiteDeadline } from './matterBookingCapture.js';
@@ -16,7 +18,6 @@ const EDITABLE_STATUSES = new Set(['pending', 'assigned']);
 
 const LOCAL_TZ_OFFSET_MINUTES = parseInt(process.env.LOCAL_TIMEZONE_OFFSET_MINUTES || '240', 10);
 const LOCAL_TZ_OFFSET_MS = LOCAL_TZ_OFFSET_MINUTES * 60 * 1000;
-const DEFAULT_WINDOW_HOUR = 6;
 
 export function parseWindowHour(deliveryWindow) {
   const label = deliveryWindow?.label;
@@ -54,10 +55,11 @@ export function buildAddressLine(addr) {
 }
 
 export function buildMatterDeliverySnapshot(sub, dateKey, customer = null) {
-  const useAddr = resolveMatterDeliveryAddress(sub.customer_addresses).address;
+  const dated = resolveMatterDeliveryForDate(sub, sub.delivery_date || dateKey);
+  const useAddr = dated.address;
   if (!useAddr) return null;
   const subscriptionId = String(sub.subscription_id);
-  const hour = parseWindowHour(sub.delivery_window);
+  const hour = parseWindowHour(dated.window);
   const addressLine = buildAddressLine(useAddr) || sub.address || '';
   const savedPin = customer?.gpsLocation;
   const manualPin = savedPin?.source === 'manual' && useAddr.id != null
@@ -89,111 +91,175 @@ export function buildMatterDeliverySnapshot(sub, dateKey, customer = null) {
       apartment: useAddr.unit ?? null,
       addressStatus: useAddr.status ?? null
     },
-    zone: resolveEnglishArea(useAddr) || detectAreaFromAddress(addressLine) || '',
+    zone: applyZoneRules({ zone: resolveEnglishArea(useAddr) || detectAreaFromAddress(addressLine) || '', city: useAddr.emirate }),
     gpsLocation: manualPin ? { lat: manualPin.lat, lng: manualPin.lng } : (useAddr.coordinates && Number.isFinite(useAddr.coordinates.lat) && Number.isFinite(useAddr.coordinates.lng))
       ? { lat: useAddr.coordinates.lat, lng: useAddr.coordinates.lng }
       : undefined,
-    matterSource: { fetchedAt: sub.source_fetched_at || new Date(), updatedAt: sub.source_updated_at ?? null, effectiveState: 'current-snapshot-only', pinSource: manualPin ? 'internal-manual-same-address' : 'matter' },
+    matterSource: { fetchedAt: sub.source_fetched_at || new Date(), updatedAt: sub.source_updated_at ?? null, effectiveState: 'dated-schedule', pinSource: manualPin ? 'internal-manual-same-address' : 'matter' },
     matterSubscriptionId: subscriptionId,
     matterCustomerId: sub.customer_id == null ? null : String(sub.customer_id),
     addressId: useAddr.id != null ? String(useAddr.id) : null
   };
 }
 
-export async function importMatterDeliveriesForDate(dateKey, { onProgress, assertActive } = {}) {
+export async function importMatterDeliveriesForDate(dateKey, { onProgress, assertActive, scope = 'date', clock = () => new Date() } = {}) {
+  if (!isDateKey(dateKey) || !['date', 'all_future'].includes(scope)) throw new Error('Invalid Matter import date or scope');
+  const discoveryStart = scope === 'all_future' ? [dateKey, addDaysToDateKey(toBusinessDateKey(clock()), 1)].sort().at(-1) : dateKey;
   let matches;
   try {
-    matches = await matterApiService.findSubscriptionsWithDeliveryOnDate(dateKey, { onProgress, includeBookingEvidence: reportingCaptureEnabled() });
+    const options = { onProgress, includeBookingEvidence: reportingCaptureEnabled() };
+    matches = scope === 'all_future'
+      ? await matterApiService.findSubscriptionsWithDeliveryInRange(discoveryStart, '9999-12-31', options)
+      : await matterApiService.findSubscriptionsWithDeliveryOnDate(dateKey, options);
   } catch (error) {
     if (error.code !== 'INCOMPLETE_DELIVERY_ROSTER') throw error;
     return { date: dateKey, complete: false, total: error.discovery.candidates, created: 0, alreadyExisted: 0, alreadyHadOtherDelivery: 0, customersCreated: 0, noCurrentAddress: 0, failed: error.discovery.failed, discoveryFailed: error.discovery.failed, writeFailed: 0, errors: error.discovery.errors };
   }
   const summary = { date: dateKey, complete: true, discoveryFailed: 0, writeFailed: 0, total: matches.length, created: 0, alreadyExisted: 0, alreadyHadOtherDelivery: 0, customersCreated: 0, noCurrentAddress: 0, noDeliveryWindow: 0, failed: 0, errors: [], comparisons: [] };
+  summary.scope = scope;
+  summary.discoveryStart = discoveryStart;
+  summary.dates = [...new Set(matches.map(sub => sub.delivery_date || dateKey))].sort();
+  summary.unresolvedExamples = [];
+  const unresolvedExample = (sub, reason) => {
+    if (summary.unresolvedExamples.length < 100) summary.unresolvedExamples.push({
+      subscriptionId: String(sub.subscription_id), serviceDate: sub.delivery_date || dateKey, reason,
+    });
+  };
+  const addComparison = comparison => {
+    if (comparison.conflicts?.length || comparison.addressResolution?.status === 'unresolved') summary.requiresReview = true;
+    if (summary.comparisons.length < 100) summary.comparisons.push(comparison);
+    else summary.comparisonsTruncated = true;
+  };
 
   let processed = 0;
-  let idempotencyReady = false;
+  let idempotencyReady;
+  const customerCache = new Map();
+  let customerQueue = Promise.resolve();
+  const customerFor = sub => {
+    const key = scope === 'all_future' && sub.customer_id != null ? `${sub.subscription_id}:${sub.customer_id}` : null;
+    if (key && customerCache.has(key)) return Promise.resolve({ customer: customerCache.get(key), created: false });
+    const operation = customerQueue.then(async () => {
+      if (key && customerCache.has(key)) return { customer: customerCache.get(key), created: false };
+      const match = await resolveCustomerMatch({ email: sub.email, phone: sub.phone, name: sub.name, subscriptionId: sub.subscription_id,
+        matterCustomerId: sub.customer_id, replacesSubscriptionId: sub.replaces_subscription_id });
+      let customer = match.customer;
+      if (customer && !customer.matterCustomerId && sub.customer_id != null && match.matchedBy !== 'matterCustomerId') {
+        if (!['manual', 'email'].includes(match.matchedBy)) throw new Error('Verify the permanent Matter customer link; phone/name matching alone cannot establish it.');
+        await assertActive?.();
+        customer = await Customer.findOneAndUpdate({ customerId: customer.customerId, matterCustomerId: { $in: [null, ''] },
+          matterSubscriptionId: customer.matterSubscriptionId ?? null, email: customer.email ?? null },
+        { $set: { matterCustomerId: String(sub.customer_id) } }, { new: true, runValidators: true }).select(MATCH_PROJECTION);
+        if (!customer) throw new Error('Customer identity changed while saving the permanent Matter link; review before retrying.');
+      }
+      const created = !customer;
+      if (created) {
+        await assertActive?.();
+        customer = await createCustomerFromMatterSubscription(sub);
+        summary.customersCreated++;
+      }
+      if (key) customerCache.set(key, customer);
+      return { customer, created };
+    });
+    customerQueue = operation.catch(() => {});
+    return operation;
+  };
   const progressSnapshot = phase => ({ phase, completed: processed, total: matches.length,
     created: summary.created, failed: summary.failed, alreadyExisted: summary.alreadyExisted,
     alreadyHadOtherDelivery: summary.alreadyHadOtherDelivery, noCurrentAddress: summary.noCurrentAddress,
     noDeliveryWindow: summary.noDeliveryWindow, customersCreated: summary.customersCreated,
     discoveryFailed: summary.discoveryFailed, writeFailed: summary.writeFailed });
   await onProgress?.(progressSnapshot('importing'));
-  for (const sub of matches) {
+  const assertWritableDate = (serviceDate, nameRefresh = false) => {
+    const today = toBusinessDateKey(clock());
+    if ((scope === 'all_future' && serviceDate <= today) || (nameRefresh && serviceDate < today)) {
+      throw Object.assign(new Error('Delivery date is no longer eligible for this import.'), { code: 'MATTER_IMPORT_DATE_EXPIRED' });
+    }
+  };
+  const processSubscriptionDate = async sub => {
     await assertActive?.();
     try {
       const subscriptionId = String(sub.subscription_id);
+      const serviceDate = sub.delivery_date || dateKey;
+      if (scope === 'all_future' && serviceDate <= toBusinessDateKey(clock())) {
+        summary.skippedPast = (summary.skippedPast || 0) + 1;
+        return;
+      }
       const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(sub.delivery_date || dateKey);
 
       const existingFromThisImport = await Delivery.findOne({
+        type: 'Delivery', company: /^matter$/i,
         matterSubscriptionId: subscriptionId,
         scheduledTime: { $gte: startOfDay, $lt: endOfDayExclusive }
-      }).select('_id customerName customerId matterCustomerId matterSubscriptionId matterImportKey status addressId address addressDetails zone gpsLocation scheduledTime');
+      }).select('_id customerName customerId matterCustomerId matterSubscriptionId matterImportKey status addressId address addressDetails zone gpsLocation scheduledTime updatedAt driver deliveredTime completedAt proof.photoUrl proof.images proof.receivedAt proof.timestamp proof.photoCapturedAt');
       if (existingFromThisImport) {
         summary.alreadyExisted += 1;
-        if (reportingCaptureEnabled() && sub.bookingObservation && existingFromThisImport.matterImportKey === dateKey + ':' + subscriptionId) {
+        if (reportingCaptureEnabled() && sub.bookingObservation && existingFromThisImport.matterImportKey === serviceDate + ':' + subscriptionId) {
           await assertActive?.();
           await appendWebsiteDeadline(existingFromThisImport, sub.bookingObservation);
         }
         const proposed = buildMatterDeliverySnapshot(sub, dateKey);
-        summary.comparisons.push(proposed
-          ? compareMatterDelivery(existingFromThisImport, proposed, { date: dateKey, fetchedAt: sub.source_fetched_at, addressResolution: resolveMatterDeliveryAddress(sub.customer_addresses) })
-          : { deliveryId: String(existingFromThisImport._id), action: 'review-only', effectiveState: 'UNKNOWN', addressResolution: resolveMatterDeliveryAddress(sub.customer_addresses) });
+        addComparison(proposed
+          ? compareMatterDelivery(existingFromThisImport, proposed, { date: serviceDate, fetchedAt: sub.source_fetched_at, addressResolution: resolveMatterDeliveryForDate(sub, serviceDate) })
+          : { deliveryId: String(existingFromThisImport._id), action: 'review-only', effectiveState: 'UNKNOWN', addressResolution: resolveMatterDeliveryForDate(sub, serviceDate) });
         const matterName = displayMatterName(sub.name);
-        if (matterName && existingFromThisImport.customerName !== matterName && EDITABLE_STATUSES.has(existingFromThisImport.status) && startOfDay >= getBusinessDayBounds(new Date()).startOfDay) {
+        if (matterName && existingFromThisImport.customerName !== matterName && EDITABLE_STATUSES.has(existingFromThisImport.status)
+          && !hasMatterCompletionEvidence(existingFromThisImport) && serviceDate >= toBusinessDateKey(clock())) {
           await assertActive?.();
-          await withReportingEvents(async (session, enqueue) => {
-            const filter = { _id: existingFromThisImport._id, status: { $in: ['pending', 'assigned'] } };
+          const refreshed = await withReportingEvents(async (session, enqueue) => {
+            await assertActive?.();
+            assertWritableDate(serviceDate, true);
+            const filter = { _id: existingFromThisImport._id, status: existingFromThisImport.status,
+              customerId: existingFromThisImport.customerId, customerName: existingFromThisImport.customerName,
+              matterCustomerId: existingFromThisImport.matterCustomerId ?? null, matterSubscriptionId: existingFromThisImport.matterSubscriptionId,
+              updatedAt: existingFromThisImport.updatedAt ?? null, scheduledTime: existingFromThisImport.scheduledTime,
+              driver: existingFromThisImport.driver ?? null, ...unrecordedMatterEvidenceFilter() };
             const update = { $set: { customerName: matterName } };
             const result = await Delivery.updateOne(filter, update, session ? { session } : undefined);
             if (result.modifiedCount) {
               await recordReportingDeliveryChanges(session, enqueue, [existingFromThisImport._id], Delivery.collection);
             }
+            return result.modifiedCount;
           });
-          summary.namesRefreshed = (summary.namesRefreshed || 0) + 1;
+          if (refreshed) summary.namesRefreshed = (summary.namesRefreshed || 0) + 1;
+          else { summary.nameRefreshConflicts = (summary.nameRefreshConflicts || 0) + 1; summary.requiresReview = true; }
         }
-        continue;
+        return;
       }
 
-      const resolution = resolveMatterDeliveryAddress(sub.customer_addresses);
+      const resolution = resolveMatterDeliveryForDate(sub, serviceDate);
       const useAddr = resolution.address;
       if (!useAddr) {
         summary.noCurrentAddress += 1;
-        summary.comparisons.push({ subscriptionId, serviceDate: dateKey, addressResolution: resolution, action: 'review-only', effectiveState: 'UNKNOWN' });
-        continue;
+        unresolvedExample(sub, resolution.reason);
+        addComparison({ subscriptionId, serviceDate, addressResolution: resolution, action: 'review-only', effectiveState: 'UNKNOWN' });
+        return;
       }
 
-      if (parseWindowHour(sub.delivery_window) == null) {
+      if (parseWindowHour(resolution.window) == null) {
         summary.noDeliveryWindow += 1;
-        summary.comparisons.push({ subscriptionId, serviceDate: dateKey, windowResolution: 'unresolved', action: 'review-only', effectiveState: 'UNKNOWN' });
-        continue;
+        unresolvedExample(sub, 'missing-dated-delivery-window');
+        addComparison({ subscriptionId, serviceDate, windowResolution: 'unresolved', action: 'review-only', effectiveState: 'UNKNOWN' });
+        return;
       }
 
       if (!idempotencyReady) {
         await assertActive?.();
-        await ensureMatterDeliveryIdempotency();
-        idempotencyReady = true;
+        idempotencyReady ??= ensureMatterDeliveryIdempotency();
       }
-      let customer = (await resolveCustomerMatch({
-        email: sub.email,
-        phone: sub.phone,
-        name: sub.name,
-        subscriptionId: sub.subscription_id
-      })).customer;
-
-      if (!customer) {
-        await assertActive?.();
-        customer = await createCustomerFromMatterSubscription(sub);
-        summary.customersCreated += 1;
-      } else {
+      await idempotencyReady;
+      const { customer } = await customerFor(sub);
+      {
         const existingOtherDelivery = await Delivery.findOne({
-          customerId: customer.customerId,
+          ...(sub.customer_id == null ? { customerId: customer.customerId } : {
+            $or: [{ customerId: customer.customerId }, { matterCustomerId: String(sub.customer_id) }],
+          }),
           type: 'Delivery',
           scheduledTime: { $gte: startOfDay, $lt: endOfDayExclusive }
         }).select('_id status addressId address addressDetails zone gpsLocation scheduledTime');
         if (existingOtherDelivery) {
           summary.alreadyHadOtherDelivery += 1;
-          summary.comparisons.push(compareMatterDelivery(existingOtherDelivery, buildMatterDeliverySnapshot(sub, dateKey), { date: dateKey, fetchedAt: sub.source_fetched_at, addressResolution: resolution }));
-          continue;
+          addComparison(compareMatterDelivery(existingOtherDelivery, buildMatterDeliverySnapshot(sub, serviceDate), { date: serviceDate, fetchedAt: sub.source_fetched_at, addressResolution: resolution }));
+          return;
         }
       }
 
@@ -204,19 +270,45 @@ export async function importMatterDeliveriesForDate(dateKey, { onProgress, asser
       }
       snapshot.customerName = displayMatterName(sub.name)
         || [customer.firstName, customer.lastName].filter(Boolean).join(' ').trim() || 'Matter Customer';
-      await assertActive?.();
-      if (await insertMatterDelivery(snapshot, sub.delivery_date || dateKey)) summary.created += 1;
+      if (await insertMatterDelivery(snapshot, serviceDate, { beforeWrite: async () => {
+        await assertActive?.();
+        assertWritableDate(serviceDate);
+      } })) summary.created += 1;
       else summary.alreadyExisted += 1;
     } catch (err) {
       if (err.code === 'MATTER_IMPORT_INTERRUPTED') throw err;
+      if (err.code === 'MATTER_IMPORT_DATE_EXPIRED') {
+        summary.skippedPast = (summary.skippedPast || 0) + 1;
+        return;
+      }
       summary.failed += 1;
       summary.writeFailed += 1;
       summary.complete = false;
-      summary.errors.push({ subscription_id: sub.subscription_id, message: err.message });
+      if (summary.errors.length < 100) summary.errors.push({ subscription_id: sub.subscription_id, delivery_date: sub.delivery_date || dateKey, message: err.message });
     } finally {
       processed++;
       await onProgress?.(progressSnapshot('importing'));
     }
+  };
+  if (scope === 'all_future') {
+    const calendars = new Map();
+    for (const sub of matches) {
+      const key = String(sub.customer_id ?? sub.subscription_id);
+      if (!calendars.has(key)) calendars.set(key, []);
+      calendars.get(key).push(sub);
+    }
+    const groups = [...calendars.values()];
+    let next = 0, fatal;
+    await Promise.all(Array.from({ length: Math.min(4, groups.length) }, async () => {
+      while (!fatal && next < groups.length) {
+        const group = groups[next++];
+        try { for (const sub of group) { if (fatal) return; await processSubscriptionDate(sub); } }
+        catch (error) { fatal ||= error; }
+      }
+    }));
+    if (fatal) throw fatal;
+  } else {
+    for (const sub of matches) await processSubscriptionDate(sub);
   }
 
   if (summary.created) {
@@ -224,6 +316,6 @@ export async function importMatterDeliveriesForDate(dateKey, { onProgress, asser
     try { await capturePendingMatterRevenue(); }
     catch { summary.pricingCapturePending = true; }
   }
-  summary.requiresReview = summary.noCurrentAddress > 0 || summary.noDeliveryWindow > 0 || summary.comparisons.some((item) => item.conflicts?.length || item.addressResolution?.status === 'unresolved');
+  summary.requiresReview = summary.requiresReview || summary.noCurrentAddress > 0 || summary.noDeliveryWindow > 0;
   return summary;
 }

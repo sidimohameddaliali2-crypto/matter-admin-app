@@ -9,6 +9,7 @@ import { applyZoneRules, isAbuDhabiEmirate, ABU_DHABI_ZONE } from '../config/zon
 function hideFleetProofReceipt(_delivery, output) {
   delete output.fleetProofReceipt;
   delete output.matterBookingObservations;
+  delete output.matterBookingLineage;
   delete output.routePlanNoOpIds;
   if (output.trackerVisitGpsBaseline) delete output.trackerVisitGpsBaseline.beforeFleet;
   return output;
@@ -42,7 +43,9 @@ const deliverySchema = new mongoose.Schema({
   matterImportSourceCustomerKey: { type: String, immutable: true },
   matterRevenue: { type: mongoose.Schema.Types.Mixed, default: undefined, select: false },
   matterBookingObservations: { type: [mongoose.Schema.Types.Mixed], default: undefined, immutable: true, select: false },
-  matterSource: { fetchedAt: Date, updatedAt: String, effectiveState: String, pinSource: String },
+  matterBookingLineage: { type: [mongoose.Schema.Types.Mixed], default: undefined, immutable: true, select: false },
+  matterSource: { fetchedAt: Date, updatedAt: String, effectiveState: String, pinSource: String,
+    pinAddressId: String, pinAddress: String, pinRecordedAt: Date },
   addressId: {
     type: String,
     default: null

@@ -128,11 +128,15 @@ export function updateReportingDelivery(model, id, update) {
   });
 }
 
-export async function saveReportingDelivery(delivery) {
-  if (!reportingCaptureEnabled()) return delivery.save();
+export async function saveReportingDelivery(delivery, { beforeWrite } = {}) {
+  if (!reportingCaptureEnabled()) {
+    if (beforeWrite) await beforeWrite();
+    return delivery.save();
+  }
   const originalSession = delivery.$session();
   try {
     return await withReportingEvents(async (session, enqueue) => {
+      if (beforeWrite) await beforeWrite();
       const saved = await delivery.save({ session });
       await recordReportingDeliveryChanges(session, enqueue, [delivery._id], delivery.constructor.collection);
       return saved;

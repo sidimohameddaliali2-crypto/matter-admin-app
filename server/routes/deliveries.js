@@ -88,8 +88,10 @@ async function saveCustomerCoords(delivery, lat, lng, link) {
     lng,
     link: link || delivery.gpsLocation?.link
   };
-  delivery.lat = lat;
-  delivery.lng = lng;
+  delivery.set('matterSource.pinSource', 'internal-manual-same-address');
+  delivery.set('matterSource.pinAddressId', delivery.addressId ?? null);
+  delivery.set('matterSource.pinAddress', String(delivery.address || '').trim());
+  delivery.set('matterSource.pinRecordedAt', new Date());
   await saveReportingDelivery(delivery);
 
   if (delivery.customerId) {
@@ -337,7 +339,7 @@ router.post('/resolve-coords', authorize(['admin', 'super_admin', 'dispatcher', 
 
   try {
     const deliveries = await Delivery.find({ _id: { $in: deliveryIds } })
-      .select('customerId customerName address gpsLocation location lat lng')
+      .select('customerId customerName address addressId gpsLocation location lat lng')
       .lean();
 
     const resolved = {};
@@ -450,7 +452,7 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
 
   try {
     const found = await Delivery.find({ _id: { $in: deliveryIds } })
-      .select('customerId customerName address addressDetails gpsLocation location lat lng scheduledTime completedAt')
+      .select('customerId customerName address addressId addressDetails gpsLocation location lat lng scheduledTime completedAt')
       .lean();
     const byId = new Map(found.map((d) => [String(d._id), d]));
     const ordered = deliveryIds.map((id) => byId.get(id)).filter(Boolean);
@@ -2943,10 +2945,14 @@ router.post('/:id/manual-coords', protect, authorize(['driver', 'dispatcher', 'm
         const targets = await Delivery.find(scope).session(session ?? null).select('_id').lean();
         if (targets.length === 0) return [];
         const ids = targets.map(target => target._id);
-        const result = await Delivery.updateMany({ ...scope, _id: { $in: ids } }, {
+        const result = await Delivery.updateMany({ ...scope, _id: { $in: ids } }, [{
           $set: { 'gpsLocation.lat': parsedLat, 'gpsLocation.lng': parsedLng,
-            'gpsLocation.link': linkToSave, lat: parsedLat, lng: parsedLng },
-        }, { session });
+            ...(linkToSave && { 'gpsLocation.link': { $literal: linkToSave } }),
+            'matterSource.pinSource': 'internal-manual-same-address',
+            'matterSource.pinAddressId': { $ifNull: ['$addressId', null] },
+            'matterSource.pinAddress': { $trim: { input: { $ifNull: ['$address', ''] } } },
+            'matterSource.pinRecordedAt': new Date() },
+        }, { $unset: ['lat', 'lng', 'location', 'coordinates', 'latitude', 'longitude', 'mapsUrl'] }], { session });
         if (session && result.matchedCount !== ids.length) throw new Error('Delivery pin scope changed');
         await recordReportingDeliveryChanges(session, enqueue, ids, Delivery.collection);
         return ids.map(String);

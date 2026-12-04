@@ -241,7 +241,7 @@ test('a failed Matter lookup exposes the specific reason on the incomplete custo
 
 
 test('export reuses its fresh preparation roster instead of running a second Matter sweep', async () => {
-  const nutrition = { subscription_id: 'source-fixture', customer_name: 'Fixture', meal_frequency: 1, snacks_per_day: 0, breakfast_included: false, exclusions: [], customer_email: customer.email, source_fetched_at: new Date().toISOString(), delivery_address_resolution: { status: 'resolved', reason: 'current', address: { id: 'fixture' } }, plan_name: 'Custom', macros: { carbohydrates: 38, protein: 32, fat: 10 }, active_delivery_dates: [date] };
+  const nutrition = { subscription_id: 'source-fixture', customer_name: 'Fixture', meal_frequency: 1, snacks_per_day: 0, breakfast_included: false, exclusions: [], customer_email: customer.email, source_fetched_at: new Date().toISOString(), delivery_address_resolution: { status: 'resolved', reason: 'dated', entry: { date }, address: { id: 'fixture' } }, plan_name: 'Custom', macros: { carbohydrates: 38, protein: 32, fat: 10 }, active_delivery_dates: [date] };
   const api = {
     post: async () => ({ data: { success: true, preparation: 'completed', data: { kitchenInputs: [nutrition], kitchenRoster: [{ subscription_id: 'source-fixture', email: customer.email, meal_frequency: 1 }], rosterComplete: true } } }),
     get: jest.fn(async (path) => {
@@ -254,4 +254,79 @@ test('export reuses its fresh preparation roster instead of running a second Mat
   expect(snapshot.entries).toHaveLength(1);
   expect(snapshot.entries[0].selectedMeals[0].weight).toBe(calculate().selectedMeals[0].weight);
   expect(api.get.mock.calls.some(([path]) => path.includes('/matter/'))).toBe(false);
+});
+
+test('date-range PDF and Word papers retain each date destination and delivery window', async () => {
+  const next = '2026-10-21';
+  const nutritionFor = day => ({ subscription_id: 'dated-fixture', customer_name: 'Fixture', meal_frequency: 1,
+    snacks_per_day: 0, breakfast_included: false, exclusions: [], customer_email: customer.email,
+    source_fetched_at: new Date().toISOString(), active_delivery_dates: [date, next],
+    plan_name: 'Custom', macros: { carbohydrates: 38, protein: 32, fat: 10 },
+    delivery_address_resolution: { status: 'resolved', entry: { date: day }, address: { building: day === date ? 'Office' : 'Villa' } },
+    delivery_window: { label: day === date ? 'By 5 AM' : 'By 7 AM' } });
+  const api = {
+    post: async (_path, body) => {
+      const input = nutritionFor(body.date);
+      return { data: { success: true, preparation: 'completed', data: { kitchenInputs: [input], rosterComplete: true,
+        kitchenRoster: [{ subscription_id: input.subscription_id, email: customer.email, meal_frequency: 1,
+          address_resolution: input.delivery_address_resolution, delivery_window: input.delivery_window }] } } };
+    },
+    get: async path => {
+      if (path.endsWith('/selections')) return { data: { success: true, data: [{ ...customer, selectedMeals: [meal, { ...meal, date: next }] }] } };
+      if (path.includes('/matter/')) throw new Error('No second provider sweep');
+      return { data: { success: true, data: {} } };
+    },
+  };
+  const { entries: [entry] } = await loadKitchenSnapshot(api, 'menu', [date, next]);
+  const texts = [];
+  const doc = new Proxy({ internal: { pageSize: { getWidth: () => 210, getHeight: () => 297 } },
+    splitTextToSize: value => [value], getTextWidth: value => value.length, getNumberOfPages: () => 2,
+    text: value => texts.push(String(value)),
+  }, { get: (target, key) => target[key] || (() => {}) });
+  const helpers = { getDateKey: value => String(value).slice(0, 10), formatDateLabel: value => value,
+    getMealLabel: value => ({ mealType: value.mealType, mealName: value.mealName }),
+    exclusionsText: () => 'None', formatAddress: address => address?.building || '',
+    parseDeliveryHour: label => Number(label?.match(/\d+/)?.[0]) || 999, formatDeliveryHourLabel: hour => `${hour} AM`,
+    loadJsPDF: async () => ({ default: function FixturePDF() { return doc; } }),
+    loadAutoTable: async () => ({ default: () => { doc.lastAutoTable = { finalY: 160 }; } }) };
+  await downloadCustomerPaperPdf({ entry, fromKey: date, toKey: next, helpers });
+  expect(texts).toEqual(expect.arrayContaining(['Address: Office', 'Address: Villa', 'By 5 AM', 'By 7 AM']));
+  const originalBlob = global.Blob, originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+  let html;
+  global.Blob = class FixtureBlob { constructor(parts) { html = parts.join(''); } };
+  URL.createObjectURL = () => 'blob:fixture'; URL.revokeObjectURL = () => {};
+  const click = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+  jest.useFakeTimers();
+  try {
+    downloadCustomerPaperWord({ entry, fromKey: date, toKey: next, helpers });
+    expect(html.match(/Address: Office/g)).toHaveLength(1); expect(html.match(/Address: Villa/g)).toHaveLength(1);
+    expect(html.match(/By 5 AM/g)).toHaveLength(1); expect(html.match(/By 7 AM/g)).toHaveLength(1);
+    entry.deliveryProfilesByDate[next].deliveryAddressStatus = 'unresolved';
+    expect(() => downloadCustomerPaperWord({ entry, fromKey: date, toKey: next, helpers })).toThrow('2026-10-21 is unresolved');
+    await expect(downloadCustomerPaperPdf({ entry, fromKey: date, toKey: next, helpers })).rejects.toThrow('2026-10-21 is unresolved');
+    jest.runOnlyPendingTimers();
+  } finally {
+    global.Blob = originalBlob; URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke;
+    click.mockRestore(); jest.useRealTimers();
+  }
+});
+
+test('a cached single-date preparation still sends its production date to the kitchen fallback', async () => {
+  const input = { subscription_id: 'cached-fixture', customer_name: 'Fixture', meal_frequency: 1,
+    snacks_per_day: 0, breakfast_included: false, exclusions: [], customer_email: customer.email,
+    active_delivery_dates: [date], plan_name: 'Custom', macros: { carbohydrates: 38, protein: 32, fat: 10 },
+    delivery_address_resolution: { status: 'resolved', entry: { date }, address: { building: 'Dated fallback office' } },
+    delivery_window: { label: 'By 7 AM' } };
+  const api = { post: async () => ({ data: { success: true, preparation: 'completed', cached: true } }),
+    get: jest.fn(async (path, options) => {
+      if (path.endsWith('/selections')) return { data: { success: true, data: [{ ...customer, selectedMeals: [meal] }] } };
+      if (path.includes('kitchen-inputs')) {
+        expect(options.params.date).toBe(date);
+        return { data: { success: true, data: input } };
+      }
+      if (path.includes('delivery-on-date')) return { data: { success: true, data: [{ subscription_id: input.subscription_id, email: customer.email, meal_frequency: 1 }] } };
+      return { data: { success: true, data: {} } };
+    }) };
+  const { entries: [entry] } = await loadKitchenSnapshot(api, 'menu', [date]);
+  expect(entry.deliveryProfilesByDate[date].deliveryAddress.building).toBe('Dated fallback office');
 });

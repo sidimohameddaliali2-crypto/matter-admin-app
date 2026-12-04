@@ -8,6 +8,33 @@ export function resolveMatterDeliveryAddress(addresses) {
   return { status: 'unresolved', reason: active.length ? 'multiple-active-addresses' : 'no-active-address', address: null };
 }
 
+export function resolveMatterDeliveryForDate(subscription, date) {
+  const entries = (subscription?.delivery_schedule || []).filter(row => String(row?.date).slice(0, 10) === date);
+  const entry = entries.length === 1 ? entries[0] : null;
+  const unresolved = reason => ({ status: 'unresolved', reason, address: null, window: null, entry });
+  if (!entry) return unresolved(entries.length ? 'duplicate-service-date' : 'missing-service-date');
+  if (!['active', 'paused'].includes(entry.status)) return unresolved('unknown-service-status');
+  if (entry.address_id == null) return unresolved('missing-dated-address');
+  const addresses = (subscription.customer_addresses || []).filter(address => String(address.id) === String(entry.address_id));
+  if (addresses.length !== 1) return unresolved(addresses.length ? 'duplicate-address-id' : 'dated-address-not-found');
+  return { status: 'resolved', reason: 'dated-schedule', address: addresses[0],
+    window: entry.delivery_window?.timezone === 'Asia/Dubai' ? entry.delivery_window : null, entry };
+}
+
+export function hasMatterCompletionEvidence(delivery) {
+  return Boolean(delivery.deliveredTime || delivery.completedAt || delivery.proof?.receivedAt || delivery.proof?.timestamp
+    || delivery.proof?.photoCapturedAt || delivery.proof?.photoUrl || delivery.proof?.images?.length);
+}
+
+export function isValidMatterPin(pin) {
+  return Number.isFinite(pin?.lat) && Number.isFinite(pin?.lng) && Math.abs(pin.lat) <= 90 && Math.abs(pin.lng) <= 180;
+}
+
+export function unrecordedMatterEvidenceFilter() {
+  return { deliveredTime: null, completedAt: null, 'proof.receivedAt': null, 'proof.timestamp': null,
+    'proof.photoCapturedAt': null, 'proof.photoUrl': { $in: [null, ''] }, 'proof.images.0': { $exists: false } };
+}
+
 export function matterMealContract(subscription) {
   const count = subscription?.plan?.meal_frequency;
   const snacks = subscription?.snacks_per_day;

@@ -24,7 +24,7 @@ test('upcoming start switches plans exactly on Thursday and never opens an early
 });
 
 test('Matter lookup and dated roster use embedded upcoming detail without calling its unavailable standalone endpoint', async t => {
-  t.mock.method(matter, 'listSubscriptions', async () => ({ data: [{ subscription_id: 1, email: 'member@example.invalid', subscription_status: 'active' }] }));
+  t.mock.method(matter, 'listSubscriptions', async () => ({ data: [{ subscription_id: 1, customer_id: 8, email: 'member@example.invalid', subscription_status: 'active' }] }));
   t.mock.method(matter, 'getSubscription', async id => { assert.equal(id, 1); return { data: raw() }; });
   assert.equal((await matter.getKitchenNutrition({ email: 'member@example.invalid', date: thursday })).subscription_id, 2);
   t.mock.method(matter, 'listAllSubscriptions', async () => [{ subscription_id: 1, subscription_status: 'active', cycle_end_date: monday, upcoming_plan: raw().upcoming_plan }]);
