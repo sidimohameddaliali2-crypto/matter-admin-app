@@ -73,7 +73,7 @@ http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');r
       ops.disable = async before => {
         await disable(before);
         const size = (await fs.stat(moves)).size;
-        await waitFor(async () => (await fs.stat(moves)).size > size); // Disk patch alone cannot clear the loaded timer.
+        await waitFor(async () => (await fs.stat(moves)).size > size);
       };
       const result = await repairCollectionJob({ mode: 'apply', expectedInspection: inspection.inspectionSha256,
         quietWindowReference: 'anonymous-isolated-fixture', ops });

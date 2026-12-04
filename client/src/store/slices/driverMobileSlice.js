@@ -97,7 +97,7 @@ export const fetchDriverDeliveries = createAsyncThunk(
             deliveries = [...deliveries, delivery];
             visibleIds.add(String(deliveryId));
           }
-        } catch { /* Reassigned/archived or unavailable rows stay in the sync summary; never infer access. */ }
+        } catch { continue; }
       }
       
       console.log(`📋 Found ${deliveries.length} deliveries for today`);
