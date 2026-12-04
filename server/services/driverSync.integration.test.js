@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { addDaysToDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 import Delivery from '../models/Delivery.js';
 import Bag from '../models/Bag.js';
 import User from '../models/User.js';
@@ -263,6 +264,47 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal(result.body.data.delivery.status, 'completed');
     assert.equal(result.body.data.delivery.collectionDetails.noBagsAvailable, true);
     assert.equal(result.body.data.delivery.collectionDetails.collectedAt, null);
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
+  });
+
+  await t.test('concurrent follow-up retries preserve the original no-bag visit and its door photo', async () => {
+    await reset();
+    const originalId = info.collection.id;
+    await Delivery.updateOne({ _id: originalId }, { $set: { address: 'Synthetic Court, Unit 1' } });
+    const photoUrl = 'https://photos.example.invalid/sample-door.jpg';
+    const visit = await collect({ eventId: 'fixture:no-bags:door', noBagsAvailable: true, photoUrl,
+      occurredAt: info.occurredAt, expectedScheduledTime: info.collection.scheduledTime });
+    assert.equal(visit.status, 200, JSON.stringify(visit.body));
+    const staff = { token: info.admin.token };
+    const queue = await request('/api/collections?view=no_bags', staff);
+    const original = queue.body.data.find(row => row._id === originalId);
+    assert.equal(original.collectionDetails.collectedPhotoUrl, photoUrl);
+    const today = toBusinessDateKey(new Date());
+    const weekday = new Date(today + 'T12:00:00Z').getUTCDay();
+    const nextTuesday = addDaysToDateKey(today, (2 - weekday + 7) % 7 || 7);
+    const schedule = { ...staff, method: 'POST', body: { eventId: 'fixture:follow-up:door',
+      collectionDate: nextTuesday, driverId: info.driverB.id, expectedUpdatedAt: original.updatedAt } };
+    const path = '/api/collections/' + originalId + '/follow-up';
+    const replies = await Promise.all([request(path, schedule), request(path, schedule)]);
+    assert.deepEqual(replies.map(result => result.status).sort(), [200, 201]);
+    const childId = replies[0].body.id;
+    assert.equal(replies[1].body.id, childId);
+    const changed = await request(path, { ...schedule, body: { ...schedule.body, driverId: info.driverA.id } });
+    assert.equal(changed.status, 409);
+    const refreshed = await request('/api/collections?view=no_bags', staff);
+    assert.equal(refreshed.body.noBagsCount, 0);
+    const history = await request('/api/collections?view=history', staff);
+    const saved = history.body.data.find(row => row._id === originalId);
+    assert.equal(saved.collectionDetails.collectedPhotoUrl, photoUrl);
+    assert.equal(saved.driver._id, info.driverA.id);
+    assert.equal(saved.collectionRequest.followUpId, childId);
+    const next = await request('/api/collections/' + childId + '/detail', staff);
+    const child = next.body.data;
+    assert.equal(child.collectionRequest.previousAttemptId, originalId);
+    assert.equal(child.customerId, saved.customerId);
+    assert.equal(child.driver._id, info.driverB.id);
+    assert.equal(toBusinessDateKey(child.scheduledTime), nextTuesday);
+    assert.equal(child.pickup.photoUrl ?? null, null);
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
 

@@ -136,7 +136,10 @@ export default function Collections() {
   const { list, summary, detail, listError, summaryError, detailError, loading, connected,
     refresh: load, refundRefreshKey } = useCollectionWorkspace(params, serviceDate, detailRow?._id);
   const records = list?.data || [];
-  const pages = list?.pages || 0;
+  const pages = list?.pages;
+  useEffect(() => {
+    if (Number.isInteger(pages) && page > Math.max(1, pages)) setPage(Math.max(1, pages));
+  }, [page, pages]);
   const canEditRefundRequest = list?.canEditRefundRequest === true;
   const cohort = summary?.cohort;
   const counts = list?.counts || {};

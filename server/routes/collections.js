@@ -41,6 +41,20 @@ router.use((req, res, next) => {
   next();
 });
 
+async function collectionPage(query, view, skip, limit) {
+  const driverFields = 'profile.firstName profile.lastName';
+  if (view !== 'completed') return query.populate('driver', driverFields).sort({ scheduledTime: -1, _id: -1 }).skip(skip).limit(limit).lean();
+  const rows = await Delivery.aggregate([
+    { $match: query.cast(Delivery) },
+    { $set: { pickupTime: { $ifNull: ['$collectionDetails.completionReceipt.occurredAt', '$collectionDetails.manualReport.occurredAt', '$collectionDetails.collectedAt', null] } } },
+    { $sort: { pickupTime: -1, _id: -1 } },
+    { $skip: skip },
+    { $limit: limit },
+    { $project: query.projection() },
+  ]);
+  return Delivery.populate(rows, { path: 'driver', select: driverFields, options: { lean: true } });
+}
+
 async function projectRows(records) {
   let ids = new Map();
   try {
@@ -100,7 +114,7 @@ router.get('/export', async (req, res) => {
   try {
     const refunds = req.query.report === 'refunds';
     const { filter, paid } = refunds ? await refundListFilter(req.query) : { filter: collectionListFilter(req.query), paid: [] };
-    const rows = await Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver collectionRequest collectionDetails proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images').populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).limit(5001).lean();
+    const rows = await collectionPage(Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver collectionRequest collectionDetails proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images'), refunds ? 'refunds' : req.query.view, 0, 5001);
     if (rows.length > 5000) throw refundError('Export is limited to 5,000 rows. Narrow the filters.');
     const headers = refunds ? ['Customer', 'Customer ID', 'Scheduled collection date (Dubai)', 'Refund status', 'Refund owner', 'Transaction reference', 'Refund destination', 'Confirmed by'] : ['Customer', 'Customer ID', 'Collection date (Dubai)', 'Status', 'Driver', 'Next action', 'Verified user_id', 'Pickup outcome', 'Expected bags', 'Expected quantity source', 'Driver-reported bags', 'Validated distinct labels', 'Occurrence time', 'Server receipt time', 'Evidence method', 'Reconciliation'];
     const projected = refunds ? rows : await projectRows(rows);
@@ -115,9 +129,9 @@ router.get('/export', async (req, res) => {
 });
 router.get('/people', async (req, res) => {
   try {
-    const people = await User.find({ isActive: true, role: { $in: ['driver', 'super_admin', 'admin', 'manager'] } }).select('_id role profile.firstName profile.lastName email permissions').lean();
+    const people = await User.find({ isActive: true, role: { $in: ['driver', 'super_admin', 'admin', 'manager'] } }).select('_id role profile.firstName profile.lastName email permissions permissionsConfigured').lean();
     const name = person => [person.profile?.firstName, person.profile?.lastName].filter(Boolean).join(' ') || person.email;
-    res.json({ success: true, drivers: people.filter(p => p.role === 'driver').map(p => ({ _id: p._id, name: name(p) })), owners: people.filter(p => canRecordCollectionRefund(p) && effectivePermissions(p).deliveries).map(p => ({ _id: p._id, name: name(p) })) });
+    res.json({ success: true, drivers: people.filter(p => p.role === 'driver' && effectivePermissions(p).deliveries).map(p => ({ _id: p._id, name: name(p) })), owners: people.filter(p => canRecordCollectionRefund(p) && effectivePermissions(p).deliveries).map(p => ({ _id: p._id, name: name(p) })) });
   } catch { res.status(500).json({ success: false, message: 'Could not load staff. Retry before assigning an owner.' }); }
 });
 router.get('/archive-preview', authorize(['admin', 'super_admin']), async (req, res) => {
@@ -453,7 +467,7 @@ router.get('/', async (req, res) => {
   try {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
     const filter = collectionListFilter(req.query);
-    const list = Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version collectionArchive completedAt createdAt updatedAt driver proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images');
+    const list = Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version collectionArchive completedAt createdAt updatedAt driver proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images proof.photoCapturedAt proof.photoSource proof.receivedAt');
     if (req.query.view === 'no_bags') list.select({ timeline: { $elemMatch: { 'newValues.noBagsAvailable': true } } });
     const view = req.query.view || 'open';
     const limit = req.query.limit === '6' ? 6 : 25;
@@ -461,7 +475,7 @@ router.get('/', async (req, res) => {
     delete scope['collectionArchive.archivedAt'];
     if (scope.driver) scope.driver = new mongoose.Types.ObjectId(scope.driver);
     const [data, [totals]] = await Promise.all([
-      list.populate('driver', 'profile.firstName profile.lastName').sort({ scheduledTime: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+      collectionPage(list, view, (page - 1) * limit, limit),
       Delivery.aggregate([{ $match: scope }, { $facet: collectionCountFacets(view) }]),
     ]);
     const getCount = key => totals?.[key]?.[0]?.count || 0;

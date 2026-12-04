@@ -1,4 +1,3 @@
-/* Both date controls share the month grid, navigation, and selected-day treatment. */
 @scope (.date-filter, .pickup-calendar) {
 .rdp-root{position:relative}.rdp-nav{position:absolute;right:0;top:0;display:flex}.rdp-chevron{fill:currentColor;width:14px;height:14px}
 .rdp-month_caption{display:flex;align-items:center;height:34px;font-weight:600}

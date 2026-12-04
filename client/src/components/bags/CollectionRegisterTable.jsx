@@ -1,6 +1,7 @@
 import React from 'react';
 import {MoreHorizontal} from 'lucide-react';
 import {Link} from 'react-router-dom';
+import {dubaiDateKey} from '../../utils/collectionOperations';
 import {pickupOutcome, timestamp} from './CollectionPickupTable';
 
 function evidence(row) {
@@ -28,11 +29,14 @@ export default function CollectionRegisterTable({rows,view,onDetails}) {
       <th>Evidence</th><th aria-label="Row actions"><MoreHorizontal aria-hidden="true"/></th>
     </tr></thead><tbody>{rows.map(row=>{
       const pickup=row.pickup || {};
+      const occurred = pickup.occurredAt || row.collectionDetails?.attemptedAt ||
+        (['completed','no_bags','partial'].includes(pickup.outcome) && row.completedAt);
+      const visitDate = (occurred && dubaiDateKey(occurred)) || row.collectionDetails?.manualReport?.businessDate;
       return <tr key={row._id}>
         <td><button className="name" onClick={()=>onDetails(row)}>{row.customerName || 'Customer unavailable'}</button>
           <small>{pickup.user_id ? 'user_id '+pickup.user_id : row.customerId ? 'Customer ID '+row.customerId : 'User ID unavailable'}</small>
           {row.possibleDuplicateId && <small>Possible duplicate request. <Link to={'/deliveries/'+row.possibleDuplicateId}>Review the other request</Link></small>}</td>
-        {history ? <><td>{pickup.attemptDate || pickup.serviceDate || 'Date unavailable'}</td><td>{pickupOutcome(row)}</td>
+        {history ? <><td>{visitDate || 'Not recorded'}{!visitDate && pickup.serviceDate && <small>Scheduled {pickup.serviceDate}</small>}</td><td>{pickupOutcome(row)}</td>
           <td>{driverName(row)}</td><td>{row.collectionRequest?.followUpId ? <Link to={'/deliveries/'+row.collectionRequest.followUpId}>Follow-up scheduled</Link> :
             row.collectionRequest?.previousAttemptId ? <Link to={'/deliveries/'+row.collectionRequest.previousAttemptId}>Original no-bag attempt</Link> :
             pickup.outcome==='no_bags'?'Awaiting scheduling':'—'}</td></> :

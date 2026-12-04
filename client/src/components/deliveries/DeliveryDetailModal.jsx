@@ -74,7 +74,9 @@ function Photo({ url, index, alt }) {
     : <img src={url} alt={alt || 'Delivery proof ' + (index + 1)} referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
-export function Photos({ proof, primaryProofUrl, referenceTime, urls, title, photoAlt }) {
+const photoSourceNames = { camera: 'Driver device camera', upload: 'File upload', unknown: 'Unknown' };
+
+export function Photos({ proof, primaryProofUrl, referenceTime = null, urls, title, photoAlt, showSource = false }) {
   const [selected, setSelected] = useState(null);
   const index = urls.indexOf(selected);
   const captured = primaryProofUrl ? parseDeliveryInstant(proof?.photoCapturedAt) : null;
@@ -91,6 +93,7 @@ export function Photos({ proof, primaryProofUrl, referenceTime, urls, title, pho
           aria-label={photoAlt ? 'Enlarge '+photoAlt : 'Enlarge delivery photo ' + (i + 1)}><Photo url={url} index={i} alt={photoAlt} /></button>)}
       </div>
       <dl className="delivery-photo-times">
+        {showSource && <div><dt>Photo source</dt><dd>{(primaryProofUrl && photoSourceNames[proof?.photoSource]) || 'Not recorded'}</dd></div>}
         <div><dt>{captureTitle}</dt><dd>{visibleEvidenceTime(captured, referenceTime)}</dd></div>
         {received !== null && <div><dt>Received</dt><dd>{visibleEvidenceTime(received, referenceTime)}</dd></div>}
       </dl>
@@ -174,7 +177,7 @@ function Details({ delivery, timing, proof, trackerVisit, phone, phoneGpsFix }) 
   const tracking = !delivery.type || delivery.type === 'Delivery';
   const { start, end, completion, alternatives } = timing;
   const trackerSource = trackerSources[visit.evidenceSource];
-  const photoSource = { camera: 'Driver device camera', upload: 'File upload', unknown: 'Unknown' }[proof?.photoSource];
+  const photoSource = photoSourceNames[proof?.photoSource];
   const photoCaptureLabel = proof?.photoSource === 'camera' ? 'Camera capture'
     : parseDeliveryInstant(proof?.photoCapturedAt) === null ? 'Photo capture' : 'Capture reported';
   return <details className="delivery-details">

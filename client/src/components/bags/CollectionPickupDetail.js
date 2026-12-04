@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import {resolveDeliveryPhotoUrl} from '../deliveries/deliveryEvidenceFormatting';
 import NoBagPhoto from './NoBagPhoto';
 import Drawer from '@mui/material/Drawer';
 import { Link } from 'react-router-dom';
@@ -10,6 +11,11 @@ const formatDate = value => new Date(value).toLocaleDateString('en-GB', { timeZo
 export default function CollectionPickupDetail({ row, detail, error, loading, onClose, refresh, canManage, archiveBusy, onRestore, onEditRefund, onReschedule, onHistory, onAssign, onSchedule }) {
   const record = { ...row, ...detail };
   const pickup = record.pickup || {};
+  const savedPhotos = [record.proof?.photoUrl, ...(record.proof?.images || [])]
+    .map(image => typeof image === 'string' ? image : image?.url)
+    .filter(url => url && /^(?:https?:\/\/|\/(?!\/))/.test(url) && url !== record.collectionDetails?.collectedPhotoUrl)
+    .map(resolveDeliveryPhotoUrl).filter(Boolean);
+  const proofPhotos = pickup.outcome === 'no_bags' ? [] : [...new Set(savedPhotos)];
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const [editError, setEditError] = useState('');
@@ -59,7 +65,7 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
       {record.collectionRequest?.followUpId && <p><Link to={'/deliveries/'+record.collectionRequest.followUpId}>Follow-up scheduled · view linked pickup</Link></p>}
       {record.collectionRequest?.previousAttemptId && <p><Link to={'/deliveries/'+record.collectionRequest.previousAttemptId}>View original no-bag attempt</Link></p>}
       {record.notes && <p><strong>Collection notes</strong><br />{record.notes}</p>}
-      {record.proof?.images?.map(image => typeof image === 'string' ? image : image?.url).filter(url => url && /^(?:https?:\/\/|\/(?!\/))/.test(url) && url !== record.collectionDetails?.collectedPhotoUrl).map((url, i) => <p key={url}><a href={url} target="_blank" rel="noreferrer">View proof photo {i + 1}</a></p>)}
+      {proofPhotos.map((url, i) => <p key={url}><a href={url} target="_blank" rel="noreferrer">View proof photo {i + 1}</a></p>)}
           {record.collectionArchive?.archivedAt && <p>Archived {formatDate(record.collectionArchive.archivedAt)} by {record.collectionArchive.archivedByName}: {record.collectionArchive.reason}</p>}
           {canManage && record.collectionArchive?.archivedAt && <button type="button" className="collection-secondary" disabled={archiveBusy} onClick={() => onRestore(record)}>Restore collection</button>}
           {record.possibleDuplicateId && <p className="collection-duplicate-warning"><strong>Possible duplicate request.</strong> A matching customer or phone has another open collection on this date. <Link to={`/deliveries/${record.possibleDuplicateId}`}>Review the other request</Link> before dispatch. This is not a confirmed duplicate.</p>}

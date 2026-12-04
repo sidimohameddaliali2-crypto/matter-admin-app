@@ -373,3 +373,47 @@ test('the register carries scoped filters and totals across six-row pages and di
   await click(container.querySelector('[aria-label="Next page"]'));
   expect(api.get).toHaveBeenCalledWith('/collections',{params:expect.objectContaining({page:2,limit:6,view:'completed',evidence:'qr',driver:'driver-1'})});
 });
+
+test('scheduling the last no-bag attempt on page two returns to the remaining attempts', async () => {
+  const rows = Array.from({length:7}, (_, index) => ({
+    ...samplePickup('attempt-'+index, null), status:'completed',
+    pickup:{outcome:'no_bags',attemptDate:'2026-11-24',occurredAt:'2026-11-24T07:30:00Z'},
+  }));
+  let outstanding = rows;
+  api.get.mockImplementation(async (url, config) => {
+    if (url !== '/collections') return workspaceResponse(url, rows);
+    const start = (config.params.page - 1) * 6;
+    return {data:{data:outstanding.slice(start,start+6),pages:Math.ceil(outstanding.length/6),
+      total:outstanding.length,noBagsCount:outstanding.length}};
+  });
+  api.post.mockImplementation(async () => {
+    outstanding = rows.slice(0,6);
+    return {data:{id:'follow-up',success:true}};
+  });
+  await act(async()=>root.render(<Collections key="last-attempt"/>));
+  await click(button('No bags 7'));
+  await click(container.querySelector('[aria-label="Next page"]'));
+  await click(button('Schedule pickup'));
+  const dialog = document.querySelector('[aria-labelledby="no-bag-follow-up-title"]');
+  await click(dialog.querySelector('[data-day="2026-11-27"] button'));
+  await change('#no-bag-follow-up-driver','driver-1');
+  await click(dialog.querySelector('button[type="submit"]'));
+  expect(container.querySelector('[aria-label="Unscheduled no-bag attempts"] tbody').children).toHaveLength(6);
+  expect(container.textContent).toContain('No bags 6');
+  expect(container.textContent).not.toContain('No matching collections');
+});
+
+test('history uses the actual Dubai visit day and details make saved primary proof available', async () => {
+  const row = {...samplePickup('late-proof',null), status:'collected',
+    pickup:{outcome:'completed',serviceDate:'2026-11-24',occurredAt:'2026-11-24T20:02:00Z',photoUrl:'/uploads/late-proof.jpg'},
+    proof:{photoUrl:'/uploads/late-proof.jpg'}};
+  const noVisit = {...samplePickup('cancelled',null), status:'cancelled',
+    pickup:{outcome:'cancelled',serviceDate:'2026-11-23'}};
+  api.get.mockImplementation(async url=>workspaceResponse(url,[row,noVisit]));
+  await act(async()=>root.render(<Collections key="visit-date"/>));
+  await click(button('History'));
+  const visitDates = [...container.querySelectorAll('.pickup-register tbody tr')].map(tr=>tr.children[1].textContent);
+  expect(visitDates).toEqual(['2026-11-25','Not recordedScheduled 2026-11-23']);
+  await click(button('Fixture late-proof'));
+  expect(document.querySelector('[role="dialog"] a[href$="/uploads/late-proof.jpg"]').textContent).toBe('View proof photo 1');
+});

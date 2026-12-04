@@ -8,6 +8,8 @@ export default function NoBagPhoto({photoUrl, visit}) {
   const [failed, setFailed] = useState('');
   const url = photoUrl && /^(?:https:\/\/|\/uploads\/)/i.test(photoUrl) ? resolveDeliveryPhotoUrl(photoUrl) : null;
   if (!url) return <span className="collection-hint">No photo recorded</span>;
+  const primary = visit.proof?.photoUrl || visit.proof?.images?.[0];
+  const proof = primary && resolveDeliveryPhotoUrl(primary) === url ? visit.proof : undefined;
   const name = visit.customerName;
   const date = visit.attemptDate || visit.pickup?.attemptDate;
   const driver = visit.driverName || [visit.driver?.profile?.firstName, visit.driver?.profile?.lastName].filter(Boolean).join(' ');
@@ -35,7 +37,7 @@ export default function NoBagPhoto({photoUrl, visit}) {
             <dl className="delivery-fields"><dt>Address</dt><dd>{visit.address || 'Not recorded'}</dd>
               <dt>Attempt note</dt><dd>{note || 'No note recorded'}</dd></dl>
           </section>
-          <Photos title="Door photo" photoAlt={'door photo for '+name} urls={[url]}/>
+          <Photos proof={proof} primaryProofUrl={proof ? url : null} showSource title="Door photo" photoAlt={'door photo for '+name} urls={[url]}/>
         </div>
       </div>
     </Dialog>}

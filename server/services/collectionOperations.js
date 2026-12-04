@@ -40,16 +40,22 @@ function evidenceFilter(evidence) {
   invalid('Choose a valid evidence filter.');
 }
 
+function serviceDayAssignmentFilter() {
+  return { $or: [
+    { driver: { $ne: null } },
+    { $expr: { $in: [{ $dateToString: { date: '$scheduledTime', format: '%Y-%m-%d', timezone: 'Asia/Dubai', onNull: null } },
+      { $ifNull: ['$collectionRequest.assignedServiceDates', []] }] } },
+    { 'timeline.oldValues.driver.id': { $exists: true }, 'timeline.oldValues.scheduledTime': { $exists: false } },
+  ] };
+}
+
 export function collectionListFilter(query = {}) {
   const view = query.view || 'open';
   const pickupFilter = pickupViewFilter(view);
   if (!pickupFilter && !['open', 'history', 'all', 'archived'].includes(view)) invalid('Choose Open, History, All or Archived collections.');
   const filter = { type: 'Collection', ...collectionSearchFilter(query) };
   if (view !== 'completed') filter['collectionArchive.archivedAt'] = view === 'archived' ? { $ne: null } : null;
-  if (view === 'completed') filter.$and = [{ $or: [{ driver: { $ne: null } },
-    { $expr: { $in: [{ $dateToString: { date: '$scheduledTime', format: '%Y-%m-%d', timezone: 'Asia/Dubai', onNull: null } },
-      { $ifNull: ['$collectionRequest.assignedServiceDates', []] }] } },
-    { 'timeline.oldValues.driver.id': { $exists: true }, 'timeline.oldValues.scheduledTime': { $exists: false } }] }];
+  if (view === 'completed') filter.$and = [serviceDayAssignmentFilter()];
 
   const evidence = evidenceFilter(query.evidence);
   if (evidence) (filter.$and ||= []).push(evidence);
@@ -64,14 +70,12 @@ export function collectionListFilter(query = {}) {
 }
 export const collectionCountViews = ['all', 'to_assign', 'in_progress', 'completed', 'follow_up', 'no_bags'];
 
-// Match shared date, identity, driver and evidence constraints once. Each facet reuses the
-// same status filter as its list and export, including the historical completed cohort.
 export function collectionCountFacets(view) {
   const views = new Set([...collectionCountViews, view]);
   const facets = Object.fromEntries([...views].map(key => [key, [
     { $match: collectionListFilter({ view: key }) }, { $count: 'count' },
   ]]));
-  facets.assigned = [{ $match: { 'collectionArchive.archivedAt': null, driver: { $ne: null } } }, { $count: 'count' }];
+  facets.assigned = [{ $match: serviceDayAssignmentFilter() }, { $count: 'count' }];
   facets.awaitingFollowUp = [{ $match: { 'collectionArchive.archivedAt': null, 'collectionRequest.followUpId': null,
     status: { $ne: 'cancelled' }, $or: [{ 'collectionDetails.noBagsAvailable': true },
       { 'collectionDetails.partialReturn': true }, { 'collectionDetails.syncReview.eventId': { $ne: null } }] } }, { $count: 'count' }];

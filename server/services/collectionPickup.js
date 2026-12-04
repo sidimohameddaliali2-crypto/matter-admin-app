@@ -22,7 +22,6 @@ export function pickupOutcome(record) {
 }
 
 export function pickupViewFilter(view) {
-  // Match no_bags after the same cancellation and held-proof precedence as pickupOutcome.
   if (view === 'no_bags') return { status: { $ne: 'cancelled' }, 'collectionDetails.noBagsAvailable': true,
     'collectionDetails.syncReview.eventId': null, 'collectionRequest.followUpId': null };
   if (!Object.hasOwn(views, view)) return null;
@@ -44,7 +43,6 @@ function noBagAttemptNote(record, receipt, manual) {
   if (manual?.outcome === 'no_bag') return manual.reason || null;
   const entry = receipt?.eventId && record.timeline?.find(item => item.operationId === receipt.eventId && item.newValues?.noBagsAvailable === true);
   if (!entry || !entry.notes || !receipt.occurredAt) return null;
-  // Older clients stored the note after the generated receipt text in the same field.
   const at = new Date(receipt.occurredAt);
   if (!Number.isFinite(+at)) return null;
   const prefix = `No bag outside by ${receipt.actorName}. Attempt: ${at.toISOString()}.`;

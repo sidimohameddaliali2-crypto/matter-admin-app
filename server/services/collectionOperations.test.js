@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, collectionCsv, openCollectionStatuses } from './collectionOperations.js';
+import { collectionCountFacets, collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, collectionCsv, openCollectionStatuses } from './collectionOperations.js';
 test('open work is the default, history is separate and literal search cannot inject a regex', () => {
   assert.deepEqual(collectionListFilter().status.$in, openCollectionStatuses);
   assert.ok(collectionListFilter({view:'history'}).status.$in.includes('delivered'));
@@ -46,4 +46,15 @@ test('Excel-compatible CSV quotes values and neutralizes formula cells', () => {
   assert.ok(csv.includes('"\'=HYPERLINK(""x"")"'));
   assert.ok(csv.includes('"Sara, Ahmed"'));
   assert.ok(csv.includes('"\'+123"'));
+});
+
+test('filtered completion denominator uses the same service-day assignment evidence as completed, including archived visits', () => {
+  const facets = collectionCountFacets('all');
+  const assigned = facets.assigned[0].$match;
+  const completed = facets.completed[0].$match;
+  assert.deepEqual(completed.$and, [assigned]);
+  assert.equal(Object.hasOwn(assigned, 'collectionArchive.archivedAt'), false);
+  assert.ok(assigned.$or.some(filter => filter.driver?.$ne === null));
+  assert.ok(assigned.$or.some(filter => filter.$expr?.$in[1]?.$ifNull[0] === '$collectionRequest.assignedServiceDates'));
+  assert.ok(assigned.$or.some(filter => filter['timeline.oldValues.driver.id']?.$exists === true));
 });
