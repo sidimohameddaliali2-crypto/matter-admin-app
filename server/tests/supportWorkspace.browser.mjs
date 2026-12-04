@@ -14,7 +14,7 @@ const screenshots = process.env.SUPPORT_SCREENSHOT_DIR;
 if (screenshots) await mkdir(screenshots, { recursive: true });
 const preview = await startSupportWorkspaceLocalPreview({ port: 0 });
 const root = preview.url + '/customer-service/workspace';
-let browser;
+let browser, page, evidencePage;
 try {
   browser = await chromium.launch({
     headless: true,
@@ -42,7 +42,7 @@ try {
     return context;
   }
   const context = await staffContext(session);
-  const page = await context.newPage();
+  page = await context.newPage();
   page.setDefaultTimeout(15000);
   const pageErrors = [];
   const mutations = [];
@@ -257,12 +257,25 @@ try {
   assert.equal(await page.getByRole('navigation', { name: 'Conversation queues', exact: true }).count(), 0);
   assert.equal(await page.getByRole('textbox', { name: 'Search customer service', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'My work & follow-ups', exact: true }).count(), 0);
-  await page.getByRole('button', { name: 'Work items', exact: true }).waitFor();
+  const requestWork = page.locator('aside.cs-request-work[aria-label="Request work"]');
+  await requestWork.getByRole('heading', { name: 'Issues', exact: true }).waitFor();
+  await requestWork.getByRole('button', { name: '+ Add issue', exact: true }).waitFor();
   await shot('selected-conversation-review-desktop');
   await page.getByRole('button', { name: 'Close source diagnostics', exact: true }).click();
   await reviewPanel.waitFor({ state: 'hidden' });
   assert.equal(await reviewPanel.isVisible(), false);
   await shot('selected-conversation-tools-desktop');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await requestWork.waitFor({ state: 'hidden' });
+  await page.getByRole('button', { name: 'Work items', exact: true }).click();
+  const mobileWork = page.getByRole('dialog', { name: 'Request work', exact: true });
+  await mobileWork.getByRole('heading', { name: 'Issues', exact: true }).waitFor();
+  await mobileWork.getByRole('button', { name: '+ Add issue', exact: true }).waitFor();
+  await shot('selected-conversation-tools-mobile');
+  await mobileWork.getByRole('button', { name: 'Close', exact: true }).click();
+  await requestWork.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await requestWork.getByRole('heading', { name: 'Issues', exact: true }).waitFor();
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
   await page.waitForURL(root + '/inbox?conversation=' + reviewConversation);
   await page.getByRole('heading', { name: 'Account not linked', exact: true }).waitFor();
@@ -377,6 +390,7 @@ try {
   await saveAndRead('Save owner', session.ticketId);
   const reviewerContext = await staffContext(reviewer);
   const reviewerPage = await reviewerContext.newPage();
+  evidencePage = reviewerPage;
   await reviewerPage.goto(root + '/tickets/' + session.ticketId);
   await reviewerPage.getByRole('button', { name: 'Work on ticket', exact: true }).waitFor();
   await reviewerPage.getByLabel('Ticket information').getByRole('link', { name: customerName, exact: true }).waitFor();
@@ -491,6 +505,7 @@ try {
   assert.equal((await api(profilePath, delegate)).status, 403);
   const delegatedContext = await staffContext(delegate);
   const delegatedPage = await delegatedContext.newPage();
+  evidencePage = delegatedPage;
   delegatedPage.on('pageerror', error => pageErrors.push(error.message));
   await delegatedPage.goto(root + '/inbox?conversation=' + freshConversation + '&message=' + freshMessage);
   await delegatedPage.locator('[data-message-id="' + freshMessage + '"]').getByRole('button', { name: 'Create ticket', exact: true }).click();
@@ -533,6 +548,17 @@ try {
   passed('compiled desktop/mobile workspace, exact 0007 identity, old grouped anchor, media decode, subscription history, source-linked intake, persisted progress and guided cancellation records, reload, resolved history, sibling preservation, reassignment and independent staff session, denied access, reopen, and no provider/operational mutations.');
   console.log('RESULT: ' + checkpoints + ' compiled browser journey checkpoints passed.');
   console.log('LIMITS: synthetic account and operational data; Google font CSS uses system fallback, service worker blocked. No live identity, cancellation execution, provider delivery, deployment, physical-device or staff acceptance is established.');
+} catch (error) {
+  const failedPage = evidencePage && !evidencePage.isClosed() ? evidencePage : page;
+  if (failedPage && !failedPage.isClosed()) {
+    try {
+      console.error('FAILURE PAGE: ' + JSON.stringify({ url: failedPage.url(), headings: await failedPage.getByRole('heading').allTextContents() }));
+      if (screenshots) await failedPage.screenshot({ path: resolve(screenshots, 'failure.png'), fullPage: true });
+    } catch (captureError) {
+      console.error('Failure evidence could not be captured: ' + captureError.message);
+    }
+  }
+  throw error;
 } finally {
   await browser?.close();
   await preview.stop();
