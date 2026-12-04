@@ -108,6 +108,8 @@ const userSchema = new mongoose.Schema({
     latitude: Number,
     longitude: Number,
     lastUpdated: Date,
+    recordedAt: Date,
+    receivedAt: Date,
     address: String
   },
   pushTokens: [{

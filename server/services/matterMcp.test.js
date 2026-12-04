@@ -195,6 +195,8 @@ test('guarded deletion checks admin rights and atomically refuses stale or wrong
   const record = { _id: recordId, customerId: 'CUSTOMER-123', scheduledTime: '2026-11-08T04:00:00.000Z', updatedAt: '2026-11-05T08:00:00.000Z' };
   const records = new Map([[recordId, record], [otherId, { ...record, _id: otherId, customerId: 'OTHER' }]]);
   const matches = (entry, filter) => filter._id.$in.includes(entry._id)
+    && (!Object.hasOwn(filter, 'collectionRequest.followUpId') || !entry.collectionRequest?.followUpId)
+    && (!Object.hasOwn(filter, 'collectionRequest.previousAttemptId') || !entry.collectionRequest?.previousAttemptId)
     && (!filter.customerId || entry.customerId === filter.customerId)
     && (!filter.scheduledTime || +new Date(entry.scheduledTime) === +filter.scheduledTime)
     && (!filter.updatedAt || +new Date(entry.updatedAt) === +filter.updatedAt);
@@ -202,7 +204,9 @@ test('guarded deletion checks admin rights and atomically refuses stale or wrong
   const events = [];
   context.mock.method(User, 'findById', identifier => ({ select: async () => ({ _id: identifier,
     role: identifier === managerId ? 'manager' : 'admin', isActive: true }) }));
-  context.mock.method(Delivery, 'find', filter => ({ lean: async () => {
+  context.mock.method(Delivery, 'find', filter => ({
+    session(value) { assert.equal(value, null); return this; },
+    lean: async () => {
     const snapshot = [...records.values()].filter(entry => matches(entry, filter)).map(entry => ({ ...entry }));
     if (race) { record.updatedAt = '2026-11-05T08:00:01.000Z'; race = false; }
     return snapshot;
@@ -232,6 +236,13 @@ test('guarded deletion checks admin rights and atomically refuses stale or wrong
       { updatedAt: '2026-11-05T07:59:59.000Z' }]) {
       assert.equal((await remove({ ...body, expectedDelivery: { ...expectedDelivery, ...changed } })).status, 409);
     }
+    for (const link of ['followUpId', 'previousAttemptId']) {
+      record.collectionRequest = { [link]: otherId };
+      assert.equal((await remove({ deliveryIds: [recordId, otherId] })).status, 409);
+      assert.equal(records.size, 2);
+      assert.equal(events.length, 0);
+    }
+    delete record.collectionRequest;
     race = true;
     assert.equal((await remove(body)).status, 409);
     assert.equal(records.size, 2);

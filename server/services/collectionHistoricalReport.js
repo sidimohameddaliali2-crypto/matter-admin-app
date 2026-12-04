@@ -20,7 +20,9 @@ export function historicalCollectionUpdate(record, input, driver, actor, now = n
   if (!input.photoUrl && (input.outcome === 'collected' || typeof input.photoMissingReason !== 'string' || !input.photoMissingReason.trim() || input.photoMissingReason.length > 1000)) throw refundError('Attach the collection photo, or explain the missing photo for a no-bag attempt.');
   const actorName = [actor.profile?.firstName, actor.profile?.lastName].filter(Boolean).join(' ') || actor.email;
   const driverName = [driver.profile?.firstName, driver.profile?.lastName].filter(Boolean).join(' ') || driver.email;
-  return { $set: {
+  const dates = [input.businessDate];
+  if (record?.driver && record.scheduledTime) dates.push(toBusinessDateKey(record.scheduledTime));
+  return { ...(record && { $addToSet: { 'collectionRequest.assignedServiceDates': { $each: [...new Set(dates)] } } }), $set: {
     status: input.outcome === 'collected' ? 'collected' : 'completed', driver: driver._id, scheduledTime: businessDayStart(input.businessDate),
     completedAt: occurredAt,
     'collectionDetails.noBagsAvailable': input.outcome === 'no_bag',

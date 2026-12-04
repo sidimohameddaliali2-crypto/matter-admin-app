@@ -179,6 +179,9 @@ jobs:
       - name: Install client dependencies
         working-directory: client
         run: npm ci --no-audit --no-fund
+      - name: Install the actual server transport for loopback compatibility checks
+        working-directory: server
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify dispatcher, delivery and offline client behavior
         run: bash .github/scripts/delivery-evidence-checks.sh client
       - name: Build the production client

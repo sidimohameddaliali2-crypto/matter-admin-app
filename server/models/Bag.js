@@ -107,6 +107,7 @@ const bagSchema = new mongoose.Schema({
     fingerprint:String,
     scanCode:String,
     occurredAt:Date,
+    occurredAtSource:{type:String,enum:['qr_scan','manual_entry','queue_submission','reported_time','server_received']},
     lifecycleState:String,
     proofPhotoUrl:String,
     before:mongoose.Schema.Types.Mixed,

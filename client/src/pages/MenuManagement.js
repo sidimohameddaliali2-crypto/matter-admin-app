@@ -18,7 +18,9 @@ import { MENU_EXCEL_HEADERS, parseCorePlanFlag, corePlanExcelValue } from '../ut
 import SupyRecipeSearch from '../components/SupyRecipeSearch';
 import IngredientTagEditor from '../components/IngredientTagEditor';
 import { toSentenceCase } from '../utils/textFormat';
+import { businessComponentsToUtcDate, formatBusinessDateInput } from '../utils/businessTime';
 import XLSX from 'xlsx-js-style';
+import * as XLSXReader from 'xlsx';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import {
@@ -43,6 +45,10 @@ import {
 
 const ALLERGEN_OPTIONS = ['Gluten', 'Dairy', 'Eggs', 'Nuts', 'Peanuts', 'Soy', 'Fish', 'Shellfish', 'Sesame'];
 
+const getDateKey = value => value ? formatBusinessDateInput(value) || String(value) : '';
+const calendarDate = value => new Date(`${getDateKey(value)}T00:00:00.000Z`);
+const formatMenuDate = (value, options) => calendarDate(value).toLocaleDateString('en-US', { ...options, timeZone: 'UTC' });
+
 const FIXED_SELECTION_DEADLINES = [
   { deliveryDay: 'Monday', daysBefore: 3, deadlineTime: '15:00' },
   { deliveryDay: 'Tuesday', daysBefore: 2, deadlineTime: '00:00' },
@@ -54,15 +60,12 @@ const FIXED_SELECTION_DEADLINES = [
 ];
 
 const getMenuStatus = (menu) => {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const end = menu.endDate ? new Date(menu.endDate) : null;
-  if (end) end.setHours(0, 0, 0, 0);
+  const today = formatBusinessDateInput(new Date());
+  const end = formatBusinessDateInput(menu.endDate);
   if (end && end < today) return 'Ended';
   if (!menu.isPublished) return 'Scheduled';
   if (menu.shareLink?.isActive === false) return 'Stopped';
-  const start = menu.startDate ? new Date(menu.startDate) : null;
-  if (start) start.setHours(0, 0, 0, 0);
+  const start = formatBusinessDateInput(menu.startDate);
   if (start && start > today) return 'Scheduled';
   return 'Active';
 };
@@ -80,20 +83,19 @@ const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const getMenuDayStrip = (menu) => {
   if (!menu.startDate) return [];
-  const start = new Date(menu.startDate);
-  start.setHours(0, 0, 0, 0);
+  const start = calendarDate(menu.startDate);
+  if (Number.isNaN(start.getTime())) return [];
   const days = [];
   for (let i = 0; i < 7; i += 1) {
     const d = new Date(start);
-    d.setDate(start.getDate() + i);
+    d.setUTCDate(start.getUTCDate() + i);
     const count = (menu.selectionsByDate || []).reduce((sum, s) => {
       if (!s.date) return sum;
-      const sd = new Date(s.date);
-      return (sd.getFullYear() === d.getFullYear() && sd.getMonth() === d.getMonth() && sd.getDate() === d.getDate())
+      return getDateKey(s.date) === getDateKey(d)
         ? sum + (s.count || 0)
         : sum;
     }, 0);
-    days.push({ label: WEEKDAY_SHORT[d.getDay()], count });
+    days.push({ label: WEEKDAY_SHORT[d.getUTCDay()], count });
   }
   return days;
 };
@@ -194,99 +196,40 @@ const MenuManagement = () => {
 
   const getDateRange = (start, end) => {
     if (!start || !end) return [];
+    const current = calendarDate(start);
+    const endDate = calendarDate(end);
+    if (Number.isNaN(current.getTime()) || Number.isNaN(endDate.getTime())) return [];
     const dates = [];
-    
-    const parseDate = (dateString) => {
-      const normalized = String(dateString).slice(0, 10);
-      const [year, month, day] = normalized.split('-').map(Number);
-      if (!year || !month || !day) return null;
-      return new Date(year, month - 1, day);
-    };
-    
-    const current = parseDate(start);
-    const endDate = parseDate(end);
-    if (!current || !endDate || Number.isNaN(current.getTime()) || Number.isNaN(endDate.getTime())) {
-      return [];
-    }
-    current.setHours(0, 0, 0, 0);
-    endDate.setHours(0, 0, 0, 0);
-
     while (current <= endDate) {
-      dates.push(new Date(current));
-      current.setDate(current.getDate() + 1);
+      dates.push(getDateKey(current));
+      current.setUTCDate(current.getUTCDate() + 1);
     }
-
     return dates;
   };
 
-  const getDateKey = (value) => {
-    if (!value) return '';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return String(value);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  };
-
-  const isDateKeyLocked = (dateKey, deadlines) => {
-    if (!dateKey) return false;
-    const [year, month, day] = dateKey.split('-').map(Number);
-    if (!year || !month || !day) return false;
-    const deliveryDate = new Date(year, month - 1, day);
-
-    if (!Array.isArray(deadlines) || deadlines.length === 0) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      return deliveryDate < today;
-    }
-
-    const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const deliveryDayName = DAY_NAMES[deliveryDate.getDay()];
-    const rule = deadlines.find((d) => d.deliveryDay === deliveryDayName);
-    if (!rule) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      return deliveryDate < today;
-    }
-    const deadlineDateLocal = new Date(
-      deliveryDate.getFullYear(),
-      deliveryDate.getMonth(),
-      deliveryDate.getDate() - (rule.daysBefore || 0)
-    );
-    const [hh, mm] = String(rule.deadlineTime || '23:59').split(':').map(Number);
-    deadlineDateLocal.setHours(hh, mm, 59, 999);
-    return new Date() > deadlineDateLocal;
+  const getDeadlineRule = (dateKey, deadlines) => {
+    if (!Array.isArray(deadlines)) return null;
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    return deadlines.find(rule => rule.deliveryDay === dayNames[calendarDate(dateKey).getUTCDay()]);
   };
 
   const getDeadlineDate = (dateKey, deadlines) => {
     if (!dateKey) return null;
-    const [year, month, day] = dateKey.split('-').map(Number);
-    if (!year || !month || !day) return null;
-    const deliveryDate = new Date(year, month - 1, day);
+    const day = calendarDate(dateKey);
+    if (Number.isNaN(day.getTime())) return null;
+    const rule = getDeadlineRule(dateKey, deadlines);
+    if (!rule) return businessComponentsToUtcDate(dateKey, '00:00');
+    day.setUTCDate(day.getUTCDate() - (rule.daysBefore || 0));
+    const deadline = businessComponentsToUtcDate(getDateKey(day), String(rule.deadlineTime || '23:59'));
+    if (deadline) deadline.setTime(deadline.getTime() + 59999);
+    return deadline;
+  };
 
-    if (!Array.isArray(deadlines) || deadlines.length === 0) {
-      const d = new Date(year, month - 1, day);
-      d.setHours(0, 0, 0, 0);
-      return d;
-    }
-
-    const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const deliveryDayName = DAY_NAMES[deliveryDate.getDay()];
-    const rule = deadlines.find((d) => d.deliveryDay === deliveryDayName);
-    if (!rule) {
-      const d = new Date(year, month - 1, day);
-      d.setHours(0, 0, 0, 0);
-      return d;
-    }
-    const deadlineDateLocal = new Date(
-      deliveryDate.getFullYear(),
-      deliveryDate.getMonth(),
-      deliveryDate.getDate() - (rule.daysBefore || 0)
-    );
-    const [hh, mm] = String(rule.deadlineTime || '23:59').split(':').map(Number);
-    deadlineDateLocal.setHours(hh, mm, 59, 999);
-    return deadlineDateLocal;
+  const isDateKeyLocked = (dateKey, deadlines) => {
+    if (!dateKey || Number.isNaN(calendarDate(dateKey).getTime())) return false;
+    if (!getDeadlineRule(dateKey, deadlines)) return dateKey < formatBusinessDateInput(new Date());
+    const deadline = getDeadlineDate(dateKey, deadlines);
+    return deadline ? new Date() > deadline : false;
   };
 
   const formatSkipStatus = (skip) => {
@@ -514,9 +457,9 @@ const MenuManagement = () => {
       setUploadError(null);
 
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data, { type: 'array' });
+      const workbook = XLSXReader.read(data, { type: 'array' });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+      const rows = XLSXReader.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
       if (!rows.length) {
         throw new Error('The file is empty.');
@@ -541,7 +484,7 @@ const MenuManagement = () => {
         headerIndexes.day === -1 ||
         headerIndexes.mealName === -1;
 
-      const baseDate = new Date(formData.startDate);
+      const baseDate = calendarDate(formData.startDate);
       if (Number.isNaN(baseDate.getTime())) {
         throw new Error('Invalid start date.');
       }
@@ -569,7 +512,7 @@ const MenuManagement = () => {
         }
 
         const itemDate = new Date(baseDate);
-        itemDate.setDate(itemDate.getDate() + (dayNumber - 1));
+        itemDate.setUTCDate(itemDate.getUTCDate() + (dayNumber - 1));
         const dateKey = getDateKey(itemDate);
 
         if (!dayMap.has(dateKey)) {
@@ -2107,9 +2050,9 @@ const MenuManagement = () => {
 
                 <h3 className="font-heading-menu text-xl font-bold text-matter-navy mb-1">{toSentenceCase(menu.title)}</h3>
                 <p className="text-matter-neutral-600 text-sm mb-1">
-                  {menu.startDate ? new Date(menu.startDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}
+                  {menu.startDate ? formatMenuDate(menu.startDate, { month: 'short', day: 'numeric' }) : ''}
                   {' — '}
-                  {menu.endDate ? new Date(menu.endDate).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''}
+                  {menu.endDate ? formatMenuDate(menu.endDate, { month: 'short', day: 'numeric', year: 'numeric' }) : ''}
                 </p>
                 {menu.description && <p className="text-matter-neutral-600 text-sm mb-3 line-clamp-1">{menu.description}</p>}
 
@@ -2436,7 +2379,7 @@ const MenuManagement = () => {
                                     <div key={key} className={`${dayClass} rounded-lg border-2 p-3 shadow-sm`}>
                                       <div className="font-semibold text-sm text-matter-neutral-800 mb-2 flex items-center gap-2">
                                         <Calendar className="w-4 h-4 text-matter-neutral-600" />
-                                        {date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
+                                        {formatMenuDate(date, { weekday: 'short', month: 'short', day: 'numeric' })}
                                       </div>
                                       {cardSkip && (
                                         <div className={`text-xs font-medium flex items-start gap-1 py-1 ${cardSkip.pauseStatus === 'failed' ? 'text-red-600' : 'text-matter-charcoal'}`}>
@@ -2715,10 +2658,10 @@ const MenuManagement = () => {
 
                       const allDates = new Set();
                       (editMenuData?.meals || []).forEach(m => {
-                        if (m.date) allDates.add(m.date.split('T')[0]);
+                        if (m.date) allDates.add(getDateKey(m.date));
                       });
                       editDraft.forEach(m => {
-                        const d = m.date ? (typeof m.date === 'string' ? m.date.split('T')[0] : new Date(m.date).toISOString().split('T')[0]) : null;
+                        const d = getDateKey(m.date);
                         if (d) allDates.add(d);
                       });
                       const sortedDates = Array.from(allDates).sort();
@@ -2727,7 +2670,7 @@ const MenuManagement = () => {
 
                       const menuItemsByDate = {};
                       (editMenuData?.meals || []).forEach(meal => {
-                        const dk = meal.date ? meal.date.split('T')[0] : null;
+                        const dk = getDateKey(meal.date);
                         if (!dk) return;
                         if (!menuItemsByDate[dk]) menuItemsByDate[dk] = { main: [], breakfast: [] };
                         const mealType = (meal.mealType || '').toLowerCase();
@@ -2748,11 +2691,11 @@ const MenuManagement = () => {
                         const bfItems = menuItemsByDate[dateKey]?.breakfast || [];
 
                         const mainDraft = editDraft.filter(m => {
-                          const dk = m.date ? (typeof m.date === 'string' ? m.date.split('T')[0] : new Date(m.date).toISOString().split('T')[0]) : null;
+                          const dk = getDateKey(m.date);
                           return dk === dateKey && (m.mealType || '').toLowerCase() !== 'breakfast';
                         });
                         const bfDraft = editDraft.filter(m => {
-                          const dk = m.date ? (typeof m.date === 'string' ? m.date.split('T')[0] : new Date(m.date).toISOString().split('T')[0]) : null;
+                          const dk = getDateKey(m.date);
                           return dk === dateKey && (m.mealType || '').toLowerCase() === 'breakfast';
                         });
 

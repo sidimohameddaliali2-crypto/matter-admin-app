@@ -1,3 +1,4 @@
+import { expectedQuantity } from './collectionPickup.js';
 import { randomUUID } from 'node:crypto';
 import { toBusinessDateKey } from '../utils/businessDate.js';
 
@@ -43,6 +44,8 @@ export function buildCollectionRequest(input, customer, actorId, now = new Date(
     addressDetails: { label: text(input.addressLabel, 100) },
     notes: text(input.notes, 2000),
     collectionRequest: {
+      cohortTracked: true, expectedQuantity: expectedQuantity(input.expectedQuantity),
+      expectedQuantitySource: input.expectedQuantity != null && input.expectedQuantity !== '' ? 'staff_confirmed' : null,
       customerSource: input.customerSource,
       phone: text(input.phone, 50),
       refundRequestedAfterCollection: input.refundRequestedAfterCollection,

@@ -42,10 +42,20 @@ test('retry receipts are idempotent and cannot rewrite the original outcome or a
   assert.throws(() => collectionCompletion(closed, { ...input, noBagsAvailable: true }, driver, now), /different result/);
   assert.throws(() => collectionCompletion(closed, input, { _id: 'admin', role: 'admin' }, now), /different result/);
 });
+test('new receipts bind the original photo, capture time and bag evidence across retries', () => {
+  const completionReceipt = collectionCompletion(record, input, driver, now).update.$set['collectionDetails.completionReceipt'];
+  const closed = { ...record, status: 'collected', collectionDetails: { completionReceipt } };
+  assert.equal(collectionCompletion(closed, input, driver, now).duplicate, true);
+  for (const changed of [{ photoUrl: 'https://photos.example.com/another.jpg' }, { occurredAt: '2026-12-04T03:00:00Z' },
+    { bagIds: ['BAG-00001'] }, { proof: { photoSource: 'camera', timestamp: '2026-12-04T03:00:00Z' } }]) {
+    assert.throws(() => collectionCompletion(closed, { ...input, ...changed }, driver, now), error => error.statusCode === 409);
+  }
+});
 const route = path => router.stack.find(layer => layer.route?.path === path && (layer.route.methods.post || layer.route.methods.patch)).route.stack.at(-1).handle;
 const reply = () => ({ code: 200, status(value) { this.code = value; return this; }, json(value) { this.body = value; return this; } });
 test('collection route atomically fences assignment/revision and does not confirm a competing update', async () => {
-  mock.method(Delivery, 'findById', () => ({ session() { return this; }, lean: async () => record }));
+  mock.method(mongoose.connection, 'transaction', async write => write({}));
+  mock.method(Delivery, 'findById', () => ({ select() { return this; }, session() { return this; }, lean: async () => record }));
   let fence;
   mock.method(Delivery, 'findOneAndUpdate', async filter => { fence = filter; return null; });
   const res = reply();
@@ -55,13 +65,13 @@ test('collection route atomically fences assignment/revision and does not confir
   assert.equal(fence.driver, record.driver); assert.equal(fence.updatedAt, record.updatedAt);
   assert.equal(fence['collectionArchive.archivedAt'], null);
 });
-test('generic status and meal-complete routes cannot bypass collection outcomes', async () => {
+test('generic status cannot bypass collection outcomes and legacy meal route still requires collection proof', async () => {
   mock.method(mongoose.connection, 'transaction', async write => write({}));
-  mock.method(Delivery, 'findById', () => ({ select() { return this; }, session: async () => record }));
+  mock.method(Delivery, 'findById', () => ({ select() { return this; }, session() { return this; }, lean: async () => record, then(resolve) { resolve(record); } }));
   for (const path of ['/:id/status', '/:id/complete']) {
     const res = reply();
     await route(path)({ user: driver, params: { id: record._id }, body: { status: 'completed' }, get: () => undefined, app: { get: () => null } }, res);
-    assert.equal(res.code, 409, path);
+    assert.equal(res.code, path === '/:id/complete' ? 400 : 409, path);
   }
 });
 test('whole-record staff edits cannot erase collection identity, schedule or result safeguards', async () => {

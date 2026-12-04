@@ -24,6 +24,18 @@ availability; it does not make incompatible data changes or server failures safe
 
 ## Runtime ownership
 
+The API entrypoint requires encrypted MongoDB connections with certificate-chain
+and hostname verification. Insecure TLS controls in `MONGODB_URI` are rejected
+without including the URI in the error. Valid Atlas/SRV settings and private-CA
+`tlsCAFile` or Node trust-store configuration remain supported; use a correctly
+issued certificate and trusted CA instead of disabling verification. The
+[MongoDB TLS guide](https://www.mongodb.com/docs/drivers/node/current/security/tls/)
+describes these settings. The repository gate inspects the effective options of
+the installed Mongoose/MongoDB driver without opening a connection. A verified
+connection to the authorized deployment, including its real CA and hostname,
+remains a release prerequisite. This change does not alter live environment
+files, provider certificates, database data or the separate loopback fixture.
+
 `Nginx → matter-api-gateway:34999 → selected web API:35000–35999` serves requests.
 The gateway is an independent, pinned runtime. Normal releases neither restart
 it nor reload Nginx; this avoids interrupting idle client keep-alive connections.

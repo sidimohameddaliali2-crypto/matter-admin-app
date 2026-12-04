@@ -24,7 +24,7 @@ test('internal identity comes from database, and declaration uses the authentica
   const result = buildCollectionRequest({ ...valid, customerSource: 'internal', customerName: 'spoofed', refundRequestedAfterCollection: true, recordedBy: 'spoofed', latitude: '25.126898', longitude: '55.225061' }, { customerId: 'C001', firstName: 'Actual', lastName: 'Customer' }, 'staff', now);
   assert.equal(result.customerName, 'Actual Customer');
   assert.equal(result.customerId, 'C001');
-  assert.deepEqual(result.collectionRequest, { customerSource: 'internal', phone: '', refundRequestedAfterCollection: true, recordedBy: 'staff', recordedAt: now });
+  assert.deepEqual(result.collectionRequest, { cohortTracked: true, expectedQuantity: null, expectedQuantitySource: null, customerSource: 'internal', phone: '', refundRequestedAfterCollection: true, recordedBy: 'staff', recordedAt: now });
   assert.equal(result.gpsLocation.lat, 25.126898);
 });
 test('invalid requests cannot silently become manual customers or invalid map pins', () => {

@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import DeliveryDetailModal from './DeliveryDetailModal';
 import DeliveryHistory from './DeliveryHistory';
+import NoBagsTable from '../bags/NoBagsTable';
 import useDeliveryHistory from './useDeliveryHistory';
 import api from '../../utils/api';
 
@@ -573,4 +574,30 @@ test.each([401, 403, 404])('full-page pagination clears prior evidence and event
   await act(async () => more.click());
   expect(node.textContent).toContain('History unavailable for this delivery.');
   expect(node.textContent).not.toMatch(/Keep the insulated bag|fixture-private|2 events|Load more history/);
+});
+
+
+test.each([
+  ['camera', '/uploads/attempt.jpg', 'Driver device camera', 'Taken'],
+  ['upload', '/uploads/attempt.jpg', 'File upload', 'Capture reported'],
+  ['camera', '/uploads/other.jpg', 'Not recorded', 'Capture'],
+])('no-bag queue opens the original door photo with only its own %s clocks (%s)', async (photoSource, primary, sourceLabel, captureLabel) => {
+  const photoUrl = '/uploads/attempt.jpg';
+  const visit = {
+    ...row, attemptDate: '2026-12-01', collectionDetails: { collectedPhotoUrl: photoUrl },
+    proof: { images: [primary, photoUrl], photoSource,
+      photoCapturedAt: '2026-11-30T20:00:07Z', receivedAt: '2026-12-01T03:18:21Z' },
+  };
+  await act(async () => root.render(<NoBagsTable rows={[visit]} />));
+  await act(async () => node.querySelector('[aria-label="View door photo for Sample Customer"]').click());
+  const facts = node.querySelector('.delivery-photo-times');
+  expect(facts.textContent).toContain('Photo source' + sourceLabel);
+  if (primary === photoUrl) {
+    expect(facts.textContent).toContain(captureLabel + '1 Dec 2026 · 00:00:07');
+    expect(facts.textContent).toContain('Received1 Dec 2026 · 07:18:21');
+  } else {
+    expect(facts.textContent).toContain('CaptureNot recorded');
+    expect(facts.textContent).not.toContain('07:18:21');
+    expect(facts.textContent).not.toContain('00:00:07');
+  }
 });

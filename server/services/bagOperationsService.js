@@ -13,6 +13,23 @@ export async function loadBagSnapshot(db) {
   return {bags,customers,users,deliveries,scans};
 }
 export const staffName=user=>[user?.profile?.firstName,user?.profile?.lastName].filter(Boolean).join(' ')||user?.name||'Staff';
+
+
+export function movementReviewSummary(review,users=new Map()) {
+  const attempt=review.attempt||{};
+  const reporter=users.get(String(attempt.driver||attempt.actor||''));
+  return {
+    subjectKey:review.subjectKey,kind:review.kind,bagId:review.bagId||attempt.scanCode||'Unknown label',
+    reportedBy:reporter?staffName(reporter):'Not recorded',
+    status:review.status||'open',assignedTo:review.assignedTo?String(review.assignedTo):null,
+    note:review.note||'',version:review.version,
+    attempt:{action:attempt.action||'',deliveryId:attempt.delivery?String(attempt.delivery):'',
+      scanCode:attempt.scanCode||'',acquisition:attempt.acquisition||'unknown',
+      scannedAt:attempt.scannedAt||null,occurredAt:attempt.occurredAt||null,occurredAtSource:attempt.occurredAtSource||'unknown',
+      receivedAt:attempt.receivedAt||null,reason:attempt.reason||'Evidence needs review',
+      photoUrl:attempt.photoUrl||null},
+  };
+}
 export function buildBagWorkspace(snapshot,reviews=[],now=new Date(),{includeUseExceptions=false}={}) {
   const audit=auditBagInventory({...snapshot,now});
   if(includeUseExceptions){
@@ -33,7 +50,9 @@ export function buildBagWorkspace(snapshot,reviews=[],now=new Date(),{includeUse
     isFlagged:!!b.isFlagged,flagReason:b.flagReason||'',historyCount:b.history?.length||0,
     reasons:reasons.get(String(b._id))||[],review:reviewMap.get(`bag:${b._id}`)||null
   }));
-  return {generatedAt:audit.generatedAt,summary:audit.summary,checks:audit.findings.map(({records,...f})=>f),unknownCodes:audit.unknownCodes,bags,customers:customerBagBalances(snapshot.bags,[],snapshot.users,now),limitations:audit.limitations};
+  const movementReviews=reviews.filter(r=>r.kind==='movement_exception').map(r=>movementReviewSummary(r,users))
+    .sort((a,b)=>+new Date(b.attempt.receivedAt||0)-+new Date(a.attempt.receivedAt||0)||a.subjectKey.localeCompare(b.subjectKey));
+  return {generatedAt:audit.generatedAt,summary:audit.summary,checks:audit.findings.map(({records,...f})=>f),unknownCodes:audit.unknownCodes,bags,movementReviews,customers:customerBagBalances(snapshot.bags,[],snapshot.users,now),limitations:audit.limitations};
 }
 export function compareStockCount(bags,scannedCodes) {
   if(!Array.isArray(scannedCodes)||scannedCodes.length>20000||scannedCodes.some(c=>typeof c!=='string'||!c.trim()||c.length>160))throw new Error('Provide up to 20,000 non-empty bag IDs.');

@@ -41,6 +41,7 @@ import {
   returnBag
 } from '../store/slices/driverMobileSlice';
 import { updateDriverLocation } from '../store/slices/driverSlice';
+import { normalizeDriverPosition } from '../utils/driverLocationEvidence';
 import { queueCollectionCompletion } from '../utils/collectionCompletion';
 import { formatDriverTime, formatDriverDate, formatDriverDateOnly, driverScheduleLabel, driverHistoryInstant, driverCompletionInstant, driverOutcomeLabel, driverHistoryStart, isDriverStopTerminal, isDriverScheduleVisible } from '../utils/driverCollectionPresentation';
 import { uploadPhoto } from '../utils/fileUpload';
@@ -188,43 +189,7 @@ const DriverMobile = () => {
   
   const { syncStatus: deliverySyncStatus, isSyncing } = useSyncStatus();
 
-  const normalizePosition = useCallback((pos) => {
-    if (!pos) return null;
-    if (pos.coords) {
-      const c = pos.coords;
-      const latitude = c.latitude ?? pos.lat;
-      const longitude = c.longitude ?? pos.lng;
-      return {
-        lat: latitude,
-        lng: longitude,
-        accuracy: c.accuracy,
-        coords: {
-          latitude,
-          longitude,
-          accuracy: c.accuracy,
-          heading: c.heading,
-          speed: c.speed,
-          altitude: c.altitude
-        }
-      };
-    }
-    if (typeof pos.lat === 'number' && typeof pos.lng === 'number') {
-      return {
-        lat: pos.lat,
-        lng: pos.lng,
-        accuracy: pos.accuracy,
-        coords: {
-          latitude: pos.lat,
-          longitude: pos.lng,
-          accuracy: pos.accuracy,
-          heading: pos.heading,
-          speed: pos.speed,
-          altitude: pos.altitude
-        }
-      };
-    }
-    return null;
-  }, []);
+  const normalizePosition = normalizeDriverPosition;
   
   const debouncedSearchTerm = useDebouncedValue(filterState.searchTerm, 300);
   
@@ -430,6 +395,7 @@ const DriverMobile = () => {
       location: {
         latitude: coords.latitude,
         longitude: coords.longitude,
+        timestamp: normalized.timestamp,
         accuracy: coords.accuracy,
         heading: coords.heading,
         speed: coords.speed,

@@ -5,6 +5,7 @@ import fs from 'fs';
 import { protect } from '../middleware/auth.js';
 import { PutObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getUploadToSpaces, getS3Client } from '../config/spaces.js';
+import { deliveryPhotoHandler } from '../services/deliveryPhotoUpload.js';
 
 const router = express.Router();
 
@@ -77,62 +78,7 @@ router.post('/delivery-photo', protect, (req, res, next) => {
     if (err) return res.status(400).json({ success: false, message: err.message });
     next();
   });
-}, async (req, res) => {
-  try {
-    if (!req.file) {
-      return res.status(400).json({ success: false, message: 'No file uploaded' });
-    }
-
-    const s3 = getS3Client();
-    if (!s3 || !process.env.SPACES_BUCKET) {
-      return res.status(503).json({ success: false, message: 'DigitalOcean Spaces is not configured.' });
-    }
-
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(req.file.originalname || '').toLowerCase() || '.jpg';
-    const key = `photos/delivery-${uniqueSuffix}${ext}`;
-
-    const uploadParams = {
-      Bucket: process.env.SPACES_BUCKET,
-      Key: key,
-      Body: req.file.buffer,
-      ContentType: req.file.mimetype || 'image/jpeg',
-    };
-
-    try {
-      await s3.send(new PutObjectCommand({ ...uploadParams, ACL: 'public-read' }));
-    } catch (aclErr) {
-      const code = aclErr?.Code || aclErr?.code || aclErr?.$metadata?.httpStatusCode;
-      const isAclError = ['AccessControlListNotSupported', 'AccessDenied', 'InvalidArgument'].includes(String(code))
-        || String(aclErr.message).toLowerCase().includes('acl');
-      if (isAclError) {
-        console.warn('⚠️  ACL upload failed, retrying without ACL (bucket may have ACLs disabled):', aclErr.message);
-        await s3.send(new PutObjectCommand(uploadParams));
-      } else {
-        throw aclErr;
-      }
-    }
-
-    const cdnBase = process.env.SPACES_CDN_URL?.replace(/\/$/, '');
-    const endpoint = process.env.SPACES_ENDPOINT?.replace(/^https?:\/\//, '');
-    const photoUrl = cdnBase
-      ? `${cdnBase}/${key}`
-      : `https://${process.env.SPACES_BUCKET}.${endpoint}/${key}`;
-
-    console.log(`✅ Photo uploaded: ${key}, size: ${(req.file.size / 1024).toFixed(2)} KB`);
-
-    res.json({
-      success: true,
-      message: 'Photo uploaded successfully',
-      url: photoUrl,
-      filename: key,
-      size: req.file.size
-    });
-  } catch (error) {
-    console.error('Upload error:', error);
-    res.status(500).json({ success: false, message: 'Upload failed. Please try again.', error: error.message });
-  }
-});
+}, deliveryPhotoHandler());
 
 router.post('/bag-tag-logo', protect, (req, res, next) => {
   const USE_SPACES = Boolean(process.env.SPACES_KEY && process.env.SPACES_SECRET && process.env.SPACES_BUCKET);

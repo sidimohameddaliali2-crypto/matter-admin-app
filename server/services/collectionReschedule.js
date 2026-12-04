@@ -11,7 +11,7 @@ export function collectionReschedule(record, input, actor, now = new Date()) {
   const previous = toBusinessDateKey(record.scheduledTime);
   if (previous === input.collectionDate) throw refundError('Choose a different collection date.');
   const actorName = [actor.profile?.firstName, actor.profile?.lastName].filter(Boolean).join(' ') || actor.email;
-  return { $set: { scheduledTime }, $push: { timeline: { status: 'collection_rescheduled', timestamp: now,
+  return { ...(record.driver && { $addToSet: { 'collectionRequest.assignedServiceDates': { $each: [previous, input.collectionDate] } } }), $set: { scheduledTime }, $push: { timeline: { status: 'collection_rescheduled', timestamp: now,
     timestampMeaning: 'recorded_action', actor: { id: String(actor._id), name: actorName },
     oldValues: { scheduledTime: record.scheduledTime }, newValues: { scheduledTime },
     notes: `Collection rescheduled from ${previous} to ${input.collectionDate} (Dubai) by ${actorName}: ${input.reason.trim()}` } } };

@@ -1,0 +1,87 @@
+name: Server container dependency compatibility
+
+on:
+  pull_request:
+    paths:
+      - 'server/Dockerfile'
+      - 'server/package*.json'
+      - 'server/middleware/compressImage.js'
+      - 'server/scripts/verifyDependencyContainer*'
+      - '.github/workflows/server-dependency-container.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-dependency-container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  container-dependencies:
+    if: github.repository == 'sidimohameddaliali2-crypto/matter-admin-app' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CONTAINER_IMAGE: matter-server-dependency:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify isolated source context and retain build identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p container-dependency-results
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          root = pathlib.Path('server')
+          forbidden = [p for p in root.rglob('*') if p.is_file() and
+              (p.name == '.env' or p.name.startswith('.env.') or p.suffix in {'.pem', '.key'})]
+          assert not forbidden, 'Environment or private-key files are not allowed in this isolated build context'
+          assert not (root / 'node_modules').exists(), 'Build the locked production dependencies inside the actual image'
+          assert subprocess.check_output(['git','rev-parse','HEAD'], text=True).strip() == os.environ['GITHUB_SHA']
+          receipt = {'sourceSha': os.environ['GITHUB_SHA'], 'runId': os.environ['GITHUB_RUN_ID'],
+              'tree': subprocess.check_output(['git','rev-parse','HEAD^{tree}'], text=True).strip(),
+              'files': {name: hashlib.sha256((root / name).read_bytes()).hexdigest()
+                  for name in ['Dockerfile','package.json','package-lock.json']},
+              'runtimeNetwork': 'none', 'serverStarted': False, 'providerConfigurationPassed': False}
+          pathlib.Path('container-dependency-results/source.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          PY
+      - name: Build the unchanged server Dockerfile with its production dependency command
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull node:22.23.5-alpine3.24 2>&1 | tee container-dependency-results/base-pull.log
+          docker image inspect node:22.23.5-alpine3.24 --format '{{json .RepoDigests}}' \
+            > container-dependency-results/base-image-digests.json
+          docker build --pull --no-cache --progress plain \
+            --iidfile container-dependency-results/image-id.txt \
+            --file server/Dockerfile --tag "$CONTAINER_IMAGE" server \
+            2>&1 | tee container-dependency-results/build.log
+      - name: Verify the dependency probe and isolation guards inside the actual image
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90 docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --user node \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
+            --entrypoint node "$CONTAINER_IMAGE" --test scripts/verifyDependencyContainer.test.mjs \
+            2>&1 | tee container-dependency-results/probe-tests.log
+      - name: Decode and resize synthetic photos without app startup or service access
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90 docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --user node \
+            --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m \
+            --entrypoint node "$CONTAINER_IMAGE" scripts/verifyDependencyContainer.mjs --container \
+            2> container-dependency-results/probe-stderr.log \
+            | tee container-dependency-results/probe.json
+      - name: Retain actual container and native dependency evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: server-container-dependencies-${{ github.sha }}
+          path: container-dependency-results/
+          if-no-files-found: error
+          retention-days: 14

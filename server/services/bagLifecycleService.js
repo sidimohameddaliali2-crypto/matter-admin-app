@@ -5,6 +5,7 @@ export const BAG_STATES=['ready','packed','outbound','with_customer','collected'
 const id=v=>String(v?._id??v??'');
 const fault=(message,statusCode=409)=>Object.assign(new Error(message),{statusCode});
 const warehouseRoles=new Set(['super_admin','admin','manager','store_keeper']);
+const movementTimeSources=new Set(['qr_scan','manual_entry','queue_submission','reported_time','server_received']);
 export const bagCommandFingerprint=(command,actor)=>createHash('sha256').update(JSON.stringify({action:command.action,actor:id(actor._id),driverId:id(command.driverId),deliveryId:id(command.deliveryId),customerId:command.customerId||'',inspected:command.inspected===true})).digest('hex');
 
 export function planBagMovement(bag,command,actor,now=new Date()) {
@@ -15,6 +16,8 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
   const prior=(bag.history||[]).find(h=>h.eventId===command.eventId);
   if(prior){if(prior.fingerprint!==fingerprint)throw fault('Movement ID already used for a different action.');return {duplicate:true};}
   let occurredAt=now;
+  if(command.occurredAtSource&&!movementTimeSources.has(command.occurredAtSource))throw fault('Invalid bag occurrence time source.',400);
+  const occurredAtSource=command.occurredAt?command.occurredAtSource||'reported_time':'server_received';
   if(command.occurredAt){
     occurredAt=new Date(command.occurredAt);
     if(!Number.isFinite(occurredAt.getTime())||occurredAt.getTime()>now.getTime()+60000)throw fault('Movement capture time is invalid. Check the device clock.',400);
@@ -126,7 +129,7 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
     set.assignedTo={...bag.assignedTo,driver:actor._id};unset.pendingHandover='';
   }else throw fault('Unsupported bag movement.',400);
   set.verifiedAt=now;set.updatedAt=now;
-  return {set,unset,event:{eventId:command.eventId,fingerprint,eventType:action,status:'status' in unset?undefined:set.status||bag.status,location:set.location||bag.location,lifecycleState:'lifecycleState' in unset?'legacy_unverified':set.lifecycleState||state,assignedBy:{user:actor._id,name:actor.name||actor.role},assignedTo:action==='pack'?{driver:command.driverId}:set.assignedTo||bag.assignedTo,notes:note,reassignment,physicalScan:scannedDelivery,registeredFromScan:bag.unregistered===true,proofPhotoUrl:command.proofPhotoUrl||null,before:{state:bag.unregistered?'unregistered':state,status:bag.status,location:bag.location,isActive:bag.isActive,condition:bag.condition,isFlagged:bag.isFlagged,pendingHandover:bag.pendingHandover,quantity:bag.quantity??null,assignedTo:bag.assignedTo,currentDelivery:bag.currentDelivery},occurredAt,timestamp:now}};
+  return {set,unset,event:{eventId:command.eventId,fingerprint,eventType:action,status:'status' in unset?undefined:set.status||bag.status,location:set.location||bag.location,lifecycleState:'lifecycleState' in unset?'legacy_unverified':set.lifecycleState||state,assignedBy:{user:actor._id,name:actor.name||actor.role},assignedTo:action==='pack'?{driver:command.driverId}:set.assignedTo||bag.assignedTo,notes:note,reassignment,physicalScan:scannedDelivery,registeredFromScan:bag.unregistered===true,proofPhotoUrl:command.proofPhotoUrl||null,before:{state:bag.unregistered?'unregistered':state,status:bag.status,location:bag.location,isActive:bag.isActive,condition:bag.condition,isFlagged:bag.isFlagged,pendingHandover:bag.pendingHandover,quantity:bag.quantity??null,assignedTo:bag.assignedTo,currentDelivery:bag.currentDelivery},occurredAt,occurredAtSource,timestamp:now}};
 }
 
 export async function executeBagMovement(repository,bagId,command,actor) {
@@ -139,7 +142,8 @@ export async function executeBagMovement(repository,bagId,command,actor) {
   if(plan.duplicate)return {bag,duplicate:true};
   if(typeof command.scanCode==='string')plan.event.scanCode=command.scanCode;
   if (command.action === 'deliver' && command.deliveryId) plan.event.deliveryId = command.deliveryId;
-  if (command.physicalScan === true && command.action === 'deliver' && actor.role === 'driver') {
+  const outgoingScan = command.physicalScan === true && command.action === 'deliver' && actor.role === 'driver';
+  if (outgoingScan || ['collect', 'receive'].includes(command.action)) {
     if (command.acquisition === 'manual') plan.event.acquisition = 'manual';
     if (command.acquisition === 'qr' && command.scannedAt) {
       plan.event.acquisition = 'qr';

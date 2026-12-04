@@ -112,7 +112,7 @@ Staff `protect` authenticates identity. `authorize`, role shortcuts and `checkPe
 | --- | --- |
 | `matter-delivery-import` | Opt-in `MATTER_IMPORT_ENABLED=1`; startup plus configured local daily hour. Processes tomorrow's schedule by default. Existing summary completeness/failed counts affect diagnostic outcome. |
 | `driver-kpi-recalculation` | Daily local midnight. Recomputes month-to-date scorecards. A returned processed count is separate from field acceptance of the KPI policy. |
-| `move-uncollected-collections` | Daily local midnight. Moves eligible assigned collections to the next day and resets assignment while retaining bag links and timeline. |
+| `move-uncollected-collections` | Disabled in current source; compatibility exports are no-ops. The [4 December live acceptance record](../driver-audits/maintenance-map.md) still found the old midnight mover in the preserved legacy background owner. Its separate retirement and live recheck remain required; do not infer that an API deployment stopped it. |
 | `matter-sales-capture` | Starts after one minute when platform credentials are configured, then hourly. Retains prior observations on failure. |
 | `vehicle-location-capture` | Startup and configured interval, minimum one minute. Distinguishes skipped, failed and returned runs; existing aggregate/evidence diagnostics supply row-level completeness. |
 | `customer-tracker-visits` | Startup then every two minutes, guarded against overlap within the process. Existing service logs/data distinguish per-item failures swallowed by its internal logic. |

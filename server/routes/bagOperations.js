@@ -6,7 +6,7 @@ import User,{effectivePermissions} from '../models/User.js';
 import Bag from '../models/Bag.js';
 import BagReviewCase from '../models/BagReviewCase.js';
 import BagStockCount from '../models/BagStockCount.js';
-import {loadBagSnapshot,buildBagWorkspace,compareStockCount,staffName} from '../services/bagOperationsService.js';
+import {loadBagSnapshot,buildBagWorkspace,compareStockCount,staffName,movementReviewSummary} from '../services/bagOperationsService.js';
 import {moveBag} from '../services/bagMovementStore.js';
 import {normalizeBagId,isStandardBagId} from '../services/bagInventoryAudit.js';
 import {findRegisteredBag} from '../services/bagRecordLookup.js';
@@ -70,15 +70,18 @@ router.post('/movements',async(req,res)=>{
   }catch(e){error(res,e);}
 });
 router.put('/reviews',writer,async(req,res)=>{
-  const {recordId,status,assignedTo,note,version}=req.body||{};
-  if(!mongoose.isValidObjectId(recordId)||!['open','in_review','awaiting_evidence','ready_for_correction'].includes(status)||typeof note!=='string'||!note.trim()||note.length>2000||!Number.isInteger(version)||version<0||(assignedTo&&!mongoose.isValidObjectId(assignedTo)))return res.status(400).json({success:false,message:'Choose a review state and enter evidence notes.'});
+  const {recordId,subjectKey:requestedSubject,status,assignedTo,note,version}=req.body||{};
+  const movementSubject=typeof requestedSubject==='string'&&/^movement:[a-f0-9]{64}$/.test(requestedSubject);
+  if((requestedSubject!==undefined&&(!movementSubject||recordId!==undefined))||(!movementSubject&&!mongoose.isValidObjectId(recordId))||!['open','in_review','awaiting_evidence','ready_for_correction'].includes(status)||typeof note!=='string'||!note.trim()||note.length>2000||!Number.isInteger(version)||version<(movementSubject?1:0)||(assignedTo&&!mongoose.isValidObjectId(assignedTo)))return res.status(400).json({success:false,message:'Choose an existing review, review state and evidence notes.'});
   try{
-    if(!await Bag.exists({_id:recordId}))return res.status(404).json({success:false,message:'Bag no longer exists.'});
+    if(movementSubject){
+      if(!await BagReviewCase.exists({subjectKey:requestedSubject,kind:'movement_exception'}))return res.status(404).json({success:false,message:'Movement review no longer exists. Refresh before saving.'});
+    }else if(!await Bag.exists({_id:recordId}))return res.status(404).json({success:false,message:'Bag no longer exists.'});
     if(assignedTo){const user=await User.findById(assignedTo);if(!user?.isActive||!writers.has(user.role)||!effectivePermissions(user).bags)return res.status(400).json({success:false,message:'Select an active bag reviewer.'});}
-    const subjectKey=`bag:${recordId}`,values={status,assignedTo:assignedTo||null,note:note.trim()},entry={status,note:note.trim(),actor:req.user._id,timestamp:new Date()};
-    const data=version===0?await BagReviewCase.create({subjectKey,...values,version:1,history:[entry]}):await BagReviewCase.findOneAndUpdate({subjectKey,version},{$set:values,$inc:{version:1},$push:{history:entry}},{new:true,runValidators:true});
+    const subjectKey=movementSubject?requestedSubject:`bag:${recordId}`,values={status,assignedTo:assignedTo||null,note:note.trim()},entry={status,note:note.trim(),actor:req.user._id,timestamp:new Date()};
+    const data=version===0?await BagReviewCase.create({subjectKey,...values,version:1,history:[entry]}):await BagReviewCase.findOneAndUpdate({subjectKey,version,...(movementSubject?{kind:'movement_exception'}:{})},{$set:values,$inc:{version:1},$push:{history:entry}},{new:true,runValidators:true});
     if(!data)return res.status(409).json({success:false,message:'Another reviewer changed the case. Refresh before saving.'});
-    res.json({success:true,data,message:'Review saved; no stock or custody was changed.'});
+    res.json({success:true,data:movementSubject?movementReviewSummary(data):data,message:'Review saved; no stock or custody was changed.'});
   }catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Case already changed. Refresh before saving.'});error(res,e);}
 });
 router.post('/stock-counts',writer,async(req,res)=>{
