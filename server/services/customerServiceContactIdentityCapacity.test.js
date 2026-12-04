@@ -90,14 +90,14 @@ test('large saved inbox and customer reads retain exact identities without quadr
   const before = await fingerprint();
   assert.equal(before.n, totalRecords);
   const reader = createCloudInboxReader(store);
-  const assertReadBudget = async (sql, name, storedRecords = totalRecords) => {
+  const assertReadBudget = async (sql, name) => {
     const explained = sql.replace(/^(\s*(?:SET LOCAL [^;]+;\s*)*)/i,
       '$1 EXPLAIN (ANALYZE, FORMAT JSON) ');
     const plan = (await db.exec(`BEGIN READ ONLY; ${explained}; COMMIT;`))
       .find(result => result.rows?.[0]?.['QUERY PLAN'])?.rows[0]['QUERY PLAN'][0].Plan;
     assert.ok(plan, `${name} must produce an execution plan`);
-    assert.ok(examinedRows(plan) < storedRecords * 20,
-      `${name} examined ${examinedRows(plan)} rows for ${storedRecords} stored records; repeated whole-population scans exceed the read-work budget`);
+    assert.ok(examinedRows(plan) < totalRecords * 20,
+      `${name} examined ${examinedRows(plan)} rows; repeated whole-population scans exceed the ${totalRecords * 20}-row read-work budget`);
   };
 
   const normal = await reader.list({ actor, profile, filters: { source: 'native', status: 'open', limit: 50 } });
@@ -203,7 +203,7 @@ test('large saved inbox and customer reads retain exact identities without quadr
         const contact = contacts - offset;
         return [id(contact), contact <= customers ? 'matter:' + userId(contact) : null, 2];
       }));
-    await assertReadBudget(sql, identity ? 'captured-sibling unlinked inbox' : 'captured-sibling inbox', capturedBefore.n);
+    await assertReadBudget(sql, identity ? 'captured-sibling unlinked inbox' : 'captured-sibling inbox');
   }
   const capturedDirectoryStart = reads.length;
   const capturedDirectory = await cloudCustomerDirectory({ store, actor, profile, rosterOnly: true,
@@ -214,6 +214,6 @@ test('large saved inbox and customer reads retain exact identities without quadr
   assert.deepEqual(capturedDirectory.counts, { directoryCustomers: customers, linkedCustomers: customers,
     unmatchedContacts: 10, unmatchedConversations: 20 });
   for (const [index, sql] of reads.slice(capturedDirectoryStart).entries())
-    await assertReadBudget(sql, `captured-sibling customer directory read ${index + 1}`, capturedBefore.n);
+    await assertReadBudget(sql, `captured-sibling customer directory read ${index + 1}`);
   assert.deepEqual(await fingerprint(), capturedBefore, 'captured and explicit-link evidence remains unchanged');
 });
