@@ -16,6 +16,26 @@ Use `asOf` with the accepted report cutoff, then follow each opaque `nextCursor`
 
 The worker can retain quality observations separately. Vehicle GPS by itself identifies the vehicle. Dated rider assignment, picture binding and delivery grading remain downstream decisions. The Mongo fixture in `server/services/retainedVehiclePlayback.test.js` checks receipt cutoffs, multiple revisions, cache-only inventory and native BSON reads in the existing reporting-source gate.
 
+## Collections worklist and pickup evidence
+
+The staff list, export and date summary use `services/collectionPickup.js`. Assigned service dates preserve reassignments and moves. Older records can establish known assignments while the summary reports limited coverage. A no-bag attempt, held evidence and a partial return each have a distinct outcome. Expected quantity, driver-reported quantity and validated labels are separate. Physical reconciliation requires independent receiving evidence.
+
+| Staff action | Owning implementation | Verification |
+| --- | --- | --- |
+| Open No bags or filter the register | [Collections](../../client/src/pages/Collections.js) reads the protected collection list. The [query filters](../../server/services/collectionOperations.js) apply the selected date, customer, driver and evidence scope before pagination. No bags lists outstanding attempts with a recorded no-bag outcome. | [Admin page tests](../../client/src/pages/Collections.test.js) and [route tests](../../server/routes/collectionOperations.test.js) |
+| Inspect the door photo | The [photo viewer](../../client/src/components/bags/NoBagPhoto.jsx) opens the original visit’s stored photo from the queue or History. [Driver completion](../../server/services/driverCollectionCompletion.js) records the submitted evidence. | Compare the original collection ID and image in both views. When available, check camera capture and server receipt times independently. |
+| Schedule the next pickup | The [scheduling dialog](../../client/src/components/bags/NoBagScheduleDialog.jsx) posts the driver, Dubai service date, original revision and operation ID to the [follow-up route](../../server/routes/collections.js). The [request builder](../../server/services/collectionFollowUp.js) carries the customer and destination into a new assigned pickup. One transaction persists both links and their history. | [Follow-up rules](../../server/services/collectionFollowUp.test.js) and [route tests](../../server/routes/collectionOperations.test.js). After a reload, inspect both linked records, the outstanding queue count and the selected driver’s worklist. |
+
+The Android collection screen offers **Scan bag** and **Bag not there**. Both require confirmation. In the updated driver client, Bag not there requires a camera photo for the assigned visit. The phone retains the photo and operation ID offline. After upload it sends the attempt to `POST /api/deliveries/:id/collect/v3`. The server checks the upload receipt against the driver and visit before acknowledging it. When the camera provides no reliable image timestamp, the driver app records when the capture request started and finished. Admin can still show the image and receipt time. The exact camera timestamp remains unknown. A confirmed no-bag visit records zero collected bags and preserves the original evidence in History when staff schedule a follow-up.
+
+Older clients, including the pinned Android revision `88c6fa6`, can send photo-less no-bag reports. Existing pending reports replay with their original contract. Install the compatible backend before rolling out the updated driver app. Qualify camera permission denial, cancel, offline capture, restart and reconnect on a handset before fleet rollout.
+
+The native reader connects to the authenticated `/driver-sync` namespace. Each post-commit hint prompts an authorized worklist GET. The existing default web namespace still broadcasts raw delivery, tracking and bag/refund events to connected clients. A separate permission review should narrow those broadcasts by subscriber role and room and migrate existing readers before removing the old broadcasts.
+
+Deploy compatible server contracts before an approved mobile rollout. Existing collection payloads retain their original route. Extended mobile pickup payloads require `/collect/v2` and retain local action and photo IDs if the server rolls back. Preserve installed app data and the outstanding queue during rollback. A client downgrade with pending extended evidence requires device qualification. The [API handoff](../deployment/API_HANDOFF.md#manual-retirement-of-the-obsolete-collection-mover) documents the separate host timer gate.
+
+The paired test uses the compiled client, installed QA APK, disposable Mongo fixture and two-process Redis namespace check. Browser captures and commit-to-render timings belong in the native workflow artifacts. Release review requires the matching backend revision and same-run APK.
+
 ## Components and source ownership
 
 Owner-requested automatic main deployment resumption (2 December 2026) uses the

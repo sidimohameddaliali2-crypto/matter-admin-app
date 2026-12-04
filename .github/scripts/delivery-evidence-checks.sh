@@ -55,7 +55,7 @@ case "${1:-}" in
       services/deliveryPhotoUpload.test.js services/deliveryPhotoUpload.transport.test.js services/driverBagRouteReview.test.js \
       services/matterMcp.test.js services/matterMcpOAuth.test.js \
       services/customerServiceHistoryWorkbook.test.js services/customerServiceHistorySeeds.test.js \
-      services/driverSync.integration.test.js services/driverCollectionSubmission.test.js \
+      services/driverSync.integration.test.js services/driverCollectionSubmission.test.js services/collectionPickup.test.js \
       routes/driverLocationFreshness.test.js routes/bagOperations.test.js | tee "$results/server.tap"
     require_complete_server_tests
     ;;

@@ -7,11 +7,14 @@ const emailLabels = { not_queued: 'Waiting for today’s daily summary', queued:
 const date = value => value ? new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai' }) : 'Not recorded';
 export default function CollectionRefundTracker({ search = '', dateFrom = '', dateTo = '', owners = [], resetKey = 0, refreshKey = 0, onUpdated, onCancelRefund } = {}) {
   const [rows, setRows] = useState([]), [filter, setFilter] = useState('pending'), [page, setPage] = useState(1), [pages, setPages] = useState(0), [total, setTotal] = useState(0);
+  const [snapshotKey, setSnapshotKey] = useState(null);
+  const [readError, setReadError] = useState('');
   const [loading, setLoading] = useState(true), [canUpdate, setCanUpdate] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const [method, setMethod] = useState('');
   const [selected, setSelected] = useState(null), [note, setNote] = useState(''), [reference, setReference] = useState(''), [busy, setBusy] = useState(false);
   const eventId = useRef(''), request = useRef(0), saving = useRef(false);
   const [ownerFilter, setOwnerFilter] = useState(''), [mode, setMode] = useState('refund'), [ownerId, setOwnerId] = useState(''), [dueDate, setDueDate] = useState(''), [exporting, setExporting] = useState(false);
+  const scope = JSON.stringify([filter, page, search, dateFrom, dateTo, ownerFilter]);
   const [emailEnabled, setEmailEnabled] = useState(false), [emailConfirmed, setEmailConfirmed] = useState(false);
   const [checkingEmail, setCheckingEmail] = useState(false);
   const [sendingDemo, setSendingDemo] = useState(false), [demoSent, setDemoSent] = useState(false);
@@ -19,18 +22,24 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
   const portalKey = useRef('');
   const [portalSent, setPortalSent] = useState(false), [sendingPortal, setSendingPortal] = useState(false), [checkingReminders, setCheckingReminders] = useState(false);
   useEffect(() => { setOwnerFilter(''); setFilter('pending'); setPage(1); setSelected(null); }, [resetKey]);
+  const readAbort = useRef(null);
   const load = useCallback(async () => {
-    const current = ++request.current; setLoading(true); setError('');
+    const current = ++request.current;
+    readAbort.current?.abort();
+    const controller = new AbortController();
+    readAbort.current = controller;
+    setLoading(true); setReadError('');
     try {
-      const { data } = await api.get('/collections/refunds', { params: { status: filter, page, search, dateFrom, dateTo, owner: ownerFilter } });
+      const { data } = await api.get('/collections/refunds', { params: { status: filter, page, search, dateFrom, dateTo, owner: ownerFilter }, signal: controller.signal });
       if (current !== request.current) return;
-      setRows(data.data || []); setPages(data.pages || 0); setTotal(data.total || 0); setCanUpdate(data.canUpdate === true);
+      if (!Array.isArray(data.data) || !Number.isInteger(data.total)) throw new Error('Invalid refund response');
+      setSnapshotKey(scope); setRows(data.data); setPages(data.pages || 0); setTotal(data.total || 0); setCanUpdate(data.canUpdate === true);
       setEmailEnabled(data.emailEnabled === true);
-    } catch (err) { if (current === request.current) setError(err.response?.data?.message || 'Could not load refund tracking.'); }
+    } catch (err) { if (current === request.current) setReadError(err.response?.data?.message || 'Could not load refund tracking.'); }
     finally { if (current === request.current) setLoading(false); }
-  }, [filter, page, search, dateFrom, dateTo, ownerFilter]);
+  }, [filter, page, search, dateFrom, dateTo, ownerFilter, scope]);
   useEffect(() => { setPage(1); setSelected(null); }, [search, dateFrom, dateTo, ownerFilter]);
-  useEffect(() => { load(); return () => { request.current++; }; }, [load, refreshKey]);
+  useEffect(() => { load(); return () => { request.current++; readAbort.current?.abort(); }; }, [load, refreshKey]);
   function choose(row, action = 'refund') {
     setEmailConfirmed(false);
     setMode(action); setOwnerId(row.collectionRefund?.owner || ''); setDueDate(row.collectionRefund?.dueDate || '');
@@ -100,7 +109,7 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
     finally { setCheckingReminders(false); }
   }
   return <section id="collection-refunds" className="collection-card collection-refunds" aria-label="Refund tracking">
-    <div className="collection-register-heading"><h2>Refund tracking <span>{total}</span></h2><button type="button" className="collection-secondary" onClick={load} disabled={loading || busy}>Refresh refunds</button></div>
+    <div className="collection-register-heading"><h2>Refund tracking {snapshotKey === scope && <span>{total}</span>}</h2><button type="button" className="collection-secondary" onClick={load} disabled={loading || busy}>Refresh refunds</button></div>
     <p className="collection-hint">Completed collections with a refund request. AED 155 per customer deposit.</p>
     {canUpdate && <button type="button" className="collection-secondary" disabled={checkingEmail || busy} onClick={checkEmailSetup}>{checkingEmail ? 'Checking email setup…' : 'Check Accounts email setup'}</button>}
     {canUpdate && emailEnabled && <button type="button" className="collection-secondary" disabled={sendingDemo || demoSent || busy} onClick={sendDemo}>{demoSent ? 'Demo accepted by Brevo' : sendingDemo ? 'Sending demo…' : 'Send demo to Accounts'}</button>}
@@ -111,6 +120,8 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
     <label htmlFor="collection-refund-owner-filter">Refund owner</label><select id="collection-refund-owner-filter" value={ownerFilter} disabled={busy} onChange={event => setOwnerFilter(event.target.value)}><option value="">All owners</option><option value="unassigned">Unassigned</option>{owners.map(owner => <option key={owner._id} value={owner._id}>{owner.name}</option>)}</select>
     <button type="button" className="collection-secondary collection-export" onClick={exportRows} disabled={busy || loading || exporting}>{exporting ? 'Exporting…' : 'Export matching refunds'}</button>
     <details><summary>How refund tracking works</summary><p className="collection-hint">Pending: collection completed and refund requested. Accounts receives a private email link automatically, usually within a minute. Done: staff or Accounts recorded a refund with a transaction reference. This page does not verify bank payments. Customer search and scheduled collection date filters above apply here too. Pending requests are listed latest collection first; missing collection times need review.</p></details>
+    {readError && <p role="alert" className="collection-error">{readError} {snapshotKey === scope && 'Showing the last loaded refunds.'}</p>}
+    {selected && snapshotKey === scope && rows.some(row => row._id === selected._id && (row.collectionRefund?.version || 0) !== (selected.collectionRefund?.version || 0)) && <p role="alert" className="collection-error">This refund changed while you were editing. Review its current version before confirming your entry.</p>}
     {error && <p role="alert" className="collection-error">{error}</p>}{notice && <p role="status" className="collection-notice">{notice}</p>}
     {selected && <form className="collection-refund-editor" onSubmit={save} aria-label="Update refund status">
       <h3>{mode === 'email' ? 'Resend Accounts link' : mode === 'assignment' ? 'Assign refund follow-up' : 'Mark as done'} · {selected.customerName}</h3>
@@ -122,7 +133,8 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
         <div className="collection-refund-filters"><button className="collection-primary" type="submit">{busy ? 'Saving…' : mode === 'email' ? 'Queue Accounts email' : mode === 'assignment' ? 'Save follow-up' : 'Confirm refund done'}</button><button type="button" className="collection-secondary" onClick={() => setSelected(null)}>Cancel</button></div>
       </fieldset>
     </form>}
-    {loading ? <p role="status">Loading refund tracking…</p> : error ? <p>Refresh refunds to reload the current records.</p> : !rows.length ? <p className="collection-empty">No matching {filter === 'pending' ? 'pending' : 'completed'} refund requests. Try clearing the filters. Only completed collections with a refund request appear here.</p> : <ul className="collection-records collection-scroll-records" tabIndex={0} aria-label="Matching refund requests">{rows.map(row => <li key={row._id}>
+    {loading && <p role="status">Loading refund tracking…</p>}
+    {snapshotKey !== scope ? null : !rows.length && readError ? null : !rows.length ? <p className="collection-empty">No matching {filter === 'pending' ? 'pending' : 'completed'} refund requests. Try clearing the filters. Only completed collections with a refund request appear here.</p> : <ul className="collection-records collection-scroll-records" tabIndex={0} aria-label="Matching refund requests">{rows.map(row => <li key={row._id}>
       <div className="collection-record-title"><strong>{row.customerName}</strong><span className={`collection-status ${row.refundStatus === 'refunded' ? 'is-complete' : ''}`}>{labels[row.refundStatus] || labels.pending}</span></div>
       <p>{row.customerId} · AED 155 · Collected: {date(row.collectionDetails?.collectedAt || row.completedAt)}</p>
       <p>Scheduled collection date: {date(row.scheduledTime)}</p>

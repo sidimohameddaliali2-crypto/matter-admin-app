@@ -10,6 +10,8 @@ export function collectionInputFingerprint(input) {
     noBagsAvailable: input.noBagsAvailable === true || input.noBagsAvailable === 'true',
     photoUrl: input.photoUrl || null, occurredAt: input.occurredAt || null,
     expectedScheduledTime: input.expectedScheduledTime || null, notes: input.notes || '',
+    ...(input.reportedQuantity != null && { reportedQuantity: input.reportedQuantity }),
+    ...(input.incompleteIdentification != null && { incompleteIdentification: input.incompleteIdentification }),
     bagIds: input.bagIds || [], proof: input.proof || null,
   }))).digest('hex');
 }

@@ -77,11 +77,112 @@ test('existing open requests receive a possible-duplicate review link without ch
   const open = { _id: id, customerName: 'Sara', customerId: 'C001', scheduledTime: new Date('2026-11-26T20:00:00Z'), status: 'pending' };
   const chain = { select() { return this; }, populate() { return this; }, sort() { return this; }, skip() { return this; }, limit() { return this; }, lean: async () => [open] };
   mock.method(Delivery, 'find', () => chain);
-  mock.method(Delivery, 'countDocuments', async () => 1);
+  mock.method(Delivery, 'aggregate', async () => [{ open:[{count:1}], all:[{count:1}] }]);
   const check = mock.method(Delivery, 'exists', async () => ({ _id: ownerId }));
   const res = await invoke('/', 'get');
   assert.equal(res.code, 200);
   assert.equal(res.body.data[0].possibleDuplicateId, ownerId);
   assert.deepEqual(check.mock.calls[0].arguments[0]._id, { $ne: id });
   assert.equal(open.possibleDuplicateId, undefined);
+});
+
+test('No bags count uses the queue filters across views and skips linked attempts', async () => {
+  const chain = {select(){return this},populate(){return this},sort(){return this},skip(){return this},limit(){return this},lean:async()=>[]};
+  const select = mock.method(chain, 'select');
+  mock.method(Delivery,'find',()=>chain);
+  const counts = mock.method(Delivery,'aggregate',async () => [{all:[{count:14}],no_bags:[{count:2}],in_progress:[{count:5}]}]);
+  const request = {dateFrom:'2026-12-04',search:'Sample',driver:ownerId,evidence:'photo'};
+  const all = await invoke('/', 'get', {query:{...request,view:'all',page:'2',limit:'6'}});
+  assert.equal(all.body.total,14);
+  assert.equal(all.body.noBagsCount,2);
+  assert.equal(all.body.counts.in_progress,5);
+  assert.equal(all.body.pages,3);
+  const [scope,stage] = counts.mock.calls[0].arguments[0];
+  assert.equal(String(scope.$match.driver),ownerId);
+  assert.ok(scope.$match.$and && scope.$match.$or && scope.$match.scheduledTime);
+  assert.equal(stage.$facet.no_bags[0].$match['collectionRequest.followUpId'],null);
+  const onlyAttempts = await invoke('/', 'get', {query:{...request,view:'no_bags'}});
+  const selectedFields = select.mock.calls.filter(call => typeof call.arguments[0] === 'string').at(-1).arguments[0].split(' ');
+  for (const field of ['collectionDetails', 'proof.photoUrl', 'proof.images', 'proof.photoSource', 'proof.photoCapturedAt', 'proof.receivedAt']) {
+    assert.ok(selectedFields.includes(field), 'No-bag queue is missing ' + field);
+  }
+  assert.equal(onlyAttempts.body.total,onlyAttempts.body.noBagsCount);
+  assert.equal(onlyAttempts.body.pages,1);
+  assert.equal(counts.mock.callCount(),2);
+});
+
+test('real schedule route writes both linked records in one transaction and acknowledges a repeated operation once', async () => {
+  const now = new Date();
+  let date = addDaysToDateKey(toBusinessDateKey(now),1);
+  while (![2,5,6].includes(new Date(date+'T12:00:00Z').getUTCDay())) date=addDaysToDateKey(date,1);
+  const original = { _id:id,type:'Collection',status:'completed',updatedAt:now,driver:id,customerId:'sample-1',
+    customerName:'Example',address:'Sample court',scheduledTime:now,collectionDetails:{noBagsAvailable:true,attemptedAt:now},
+    collectionRequest:{customerSource:'internal',phone:'example'},timeline:[] };
+  const input = { driverId:ownerId,collectionDate:date,expectedUpdatedAt:now.toISOString(),eventId:'sample-followup-01' };
+  const session = {};
+  function chain(result) {return { session(value){assert.equal(value,session);return this},select(){return this},lean:async()=>result};}
+  mock.method(Delivery.db,'transaction',async fn=>fn(session));
+  mock.method(Delivery,'findOne',()=>chain(original));
+  mock.method(User,'findOne',()=>chain({_id:ownerId,role:'driver',isActive:true}));
+  mock.method(User,'findById',()=>({select:async()=>({pushTokens:[]})}));
+  mock.method(Delivery,'exists',()=>({session:async value=>{assert.equal(value,session);return null;}}));
+  const update = mock.method(Delivery,'findOneAndUpdate',async (guard,change,options)=>{
+    assert.equal(guard.updatedAt,original.updatedAt);
+    assert.equal(guard['collectionRequest.followUpId'],null);
+    assert.equal(options.session,session);
+    original.collectionRequest.followUpId=change.$set['collectionRequest.followUpId'];
+    original.timeline.push(change.$push.timeline);
+    return original;
+  });
+  const save = mock.method(Delivery.prototype,'save',async function(options){
+    assert.equal(options.session,session);
+    assert.equal(String(this.collectionRequest.previousAttemptId),id);
+    assert.equal(String(this.driver),ownerId);
+    assert.equal(this.status,'assigned');
+    assert.equal(this.customerId,original.customerId);
+    assert.deepEqual(this.timeline.map(item=>item.status),['collection_follow_up_created','driver_assigned']);
+    return this;
+  });
+  const sourceOutcome=structuredClone(original.collectionDetails);
+  const result = await invoke('/:id/follow-up','post',{body:input});
+  assert.equal(result.code,201,JSON.stringify(result.body));
+  assert.equal(result.body.duplicate,false);
+  const retry = await invoke('/:id/follow-up','post',{body:input});
+  assert.equal(retry.code,200);assert.equal(retry.body.duplicate,true);
+  assert.equal(String(retry.body.id),String(result.body.id));
+  assert.equal((await invoke('/:id/follow-up','post',{body:{...input,eventId:'changed-key'}})).code,409);
+  assert.equal(save.mock.callCount(),1);assert.equal(update.mock.callCount(),1);
+  assert.deepEqual(original.collectionDetails,sourceOutcome);assert.equal(original.driver,id);
+});
+
+test('collection driver choices use the same effective deliveries permission as follow-up scheduling', async () => {
+  const people = [
+    { _id:'driver-default', role:'driver', email:'default@example.test' },
+    { _id:'driver-disabled', role:'driver', email:'disabled@example.test', permissionsConfigured:true, permissions:{deliveries:false} },
+    { _id:'driver-enabled', role:'driver', email:'enabled@example.test', permissionsConfigured:true, permissions:{deliveries:true} },
+  ];
+  mock.method(User, 'find', query => {
+    assert.equal(query.isActive, true);
+    return { select(fields) {
+      assert.ok(fields.split(' ').includes('permissionsConfigured'));
+      return { lean:async () => people };
+    } };
+  });
+  const res = await invoke('/people', 'get', {});
+  assert.equal(res.code,200);
+  assert.deepEqual(res.body.drivers.map(driver=>driver._id), ['driver-default','driver-enabled']);
+});
+
+test('completed pages sort pickup occurrence before pagination across storage formats', async () => {
+  const aggregate = mock.method(Delivery, 'aggregate', async () => []);
+  mock.method(Delivery, 'populate', async rows => rows);
+  const res = await invoke('/', 'get', { query: { view: 'completed', page: '2', limit: '6', driver: ownerId } });
+  assert.equal(res.code, 200);
+  const stages = aggregate.mock.calls.map(call => call.arguments[0]).find(pipe => pipe.some(stage => stage.$sort));
+  assert.equal(String(stages[0].$match.driver), ownerId);
+  assert.deepEqual(stages[1].$set.pickupTime.$ifNull, [
+    '$collectionDetails.completionReceipt.occurredAt', '$collectionDetails.manualReport.occurredAt', '$collectionDetails.collectedAt', null,
+  ]);
+  assert.deepEqual(stages.slice(2, 5), [{ $sort: { pickupTime: -1, _id: -1 } }, { $skip: 6 }, { $limit: 6 }]);
+  assert.equal(stages[5].$project.collectionDetails, 1);
 });

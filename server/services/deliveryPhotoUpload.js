@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getS3Client } from '../config/spaces.js';
 import Delivery from '../models/Delivery.js';
-import DeliveryPhotoReceipt from '../models/DeliveryPhotoReceipt.js';
+import DeliveryPhotoReceipt, { deliveryPhotoReceiptId } from '../models/DeliveryPhotoReceipt.js';
 
 const fail = (message, statusCode) => Object.assign(new Error(message), { statusCode });
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -32,8 +32,7 @@ export async function uploadDriverPhoto({ file, body = {}, actor }, dependencies
   let receipt;
   let key = `photos/delivery-${randomUUID()}${extension(file.mimetype)}`;
   if (clientId != null) {
-    if (typeof clientId !== 'string' || !/^[A-Za-z0-9:._-]{1,160}$/.test(clientId)) throw fail('Invalid photo upload ID.', 400);
-    const receiptId = hash(JSON.stringify([owner, clientId]));
+    const receiptId = deliveryPhotoReceiptId(owner, clientId);
     key = `photos/delivery-${receiptId}${extension(file.mimetype)}`;
     const draft = { _id: receiptId, actor: owner, clientId, orderId: body.orderId || null,
       contentHash, contentType: file.mimetype, size: file.buffer.length, key, storageBucket: bucket, storageBase: base, createdAt: new Date() };

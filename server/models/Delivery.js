@@ -164,8 +164,12 @@ const deliverySchema = new mongoose.Schema({
   },
   collectionDetails: {
     attemptedAt: Date,
-    completionReceipt: { eventId: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, noBagsAvailable: Boolean, occurredAt: Date, receivedAt: Date, fingerprint: String },
-    syncReview: { eventId: String, fingerprint: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, receivedAt: Date,
+    reportedQuantity: { type: Number, min: 0, max: 100 },
+    incompleteIdentification: Boolean,
+    partialReturn: Boolean,
+    validatedLabelCount: Number,
+    completionReceipt: { eventId: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, noBagsAvailable: Boolean, serviceDate: String, occurredAt: Date, receivedAt: Date, fingerprint: String },
+    syncReview: { eventId: String, fingerprint: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, receivedAt: Date, occurredAt: Date, serviceDate: String, reportedQuantity: Number, incompleteIdentification: Boolean, submittedLabels: [String], bagAcquisitions: [new mongoose.Schema({ orderId:String, bagId:String, method:String, scannedAt:Date, enteredAt:Date }, {_id:false})],
       bagExceptions: [{ _id: false, subjectKey: String, bagId: String, action: String, reason: String, status: String }] },
     manualReport: { identity: String, eventId: String, businessDate: String, outcome: String, occurredAt: Date, timePrecision: String, sourceUrl: String, reason: String, photoMissingReason: String, photoSha256: String, recordedAt: Date, recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, recordedByName: String, driverName: String, previousScheduledTime: Date, previousDriver: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, previousStatus: String },
     bagIds: [String],
@@ -177,6 +181,12 @@ const deliverySchema = new mongoose.Schema({
     }
   },
   collectionRequest: {
+    previousAttemptId: { type: mongoose.Schema.Types.ObjectId, ref: 'Delivery' },
+    followUpId: { type: mongoose.Schema.Types.ObjectId, ref: 'Delivery' },
+    assignedServiceDates: [String],
+    cohortTracked: Boolean,
+    expectedQuantity: { type: Number, min: 0, max: 100 },
+    expectedQuantitySource: String,
     customerSource: { type: String, enum: ['internal', 'manual'] },
     phone: String,
     depositAlreadyRefunded: Boolean,
@@ -223,7 +233,7 @@ deliveryType: {
     bagId: String,
     bagIds: [String],
     bagScanCodes: [String],
-    bagAcquisitions: { type: [new mongoose.Schema({ orderId:String, bagId:String, method:{type:String,enum:['qr','manual']}, scannedAt:Date }, {_id:false})], default:undefined },
+    bagAcquisitions: { type: [new mongoose.Schema({ orderId:String, bagId:String, method:{type:String,enum:['qr','manual']}, scannedAt:Date, enteredAt:Date }, {_id:false})], default:undefined },
     scannedBags: [String],
     returnedBags: [String],
     bagEventId: String,
@@ -324,6 +334,11 @@ deliveryType: {
 });
 
 deliverySchema.index({ 'collectionRefund.depositKey': 1 }, { unique: true, sparse: true });
+deliverySchema.index({ type: 1, 'collectionRequest.assignedServiceDates': 1 }, { sparse: true });
+deliverySchema.index({ type: 1, scheduledTime: -1, _id: -1 }, { name: 'collection_no_bags_worklist',
+  partialFilterExpression: { type: 'Collection', 'collectionDetails.noBagsAvailable': true } });
+deliverySchema.index({ customerId: 1, scheduledTime: 1 }, { name: 'unique_open_linked_collection_per_day', unique: true,
+  partialFilterExpression: { 'collectionRequest.previousAttemptId': { $type: 'objectId' }, status: { $in: ['pending', 'assigned', 'on_route', 'picked_up', 'failed'] } } });
 deliverySchema.index({ 'collectionDetails.manualReport.identity': 1 }, { unique: true, sparse: true });
 deliverySchema.index({ scheduledTime: 1 });
 for (const [field, name] of MATTER_IMPORT_IDENTITIES) {

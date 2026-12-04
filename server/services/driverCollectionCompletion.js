@@ -1,4 +1,7 @@
+import { toBusinessDateKey } from '../utils/businessDate.js';
+import { invalidateDriverWorklist } from '../services/driverWorklistSync.js';
 import Delivery from '../models/Delivery.js';
+import DeliveryPhotoReceipt, { deliveryPhotoReceiptId } from '../models/DeliveryPhotoReceipt.js';
 import { collectionCompletion, collectionInputFingerprint } from './collectionCompletion.js';
 import { withDeliveryHistoryTransaction, recordDeliveryHistoryReporting } from './deliveryHistory.js';
 import { recordDeliveryBagMovements, savedCustodyFields, submittedProofFields } from './deliveryBagMovements.js';
@@ -34,22 +37,92 @@ export function normalizeCollectionSubmission(input) {
   const bagIds = submittedBagLists[0] || [];
   const noBags = input.noBagsAvailable === true || input.noBagsAvailable === 'true';
   if (noBags && (bagIds.length || proof.returnedBags?.length)) throw fault('A no-bag result cannot include collected bag labels.', 400);
-  return { ...input, eventId: input.eventId || input.operationId, photoUrl,
+  const quantity = typeof input.reportedQuantity === 'string' && /^\d{1,3}$/.test(input.reportedQuantity)
+    ? Number(input.reportedQuantity) : input.reportedQuantity;
+  const incompleteIdentification = input.incompleteIdentification === 'true' ? true :
+    input.incompleteIdentification === 'false' ? false : input.incompleteIdentification;
+  const distinctLabels = new Set(bagIds.map(normalizeBagId));
+  if (quantity != null && (!Number.isInteger(quantity) || quantity < distinctLabels.size || quantity > 100 ||
+      (noBags ? quantity !== 0 : quantity < 1))) throw fault('Reported bag quantity conflicts with the submitted labels or outcome.', 400);
+  if (incompleteIdentification != null && typeof incompleteIdentification !== 'boolean')
+    throw fault('Incomplete identification must be true or false.', 400);
+  if (noBags && incompleteIdentification) throw fault('A no-bag attempt cannot include unreadable labels.', 400);
+  return { ...input, reportedQuantity: quantity, incompleteIdentification, eventId: input.eventId || input.operationId, photoUrl,
     occurredAt: input.occurredAt || proof.timestamp, bagIds,
     proof: { ...proof, ...(photoUrl && { photoUrl }), scannedBags: proof.scannedBags || bagIds,
       ...(input.bagAcquisitions && !proof.bagAcquisitions && { bagAcquisitions: input.bagAcquisitions }) } };
 }
 
-export async function completeDriverCollection(id, rawInput, actor) {
+function doorCaptureInterval(input, id, actor) {
+  const { proof } = input;
+  const interval = proof.cameraCaptureInterval;
+  const zoned = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;
+  const clock = value => typeof value === 'string' && zoned.test(value) ? Date.parse(value) : NaN;
+  const start = clock(interval?.startedAt), finish = clock(interval?.finishedAt);
+  if (!interval || interval.orderId !== String(id) || interval.actorId !== String(actor._id) ||
+      proof.photoSource !== 'camera' || proof.cameraBinding !== undefined || proof.photoCapturedAt !== undefined ||
+      proof.location !== undefined || proof.handsetFix !== undefined || input.location !== undefined ||
+      !input.eventId || !Number.isFinite(clock(input.expectedScheduledTime)) ||
+      !Number.isFinite(start) || !Number.isFinite(finish) || finish < start || finish - start > 60000 ||
+      finish > Date.now() + 60000 || proof.timestamp !== interval.finishedAt || input.occurredAt !== interval.finishedAt) {
+    throw fault('The door photo capture interval does not match this driver, collection and attempt.', 409);
+  }
+  return { orderId: interval.orderId, actorId: interval.actorId, startedAt: interval.startedAt, finishedAt: interval.finishedAt };
+}
+
+export async function completeDriverCollection(id, rawInput, actor, contract) {
   const input = normalizeCollectionSubmission(rawInput);
   if (actor.role !== 'driver' && input.bagIds.length) throw fault('Only the collecting driver can record bag custody.', 403);
   if (!cameraRequestMatches(input.proof, String(id), String(actor._id), [input.photoUrl])) throw fault('Camera proof does not match this collection submission.', 409);
+  const strictNoBags = contract === 3 && (input.noBagsAvailable === true || input.noBagsAvailable === 'true');
+  let uploadId, interval;
+  if (input.proof.cameraCaptureInterval !== undefined) {
+    if (!strictNoBags) throw fault('Door capture intervals require the versioned no-bag submission.', 400);
+    interval = doorCaptureInterval(input, id, actor);
+  }
+  if (strictNoBags) {
+    if (actor.role !== 'driver') throw fault('The assigned driver must record this camera attempt.', 403);
+    if (!input.photoUrl || (!input.proof.cameraBinding && !interval)) throw fault('Take a door photo with the camera before recording no bags.', 400);
+    uploadId = deliveryPhotoReceiptId(actor._id, input.photoClientId);
+    if (input.proof.bagId || input.bagId || input.proof.bagAcquisitions?.length || input.bagAcquisitions?.length) {
+      throw fault('A no-bag attempt cannot include collected bag labels.', 400);
+    }
+  }
   return withDeliveryHistoryTransaction(async (session, enqueue) => {
     const record = await Delivery.findById(id).select('+fleetProofReceipt').session(session).lean();
     if (!record) throw fault('Collection not found.', 404);
     const now = new Date();
     const result = collectionCompletion(record, input, actor, now);
-    if (result.duplicate) return { delivery: record, duplicate: true, bagExceptions: [] };
+    let upload;
+    if (strictNoBags) {
+      upload = await DeliveryPhotoReceipt.findOne({
+        _id: uploadId, clientId: input.photoClientId, actor: actor._id, orderId: id, url: input.photoUrl, confirmedAt: { $ne: null },
+      }).select('contentHash contentType size').session(session).lean();
+      if (!upload || (interval && (!/^[a-f0-9]{64}$/.test(upload.contentHash) || !/^image\//.test(upload.contentType) ||
+          !Number.isSafeInteger(upload.size) || upload.size < 1))) throw fault('The door photo upload does not match this driver and collection.', 409);
+    }
+    if (result.duplicate) {
+      if (strictNoBags) {
+        const originalCapture = interval && record.timeline?.find(event => event.operationId === input.eventId)?.newValues;
+        const matches = interval ? originalCapture?.photoClientId === input.photoClientId &&
+          originalCapture?.cameraCaptureInterval?.startedAt === interval.startedAt && originalCapture?.cameraCaptureInterval?.finishedAt === interval.finishedAt : record.fleetProofReceipt;
+        if (!record.collectionDetails.completionReceipt.fingerprint || !matches) {
+          throw fault('The original attempt has no matching camera receipt. Keep its original evidence.', 409);
+        }
+      }
+      return { delivery: record, duplicate: true, bagExceptions: [] };
+    }
+    if (strictNoBags && (record.collectionDetails?.syncReview?.eventId || record.proof?.returnedBags?.length)) {
+      throw fault('This collection already has pickup evidence. Review it before recording another outcome.', 409);
+    }
+    if (interval) {
+      if (record.createdAt && Date.parse(interval.startedAt) < +new Date(record.createdAt) - 5 * 60000) {
+        throw fault('The door capture predates this collection.', 409);
+      }
+      Object.assign(result.update.$push.timeline.newValues, {
+        cameraCaptureInterval: interval, photoClientId: input.photoClientId,
+      });
+    }
     const eventId = input.eventId || `legacy-collection:${id}`;
     const fingerprint = collectionInputFingerprint(input);
     const review = record.collectionDetails?.syncReview;
@@ -58,15 +131,32 @@ export async function completeDriverCollection(id, rawInput, actor) {
       return { delivery: record, duplicate: true, bagExceptions: review.bagExceptions, collectionOpen: true };
     }
     const working = { ...record, proof: { ...savedCustodyFields(record.proof), ...submittedProofFields(input.proof),
-      timestamp: multipartProofTimestamp(input.proof, now) } };
+      timestamp: interval ? new Date(interval.finishedAt) : multipartProofTimestamp(input.proof, now) } };
     recordProofReceipt(working, input.proof, now, { actor,
       previousPhoto: primaryProofPhoto(record.proof), previousReceipt: record.fleetProofReceipt,
       handsetLocation: input.proof.location, replacedProof: true });
+    if (interval) delete working.proof.cameraCaptureInterval;
+    if (strictNoBags && !interval && !working.fleetProofReceipt) throw fault('The camera capture could not be bound to this attempt.', 409);
     const bagExceptions = await recordDeliveryBagMovements(working, { ...input, status: result.update.$set.status }, actor, { session, enqueue });
+    const acceptedLabels = new Set(working.proof.returnedBags || []);
+    const incomplete = input.incompleteIdentification === true || input.reportedQuantity > acceptedLabels.size;
+    if (incomplete) bagExceptions.push({ subjectKey: 'collection', action: 'collect', reason: 'Identification incomplete', status: 'needs_review' });
+    result.update.$set['collectionDetails.completionReceipt'].serviceDate = toBusinessDateKey(record.scheduledTime);
     const update = bagExceptions.length ? {
       $set: { proof: working.proof,
-        'collectionDetails.syncReview': { eventId, fingerprint, actor: actor._id, receivedAt: now, bagExceptions } },
+        'collectionDetails.syncReview': { eventId, fingerprint, actor: actor._id, receivedAt: now, occurredAt: result.update.$set.completedAt, serviceDate: toBusinessDateKey(record.scheduledTime), reportedQuantity: input.reportedQuantity,
+          incompleteIdentification: incomplete, submittedLabels: input.bagIds, bagAcquisitions: input.proof.bagAcquisitions, bagExceptions } },
+      $push: { timeline: { status: 'collection_review_saved', operationId: eventId, timestamp: now,
+        timestampMeaning: 'recorded_action', actor: { id: String(actor._id) },
+        newValues: { occurredAt: result.update.$set.completedAt, serviceDate: toBusinessDateKey(record.scheduledTime),
+          reportedQuantity: input.reportedQuantity ?? null, incompleteIdentification: incomplete, photoUrl: input.photoUrl,
+          submittedLabels: input.bagIds, bagAcquisitions: input.proof.bagAcquisitions, bagExceptions } } },
     } : { ...result.update, $set: { ...result.update.$set, proof: working.proof,
+      'collectionDetails.reportedQuantity': result.update.$set['collectionDetails.noBagsAvailable'] ? 0 : input.reportedQuantity ?? null,
+      'collectionDetails.validatedLabelCount': result.update.$set['collectionDetails.noBagsAvailable'] ? 0 : acceptedLabels.size || null,
+      'collectionDetails.incompleteIdentification': false,
+      'collectionDetails.partialReturn': !result.update.$set['collectionDetails.noBagsAvailable'] &&
+        input.reportedQuantity != null && record.collectionRequest?.expectedQuantity != null && input.reportedQuantity < record.collectionRequest.expectedQuantity,
       'collectionDetails.bagIds': working.proof.scannedBags || [] },
       $unset: { 'collectionDetails.syncReview': '' } };
     const delivery = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt,
@@ -84,12 +174,15 @@ export async function completeDriverCollection(id, rawInput, actor) {
   });
 }
 
-export async function collectionCompletionResponse(req, res, input) {
-  const result = await completeDriverCollection(req.params.id, input, req.user);
-  if (!result.duplicate) req.app.get('io')?.emit('delivery:updated', result.delivery);
+export async function collectionCompletionResponse(req, res, input, contract) {
+  const result = await completeDriverCollection(req.params.id, input, req.user, contract);
+  if (!result.duplicate) {
+    req.app.get('io')?.emit('delivery:updated', result.delivery);
+    invalidateDriverWorklist(req.app.get('io'), result.delivery, 'collection');
+  }
   return res.status(result.collectionOpen ? 409 : 200).json({ success: !result.collectionOpen,
     message: result.collectionOpen ? 'Bag evidence saved for review. This collection remains open.'
       : result.delivery.collectionDetails?.noBagsAvailable ? 'No-bag attempt recorded.' : 'Collection recorded.',
     duplicate: result.duplicate, bagExceptions: result.bagExceptions, collectionOpen: Boolean(result.collectionOpen),
-    data: { delivery: result.delivery } });
+    data: { delivery: contract === 3 && result.duplicate ? Delivery.hydrate(result.delivery) : result.delivery } });
 }

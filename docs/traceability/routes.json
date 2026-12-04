@@ -130,7 +130,7 @@
     "server/routes/bagRefunds.js": "002c1c8cf3c336a7f9d9277d5a1d56ba38717d0f713a2869dad430105e862600",
     "server/routes/bags.js": "507e0eca8844ac3afb49cdb678a7a4d6d99b1f42accf74f410ccdd3f383d3e24",
     "server/routes/collectionRefundLinks.js": "58baad0abff98edb628783d163a42c2730e7e773e186f970f081390c25e3a51a",
-    "server/routes/collections.js": "a0c35af93158d003d32c3e63f3be179340431b698f5892fda6805af98e1718e9",
+    "server/routes/collections.js": "fca20e652175ac953054759387de3466369c3a43b32794e130ac68c1c4671393",
     "server/routes/communications.js": "9047afa7b58b6fdc00a57bb510d0e4a597bfad56acf311c1274409d7b6042db6",
     "server/routes/customers.js": "5206dc7a5df8f86c2f43ab78578df8be6bb198d09e86d3b3f281346d6041ae70",
     "server/routes/customerService.js": "c840ae945cd254821b9f94db81f58907bf2315caebab87b1a2f8310703a204d4",
@@ -139,7 +139,7 @@
     "server/routes/customerServiceGallabox.js": "926aa49d0562ccb4bc85e11028f74ec23a1bf8d3144f3a25e7975c2fe3412d3b",
     "server/routes/customerServiceMedia.js": "859ce650109cba321179faac0a7dd8c2f54bc1a0a5001a78ea908abb9400abd7",
     "server/routes/customerServiceWebhook.js": "cea5ab15822f613e62ce9dd38c0ebc6dfca2287a6a75cad78e5dc1d0a6ec3101",
-    "server/routes/deliveries.js": "30ea2ec699c16f0cb57fe8ba2ba91259501e264b802157655b998897e5220866",
+    "server/routes/deliveries.js": "50203b0e7a2ae69fb6ae1eb9287b30345c81e3c58b7346e3c5a6ef361c168fe8",
     "server/routes/deliveryChanges.js": "876f51cce0ff9f0a8d423539e84e73da4acfb54313173435734f2caffd110e18",
     "server/routes/deliveryIssues.js": "3dde0432b4a941d29bbaeb2d75bf91b9012b908df40161dcded5dcc76e3389b3",
     "server/routes/deliveryOrder.js": "c56597ab5d3ccd42765470ffd500d3ad2cecdc28b02decbdb38effb186d3a5b1",
@@ -178,7 +178,7 @@
     "server/routes/webhooks.js": "f7ad7ac00c0261df0d6dddc8e362949e06bd2f4860a51efd6ee46c13b6879a81",
     "server/routes/xero.js": "2d0d2f2f78460e8e42013a4a75110739fa785f71cae67dba0762018851079fda",
     "server/routes/yellowblock.js": "c7f9d60f0b442798eb694d39183ce7a2ad73e91137bdd61bf3b381027acca129",
-    "server/server.js": "30042031dabd68470b5f1c953fc4663b7664e1196315a3ece1b23413307e90aa",
+    "server/server.js": "7107577bc1b81e19e4d7977ec74d57cad14d2bd52544f7e414c12c680f79651f",
     "server/services/customerServiceAdminMount.js": "ce874f9f42f0b827fe2185edc98c4184add0fbbe853ffef47ceba6dd24d86db1",
     "server/services/driverAuditIntegration.js": "6663b54b98285a7e99e4bd7edac33af0f9f3cb905257f4282593207f79898453",
     "server/vendor/driver-audits/integration/cloud/cloud-http.mjs": "b4daaedf7f9b2a8df9ea5fa9660b98f8291e880723843730e8d1f22b0f69017a"
@@ -2491,7 +2491,7 @@
     {
       "id": "26a7d22e5741711b",
       "method": "GET",
-      "source": "server/routes/deliveries.js:291",
+      "source": "server/routes/deliveries.js:307",
       "description": "Depot (kitchen) location used by map views — same env the route optimizer uses. Registered before '/:id' so \"depot\" is never parsed as a delivery id.",
       "handlerGuards": [
         "authorize(['admin', 'super_admin', 'dispatcher', 'manager'])"
@@ -2514,7 +2514,7 @@
     {
       "id": "faba48b6d469b467",
       "method": "POST",
-      "source": "server/routes/deliveries.js:312",
+      "source": "server/routes/deliveries.js:328",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin', 'dispatcher', 'manager'])"
@@ -2545,7 +2545,7 @@
     {
       "id": "3f4e3756d3408e34",
       "method": "POST",
-      "source": "server/routes/deliveries.js:365",
+      "source": "server/routes/deliveries.js:381",
       "description": "One-off Google geocode of a single address, for the \"Google Geocoding\" button — mirrors the client's own direct 2GIS geocoder call (same shape: given an address, return a point or null), but Google's key is server-only so this has to be a real round trip. Read-only itself — the CLIENT persists a hit via the existing manual-coords endpoint, same as it already does for a 2GIS hit, so both providers save through one code path.",
       "handlerGuards": [
         "authorize(['admin', 'super_admin', 'dispatcher', 'manager'])"
@@ -2575,7 +2575,7 @@
     {
       "id": "a9cc443b0fdf7318",
       "method": "POST",
-      "source": "server/routes/deliveries.js:415",
+      "source": "server/routes/deliveries.js:431",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin', 'dispatcher', 'manager'])"
@@ -2609,7 +2609,7 @@
     {
       "id": "34169814c46d8630",
       "method": "GET",
-      "source": "server/routes/deliveries.js:652",
+      "source": "server/routes/deliveries.js:668",
       "description": "Get all deliveries",
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2651,7 +2651,7 @@
     {
       "id": "0a7f122f80fe0c12",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1045",
+      "source": "server/routes/deliveries.js:1061",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2681,7 +2681,7 @@
     {
       "id": "a57d51e4134934c4",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1068",
+      "source": "server/routes/deliveries.js:1084",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2711,7 +2711,7 @@
     {
       "id": "4c6ddfc5f3cbee09",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1105",
+      "source": "server/routes/deliveries.js:1121",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2745,7 +2745,7 @@
     {
       "id": "60d0f5c89179c131",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1197",
+      "source": "server/routes/deliveries.js:1213",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2776,7 +2776,7 @@
     {
       "id": "077ab3fc377a10ad",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1211",
+      "source": "server/routes/deliveries.js:1227",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2811,7 +2811,7 @@
     {
       "id": "eefb84e88f1d85df",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1228",
+      "source": "server/routes/deliveries.js:1244",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -2837,7 +2837,7 @@
     {
       "id": "23b15e85ad56d601",
       "method": "GET",
-      "source": "server/routes/deliveries.js:1243",
+      "source": "server/routes/deliveries.js:1259",
       "description": "Get delivery by ID",
       "handlerGuards": [],
       "declaredStatuses": [
@@ -2871,7 +2871,7 @@
     {
       "id": "8241a87f4abaf6cf",
       "method": "POST",
-      "source": "server/routes/deliveries.js:1321",
+      "source": "server/routes/deliveries.js:1337",
       "description": "Create new delivery",
       "handlerGuards": [
         "[ body('customerId').notEmpty(), body('customerName').notEmpty(), body('scheduledTime').isISO8601(), body('driver').optional({ nullable: true, checkFalsy: true }).isMongoId(), body('company').optional({ checkFalsy: true }).isString().trim().isLength({ max: 100 }), body('address').if(body('type').not().equals('Collection')).notEmpty() ]",
@@ -2891,6 +2891,7 @@
       ],
       "requestKeys": [],
       "referencedCalls": [
+        "invalidateDriverWorklist",
         "resolveDeliveryCoordinatesCached",
         "saveReportingDelivery",
         "sendDeliveryPushToDriver",
@@ -2907,7 +2908,7 @@
     {
       "id": "ca33bdb5df05e7e0",
       "method": "POST",
-      "source": "server/routes/deliveries.js:1462",
+      "source": "server/routes/deliveries.js:1479",
       "description": "Create multiple deliveries in bulk",
       "handlerGuards": [
         "[ body('deliveries').isArray({ min: 1 }).withMessage('deliveries array is required and must have at least 1 item'), body('deliveries.*.customerId').notEmpty().withMessage('customerId is required'), body('deliveries.*.customerName').notEmpty().withMessage('customerName is required'), body('deliveries.*.scheduledTime').isISO8601().withMessage('scheduledTime must be ISO8601 date'), body('deliveries.*.company').optional({ checkFalsy: true }).isString().trim().isLength({ max: 100 }).withMessage('company must be a string'), body('deliveries.*.address').notEmpty().withMessage('address is required') ]",
@@ -2930,6 +2931,7 @@
       "referencedCalls": [
         "Delivery.insertMany",
         "Delivery.populate",
+        "invalidateDriverWorklist",
         "isPlausibleCoordinate",
         "resolveDeliveryCoordinatesCached"
       ],
@@ -2944,7 +2946,7 @@
     {
       "id": "9e0c297a5af8f751",
       "method": "POST",
-      "source": "server/routes/deliveries.js:1588",
+      "source": "server/routes/deliveries.js:1605",
       "description": null,
       "handlerGuards": [
         "[ body('deliveryIds').isArray({ min: 1 }).withMessage('deliveryIds array is required'), body('deliveryIds.*').isMongoId().withMessage('Invalid delivery ID'), body('driverIds').isArray({ min: 1 }).withMessage('driverIds array is required'), body('driverIds.*').isMongoId().withMessage('Invalid driver ID'), body('fixedDepartureSeconds').optional({ nullable: true }).isInt({ min: 0, max: 86399 }) .withMessage('fixedDepartureSeconds must be seconds from midnight (0-86399)'), body('hubVans').optional().isArray().withMessage('hubVans must be an array'), body('hubVans.*.driverId').isMongoId().withMessage('Invalid hub van driver ID'), body('hubVans.*.hubReadySeconds').isInt({ min: 0, max: 86399 }) .withMessage('hubReadySeconds must be seconds from midnight (0-86399)'), body('hubVans.*.hubLocation.lat').optional().isFloat({ min: -90, max: 90 }) .withMessage('hubLocation.lat must be a valid latitude'), body('hubVans.*.hubLocation.lng').optional().isFloat({ min: -180, max: 180 }) .withMessage('hubLocation.lng must be a valid longitude'), body('bikeTripCapacity').optional({ nullable: true }).isInt({ min: 1, max: 200 }) .withMessage('bikeTripCapacity must be 1-200'), body('maxEarlyDepartureSeconds').optional({ nullable: true }).isInt({ min: 0 }) .withMessage('maxEarlyDepartureSeconds must be a non-negative number of seconds') ]",
@@ -2982,7 +2984,7 @@
     {
       "id": "03cf54c4687865ee",
       "method": "POST",
-      "source": "server/routes/deliveries.js:1628",
+      "source": "server/routes/deliveries.js:1645",
       "description": null,
       "handlerGuards": [
         "[ body('routes').isArray({ min: 1 }).withMessage('routes array is required'), body('routes.*.driverId').isMongoId().withMessage('Invalid driver ID'), body('routes.*.stops').isArray().withMessage('Each route needs a stops array'), body('routes.*.stops.*.deliveryId').isMongoId().withMessage('Invalid delivery ID'), body('routes.*.stops.*.routeOrder').isInt({ min: 0 }).withMessage('routeOrder must be a non-negative integer'), body('handoffs').optional().isArray().withMessage('handoffs must be an array'), body('handoffs.*.bikeDriverId').isMongoId().withMessage('Invalid bike driver ID'), body('handoffs.*.vanDriverId').isMongoId().withMessage('Invalid van driver ID'), body('handoffs.*.deliveryIds').isArray({ min: 1 }).withMessage('Each handoff needs deliveryIds'), body('handoffs.*.deliveryIds.*').isMongoId().withMessage('Invalid handoff delivery ID'), body('handoffs.*.meetingPoint.lat').isFloat().withMessage('meetingPoint.lat is required'), body('handoffs.*.meetingPoint.lng').isFloat().withMessage('meetingPoint.lng is required'), body('handoffs.*.vanAfterRouteOrder').isInt({ min: 0 }).withMessage('vanAfterRouteOrder must be a non-negative integer'), body('handoffs.*.bikeAfterRouteOrder').isInt({ min: 0 }).withMessage('bikeAfterRouteOrder must be a non-negative integer'), body('kitchenReturns').optional().isArray().withMessage('kitchenReturns must be an array'), body('kitchenReturns.*.bikeDriverId').isMongoId().withMessage('Invalid bike driver ID'), body('kitchenReturns.*.deliveryIds').isArray({ min: 1 }).withMessage('Each kitchen return needs deliveryIds'), body('kitchenReturns.*.deliveryIds.*').isMongoId().withMessage('Invalid kitchen return delivery ID'), body('kitchenReturns.*.afterRouteOrder').isInt({ min: 0 }).withMessage('afterRouteOrder must be a non-negative integer'), body('kitchenReturns.*.vanReason').optional().isString().withMessage('vanReason must be a string') ]",
@@ -3004,7 +3006,8 @@
         "body.routes"
       ],
       "referencedCalls": [
-        "applyRoutePlan"
+        "applyRoutePlan",
+        "invalidateDriverWorklist"
       ],
       "path": "/api/deliveries/optimize-routes/apply",
       "middlewareDeclarations": [
@@ -3017,7 +3020,7 @@
     {
       "id": "a2b0c5cad4b9a789",
       "method": "PATCH",
-      "source": "server/routes/deliveries.js:1670",
+      "source": "server/routes/deliveries.js:1691",
       "description": null,
       "handlerGuards": [
         "[ body('deliveryIds').isArray({ min: 1 }).withMessage('deliveryIds array is required'), body('deliveryIds.*').isMongoId().withMessage('Invalid delivery ID'), body('driverId').isMongoId().withMessage('Valid driverId is required') ]",
@@ -3046,7 +3049,9 @@
         "deliveryHistoryError",
         "deliveryOperationId",
         "deliveryRelationId",
+        "invalidateDriverWorklist",
         "recordDeliveryHistoryReporting",
+        "rememberAssignedServiceDate",
         "runDeliveryAssignment",
         "sendDeliveryPushToDriver"
       ],
@@ -3061,7 +3066,7 @@
     {
       "id": "354c63c6e442b109",
       "method": "PATCH",
-      "source": "server/routes/deliveries.js:1766",
+      "source": "server/routes/deliveries.js:1790",
       "description": null,
       "handlerGuards": [
         "[ body('deliveryIds').isArray({ min: 1 }).withMessage('deliveryIds array is required'), body('deliveryIds.*').isMongoId().withMessage('Invalid delivery ID') ]",
@@ -3086,7 +3091,9 @@
         "deliveryHistoryError",
         "deliveryOperationId",
         "deliveryRelationId",
+        "invalidateDriverWorklist",
         "recordDeliveryHistoryReporting",
+        "rememberAssignedServiceDate",
         "runDeliveryAssignment",
         "sendDeliveryPushToDriver"
       ],
@@ -3101,7 +3108,7 @@
     {
       "id": "08dde157257d118b",
       "method": "PUT",
-      "source": "server/routes/deliveries.js:1842",
+      "source": "server/routes/deliveries.js:1868",
       "description": "Update delivery",
       "handlerGuards": [
         "authorize(['admin', 'super_admin', 'dispatcher', 'manager'])"
@@ -3123,6 +3130,7 @@
         "deliveryRelationId",
         "editDeliveryWithHistory",
         "editableDeliveryFields",
+        "invalidateDriverWorklist",
         "sendDeliveryPushToDriver"
       ],
       "path": "/api/deliveries/:id",
@@ -3136,7 +3144,7 @@
     {
       "id": "b928c89b40f2a298",
       "method": "POST",
-      "source": "server/routes/deliveries.js:1903",
+      "source": "server/routes/deliveries.js:1930",
       "description": "Start delivery (Driver)",
       "handlerGuards": [
         "[ body('bagQRCode').notEmpty() ]"
@@ -3164,6 +3172,7 @@
         "Delivery.findById",
         "User.findByIdAndUpdate",
         "findRegisteredBag",
+        "invalidateDriverWorklist",
         "moveBag"
       ],
       "path": "/api/deliveries/:id/start",
@@ -3177,33 +3186,61 @@
     {
       "id": "611b2a5a9f7a227e",
       "method": "POST",
-      "source": "server/routes/deliveries.js:2000",
-      "description": "Mark a collection as collected (Driver uploads proof photo)",
+      "source": "server/routes/deliveries.js:2051",
+      "description": null,
       "handlerGuards": [
-        "authorize(['driver', 'admin', 'super_admin', 'dispatcher'])",
-        "upload.single('proofImage')",
-        "handleUploadError"
+        "...collectHandlers"
+      ],
+      "declaredStatuses": [],
+      "responseKeys": [],
+      "requestKeys": [],
+      "referencedCalls": [],
+      "path": "/api/deliveries/:id/collect",
+      "middlewareDeclarations": [
+        "protect",
+        "protectMatterRevenueInput",
+        "protectMatterImportIdentityInput",
+        "protectCollectionRefundInput"
+      ]
+    },
+    {
+      "id": "c0c79b596adbafab",
+      "method": "POST",
+      "source": "server/routes/deliveries.js:2052",
+      "description": null,
+      "handlerGuards": [
+        "...collectHandlers"
+      ],
+      "declaredStatuses": [],
+      "responseKeys": [],
+      "requestKeys": [],
+      "referencedCalls": [],
+      "path": "/api/deliveries/:id/collect/v2",
+      "middlewareDeclarations": [
+        "protect",
+        "protectMatterRevenueInput",
+        "protectMatterImportIdentityInput",
+        "protectCollectionRefundInput"
+      ]
+    },
+    {
+      "id": "cb3d587f06db9805",
+      "method": "POST",
+      "source": "server/routes/deliveries.js:2057",
+      "description": null,
+      "handlerGuards": [
+        "...collectHandlers"
       ],
       "declaredStatuses": [
-        400,
-        403,
-        404,
-        409,
-        500
+        415
       ],
       "responseKeys": [
         "message",
         "success"
       ],
-      "requestKeys": [
-        "body.photoUrl",
-        "params.id"
-      ],
-      "referencedCalls": [
-        "Delivery.findById",
-        "collectionCompletionResponse"
-      ],
-      "path": "/api/deliveries/:id/collect",
+      "requestKeys": [],
+      "referencedCalls": [],
+      "path": "/api/deliveries/:id/collect/v3",
       "middlewareDeclarations": [
         "protect",
         "protectMatterRevenueInput",
@@ -3214,7 +3251,7 @@
     {
       "id": "a241f0c8a26e1788",
       "method": "POST",
-      "source": "server/routes/deliveries.js:2027",
+      "source": "server/routes/deliveries.js:2067",
       "description": "Complete delivery (Driver)",
       "handlerGuards": [
         "upload.array('proofImages', 5)",
@@ -3248,6 +3285,7 @@
         "deliveryHistoryActor",
         "deliveryOperationId",
         "fillProofAddressInBackground",
+        "invalidateDriverWorklist",
         "multipartProofTimestamp",
         "primaryProofPhoto",
         "recalculateDriverKPI",
@@ -3269,7 +3307,7 @@
     {
       "id": "5a6bbebd003a5958",
       "method": "POST",
-      "source": "server/routes/deliveries.js:2148",
+      "source": "server/routes/deliveries.js:2189",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3298,7 +3336,7 @@
     {
       "id": "bb9e25613d764fd6",
       "method": "GET",
-      "source": "server/routes/deliveries.js:2160",
+      "source": "server/routes/deliveries.js:2201",
       "description": "Get driver's today deliveries",
       "handlerGuards": [
         "protect"
@@ -3328,7 +3366,7 @@
     {
       "id": "f4a109ef0f8b3f15",
       "method": "PATCH",
-      "source": "server/routes/deliveries.js:2199",
+      "source": "server/routes/deliveries.js:2240",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -3360,7 +3398,7 @@
     {
       "id": "27c3b83e9814c11b",
       "method": "PATCH",
-      "source": "server/routes/deliveries.js:2230",
+      "source": "server/routes/deliveries.js:2271",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -3403,7 +3441,7 @@
     {
       "id": "c1ab7a08f0fb8a58",
       "method": "PATCH",
-      "source": "server/routes/deliveries.js:2284",
+      "source": "server/routes/deliveries.js:2325",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -3450,7 +3488,7 @@
     {
       "id": "94efd6c3126b63c1",
       "method": "DELETE",
-      "source": "server/routes/deliveries.js:2406",
+      "source": "server/routes/deliveries.js:2447",
       "description": "Delete deliveries by ids",
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -3469,7 +3507,9 @@
         "body.deliveryIds",
         "body.expectedDelivery"
       ],
-      "referencedCalls": [],
+      "referencedCalls": [
+        "invalidateDriverWorklist"
+      ],
       "path": "/api/deliveries/by-ids",
       "middlewareDeclarations": [
         "protect",
@@ -3481,13 +3521,14 @@
     {
       "id": "a596ab2b3f37b0e4",
       "method": "DELETE",
-      "source": "server/routes/deliveries.js:2467",
+      "source": "server/routes/deliveries.js:2510",
       "description": "Delete deliveries by date range",
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
       ],
       "declaredStatuses": [
         400,
+        409,
         500
       ],
       "responseKeys": [
@@ -3500,7 +3541,9 @@
         "body.dateFrom",
         "body.dateTo"
       ],
-      "referencedCalls": [],
+      "referencedCalls": [
+        "invalidateDriverWorklist"
+      ],
       "path": "/api/deliveries/bulk-delete",
       "middlewareDeclarations": [
         "protect",
@@ -3512,7 +3555,7 @@
     {
       "id": "d3b221efd4b5f73c",
       "method": "PATCH",
-      "source": "server/routes/deliveries.js:2544",
+      "source": "server/routes/deliveries.js:2589",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin', 'dispatcher', 'manager'])"
@@ -3545,7 +3588,7 @@
     {
       "id": "3a5e721bbb62cbd4",
       "method": "POST",
-      "source": "server/routes/deliveries.js:2567",
+      "source": "server/routes/deliveries.js:2612",
       "description": null,
       "handlerGuards": [
         "protect"
@@ -3581,7 +3624,7 @@
     {
       "id": "c70ef4256a960850",
       "method": "GET",
-      "source": "server/routes/deliveries.js:2720",
+      "source": "server/routes/deliveries.js:2765",
       "description": null,
       "handlerGuards": [
         "protect"
@@ -3621,7 +3664,7 @@
     {
       "id": "bec601bee5c7f984",
       "method": "POST",
-      "source": "server/routes/deliveries.js:2835",
+      "source": "server/routes/deliveries.js:2880",
       "description": null,
       "handlerGuards": [
         "protect",
@@ -3652,7 +3695,7 @@
     {
       "id": "3cac2dc1120defdb",
       "method": "POST",
-      "source": "server/routes/deliveries.js:2860",
+      "source": "server/routes/deliveries.js:2905",
       "description": null,
       "handlerGuards": [
         "protect",
@@ -3875,7 +3918,7 @@
     {
       "id": "94ee5f7c0b48d34e",
       "method": "POST",
-      "source": "server/routes/collections.js:42",
+      "source": "server/routes/collections.js:71",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3903,7 +3946,7 @@
     {
       "id": "62a038164b2d10bc",
       "method": "POST",
-      "source": "server/routes/collections.js:51",
+      "source": "server/routes/collections.js:80",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3929,7 +3972,7 @@
     {
       "id": "f714f1843ad23eb7",
       "method": "GET",
-      "source": "server/routes/collections.js:60",
+      "source": "server/routes/collections.js:89",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3960,7 +4003,7 @@
     {
       "id": "55b707f6640349c2",
       "method": "GET",
-      "source": "server/routes/collections.js:66",
+      "source": "server/routes/collections.js:95",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3987,7 +4030,7 @@
     {
       "id": "e7e5f7180ed2f8c6",
       "method": "GET",
-      "source": "server/routes/collections.js:84",
+      "source": "server/routes/collections.js:113",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3996,7 +4039,8 @@
         "success"
       ],
       "requestKeys": [
-        "query.report"
+        "query.report",
+        "query.view"
       ],
       "referencedCalls": [
         "Delivery.find",
@@ -4014,7 +4058,7 @@
     {
       "id": "b3fe4308ea5effd9",
       "method": "GET",
-      "source": "server/routes/collections.js:96",
+      "source": "server/routes/collections.js:130",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4040,7 +4084,7 @@
     {
       "id": "3755111a097e3c4a",
       "method": "GET",
-      "source": "server/routes/collections.js:103",
+      "source": "server/routes/collections.js:137",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4068,7 +4112,7 @@
     {
       "id": "87a0a927c50d696b",
       "method": "POST",
-      "source": "server/routes/collections.js:110",
+      "source": "server/routes/collections.js:144",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4090,6 +4134,7 @@
         "collectionArchiveFilter",
         "collectionArchiveRevisionFilter",
         "collectionArchiveUpdate",
+        "invalidateDriverWorklist",
         "recordReportingDeliveryChanges",
         "refundError",
         "withReportingEvents"
@@ -4103,7 +4148,7 @@
     {
       "id": "10bd461428b0f960",
       "method": "POST",
-      "source": "server/routes/collections.js:131",
+      "source": "server/routes/collections.js:168",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4120,6 +4165,7 @@
       "referencedCalls": [
         "Delivery.findOne",
         "Delivery.findOneAndUpdate",
+        "invalidateDriverWorklist",
         "recordReportingDeliveryChanges",
         "refundError",
         "withReportingEvents"
@@ -4133,7 +4179,7 @@
     {
       "id": "3e41cb57409aee16",
       "method": "POST",
-      "source": "server/routes/collections.js:146",
+      "source": "server/routes/collections.js:184",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4149,6 +4195,7 @@
         "Delivery.findById",
         "Delivery.findOneAndUpdate",
         "collectionReschedule",
+        "invalidateDriverWorklist",
         "recordReportingDeliveryChanges",
         "refundError",
         "sendDeliveryPushToDriver",
@@ -4161,27 +4208,71 @@
       ]
     },
     {
-      "id": "385b8a924aa44f9e",
-      "method": "GET",
-      "source": "server/routes/collections.js:163",
+      "id": "d32aafdb6fb366fc",
+      "method": "POST",
+      "source": "server/routes/collections.js:202",
       "description": null,
       "handlerGuards": [],
-      "declaredStatuses": [
-        500
+      "declaredStatuses": [],
+      "responseKeys": [
+        "duplicate",
+        "id",
+        "message",
+        "success"
       ],
+      "requestKeys": [
+        "params.id"
+      ],
+      "referencedCalls": [
+        "Customer.findOne",
+        "Delivery.exists",
+        "Delivery.findOne",
+        "Delivery.findOneAndUpdate",
+        "User.findOne",
+        "assignmentHistoryEvent",
+        "collectionDuplicateFilter",
+        "deliveryHistoryEvent",
+        "existingFollowUp",
+        "followUpRequest",
+        "invalidateDriverWorklist",
+        "recordDeliveryHistoryReporting",
+        "refundError",
+        "sendDeliveryPushToDriver",
+        "withDeliveryHistoryTransaction"
+      ],
+      "path": "/api/collections/:id/follow-up",
+      "middlewareDeclarations": [
+        "protect",
+        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+      ]
+    },
+    {
+      "id": "385b8a924aa44f9e",
+      "method": "GET",
+      "source": "server/routes/collections.js:257",
+      "description": null,
+      "handlerGuards": [],
+      "declaredStatuses": [],
       "responseKeys": [
         "asOf",
+        "cohort",
         "message",
         "openCount",
         "pastDate",
         "pendingRefunds",
+        "serviceDate",
         "success",
         "unassigned"
       ],
-      "requestKeys": [],
+      "requestKeys": [
+        "query.serviceDate"
+      ],
       "referencedCalls": [
         "Delivery.countDocuments",
-        "collectionRefundQueueFilter"
+        "Delivery.find",
+        "cohortQuery",
+        "collectionRefundQueueFilter",
+        "summarizePickups"
       ],
       "path": "/api/collections/summary",
       "middlewareDeclarations": [
@@ -4192,7 +4283,7 @@
     {
       "id": "2d0234c65000a301",
       "method": "GET",
-      "source": "server/routes/collections.js:175",
+      "source": "server/routes/collections.js:272",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4227,7 +4318,7 @@
     {
       "id": "d6748118ab059057",
       "method": "POST",
-      "source": "server/routes/collections.js:191",
+      "source": "server/routes/collections.js:288",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4254,7 +4345,7 @@
     {
       "id": "057381129a1c73f8",
       "method": "POST",
-      "source": "server/routes/collections.js:202",
+      "source": "server/routes/collections.js:299",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4277,6 +4368,7 @@
         "buildRefundAssignment",
         "canRecordCollectionRefund",
         "collectionRefundFilter",
+        "invalidateDriverWorklist",
         "refundError"
       ],
       "path": "/api/collections/:id/refund-assignment",
@@ -4288,7 +4380,7 @@
     {
       "id": "e8b9e030bf9199f9",
       "method": "POST",
-      "source": "server/routes/collections.js:225",
+      "source": "server/routes/collections.js:323",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4311,6 +4403,7 @@
         "buildCollectionRefundUpdate",
         "canRecordCollectionRefund",
         "collectionRefundFilter",
+        "invalidateDriverWorklist",
         "refundError"
       ],
       "path": "/api/collections/:id/refund",
@@ -4322,7 +4415,7 @@
     {
       "id": "5e091d5b3d848c72",
       "method": "POST",
-      "source": "server/routes/collections.js:251",
+      "source": "server/routes/collections.js:350",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4344,6 +4437,7 @@
         "RefundEscalation.updateMany",
         "buildCollectionRefundRequestEdit",
         "canEditCollectionRefundRequest",
+        "invalidateDriverWorklist",
         "refundError"
       ],
       "path": "/api/collections/:id/refund-request",
@@ -4355,7 +4449,7 @@
     {
       "id": "6b2f102601b60552",
       "method": "POST",
-      "source": "server/routes/collections.js:272",
+      "source": "server/routes/collections.js:372",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4385,6 +4479,7 @@
         "Delivery.init",
         "User.findOne",
         "historicalCollectionUpdate",
+        "invalidateDriverWorklist",
         "recordReportingDeliveryChanges",
         "refundError",
         "saveReportingDelivery",
@@ -4398,29 +4493,92 @@
       ]
     },
     {
+      "id": "8bb1b4cf0aef5640",
+      "method": "GET",
+      "source": "server/routes/collections.js:421",
+      "description": null,
+      "handlerGuards": [],
+      "declaredStatuses": [],
+      "responseKeys": [
+        "data",
+        "message",
+        "success"
+      ],
+      "requestKeys": [
+        "params.id"
+      ],
+      "referencedCalls": [
+        "Delivery.findOne",
+        "refundError"
+      ],
+      "path": "/api/collections/:id/detail",
+      "middlewareDeclarations": [
+        "protect",
+        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+      ]
+    },
+    {
+      "id": "4bc2bc6085ce80a8",
+      "method": "PATCH",
+      "source": "server/routes/collections.js:433",
+      "description": null,
+      "handlerGuards": [],
+      "declaredStatuses": [],
+      "responseKeys": [
+        "duplicate",
+        "message",
+        "success"
+      ],
+      "requestKeys": [
+        "body.eventId",
+        "body.expectedQuantity",
+        "body.expectedUpdatedAt",
+        "params.id"
+      ],
+      "referencedCalls": [
+        "Delivery.findOne",
+        "Delivery.findOneAndUpdate",
+        "expectedQuantity",
+        "invalidateDriverWorklist",
+        "recordReportingDeliveryChanges",
+        "refundError",
+        "withReportingEvents"
+      ],
+      "path": "/api/collections/:id/expected-quantity",
+      "middlewareDeclarations": [
+        "protect",
+        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+      ]
+    },
+    {
       "id": "ec72c551e9363fe6",
       "method": "GET",
-      "source": "server/routes/collections.js:320",
+      "source": "server/routes/collections.js:466",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
       "responseKeys": [
         "canEditRefundRequest",
+        "counts",
         "data",
         "message",
+        "noBagsCount",
         "page",
         "pages",
         "success",
         "total"
       ],
       "requestKeys": [
-        "query.page"
+        "query.limit",
+        "query.page",
+        "query.view"
       ],
       "referencedCalls": [
-        "Delivery.countDocuments",
+        "Delivery.aggregate",
         "Delivery.exists",
         "Delivery.find",
         "canEditCollectionRefundRequest",
+        "collectionCountFacets",
         "collectionDuplicateFilter",
         "collectionListFilter",
         "openCollectionStatuses.includes"
@@ -4434,7 +4592,7 @@
     {
       "id": "6a32925b51bd6a5b",
       "method": "POST",
-      "source": "server/routes/collections.js:340",
+      "source": "server/routes/collections.js:496",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4459,6 +4617,7 @@
         "Delivery.find",
         "buildCollectionRequest",
         "collectionDuplicateFilter",
+        "invalidateDriverWorklist",
         "saveReportingDelivery"
       ],
       "path": "/api/collections",
@@ -12899,7 +13058,7 @@
     {
       "id": "089abcb7620e7ade",
       "method": "GET",
-      "source": "server/server.js:271",
+      "source": "server/server.js:273",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12929,7 +13088,7 @@
     {
       "id": "c29a469271fd28ce",
       "method": "HEAD",
-      "source": "server/server.js:283",
+      "source": "server/server.js:285",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12953,7 +13112,7 @@
     {
       "id": "6d60c150d6a24c0b",
       "method": "GET",
-      "source": "server/server.js:287",
+      "source": "server/server.js:289",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12979,7 +13138,7 @@
     {
       "id": "eafb4524ecc7b522",
       "method": "GET",
-      "source": "server/server.js:295",
+      "source": "server/server.js:297",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13007,7 +13166,7 @@
     {
       "id": "710f3d0488501add",
       "method": "GET",
-      "source": "server/server.js:313",
+      "source": "server/server.js:315",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13958,12 +14117,12 @@
     {
       "event": "connection",
       "direction": "on",
-      "source": "server/server.js:303"
+      "source": "server/server.js:305"
     },
     {
       "event": "disconnect",
       "direction": "on",
-      "source": "server/server.js:308"
+      "source": "server/server.js:310"
     },
     {
       "event": "driver:join",
@@ -13973,57 +14132,57 @@
     {
       "event": "delivery:created",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1421"
+      "source": "server/routes/deliveries.js:1437"
     },
     {
       "event": "delivery:created",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1557"
+      "source": "server/routes/deliveries.js:1574"
     },
     {
       "event": "delivery:updated",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1736"
+      "source": "server/routes/deliveries.js:1758"
     },
     {
       "event": "delivery:updated",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1815"
+      "source": "server/routes/deliveries.js:1840"
     },
     {
       "event": "delivery:updated",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1861"
+      "source": "server/routes/deliveries.js:1887"
     },
     {
       "event": "delivery:statusUpdate",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1974"
+      "source": "server/routes/deliveries.js:2001"
     },
     {
       "event": "driver:statusUpdate",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:1975"
+      "source": "server/routes/deliveries.js:2003"
     },
     {
       "event": "delivery:statusUpdate",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:2115"
+      "source": "server/routes/deliveries.js:2155"
     },
     {
       "event": "driver:statusUpdate",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:2116"
+      "source": "server/routes/deliveries.js:2157"
     },
     {
       "event": "deliveries:deleted",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:2446"
+      "source": "server/routes/deliveries.js:2488"
     },
     {
       "event": "deliveries:deleted",
       "direction": "emit",
-      "source": "server/routes/deliveries.js:2512"
+      "source": "server/routes/deliveries.js:2556"
     }
   ],
   "unmounted": [

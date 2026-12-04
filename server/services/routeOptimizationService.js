@@ -450,7 +450,7 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
  * @param {Array} [handoffs] as returned by optimizeRoutes
  * @param {{createdBy?: string}} [meta]
  */
-export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [], { createdBy, actor = createdBy, key } = {}) {
+export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [], { createdBy, actor = createdBy, key, onChanged } = {}) {
   const operationId = deliveryOperationId(actor, 'optimizer', key);
   const stops = new Map();
   for (const route of routes) {
@@ -462,6 +462,7 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
   }
 
   const optimizedAt = new Date();
+  let changes = [];
 
   const result = await withAssignmentReceipt(operationId, key ? { routes, handoffs, kitchenReturns } : null, async (session, enqueue) => {
     if (!stops.size) return { modifiedCount: 0, handoffsCreated: 0 };
@@ -530,6 +531,7 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
     }
 
     const writes = [];
+    changes = [];
     for (const delivery of deliveries) {
       const id = String(delivery._id);
       const stop = stops.get(id);
@@ -560,6 +562,8 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
         event.oldValues = { ...event.oldValues, status: delivery.status };
         event.newValues = { ...event.newValues, status: update.$set.status };
       }
+      if (collectionGuard) update.$addToSet = { 'collectionRequest.assignedServiceDates': businessDateOf(delivery.scheduledTime) };
+      changes.push({ record: { _id: delivery._id, driver: stop?.driverId || delivery.driver, updatedAt: optimizedAt }, previous: delivery.driver });
       update.$push = { timeline: event };
       writes.push({ updateOne: { filter: collectionGuard?.filter || { _id: delivery._id }, update } });
     }
@@ -574,6 +578,7 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
   }, ({ modifiedCount, handoffsCreated }) => ({ modifiedCount, handoffsCreated }));
 
   if (!result.replayed && (result.modifiedCount || result.handoffsCreated)) {
+    changes.forEach(({ record, previous }) => onChanged?.(record, previous));
     const pushJobs = routes
       .filter(({ stops }) => Array.isArray(stops) && stops.length > 0)
       .map(({ driverId, stops }) => sendRouteAssignedPushToDriver({ driverId, stopCount: stops.length }));
