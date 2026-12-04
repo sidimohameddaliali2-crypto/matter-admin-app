@@ -50,19 +50,30 @@ if(filters.q){if(typeof filters.q!=='string'||filters.q.length>200)throw service
  FROM ${table} WHERE kind='servicesourcecontacts'
  GROUP BY body->>'scope',body->>'externalContactId'
  HAVING count(*)=1 AND bool_and(COALESCE(body->>'matchState','')='matched')
+ ), matched_contact_lookup AS MATERIALIZED (
+ SELECT COALESCE(jsonb_object_agg(jsonb_build_array(scope,contact)::text,
+   jsonb_build_object('contact_id',contact_id,'customer_id',customer_id)),'{}'::jsonb) contacts
+ FROM matched_contacts WHERE nullif(scope,'') IS NOT NULL AND nullif(contact,'') IS NOT NULL
  ), latest_links AS (
- SELECT DISTINCT ON (body#>>'{result,contactId}') body#>>'{result,contactId}' contact_id,body#>>'{result,operation}' operation
+ SELECT DISTINCT ON (body#>>'{result,contactId}') body#>>'{result,contactId}' contact_id,body->'result' decision
  FROM ${table} WHERE kind='servicecommands' AND body->>'kind'='contact.link'
  ORDER BY body#>>'{result,contactId}',(body#>>'{result,version}')::bigint DESC
+ ), latest_link_lookup AS MATERIALIZED (
+ SELECT COALESCE(jsonb_object_agg(contact_id,decision),'{}'::jsonb) decisions
+ FROM latest_links WHERE contact_id IS NOT NULL
+ ), contact_groups AS (
+ SELECT g.*,c.contacts->(jsonb_build_array(g.anchor->>'scope',g.anchor#>>'{sourceMetadata,externalContactId}')::text) matched_contact
+ FROM source_groups g CROSS JOIN matched_contact_lookup c
  ), grouped AS (
  SELECT g.ids,g.anchor || jsonb_build_object('customerId',CASE
    WHEN g.anchor->>'source'='gallabox_history' THEN g.captured_id
    WHEN g.current_identity AND g.anchor->>'groupIdentityConflict'='false'
-     AND c.customer_id=g.captured_id AND (l.contact_id IS NULL OR l.operation='revert') THEN g.captured_id
+     AND g.matched_contact->>'customer_id'=g.captured_id
+     AND (NOT COALESCE(l.decisions ? (g.matched_contact->>'contact_id'),false)
+       OR l.decisions->(g.matched_contact->>'contact_id')->>'operation'='revert') THEN g.captured_id
    WHEN g.anchor->>'source'='gallabox' THEN recovered.customer_ids->>(jsonb_build_array(g.anchor->>'scope',g.anchor#>>'{sourceMetadata,externalContactId}')::text)
- END) b FROM source_groups g
- LEFT JOIN matched_contacts c ON c.scope=nullif(g.anchor->>'scope','') AND c.contact=nullif(g.anchor#>>'{sourceMetadata,externalContactId}','')
- LEFT JOIN latest_links l ON l.contact_id=c.contact_id
+ END) b FROM contact_groups g
+ CROSS JOIN latest_link_lookup l
  CROSS JOIN canonical_contact_lookup recovered
  ), matching AS(SELECT * FROM grouped ${matchingConditions.length?'WHERE '+matchingConditions.join(' AND '):''}), page AS(SELECT * FROM grouped ${conditions.length?'WHERE '+conditions.join(' AND '):''} ORDER BY b->>'lastMessageAt' DESC NULLS LAST,b->>'_id' DESC LIMIT ${limit+1}), selected AS(SELECT * FROM page LIMIT ${limit}), threads AS(SELECT unnest(ids) id FROM selected)
  SELECT jsonb_build_object('matchedCount',(SELECT count(*) FROM matching),'mineIdentityAvailable',${inbox.assignment==='mine'?`EXISTS(SELECT 1 FROM gallabox_private.staff_directory WHERE id=${lit(serviceId(actor._id))} AND active)`:'null'},'groups',${array('SELECT b || jsonb_build_object(\'threadIds\',ids) FROM page')},'issues',${array(`SELECT body FROM ${table} WHERE kind='serviceissues' AND body->>'conversationId' IN (SELECT id FROM threads) ORDER BY id`)},'last',${array(`SELECT DISTINCT ON (body->>'conversationId') body FROM ${table} WHERE kind='servicemessages' AND body->>'conversationId' IN (SELECT id FROM threads) AND body->>'authorType'='customer' ORDER BY body->>'conversationId',body->>'sentAt' DESC,id DESC`)},'blind',COALESCE((SELECT jsonb_agg(id) FROM (${blindSql(actor)}) r(id)),'[]'::jsonb));`);

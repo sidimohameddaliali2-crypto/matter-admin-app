@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {verifyCanonicalCustomerServiceReads,explainReadFailure} from './customerServiceReadiness.js';
 import {cloudInbox, configureCloudInbox} from './customerServiceCloudStore.js';
+import {compactReadPlan,populationFields} from './customerServiceReadPlan.js';
 
 test('deployment readiness executes real read paths using an existing linked membership without writes', async t => {
   const db = new PGlite();
@@ -20,7 +21,7 @@ test('deployment readiness executes real read paths using an existing linked mem
     ['servicestaffprofiles',{_id:'000000000000000000000003',userId:'000000000000000000000001',enabled:true,mode:'supervisor'}],
     ['servicecustomerdirectorystates',{_id:'000000000000000000000004',key:'matter_customer_directory',activeGeneration:'current',status:'ready',lastSuccessfulAt:at,
       report:{uniqueCustomers:1,nutritionDatabaseRead:{sourceCustomerTotal:1,fullCustomerDirectory:true,reconciled:true,sourcePagesExhausted:true}}}],
-    ['servicecustomers',{_id:'000000000000000000000005',customerId:'matter:0007',matterCustomerId:'0007',active:true,generation:'current',name:'Fictional account',phone:'971501112299',sourceStates:{nutritionDatabase:{state:'available'}}}],
+    ['servicecustomers',{_id:'000000000000000000000005',customerId:'matter:0007',matterCustomerId:'0007',active:true,generation:'current',name:'Fictional account',phone:'971501112299',profileObservations:[{},{}],deliveryProfiles:[{}],sourceStates:{nutritionDatabase:{state:'available'}}}],
     ['servicesourcecontacts',{_id:'000000000000000000000006',scope:'fixture:channel',externalContactId:'native-fixture',origin:'gallabox_api',observedAt:at,phone:'971501112299',matchState:'unmatched'}],
     ['serviceconversations',{_id:'000000000000000000000007',source:'gallabox',scope:'fixture:channel',externalConversationId:'fixture-thread',lastMessageAt:at,sourceMetadata:{externalContactId:'native-fixture',providerInbox:{status:'open'}}}],
   ];
@@ -32,8 +33,8 @@ test('deployment readiness executes real read paths using an existing linked mem
   let failDirectory = false,failedSql;
   const store = {query: async (sql, options) => {
     assert.equal(options.write,false);
-    const diagnostic=sql.startsWith('SET LOCAL statement_timeout=3000;');
-    assert.equal(options.timeoutMs,diagnostic?3000:15000);
+    const diagnostic=/^SET LOCAL statement_timeout=\d+;/.test(sql);
+    if(diagnostic)assert(options.timeoutMs>0&&options.timeoutMs<=3000);else assert.equal(options.timeoutMs,15000);
     queries.push(sql);
     if(!diagnostic&&((failInbox&&sql.includes('source_groups'))||(failDirectory&&sql.includes('directoryCustomers')))){
       failedSql=sql;throw Object.assign(new Error('private query failure'),{databaseCode:'57014'});
@@ -70,6 +71,10 @@ test('deployment readiness executes real read paths using an existing linked mem
       assert.equal(diagnostic.available,true);assert.equal(diagnostic.budgetMs,3000);
       assert.match(diagnostic.querySha256,/^[a-f0-9]{64}$/);
       assert(diagnostic.nodeCount>0);assert(diagnostic.totalCost>=0);
+      assert.equal(diagnostic.populationAvailable,true);
+      assert.equal(diagnostic.population.servicecustomers,1);assert.equal(diagnostic.population.servicesourcecontacts,1);
+      assert.equal(diagnostic.population.profileObservationElements,2);assert.equal(diagnostic.population.deliveryProfileElements,1);
+      assert(diagnostic.plan.length>0&&diagnostic.plan.length<=128);
       assert(!JSON.stringify(diagnostic).includes('0007'));
       return true;
     });
@@ -106,7 +111,7 @@ test('a real read error fails readiness without exposing source details or retai
   const actor = {_id:'000000000000000000000001',isActive:true,role:'viewer'};
   const store = {query: async (_sql, options) => {
     assert.equal(options.write,false);
-    assert([15000,3000].includes(options.timeoutMs));
+    assert(options.timeoutMs===15000||(options.timeoutMs>0&&options.timeoutMs<=3000));
     if (++calls === 1) return {actor,profile:{userId:actor._id,enabled:true,mode:'reviewer'}};
     throw Object.assign(new Error('private query and customer details'),{databaseCode:'57014'});
   }};
@@ -160,7 +165,8 @@ test('nonexecuting plan diagnostics preserve local settings and expose only fixe
   }}});
   assert.match(result.querySha256,/^[a-f0-9]{64}$/);
   const {querySha256,...safe}=result;
-  assert.deepEqual(safe,{available:true,budgetMs:3000,totalCost:120.5,planRows:1,maxPlanRows:4000,nodeCount:4,nestedLoopCount:1,seqScanCount:1,indexScanCount:1,cteScanCount:0,hashJoinCount:0,jitPresent:true,jitSettingOff:true,elapsedMs:0});
+  assert.deepEqual(safe,{available:true,budgetMs:3000,totalCost:120.5,planRows:1,maxPlanRows:4000,nodeCount:4,nestedLoopCount:1,seqScanCount:1,indexScanCount:1,cteScanCount:0,hashJoinCount:0,
+    plan:[{parent:-1,type:'Aggregate',rows:1,cost:120.5},{parent:0,type:'Nested Loop',rows:4000},{parent:1,type:'Seq Scan',rows:2000},{parent:1,type:'Index Scan',rows:20}],planTruncated:false,jitPresent:true,jitSettingOff:true,populationAvailable:false,elapsedMs:0});
   assert(!JSON.stringify(result).includes('private'));
 });
 
@@ -172,6 +178,42 @@ test('plan diagnostics reject compound or non-read statements and retain failure
   const result=await explainReadFailure({sql:'SELECT 1;',now:()=>100,store:{query:async()=>{throw Object.assign(new Error('private connection and SQL'),{databaseCode:'57014'});}}});
   assert.equal(result.available,false);assert.equal(result.databaseCode,'57014');
   assert(!JSON.stringify(result).includes('private'));
+});
+
+test('structural plans retain only known names, valid prior parents and a bounded prefix',()=>{
+  const nodes=[{parent:-1,type:'Aggregate',rows:1,cost:10,subplan:'CTE account_identifier_lookup',output:'private'},
+    {parent:0,type:'Nested Loop',join:'Left',innerUnique:true,cte:'account_link_lookup',index:'inbox_record_contact',relation:'inbox_record',filter:'private'},
+    {parent:1,type:'private',cte:'private',index:'private',relation:'private',subplan:'private',join:'private'}];
+  const result=compactReadPlan(nodes);
+  assert.deepEqual(result,{plan:[{parent:-1,type:'Aggregate',rows:1,cost:10,subplan:'CTE account_identifier_lookup'},
+    {parent:0,type:'Nested Loop',join:'Left',innerUnique:true,cte:'account_link_lookup',index:'inbox_record_contact',relation:'inbox_record'},
+    {parent:1,type:'Other'}],planTruncated:false});
+  assert(!JSON.stringify(result).includes('private'));
+  assert.equal(compactReadPlan([{parent:-1,type:'Result'},{parent:4,type:'Result'}]).plan.length,1);
+  const many=Array.from({length:200},(_,i)=>({parent:i-1,type:'CTE Scan',rows:20000,cost:10000,join:'Inner',innerUnique:false,cte:'account_identifier_matches',index:'inbox_record_contact',relation:'inbox_record',subplan:'CTE account_identifier_matches'}));
+  const bounded=compactReadPlan(many);
+  assert(bounded.plan.length<=128);assert.equal(bounded.planTruncated,true);
+  assert(Buffer.byteLength(JSON.stringify(bounded.plan))<=8000);
+  assert(bounded.plan.every((node,i)=>node.parent===i-1));
+  assert.equal(compactReadPlan(Array.from({length:200},(_,i)=>({parent:i-1,type:'Result'}))).plan.length,128);
+});
+
+test('optional population counts use only the remaining budget and cannot discard a successful plan',async()=>{
+  let clock=100,calls=0;
+  const result=await explainReadFailure({sql:'SELECT 1;',now:()=>clock,store:{query:async(sql,options)=>{
+    assert.equal(options.write,false);
+    if(++calls===1){clock=350;return [{Plan:{'Node Type':'Result','Total Cost':1,'Plan Rows':1}}];}
+    assert.equal(options.timeoutMs,2750);assert(sql.startsWith('SET LOCAL statement_timeout=2750;'));
+    assert(sql.includes('jsonb_array_length'));assert(!sql.includes('jsonb_array_elements'));
+    clock=3100;throw Object.assign(new Error('private population data'),{databaseCode:'57014'});
+  }}});
+  assert.equal(calls,2);assert.equal(result.available,true);assert.equal(result.totalCost,1);
+  assert.equal(result.populationAvailable,false);assert.equal(result.populationDatabaseCode,'57014');
+  assert.equal(result.elapsedMs,3000);assert.equal(result.budgetMs,3000);assert(!JSON.stringify(result).includes('private'));
+  const counts=Object.fromEntries(populationFields.map(field=>[field,0]));
+  let completeCalls=0;
+  const complete=await explainReadFailure({sql:'SELECT 1;',now:()=>100,store:{query:async()=>++completeCalls===1?[{Plan:{'Node Type':'Result'}}]:{...counts,private:'hidden'}}});
+  assert.equal(complete.populationAvailable,true);assert.deepEqual(complete.population,counts);
 });
 
 test('the existing read budget fails closed with a separate prerequisite phase receipt', async () => {

@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { handoffApi } from './api-handoff.mjs';
 import { gatewayProtocol } from './api-gateway.mjs';
+import { compactReadPlan, compactReadPopulation } from '../../server/services/customerServiceReadPlan.js';
 import { publishWebsite, publishLiveWebsite, rollbackWebsite, rollbackLiveWebsite, checkPublicWebsite } from './website-release.mjs';
 
 const run = promisify(execFile);
@@ -39,6 +40,14 @@ export function customerServiceReadFailure(error) {
         if (Number.isFinite(source[name]) && source[name] >= 0) diagnostic[name] = source[name];
       for (const name of ['jitPresent','jitSettingOff']) if (typeof source[name] === 'boolean') diagnostic[name] = source[name];
       if (/^[A-Z0-9]{5}$/.test(source.databaseCode || '')) diagnostic.databaseCode = source.databaseCode;
+      if(Array.isArray(source.plan)){
+        const structural=compactReadPlan(source.plan);
+        diagnostic.plan=structural.plan;diagnostic.planTruncated=structural.planTruncated||source.planTruncated===true;
+      }
+      if(typeof source.populationAvailable==='boolean')diagnostic.populationAvailable=false;
+      const population=source.populationAvailable===true?compactReadPopulation(source.population):null;
+      if(population){diagnostic.populationAvailable=true;diagnostic.population=population;}
+      if(/^[A-Z0-9]{5}$/.test(source.populationDatabaseCode||''))diagnostic.populationDatabaseCode=source.populationDatabaseCode;
       result.diagnostic = diagnostic;
     }
     result.checks = (Array.isArray(value.checks) ? value.checks : []).filter(check => check && phases.slice(2).includes(check.name)
