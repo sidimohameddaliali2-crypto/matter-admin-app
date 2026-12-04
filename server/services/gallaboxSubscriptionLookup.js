@@ -19,10 +19,6 @@ export function normalizeLookupPhone(value) {
   return phone;
 }
 
-// The verified MATTER list has no phone field; no native phone filter is assumed.
-// Discover phones from its
-// complete subscription details; retain only phone -> permanent IDs in memory.
-// No internal Customer record, stored email or saved subscription link is used.
 export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(), clock = () => Date.now() }) {
   let snapshot, refreshing;
   const readList = async (filter, signal, maxPages = 3) => {
@@ -86,7 +82,6 @@ export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(
             }
           } catch (error) { failure ||= error; controller.abort(error); }
         });
-        // Do not publish partial data or release the refresh while reads remain.
         await Promise.all(workers);
         if (timeout.aborted) fail('LOOKUP_TIMEOUT', 504);
         if (failure) throw failure;

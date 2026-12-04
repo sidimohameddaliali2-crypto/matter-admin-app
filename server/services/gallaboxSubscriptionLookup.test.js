@@ -17,7 +17,6 @@ function fixture(options = {}) {
     ...options.matter,
   };
   const lookup = createGallaboxSubscriptionLookup({ now: today, ...options, matter,
-    // Any accidental return to the previous directory dependency must fail.
     findCustomers: () => assert.fail('Internal customer database must never be read'),
   });
   return { lookup, calls, matter };
