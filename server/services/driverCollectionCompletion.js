@@ -74,7 +74,8 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
   const input = normalizeCollectionSubmission(rawInput);
   if (actor.role !== 'driver' && input.bagIds.length) throw fault('Only the collecting driver can record bag custody.', 403);
   if (!cameraRequestMatches(input.proof, String(id), String(actor._id), [input.photoUrl])) throw fault('Camera proof does not match this collection submission.', 409);
-  const strictNoBags = contract === 3 && (input.noBagsAvailable === true || input.noBagsAvailable === 'true');
+  const noBags = input.noBagsAvailable === true || input.noBagsAvailable === 'true';
+  const strictNoBags = contract === 3 && noBags;
   let uploadId, interval;
   if (input.proof.cameraCaptureInterval !== undefined) {
     if (!strictNoBags) throw fault('Door capture intervals require the versioned no-bag submission.', 400);
@@ -112,7 +113,7 @@ export async function completeDriverCollection(id, rawInput, actor, contract) {
       }
       return { delivery: record, duplicate: true, bagExceptions: [] };
     }
-    if (strictNoBags && (record.collectionDetails?.syncReview?.eventId || record.proof?.returnedBags?.length)) {
+    if (noBags && (record.collectionDetails?.syncReview?.eventId || record.proof?.returnedBags?.length)) {
       throw fault('This collection already has pickup evidence. Review it before recording another outcome.', 409);
     }
     if (interval) {

@@ -162,8 +162,21 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     const result = await request('/api/deliveries/' + info.collection.id + '/collect/v3', { method: 'POST', body: door });
     assert.equal(result.status, 409);
     assert.match(result.body.message, /already has pickup evidence/);
+    const bagBefore = await Bag.findOne({ bagId: info.bagId }).lean();
+    for (const path of ['collect', 'collect/v2', 'complete']) {
+      const rejected = await request('/api/deliveries/' + info.collection.id + '/' + path, {
+        method: 'POST', body: { eventId: 'fixture:legacy-no-bag', noBagsAvailable: 'true', occurredAt: info.occurredAt },
+      });
+      assert.equal(rejected.status, 409, path);
+      assert.match(rejected.body.message, /already has pickup evidence/);
+    }
+    const repeated = await collect(pickup);
+    assert.equal(repeated.status, 409);
+    assert.equal(repeated.body.duplicate, true);
+    assert.equal(repeated.body.collectionOpen, true);
     const after = await Delivery.findById(info.collection.id).lean();
     assert.deepEqual(after, before);
+    assert.deepEqual(await Bag.findOne({ bagId: info.bagId }).lean(), bagBefore);
     assert.equal((await Bag.findOne({ bagId: info.bagId }).lean()).custodyVersion, 2);
   });
 
@@ -352,11 +365,17 @@ test('driver login, worklist, proof, collection custody and receipts through rea
 
   await t.test('explicit no-bag result records an attempt without a pickup or stock mutation', async () => {
     await reset();
-    const result = await collect({ eventId: 'fixture:no-bags:001', noBagsAvailable: true, occurredAt: info.occurredAt, expectedScheduledTime: info.collection.scheduledTime });
+    const attempt = { eventId: 'fixture:no-bags:001', noBagsAvailable: true, occurredAt: info.occurredAt, expectedScheduledTime: info.collection.scheduledTime };
+    const result = await collect(attempt);
     assert.equal(result.status, 200, JSON.stringify(result.body));
     assert.equal(result.body.data.delivery.status, 'completed');
     assert.equal(result.body.data.delivery.collectionDetails.noBagsAvailable, true);
     assert.equal(result.body.data.delivery.collectionDetails.collectedAt, null);
+    const original = await Delivery.findById(info.collection.id).lean();
+    const repeated = await request('/api/deliveries/' + info.collection.id + '/complete', { method: 'POST', body: attempt });
+    assert.equal(repeated.status, 200);
+    assert.equal(repeated.body.duplicate, true);
+    assert.deepEqual(await Delivery.findById(info.collection.id).lean(), original);
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
 
