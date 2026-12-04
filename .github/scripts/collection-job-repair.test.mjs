@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { disabledJob, disableLegacyJob, inspectionFingerprint, qualifiesStartup, qualifiedProcessTree, repairCollectionJob, sourceFiles } from './collection-job-repair.mjs';
+import { disabledJob, disableLegacyJob, inspectionFingerprint, listenerInodes, qualifiesStartup, qualifiedProcessTree, repairCollectionJob, requireOldApplicationStopped, sourceFiles } from './collection-job-repair.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
@@ -28,6 +28,11 @@ test('only the actual singleton server entrypoint or exact npm start can be repa
   assert.equal(qualifiesStartup(setup), true);
   const npm = { ...setup, script: '/usr/bin/npm', args: ['start'], startCommand: 'node server.js' };
   assert.equal(qualifiesStartup(npm), true);
+  const prefixed = { ...npm, sourceRoot: path.resolve('/app/server'), cwd: path.resolve('/app'), appRoot: path.resolve('/app'), args: ['start', '--prefix', 'server'] };
+  assert.equal(qualifiesStartup(prefixed), true);
+  assert.equal(qualifiesStartup({ ...prefixed, args: ['start', '--prefix', '/other'] }), false);
+  assert.equal(qualifiesStartup({ ...prefixed, cwd: path.resolve('/different') }), false);
+  assert.equal(qualifiesStartup({ ...prefixed, args: ['start'] }), false);
   for (const change of [{ script: '/different/server.js' }, { execMode: 'cluster_mode' }, { instances: 2 }]) assert.equal(qualifiesStartup({ ...setup, ...change }), false);
   for (const change of [{ args: ['start', '--prefix', '/other'] }, { args: ['run', 'worker'] }, { startCommand: 'node other.js' }]) assert.equal(qualifiesStartup({ ...npm, ...change }), false);
 });
@@ -40,6 +45,9 @@ test('the normal npm → shell → node launch chain is eligible, but extra appl
   };
   const read = async pid => structuredClone(processes[pid]);
   assert.equal((await qualifiedProcessTree(1, true, root, read)).applicationPid, 3);
+  processes[1].cwd = path.dirname(root);
+  assert.equal((await qualifiedProcessTree(1, true, root, read, path.dirname(root))).applicationPid, 3);
+  processes[1].cwd = root;
   processes[1].children = [3];
   assert.equal((await qualifiedProcessTree(1, true, root, read)).applicationPid, 3);
   assert.equal((await qualifiedProcessTree(3, false, root, read)).applicationPid, 3);
@@ -59,6 +67,19 @@ test('the normal npm → shell → node launch chain is eligible, but extra appl
 test('inspection never changes source or restarts any process', async () => {
   const f = fixture(); const result = await repairCollectionJob({ mode: 'inspect', ops: f.ops });
   assert.equal(result.inspectionSha256, f.expectedInspection); assert.equal(result.inspectionId, 'private-inspection'); assert.deepEqual(f.calls, ['inspect', 'record-inspection']);
+});
+test('a new npm wrapper cannot certify repair while the original application and timer are alive', async () => {
+  const tree = { applicationPid: 3, nodes: [{ pid: 3, startTicks: 'original', state: 'S' }] };
+  await assert.rejects(requireOldApplicationStopped(tree, async () => ({ pid: 3, startTicks: 'original', state: 'S' })), /Old application still runs/);
+  await requireOldApplicationStopped(tree, async () => { throw Object.assign(Error('gone'), { code: 'ENOENT' }); });
+  await requireOldApplicationStopped(tree, async () => ({ pid: 3, startTicks: 'reused', state: 'S' }));
+  await requireOldApplicationStopped(tree, async () => ({ pid: 3, startTicks: 'original', state: 'Z' }));
+});
+test('listener ownership uses both IPv4 and IPv6 listening sockets, excluding client connections', () => {
+  const header = 'sl local_address rem_address st tx_queue tr retrnsmt uid timeout inode';
+  const ipv4 = `${header}\n0: 0100007F:1388 00000000:0000 0A 0:0 0:0 0 0 0 123\n1: 0100007F:1388 0100007F:8000 01 0:0 0:0 0 0 0 456`;
+  const ipv6 = `${header}\n0: 00000000000000000000000000000000:1388 00000000000000000000000000000000:0000 0A 0:0 0:0 0 0 0 789`;
+  assert.deepEqual(listenerInodes([ipv4, ipv6], 5000), ['123', '789']);
 });
 test('equivalent environment and runtime key order keeps the same inspection identity', () => {
   assert.equal(inspectionFingerprint({ identity: { owner: { a: 1, b: 2 }, env: { Z: 'last', A: 'first' } } }),
