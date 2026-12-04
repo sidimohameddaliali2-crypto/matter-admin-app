@@ -189,7 +189,24 @@ function traceBrowser(context) {
     const name = route(request.url());
     if (name !== 'external') add({ path: name, failed: true });
   });
-  context.on('page', page => page.on('pageerror', error => add({ pageError: error.name })));
+  const runtimeError = (source, text) => {
+    const message = String(text);
+    const reason = message.match(/(?:[\w$]{1,48} is (?:not defined|not a function)|Cannot (?:read|set) properties of (?:null|undefined) \((?:reading|setting) '[\w$]{1,48}'\)|Minified React error #\d+|Loading (?:CSS )?chunk [\w-]+ failed|Cannot access '[\w$]{1,48}' before initialization)/);
+    const frames = [...message.matchAll(/\/static\/js\/([A-Za-z0-9._-]+\.js):([0-9]+):([0-9]+)/g)]
+      .slice(0, 3).map(match => match[1] + ':' + match[2] + ':' + match[3]);
+    if (reason || frames.length) add({ source, reason: reason?.[0] || 'JavaScript exception', frames });
+  };
+  context.on('page', page => {
+    page.on('pageerror', error => runtimeError('uncaught', error.stack || error.message));
+    page.on('console', async message => {
+      if (message.type() !== 'error') return;
+      runtimeError('console', message.text());
+      for (const arg of message.args()) {
+        const stack = await arg.evaluate(value => value instanceof Error ? value.stack : null).catch(() => null);
+        if (stack) runtimeError('caught', stack);
+      }
+    });
+  });
   return async page => {
     const currentPath = route(page.url());
     const allowedLabels = ['Email address', 'Password', 'Sign in', 'Try again', 'Collections', 'Add collection',
@@ -253,6 +270,9 @@ async function run() {
     });
     await context.route('**/*', route => {
       const url = new URL(route.request().url());
+      if (url.origin === 'https://fonts.googleapis.com' && route.request().resourceType() === 'stylesheet') {
+        return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
+      }
       return url.origin === origin || url.protocol === 'data:' ? route.continue() : route.abort();
     });
     const diagnostics = traceBrowser(context);

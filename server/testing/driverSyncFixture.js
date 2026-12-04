@@ -133,7 +133,7 @@ export async function createDriverSyncFixture({ uri, port = 0, compiledCollectio
     faults.push({ method, path, kind, times }); res.json({ success: true });
   });
   app.use((req, res, next) => {
-    requests.push({ method: req.method, path: req.path });
+    requests.push({ method: req.method, path: req.path, ...(req.method === 'POST' && req.path === '/api/auth/login' && { syntheticDriverLogin: req.body?.email === info.driverA.email }) });
     const fault = faults.find(item => item.times > 0 && item.method === req.method && item.path === req.path);
     if (fault) {
       fault.times--;
