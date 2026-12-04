@@ -59,6 +59,26 @@ test('canonical contact recovery uses complete published account evidence withou
     assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
   });
 
+  await t.test('a wide publication report does not multiply roster row width or alter verified account evidence', async () => {
+    await reset();
+    const widths = () => query(`WITH ${canonicalContactIdentityCtes()} SELECT jsonb_build_object(
+      'roster',(SELECT max(pg_column_size(r)) FROM account_roster r),
+      'matching',(SELECT max(pg_column_size(r)) FROM account_matching_roster r))`);
+    const narrowWidths = await widths();
+    const expected = await matches();
+    const subscriptionCustomerLinks = Array.from({ length: 3000 }, (_, index) => ({
+      subscriptionId: String(index + 1).padStart(6, '0'), matterCustomerId: '0099'
+    }));
+    await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report,
+      nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, subscriptionCustomerLinks } } });
+    assert.ok(await query("SELECT octet_length(body::text)>150000 FROM gallabox_private.inbox_record WHERE kind='servicecustomerdirectorystates'"));
+    const before = (await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows;
+    assert.deepEqual(await widths(), narrowWidths, 'global publication evidence must not be copied into each customer row');
+    assert.deepEqual(await matches(), expected);
+    assert.equal(await verifiedTicketUserId({ store, conversation }), '0099');
+    assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
+  });
+
   await t.test('recovery happens before inbox counts, unlinked filtering and pagination', async () => {
     await reset();
     await put('serviceconversations', { ...conversation, _id: '000000000000000000000022',

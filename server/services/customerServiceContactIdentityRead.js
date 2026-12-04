@@ -19,7 +19,7 @@ export function canonicalContactIdentityCtes() {
     WHERE kind='servicecustomerdirectorystates' AND body->>'key'='matter_customer_directory'
     HAVING count(*)=1
   ), account_roster AS MATERIALIZED (
-    SELECT r.body, r.body->>'customerId' customer_id, d.manifest,
+    SELECT r.body, r.body->>'customerId' customer_id,
       count(*) OVER (PARTITION BY r.body->>'customerId') customer_record_count,
       jsonb_typeof(r.body->'matterCustomerId')='string'
       AND nullif(r.body->>'matterCustomerId','') IS NOT NULL
