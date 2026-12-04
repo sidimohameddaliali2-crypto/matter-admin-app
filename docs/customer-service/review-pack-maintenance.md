@@ -52,6 +52,16 @@ The local `.build/content.mjs`, `build-workbooks.mjs` and `build-deck.mjs` are s
 
 ## Completion checklist
 
+Gallabox scan warm-up impact check (4 December 2026): production evidence for the
+direct-source revision is HTTP 504/LOOKUP_TIMEOUT after 25.05 seconds. The fix
+prepares a bounded MATTER phone index only in configured managed web processes,
+outside requests, and makes cold lookups explicitly retryable. Record its
+two-minute scan/refresh cadence, five-minute complete-index lifetime, eight-second
+fresh verification, failure/retry and shutdown behavior in the existing shared
+flow/source/readiness and separate live acceptance records. Preserve F22/G14 and
+its observed failure as prior evidence. No staff screen, registry, report,
+Supabase state, provider data, deployment control or GPS/import owner changes.
+
 Direct MATTER phone lookup impact check (4 December 2026): replaces internal
 customer-reference discovery with a bounded MATTER-only subscription detail
 scan, shared for 60 seconds in private process memory. Every returned current
