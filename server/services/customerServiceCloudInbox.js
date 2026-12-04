@@ -16,6 +16,19 @@ function decode(value,kind){if(!value)return null;try{if(typeof value!=='string'
 const encode=(kind,row,field)=>Buffer.from(JSON.stringify({kind,id:row._id,at:row[field]||null})).toString('base64url');
 const array=(query)=>`COALESCE((SELECT jsonb_agg(v) FROM (${query}) sub(v)),'[]'::jsonb)`;
 const blindSql=actor=>`SELECT body->>'issueId' FROM ${table} WHERE kind='servicereviews' AND body->>'reviewerId'=${lit(serviceId(actor._id))} AND body->>'sampleType'='calibration' AND COALESCE(jsonb_array_length(body->'revisions'),0)=0`;
+export function cloudInboxSourceGroupSql(source='native'){
+ if(!['native','history','all'].includes(source))throw serviceError('Invalid source.',400);
+ return `SELECT (array_agg(body ORDER BY id))[1] || jsonb_build_object(
+   'providerInbox',(array_agg(body#>'{sourceMetadata,providerInbox}' ORDER BY body#>>'{sourceMetadata,providerInbox,observedAt}' DESC NULLS LAST))[1],
+   'lastMessageAt',max(body->>'lastMessageAt'),'threadCount',count(*),'groupCustomerIds',array_agg(DISTINCT body->>'customerId'),
+   'groupIdentityConflict',bool_or(COALESCE(body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb))) anchor,
+   array_agg(id ORDER BY id) ids, max(nullif(body->>'customerId','')) captured_id,
+   count(DISTINCT nullif(body->>'customerId',''))=1
+     AND bool_or(nullif(body->>'customerId','') IS NOT NULL AND body#>>'{sourceMetadata,identityMatch,kind}'='current_contact')
+     AND NOT bool_or(COALESCE(body#>>'{sourceMetadata,identityMatch,state}','')='needs_revalidation') AS current_identity
+ FROM ${table} WHERE kind='serviceconversations' AND body->>'source' ${source==='all'?"IN ('gallabox','gallabox_history')":'='+lit(source==='native'?'gallabox':'gallabox_history')}
+ GROUP BY body->>'source',body->>'scope',CASE WHEN body->>'source'='gallabox' THEN COALESCE(body#>>'{sourceMetadata,externalContactId}',id) ELSE id END`;
+}
 export function createCloudInboxReader(store){return {
  async list({actor,profile,filters={}}){
   access(actor,profile);const limit=size(filters.limit,50,100),source=filters.source||'native';if(!['native','history','all'].includes(source))throw serviceError('Invalid source.',400);
@@ -35,16 +48,7 @@ if(filters.q){if(typeof filters.q!=='string'||filters.q.length>200)throw service
   const result=await store.query(`SET LOCAL jit=off; WITH ${canonicalContactIdentityCtes()}, canonical_contact_lookup AS MATERIALIZED (
  SELECT COALESCE(jsonb_object_agg(jsonb_build_array(scope,external_contact_id)::text,customer_id),'{}'::jsonb) customer_ids
  FROM canonical_contact_matches), source_groups AS (
- SELECT (array_agg(body ORDER BY id))[1] || jsonb_build_object(
-   'providerInbox',(array_agg(body#>'{sourceMetadata,providerInbox}' ORDER BY body#>>'{sourceMetadata,providerInbox,observedAt}' DESC NULLS LAST))[1],
-   'lastMessageAt',max(body->>'lastMessageAt'),'threadCount',count(*),'groupCustomerIds',array_agg(DISTINCT body->>'customerId'),
-   'groupIdentityConflict',bool_or(COALESCE(body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb))) anchor,
-   array_agg(id ORDER BY id) ids, max(nullif(body->>'customerId','')) captured_id,
-   count(DISTINCT nullif(body->>'customerId',''))=1
-     AND bool_or(nullif(body->>'customerId','') IS NOT NULL AND body#>>'{sourceMetadata,identityMatch,kind}'='current_contact')
-     AND NOT bool_or(COALESCE(body#>>'{sourceMetadata,identityMatch,state}','')='needs_revalidation') AS current_identity
- FROM ${table} WHERE kind='serviceconversations' AND body->>'source' ${source==='all'?"IN ('gallabox','gallabox_history')":'='+lit(source==='native'?'gallabox':'gallabox_history')}
- GROUP BY body->>'source',body->>'scope',CASE WHEN body->>'source'='gallabox' THEN COALESCE(body#>>'{sourceMetadata,externalContactId}',id) ELSE id END
+ ${cloudInboxSourceGroupSql(source)}
  ), matched_contacts AS (
  SELECT body->>'scope' scope,body->>'externalContactId' contact,min(id) contact_id,min(body->>'customerId') customer_id
  FROM ${table} WHERE kind='servicesourcecontacts'

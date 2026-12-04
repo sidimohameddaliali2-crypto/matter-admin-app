@@ -209,6 +209,37 @@ test('canonical contact recovery uses complete published account evidence withou
     assert.equal(await identity(), null);
   });
 
+  await t.test('incomplete populations skip identifier processing and restoring completeness retains the same proof', async () => {
+    await reset();
+    const before = (await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows;
+    const expected = await matches();
+    assert.equal(expected.length, 1);
+    for (const report of [{}, { ...manifest.report, uniqueCustomers: 2 },
+      { ...manifest.report, nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 2 } }]) {
+      await put('servicecustomerdirectorystates', { ...manifest, report });
+      const explained = (await db.query(`EXPLAIN (ANALYZE, FORMAT JSON) WITH ${canonicalContactIdentityCtes()}
+        SELECT count(*) FROM canonical_contact_matches`)).rows[0]['QUERY PLAN'][0].Plan;
+      const plans = new Map();
+      const visit = node => {
+        if (node['Subplan Name']) plans.set(node['Subplan Name'], node);
+        for (const child of node.Plans || []) visit(child);
+      };
+      visit(explained);
+      for (const name of ['account_profiles', 'account_identifiers', 'account_identifier_owners']) {
+        const plan = plans.get('CTE ' + name);
+        assert.ok(plan, name + ' must be present in the actual execution plan');
+        assert.equal(plan['Actual Rows'] * plan['Actual Loops'], 0, name + ' must process no rows before population completeness is established');
+      }
+      if (!report.nutritionDatabaseRead) {
+        assert.equal(plans.get('CTE account_roster')['Actual Loops'], 0, 'a missing completeness report does not need a roster scan');
+      }
+      assert.deepEqual(await matches(), []);
+    }
+    await put('servicecustomerdirectorystates', manifest);
+    assert.deepEqual(await matches(), expected);
+    assert.deepEqual((await db.query('SELECT kind,id,body FROM gallabox_private.inbox_record ORDER BY kind,id')).rows, before);
+  });
+
   await t.test('explicit link or unlink decisions block recovery, a recorded revert restores eligibility', async () => {
     await reset();
     const command = { _id: '000000000000000000000041', kind: 'contact.link', result: { contactId, version: 1 } };

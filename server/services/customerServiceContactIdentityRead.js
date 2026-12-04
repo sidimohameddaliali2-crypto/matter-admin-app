@@ -31,20 +31,22 @@ export function canonicalContactIdentityCtes() {
     WHERE r.kind='servicecustomers' AND r.body->>'active'='true'
       AND r.body->>'generation'=d.manifest->>'activeGeneration'
       AND d.manifest->>'status'='ready' AND nullif(d.manifest->>'lastSuccessfulAt','') IS NOT NULL
-  ), account_roster_complete AS (
+  ), account_roster_complete AS MATERIALIZED (
     SELECT manifest FROM account_directory
     WHERE manifest#>>'{report,nutritionDatabaseRead,fullCustomerDirectory}'='true'
       AND manifest#>>'{report,nutritionDatabaseRead,reconciled}'='true'
       AND manifest#>>'{report,nutritionDatabaseRead,sourcePagesExhausted}'='true'
       AND manifest#>>'{report,uniqueCustomers}'=(SELECT count(*)::text FROM account_roster)
       AND manifest#>>'{report,nutritionDatabaseRead,sourceCustomerTotal}'=(SELECT count(*)::text FROM account_roster WHERE eligible)
+  ), account_matching_roster AS MATERIALIZED (
+    SELECT * FROM account_roster WHERE EXISTS(SELECT 1 FROM account_roster_complete)
   ), account_profiles AS (
-    SELECT customer_id,eligible AND customer_record_count=1 eligible,body profile,true current_profile FROM account_roster
-    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,jsonb_build_object('phone',body->'telephone'),true FROM account_roster
-    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,jsonb_build_object('phone',body->'whatsappNumber'),true FROM account_roster
-    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,p,false FROM account_roster
+    SELECT customer_id,eligible AND customer_record_count=1 eligible,body profile,true current_profile FROM account_matching_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,jsonb_build_object('phone',body->'telephone'),true FROM account_matching_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,jsonb_build_object('phone',body->'whatsappNumber'),true FROM account_matching_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,p,false FROM account_matching_roster
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(body->'profileObservations')='array' THEN body->'profileObservations' ELSE '[]'::jsonb END) p
-    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,p,false FROM account_roster
+    UNION ALL SELECT customer_id,eligible AND customer_record_count=1,p,false FROM account_matching_roster
       CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(body->'deliveryProfiles')='array' THEN body->'deliveryProfiles' ELSE '[]'::jsonb END) p
   ), account_identifiers AS MATERIALIZED (
     SELECT customer_id,eligible,current_profile,'phone' kind,${normalizedPhone("profile->>'phone'")} value FROM account_profiles
