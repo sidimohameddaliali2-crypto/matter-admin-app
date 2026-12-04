@@ -33,6 +33,31 @@ test('driver login, worklist, proof, collection custody and receipts through rea
       scannedBags: [info.bagId], bagAcquisitions: [{ orderId: info.collection.id, bagId: info.bagId, method: 'qr', scannedAt: info.occurredAt }] }, ...overrides,
   });
   const collect = (body, options = {}) => request(`/api/deliveries/${info.collection.id}/collect`, { method: 'POST', body, ...options });
+  const assertStaffSeesCollection = async (saved, expected) => {
+    const workspace = await request('/api/bag-operations', { token: info.admin.token });
+    assert.equal(workspace.status, 200, JSON.stringify(workspace.body));
+    const matches = workspace.body.data.bags.filter(bag => bag.bagId === info.bagId);
+    assert.equal(matches.length, 1);
+    const [listed] = matches;
+    assert.equal(listed._id, String(saved._id));
+    assert.equal(listed.lifecycleState, 'collected'); assert.equal(listed.location, 'driver');
+    assert.equal(listed.driverId, info.driverA.id); assert.equal(listed.customerId, 'fixture-customer-0007');
+    assert.equal(listed.custodyVersion, 2); assert.equal(listed.historyCount, 1);
+    const detail = await request(`/api/bag-operations/bags/${saved._id}`, { token: info.admin.token });
+    assert.equal(detail.status, 200, JSON.stringify(detail.body));
+    const bag = detail.body.data;
+    assert.equal(bag._id, String(saved._id)); assert.equal(bag.custodyVersion, 2);
+    assert.equal(bag.assignedTo.driver, info.driverA.id); assert.equal(bag.assignedTo.customer.customerId, 'fixture-customer-0007');
+    assert.equal(bag.bagId, info.bagId); assert.equal(bag.lifecycleState, 'collected');
+    assert.equal(bag.location, 'driver'); assert.equal(bag.returnedAt, undefined);
+    assert.deepEqual(bag.history, JSON.parse(JSON.stringify(saved.history)));
+    assert.equal(bag.history.length, 1);
+    const [event] = bag.history;
+    assert.equal(event.eventType, 'collect'); assert.equal(event.eventId, expected.eventId);
+    assert.equal(event.assignedBy.user, info.driverA.id); assert.equal(event.assignedTo.driver, info.driverA.id);
+    assert.equal(event.occurredAt, expected.occurredAt); assert.equal(event.acquisition, expected.acquisition);
+    assert.equal(event.scannedAt, expected.scannedAt); assert.equal(event.occurredAtSource, expected.occurredAtSource);
+  };
 
   await t.test('real login and cached-route source include unfinished previous-day collections', async () => {
     const login = await request('/api/auth/login', { method: 'POST', token: null, body: { email: info.driverA.email, password: info.driverA.password } });
@@ -149,7 +174,7 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal(fixture.objects.size, 1);
   });
 
-  await t.test('lost completion response and parallel retries do not duplicate custody or rewrite evidence clocks', async () => {
+  await t.test('lost completion response and parallel retries preserve one original custody event visible to staff', async () => {
     await reset();
     const image = await upload(); assert.equal(image.status, 200);
     const body = payload(image.body.url);
@@ -164,6 +189,9 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal(+row.collectionDetails.completionReceipt.receivedAt, +original.collectionDetails.completionReceipt.receivedAt);
     assert.equal(+row.proof.receivedAt, +original.proof.receivedAt);
     assert.equal((await collect({ ...body, photoUrl: 'https://photos.example.invalid/changed.jpg' })).status, 409);
+    await assertStaffSeesCollection(state.bags[0], { eventId: `delivery:${info.collection.id}:collect:${info.bagId}`,
+      occurredAt: body.occurredAt, acquisition: 'qr', scannedAt: body.proof.bagAcquisitions[0].scannedAt,
+      occurredAtSource: 'reported_time' });
   });
 
   await t.test('an already queued legacy /complete collection reaches the same guarded collection transition', async () => {
@@ -238,7 +266,7 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
 
-  await t.test('standalone manual return preserves the original clock and one custody event after a lost response', async () => {
+  await t.test('standalone manual return preserves the original clock and one staff-visible custody event after a lost response', async () => {
     await reset();
     const path = `/api/bags/${info.bagId}/return`;
     const body = { eventId: 'fixture:manual-return:001', acquisition: { method: 'manual' },
@@ -256,6 +284,8 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.ok(+original.timestamp > +original.occurredAt); assert.equal(bag.returnedAt, undefined);
     const collection = state.deliveries.find(row => String(row._id) === info.collection.id);
     assert.equal(collection.status, 'assigned'); assert.equal(collection.collectionRefund?.status, undefined);
+    await assertStaffSeesCollection(bag, { eventId: body.eventId, occurredAt: body.occurredAt,
+      acquisition: body.acquisition.method, occurredAtSource: body.occurredAtSource });
   });
 
   await t.test('standalone unknown-label objects retain manual and QR evidence in one schema-validated review', async () => {

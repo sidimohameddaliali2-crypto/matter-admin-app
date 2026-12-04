@@ -32,11 +32,21 @@ The specific contact in the 4 December screenshots still requires an authenticat
 
 [PR #285](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/285) introduced the full eligible Nutrition roster and live subscription context. [PR #286](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/286) prepares a separate hosted roster path behind `CUSTOMER_SERVICE_LIVE_NUTRITION_ROSTER`. Its recorded provider check found no supported all-customer resource at `GET /api/v1/customers` with the integration configuration. That flag remains off until a supported authenticated source and complete pagination are verified.
 
-The contact-read candidate does not depend on enabling PR #286 and does not close its provider gap. Newly registered users still require a subsequent authorized full roster publication. Captured unmatched contacts can then be evaluated against that new complete generation without altering original capture evidence. The source-enabled owner must verify a new account and a changed-subscription account against Nutrition Admin after any authorized publication.
+The contact-read candidate does not depend on enabling PR #286 and does not close its provider gap. The canonical read validates the published manifest independently of that API flag. It now avoids profile expansion and identifier ownership work when the existing completeness check fails; it does not relax completeness or publish a replacement roster. The complete report is read from its one manifest row rather than copied into every account row during proof processing. Global subscription-link evidence remains in the source manifest and is unchanged. Newly registered users still require a subsequent authorized full roster publication. Captured unmatched contacts can then be evaluated against that new complete generation without altering original capture evidence. The source-enabled owner must verify a new account and a changed-subscription account against Nutrition Admin after any authorized publication.
 
 ## Existing publication procedure
 
 Workspace Users searches the published Nutrition roster, including eligible users with no subscriptions. Profile and ticket views read the same subscription API as Customer Management using the verified User ID. The directory status filter uses a complete API index cached for up to 30 seconds. Opening or refreshing a profile performs a new lookup. Source errors leave the account and its ticket history available.
+
+An empty verified subscription response may report either zero pages or one empty
+page, as accepted by the existing Gallabox subscription reader. Both conventions
+mean an available source with no returned subscriptions. Extra pages, continuation
+links, inconsistent counts, duplicate subscriptions and mismatched exact customer
+IDs still make the source unavailable. This compatibility correction is covered
+by synthetic account and directory regressions. It does not prove the cause of a
+particular live account's unavailable result or establish provider completeness,
+and it neither links contacts nor changes customer records. The existing staff
+screen and journey remain applicable; release/provider acceptance stays separate.
 
 Run the operator on the machine that already has authorized read-only access to Matter Nutrition. It uses the existing local MySQL reader to capture one repeatable-read snapshot of eligible users, subscription ownership and import evidence. It reads the paginated subscription API and verifies the subscription details and owners. Gallabox capture runs separately.
 

@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import {verifyCanonicalCustomerServiceReads,explainReadFailure} from './customerServiceReadiness.js';
 import {cloudInbox, configureCloudInbox} from './customerServiceCloudStore.js';
-import {compactReadPlan,populationFields} from './customerServiceReadPlan.js';
+import {compactReadPlan} from './customerServiceReadPlan.js';
 
 test('deployment readiness executes real read paths using an existing linked membership without writes', async t => {
   const db = new PGlite();
@@ -24,6 +24,8 @@ test('deployment readiness executes real read paths using an existing linked mem
     ['servicecustomers',{_id:'000000000000000000000005',customerId:'matter:0007',matterCustomerId:'0007',active:true,generation:'current',name:'Fictional account',phone:'971501112299',profileObservations:[{},{}],deliveryProfiles:[{}],sourceStates:{nutritionDatabase:{state:'available'}}}],
     ['servicesourcecontacts',{_id:'000000000000000000000006',scope:'fixture:channel',externalContactId:'native-fixture',origin:'gallabox_api',observedAt:at,phone:'971501112299',matchState:'unmatched'}],
     ['serviceconversations',{_id:'000000000000000000000007',source:'gallabox',scope:'fixture:channel',externalConversationId:'fixture-thread',lastMessageAt:at,sourceMetadata:{externalContactId:'native-fixture',providerInbox:{status:'open'}}}],
+    ['serviceconversations',{_id:'000000000000000000000008',source:'gallabox',scope:'fixture:channel',externalConversationId:'fixture-sibling',lastMessageAt:at,sourceMetadata:{externalContactId:'native-fixture',providerInbox:{status:'open'}}}],
+    ['serviceconversations',{_id:'000000000000000000000009',source:'gallabox_history',scope:'fixture:archive',externalConversationId:'fixture-history',lastMessageAt:at,sourceMetadata:{externalContactId:'native-fixture',providerInbox:{status:'open'}}}],
   ];
   for (const [kind, body] of records)
     await db.query('INSERT INTO gallabox_private.inbox_record(kind,id,body) VALUES($1,$2,$3)',[kind,body._id,body]);
@@ -71,9 +73,12 @@ test('deployment readiness executes real read paths using an existing linked mem
       assert.equal(diagnostic.available,true);assert.equal(diagnostic.budgetMs,3000);
       assert.match(diagnostic.querySha256,/^[a-f0-9]{64}$/);
       assert(diagnostic.nodeCount>0);assert(diagnostic.totalCost>=0);
-      assert.equal(diagnostic.populationAvailable,true);
-      assert.equal(diagnostic.population.servicecustomers,1);assert.equal(diagnostic.population.servicesourcecontacts,1);
-      assert.equal(diagnostic.population.profileObservationElements,2);assert.equal(diagnostic.population.deliveryProfileElements,1);
+      assert.deepEqual(diagnostic.components.map(({name,status,count,manifestComplete,threadCount})=>({name,status,count,...(manifestComplete===undefined?{}:{manifestComplete}),...(threadCount===undefined?{}:{threadCount})})),[
+        {name:'canonical_contact_matches',status:'complete',count:1,manifestComplete:true},
+        {name:'source_groups',status:'complete',count:1,threadCount:2},
+      ]);
+      assert(diagnostic.components[1].bodyBytes>0);
+      assert(diagnostic.components.every(component=>component.budgetMs>0&&component.budgetMs<=3000));
       assert(diagnostic.plan.length>0&&diagnostic.plan.length<=128);
       assert(!JSON.stringify(diagnostic).includes('0007'));
       return true;
@@ -158,15 +163,24 @@ test('nonexecuting plan diagnostics preserve local settings and expose only fixe
       {'Node Type':'Index Scan','Plan Rows':20,'Index Cond':'private identifier'},
     ]},
   ]},JIT:{Functions:5},Settings:{jit:'off',search_path:'private_schema'}}];
+  let calls=0;
   const result=await explainReadFailure({sql:'SET LOCAL jit=off; SELECT 1;',now:()=>100,store:{query:async(sql,options)=>{
-    assert.equal(sql,'SET LOCAL statement_timeout=3000; SET LOCAL jit=off; EXPLAIN (FORMAT JSON, SETTINGS TRUE) SELECT 1;');
-    assert.equal(options.write,false);assert.equal(options.timeoutMs,3000);assert.equal(options.maxBytes,262144);
-    assert(!sql.includes('ANALYZE'));return raw;
+    assert.equal(options.write,false);assert.equal(options.timeoutMs,3000);assert(!sql.includes('ANALYZE'));
+    if(++calls===1){
+      assert.equal(sql,'SET LOCAL statement_timeout=3000; SET LOCAL jit=off; EXPLAIN (FORMAT JSON, SETTINGS TRUE) SELECT 1;');
+      assert.equal(options.maxBytes,262144);return raw;
+    }
+    assert.equal(options.maxBytes,8192);
+    if(calls===2)return {count:2,manifestComplete:true,private:'hidden'};
+    return {count:3,bodyBytes:1234,threadCount:11,private:'hidden'};
   }}});
   assert.match(result.querySha256,/^[a-f0-9]{64}$/);
   const {querySha256,...safe}=result;
   assert.deepEqual(safe,{available:true,budgetMs:3000,totalCost:120.5,planRows:1,maxPlanRows:4000,nodeCount:4,nestedLoopCount:1,seqScanCount:1,indexScanCount:1,cteScanCount:0,hashJoinCount:0,
-    plan:[{parent:-1,type:'Aggregate',rows:1,cost:120.5},{parent:0,type:'Nested Loop',rows:4000},{parent:1,type:'Seq Scan',rows:2000},{parent:1,type:'Index Scan',rows:20}],planTruncated:false,jitPresent:true,jitSettingOff:true,populationAvailable:false,elapsedMs:0});
+    plan:[{parent:-1,type:'Aggregate',rows:1,cost:120.5},{parent:0,type:'Nested Loop',rows:4000},{parent:1,type:'Seq Scan',rows:2000},{parent:1,type:'Index Scan',rows:20}],planTruncated:false,jitPresent:true,jitSettingOff:true,
+    components:[{name:'canonical_contact_matches',status:'complete',elapsedMs:0,budgetMs:3000,count:2,manifestComplete:true},
+      {name:'source_groups',status:'complete',elapsedMs:0,budgetMs:3000,count:3,bodyBytes:1234,threadCount:11}],elapsedMs:0});
+  assert.equal(calls,3);
   assert(!JSON.stringify(result).includes('private'));
 });
 
@@ -198,22 +212,55 @@ test('structural plans retain only known names, valid prior parents and a bounde
   assert.equal(compactReadPlan(Array.from({length:200},(_,i)=>({parent:i-1,type:'Result'}))).plan.length,128);
 });
 
-test('optional population counts use only the remaining budget and cannot discard a successful plan',async()=>{
+test('fixed component reads share the remaining diagnostic budget and retain the plan on timeout',async()=>{
   let clock=100,calls=0;
   const result=await explainReadFailure({sql:'SELECT 1;',now:()=>clock,store:{query:async(sql,options)=>{
     assert.equal(options.write,false);
     if(++calls===1){clock=350;return [{Plan:{'Node Type':'Result','Total Cost':1,'Plan Rows':1}}];}
     assert.equal(options.timeoutMs,2750);assert(sql.startsWith('SET LOCAL statement_timeout=2750;'));
-    assert(sql.includes('jsonb_array_length'));assert(!sql.includes('jsonb_array_elements'));
-    clock=3100;throw Object.assign(new Error('private population data'),{databaseCode:'57014'});
+    assert(sql.includes('FROM canonical_contact_matches;'));assert(sql.includes('FROM account_roster_complete'));
+    clock=3100;throw Object.assign(new Error('private component data'),{databaseCode:'57014'});
   }}});
   assert.equal(calls,2);assert.equal(result.available,true);assert.equal(result.totalCost,1);
-  assert.equal(result.populationAvailable,false);assert.equal(result.populationDatabaseCode,'57014');
+  assert.deepEqual(result.components,[{name:'canonical_contact_matches',status:'timed_out',elapsedMs:2750,budgetMs:2750,databaseCode:'57014'}]);
   assert.equal(result.elapsedMs,3000);assert.equal(result.budgetMs,3000);assert(!JSON.stringify(result).includes('private'));
-  const counts=Object.fromEntries(populationFields.map(field=>[field,0]));
-  let completeCalls=0;
-  const complete=await explainReadFailure({sql:'SELECT 1;',now:()=>100,store:{query:async()=>++completeCalls===1?[{Plan:{'Node Type':'Result'}}]:{...counts,private:'hidden'}}});
-  assert.equal(complete.populationAvailable,true);assert.deepEqual(complete.population,counts);
+});
+
+test('canonical and exact source-group probes report separately within one deadline',async()=>{
+  let clock=100,calls=0;
+  const result=await explainReadFailure({sql:'SELECT 1;',now:()=>clock,store:{query:async(sql,options)=>{
+    assert.equal(options.write,false);
+    if(++calls===1){clock=350;return [{Plan:{'Node Type':'Result','Plan Rows':1}}];}
+    if(calls===2){
+      assert.equal(options.timeoutMs,2750);clock=850;return {count:0,manifestComplete:false,private:'hidden'};
+    }
+    assert.equal(options.timeoutMs,2250);assert(sql.startsWith('SET LOCAL statement_timeout=2250; SET LOCAL jit=off;'));
+    assert(sql.includes('source_groups AS MATERIALIZED'));assert(sql.includes('pg_column_size(anchor)'));assert(sql.includes('cardinality(ids)'));
+    clock=1200;return {count:40,bodyBytes:34567,threadCount:400,private:'hidden'};
+  }}});
+  assert.equal(calls,3);assert.equal(result.available,true);assert.equal(result.elapsedMs,1100);
+  assert.deepEqual(result.components,[
+    {name:'canonical_contact_matches',status:'complete',elapsedMs:500,budgetMs:2750,count:0,manifestComplete:false},
+    {name:'source_groups',status:'complete',elapsedMs:350,budgetMs:2250,count:40,bodyBytes:34567,threadCount:400},
+  ]);
+  assert(!JSON.stringify(result).includes('private'));
+});
+
+test('component errors and invalid counts cannot replace a successful plan or leak response fields',async()=>{
+  for(const response of [{count:-1,manifestComplete:true},{count:Number.MAX_SAFE_INTEGER+1,manifestComplete:true},{count:1,manifestComplete:'private'}]){
+    let calls=0;
+    const result=await explainReadFailure({sql:'SELECT 1;',now:()=>100,store:{query:async()=>{
+      if(++calls===1)return [{Plan:{'Node Type':'Result'}}];
+      if(calls===2)return response;
+      throw Object.assign(new Error('private source values'),{databaseCode:'private-state'});
+    }}});
+    assert.equal(calls,3);assert.equal(result.available,true);
+    assert.deepEqual(result.components,[
+      {name:'canonical_contact_matches',status:'unavailable',elapsedMs:0,budgetMs:3000},
+      {name:'source_groups',status:'unavailable',elapsedMs:0,budgetMs:3000},
+    ]);
+    assert(!JSON.stringify(result).includes('private'));
+  }
 });
 
 test('the existing read budget fails closed with a separate prerequisite phase receipt', async () => {
