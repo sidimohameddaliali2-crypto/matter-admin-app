@@ -73,6 +73,7 @@ try {
   const desktopMenu = page.locator('#desktop-navigation');
   const openMenu = page.getByRole('button', {name:'Open menu', exact:true});
   if (await openMenu.isVisible()) await openMenu.click();
+  await desktopMenu.getByRole('button', { name: 'Support workspace', exact: true }).waitFor();
   assert.equal(await desktopMenu.getByRole('button', { name: 'Support workspace', exact: true }).count(), 1);
   assert.equal(await desktopMenu.getByRole('link', { name: 'Customer service', exact: true }).count(), 0);
   assert.equal(await desktopMenu.locator('a[href="/customer-service/chats"]').count(), 0);
@@ -97,9 +98,13 @@ try {
   await page.locator('.inbox-carried-filters').getByText(/Assigned to me/).waitFor();
   await page.getByLabel('Account and linked tickets').getByRole('link', { name: customerName, exact: true }).waitFor();
   await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  const clearedFilterKeys = ['assignment', 'source', 'from', 'to', 'categoryId', 'status', 'period'];
+  await page.waitForURL(url => url.pathname === '/customer-service/workspace/inbox' &&
+    clearedFilterKeys.every(key => !url.searchParams.has(key)));
+  await page.locator('.inbox-carried-filters').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.inbox-carried-filters').count(), 0);
   const cleared = new URL(page.url()).searchParams;
-  for (const key of ['assignment', 'source', 'from', 'to', 'categoryId', 'status', 'period']) assert.equal(cleared.has(key), false);
+  for (const key of clearedFilterKeys) assert.equal(cleared.has(key), false);
   await page.goto(root + '/tools/chats?assignment=unassigned&status=all');
   await page.waitForURL(url => url.pathname === '/customer-service/workspace/inbox');
   await page.locator('.inbox-carried-filters').getByText(/Unassigned/).waitFor();
@@ -143,6 +148,7 @@ try {
   await page.getByRole('heading', { name: 'Your next review', exact: true }).waitFor();
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
   await page.waitForURL(root + '/inbox');
+  await page.getByRole('textbox', { name: 'Search conversations', exact: true }).waitFor();
   await page.goto(root + '/settings');
   await page.getByRole('link', { name: 'Sources and team settings', exact: true }).click();
   await page.waitForURL(root + '/tools/summary');
@@ -153,6 +159,7 @@ try {
   await shot('sources-and-team-desktop');
   await page.getByRole('navigation', { name: 'Customer service pages', exact: true }).getByRole('link', { name: 'Inbox', exact: true }).click();
   await page.waitForURL(root + '/inbox');
+  await page.getByRole('textbox', { name: 'Search conversations', exact: true }).waitFor();
   await page.goto(root + '/settings');
   passed('quality review and source/team setup tools remain reachable from workspace Settings, with a return to the canonical Inbox.');
   const typeName = 'Fictional delivery investigation';
@@ -201,11 +208,14 @@ try {
   assert.equal(await page.locator('.desk-plans li').count(), 2);
   if (dense) {
     await page.getByRole('button', { name: 'View all 6 subscriptions' }).click();
+    await page.locator('.desk-plans li').nth(5).waitFor();
     assert.equal(await page.locator('.desk-plans li').count(), 6);
     await page.getByRole('button', { name: 'Show fewer subscriptions' }).click();
+    await page.locator('.desk-plans li').nth(2).waitFor({ state: 'detached' });
     assert.equal(await page.locator('.desk-plans li').count(), 2);
   }
   await page.getByAltText('Captured message attachment').waitFor();
+  await page.getByAltText('Captured message attachment').evaluate(image => image.decode());
   assert.ok(await page.getByAltText('Captured message attachment').evaluate(image => image.complete && image.naturalWidth > 0));
   await shot('inbox-desktop');
 
@@ -250,6 +260,7 @@ try {
   await page.getByRole('button', { name: 'Work items', exact: true }).waitFor();
   await shot('selected-conversation-review-desktop');
   await page.getByRole('button', { name: 'Close source diagnostics', exact: true }).click();
+  await reviewPanel.waitFor({ state: 'hidden' });
   assert.equal(await reviewPanel.isVisible(), false);
   await shot('selected-conversation-tools-desktop');
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
@@ -411,6 +422,7 @@ try {
   const mobileMenu = page.getByRole('dialog');
   await mobileMenu.getByRole('link',{name:'Tickets',exact:true}).click();
   await page.getByRole('heading',{name:'Tickets',exact:true}).waitFor();
+  await mobileMenu.waitFor({ state: 'detached' });
   assert.equal(await mobileMenu.count(),0,'Mobile navigation closes after changing views.');
   await page.getByLabel('Search tickets').fill('Delivery at the old address');
   await page.getByRole('link',{name:'Delivery at the old address',exact:true}).waitFor();
@@ -446,13 +458,14 @@ try {
   await page.waitForURL(url => url.pathname === '/customer-service/workspace/tools/chats');
   assert.equal(new URL(page.url()).searchParams.get('request'), cancellation._id);
   assert.equal(new URL(page.url()).searchParams.get('conversation'), session.conversationId);
-  assert.equal(await page.locator('.cs-inbox-list').count(), 0);
-  assert.equal(await page.getByRole('textbox', { name: 'Search customer service', exact: true }).count(), 0);
   await page.getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).first().waitFor();
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).waitFor();
+  assert.equal(await page.locator('.cs-inbox-list').count(), 0);
+  assert.equal(await page.getByRole('textbox', { name: 'Search customer service', exact: true }).count(), 0);
   await shot('report-selected-conversation-desktop');
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).click();
   await page.waitForURL(root + '/inbox?conversation=' + session.conversationId);
+  await page.locator('.chat-header').getByRole('heading', { name: customerName, exact: true }).waitFor();
   passed('an open saved request appears in Reporting; its legacy deep link opens selected conversation tools with request and conversation preserved, then returns to the canonical Inbox.');
   const delegate = await sessionFor('delegate');
   const freshCustomer = 'Fictional first-ticket customer';
