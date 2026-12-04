@@ -20,7 +20,8 @@ export function normalizeLookupPhone(value) {
 }
 
 export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(), clock = () => Date.now() }) {
-  let snapshot, refreshing;
+  let snapshot, refreshing, refreshController, lastFailure, closed = false;
+  const usable = () => snapshot && clock() >= snapshot.at && clock() - snapshot.at < 300000;
   const readList = async (filter, signal, maxPages = 3) => {
     let rows = [], expected, totalPages, pageSize;
     const seen = new Set();
@@ -57,14 +58,14 @@ export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(
       || id(detail.customer_id) !== id(row.customer_id)) fail('UPSTREAM_INVALID_RESPONSE', 502);
     return detail;
   };
-  const directory = () => {
-    const at = clock();
-    if (snapshot && at >= snapshot.at && at - snapshot.at < 60000) return Promise.resolve(snapshot);
+  const directory = ({ force = false } = {}) => {
+    if (closed) return Promise.reject(lookupError('MATTER_UNAVAILABLE', 503));
+    if (!force && usable()) return Promise.resolve(snapshot);
     if (refreshing) return refreshing;
-    snapshot = undefined;
+    lastFailure = undefined;
     refreshing = (async () => {
-      const controller = new AbortController();
-      const timeout = AbortSignal.timeout(25000);
+      const controller = new AbortController(); refreshController = controller;
+      const timeout = AbortSignal.timeout(120000);
       const signal = AbortSignal.any([controller.signal, timeout]);
       try {
         const rows = await readList({}, signal, 10);
@@ -86,19 +87,25 @@ export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(
         if (timeout.aborted) fail('LOOKUP_TIMEOUT', 504);
         if (failure) throw failure;
         signal.throwIfAborted();
-        snapshot = { at, phones };
+        snapshot = { at: clock(), phones };
         return snapshot;
       } catch (error) {
-        if (timeout.aborted) fail('LOOKUP_TIMEOUT', 504);
-        throw error;
+        lastFailure = timeout.aborted ? lookupError('LOOKUP_TIMEOUT', 504) : error;
+        throw lastFailure;
       }
-    })().finally(() => { refreshing = undefined; });
+    })().finally(() => { refreshing = undefined; refreshController = undefined; });
     return refreshing;
   };
-  return async (value, { signal } = {}) => {
+  const lookup = async (value, { signal, waitForDirectory = true } = {}) => {
     const phone = normalizeLookupPhone(value);
     signal?.throwIfAborted();
-    const index = await directory();
+    if (closed) fail('MATTER_UNAVAILABLE', 503);
+    if (!waitForDirectory && !usable()) {
+      if (lastFailure && !refreshing) throw lastFailure;
+      void directory().catch(() => {});
+      fail('LOOKUP_PREPARING', 503);
+    }
+    const index = usable() ? snapshot : await directory();
     signal?.throwIfAborted();
     const owners = index.phones.get(phone);
     if (!owners?.size) fail('CUSTOMER_NOT_FOUND', 404);
@@ -126,4 +133,7 @@ export function createGallaboxSubscriptionLookup({ matter, now = () => new Date(
     signal?.throwIfAborted();
     return { customer_id: customerId, subscription_id: id(current[0].subscription_id), subscription_status: current[0].subscription_status };
   };
+  lookup.warm = directory;
+  lookup.close = () => { closed = true; snapshot = undefined; refreshController?.abort(lookupError('MATTER_UNAVAILABLE', 503)); };
+  return lookup;
 }

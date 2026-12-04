@@ -6,6 +6,8 @@ import MenuManagement from './MenuManagement';
 import jsPDF from 'jspdf';
 import { mealCreationStore } from '../utils/mealCreationStore';
 import { recordActivityChange } from '../utils/activityCapture';
+import XLSX from 'xlsx-js-style';
+import * as XLSXReader from 'xlsx';
 jest.mock('../utils/activityCapture',()=>({...jest.requireActual('../utils/activityCapture'),recordActivityChange:jest.fn()}));
 jest.mock('../utils/mealCreationStore',()=>({mealCreationStore:{flush:jest.fn(async()=>{}),getSnapshot:()=>({error:''}),load:jest.fn()}}));
 jest.mock('../utils/api',()=>({__esModule:true,default:{get:jest.fn(),post:jest.fn(),put:jest.fn(),delete:jest.fn()}}));
@@ -15,10 +17,15 @@ jest.mock('html2canvas',()=>jest.fn());
 jest.mock('jspdf',()=>jest.fn());
 const mockExcelRows = jest.fn();
 const mockUploadRows = jest.fn();
-jest.mock('xlsx-js-style',()=>({read:()=>({Sheets:{Meals:{}},SheetNames:['Meals']}),utils:{sheet_to_json:()=>mockUploadRows(),book_new: () => ({}), aoa_to_sheet: rows => { mockExcelRows(rows); return {}; }, book_append_sheet: () => {} }, writeFile: jest.fn()}));
+jest.mock('xlsx-js-style',()=>({read:jest.fn(()=>{throw new Error('The style writer must never parse uploaded files');}),utils:{book_new: () => ({}), aoa_to_sheet: rows => { mockExcelRows(rows); return {}; }, book_append_sheet: () => {} }, writeFile: jest.fn()}));
+jest.mock('xlsx',()=>({read:jest.fn(()=>({Sheets:{Meals:{}},SheetNames:['Meals']})),utils:{sheet_to_json:()=>mockUploadRows()}}));
 global.IS_REACT_ACT_ENVIRONMENT=true;
 global.TextEncoder ??= TextEncoder;
 global.TextDecoder ??= TextDecoder;
+beforeEach(()=>{
+  XLSXReader.read.mockReturnValue({Sheets:{Meals:{}},SheetNames:['Meals']});
+  XLSX.read.mockImplementation(()=>{throw new Error('The style writer must never parse uploaded files');});
+});
 
 test.each([false,true])('publishing immediately updates Preview to the copied short link (clipboard blocked: %s)',async blocked=>{
   const shortToken='Ab3dE6fG9hJ2kL5m',shareUrl=`https://matterapp.online/m/${shortToken}`;
@@ -124,12 +131,31 @@ test.each([false,true])('pending cycle import checks newly uploaded draft and re
     const file=node.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{arrayBuffer:()=>new Promise(resolve=>{releaseUpload=resolve;})}]});
     await act(async()=>file.dispatchEvent(new Event('change',{bubbles:true})));
     await act(async()=>{releaseUpload(new ArrayBuffer(0));releaseCycle();});
+    expect(XLSXReader.read).toHaveBeenCalledWith(expect.any(ArrayBuffer),{type:'array'});
+    expect(XLSX.read).not.toHaveBeenCalled();
     expect(confirm).toHaveBeenCalledTimes(1);expect(confirm).toHaveBeenCalledWith('Replace the meals in this unsaved menu draft?');
     await click('Save draft');
     const items=api.post.mock.calls.at(-1)[1].days.flatMap(day=>day.items);
     expect(items.map(item=>item.mealName)).toEqual([replace?'Cycle dish':'Uploaded while loading']);
     if(!replace)expect(items[0].intolerances).toBe('Dairy');
   }finally{await act(async()=>root.unmount());node.remove();confirm.mockRestore();jest.clearAllMocks();}
+});
+
+test('a rejected menu workbook remains visible and never falls back to the old style parser',async()=>{
+  api.get.mockResolvedValue({data:{success:true,data:[]}});
+  XLSXReader.read.mockImplementationOnce(()=>{throw new Error('Fixture workbook is malformed');});
+  const logged=jest.spyOn(console,'error').mockImplementation(()=>{});
+  const node=document.createElement('div');document.body.appendChild(node);const root=createRoot(node);
+  const click=async text=>act(async()=>[...node.querySelectorAll('button')].find(b=>b.textContent.trim()===text).click());
+  try{
+    await act(async()=>root.render(<MenuManagement/>));await click('New menu');
+    await act(async()=>{const input=node.querySelector('input[aria-label="Menu start date"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'2026-12-07');input.dispatchEvent(new Event('input',{bubbles:true}));});
+    const file=node.querySelector('input[type=file]');Object.defineProperty(file,'files',{value:[{arrayBuffer:async()=>new ArrayBuffer(8)}]});
+    await act(async()=>file.dispatchEvent(new Event('change',{bubbles:true})));
+    expect(node.textContent).toContain('Fixture workbook is malformed');
+    expect(XLSXReader.read).toHaveBeenCalledTimes(1);expect(XLSX.read).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();expect(api.put).not.toHaveBeenCalled();
+  }finally{await act(async()=>root.unmount());node.remove();logged.mockRestore();jest.clearAllMocks();}
 });
 
 test('each menu has a whole-menu non-selector button that checks only the clicked menu', async () => {

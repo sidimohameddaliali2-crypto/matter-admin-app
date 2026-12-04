@@ -137,7 +137,9 @@ test('canonical contact recovery uses complete published account evidence withou
       customerId: null, matterCustomerId: null, phone: '' });
     await put('servicecustomerdirectorystates', { ...manifest, report: { ...manifest.report, uniqueCustomers: 2,
       nutritionDatabaseRead: { ...manifest.report.nutritionDatabaseRead, sourceCustomerTotal: 1 } } });
-    assert.equal((await identity()).customerId, customerId, 'the current phone retains its sole canonical owner');
+    const result = await identity();
+    assert.equal(result.customerId, customerId, 'the current phone retains its sole canonical owner');
+    assert.equal(result.matchedBy, 'email_and_phone', 'an observed zero-owner identifier retains its evidence without authorizing an account');
     await put('servicesourcecontacts', { ...contact, phone: '' });
     assert.equal(await identity(), null, 'an email with no canonical owner cannot supply an account');
   });
@@ -210,13 +212,64 @@ test('canonical contact recovery uses complete published account evidence withou
   await t.test('explicit link or unlink decisions block recovery, a recorded revert restores eligibility', async () => {
     await reset();
     const command = { _id: '000000000000000000000041', kind: 'contact.link', result: { contactId, version: 1 } };
-    for (const operation of ['link', 'unlink']) {
+    for (const operation of ['link', 'unlink', 'unknown', null, undefined]) {
       await put('servicecommands', { ...command, result: { ...command.result, operation, customerId } });
       assert.equal(await identity(), null);
       assert.equal((await reader.list({ actor, profile, filters: { identity: 'unlinked' } })).matchedCount, 1);
     }
     await put('servicecommands', { ...command, result: { ...command.result, operation: 'revert', customerId } });
     assert.equal((await identity()).customerId, customerId);
+  });
+
+  await t.test('only the latest decision for the exact contact affects recovery, and a missing decision differs from a missing operation', async () => {
+    await reset();
+    for (const [index, result] of [null, { contactId: null, version: 9, operation: 'unlink' },
+      { contactId: 'different-contact', version: 9, operation: 'unlink' }].entries()) {
+      await put('servicecommands', { _id: 'unrelated-decision-' + index, kind: 'contact.link', result });
+    }
+    assert.equal((await identity()).customerId, customerId);
+    const command = { kind: 'contact.link', result: { contactId, customerId } };
+    await put('servicecommands', { ...command, _id: 'newer-revert', result: { ...command.result, version: 2, operation: 'revert' } });
+    await put('servicecommands', { ...command, _id: 'older-unlink', result: { ...command.result, version: 1, operation: 'unlink' } });
+    assert.equal((await identity()).customerId, customerId, 'the later revert takes precedence over an older unlink');
+    await put('servicecommands', { ...command, _id: 'newest-no-operation', result: { ...command.result, version: 3 } });
+    assert.equal(await identity(), null, 'an existing decision without an operation still blocks automatic recovery');
+    await put('servicecommands', { ...command, _id: 'last-revert', result: { ...command.result, version: 4, operation: 'revert' } });
+    assert.equal((await identity()).customerId, customerId);
+  });
+
+  await t.test('captured current-contact proof works without directory recovery and keeps null or unknown decisions blocked', async () => {
+    for (const operation of ['absent', 'revert', 'link', 'unlink', 'unknown', null, undefined]) {
+      await reset();
+      await put('servicecustomerdirectorystates', { ...manifest, report: {} });
+      await put('servicesourcecontacts', { ...contact, matchState: 'matched', customerId });
+      await put('serviceconversations', { ...conversation, customerId,
+        sourceMetadata: { ...conversation.sourceMetadata, identityMatch: { kind: 'current_contact' } } });
+      if (operation !== 'absent') await put('servicecommands', { _id: 'captured-decision', kind: 'contact.link',
+        result: { contactId, version: 1, operation, customerId } });
+      const all = await reader.list({ actor, profile });
+      const permitted = operation === 'absent' || operation === 'revert';
+      assert.equal(all.conversations[0].customerId, permitted ? customerId : null, String(operation));
+      assert.equal((await reader.list({ actor, profile, filters: { identity: 'unlinked' } })).matchedCount, permitted ? 0 : 1);
+    }
+  });
+
+  await t.test('captured contacts never match empty or null source tuple parts', async () => {
+    for (const field of ['scope', 'externalContactId']) {
+      for (const value of [null, '']) {
+        await reset();
+        await put('servicecustomerdirectorystates', { ...manifest, report: {} });
+        await put('servicesourcecontacts', { ...contact, matchState: 'matched', customerId, [field]: value });
+        const thread = { ...conversation, customerId,
+          sourceMetadata: { ...conversation.sourceMetadata, identityMatch: { kind: 'current_contact' } } };
+        if (field === 'scope') thread.scope = value;
+        else thread.sourceMetadata.externalContactId = value;
+        await put('serviceconversations', thread);
+        const result = await reader.list({ actor, profile });
+        assert.equal(result.conversations[0].customerId, null, field + ': ' + String(value));
+        assert.equal((await reader.list({ actor, profile, filters: { identity: 'unlinked' } })).matchedCount, 1);
+      }
+    }
   });
 
   await t.test('every thread in the native contact group must be free of contradictions', async () => {

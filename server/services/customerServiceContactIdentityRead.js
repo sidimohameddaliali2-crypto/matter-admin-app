@@ -54,31 +54,41 @@ export function canonicalContactIdentityCtes() {
     WHERE kind='servicesourcecontacts'
     GROUP BY body->>'scope',body->>'externalContactId' HAVING count(*)=1
   ), account_contact_identifiers AS (
-    SELECT contact_id,'phone' kind,${normalizedPhone("body->>'phone'")} value FROM account_contacts
-    UNION ALL SELECT contact_id,'email',${normalizedEmail("body->>'email'")} FROM account_contacts
+    SELECT contact_id,body,'phone' kind,${normalizedPhone("body->>'phone'")} value FROM account_contacts
+    UNION ALL SELECT contact_id,body,'email',${normalizedEmail("body->>'email'")} FROM account_contacts
   ), account_identifier_owners AS MATERIALIZED (
     SELECT kind,value,min(customer_id) customer_id,count(DISTINCT customer_id) owner_count,
       bool_or(eligible AND current_profile) primary_match
     FROM account_identifiers WHERE value IS NOT NULL GROUP BY kind,value
+  ), account_identifier_lookup AS MATERIALIZED (
+    SELECT coalesce(jsonb_object_agg(jsonb_build_array(kind,value)::text,
+      jsonb_build_object('customerId',customer_id,'ownerCount',owner_count,'primaryMatch',primary_match)),'{}'::jsonb) owners
+    FROM account_identifier_owners
+  ), account_contact_evidence AS MATERIALIZED (
+    SELECT c.contact_id,c.body,c.kind,r.owners->(jsonb_build_array(c.kind,c.value)::text) ownership
+    FROM account_contact_identifiers c CROSS JOIN account_identifier_lookup r
+    WHERE c.value IS NOT NULL AND r.owners ? (jsonb_build_array(c.kind,c.value)::text)
   ), account_identifier_matches AS (
-    SELECT c.contact_id,min(r.customer_id) customer_id,
-      bool_or(r.primary_match) primary_match,
+    SELECT c.contact_id,(array_agg(c.body))[1] body,min(c.ownership->>'customerId') customer_id,
+      bool_or((c.ownership->>'primaryMatch')::boolean) primary_match,
       string_agg(DISTINCT c.kind, '_and_' ORDER BY c.kind) matched_by
-    FROM account_contact_identifiers c JOIN account_identifier_owners r ON r.kind=c.kind AND r.value=c.value
-    WHERE c.value IS NOT NULL GROUP BY c.contact_id
-      HAVING bool_and(r.owner_count<=1) AND count(DISTINCT r.customer_id)=1
+    FROM account_contact_evidence c GROUP BY c.contact_id
+      HAVING bool_and((c.ownership->>'ownerCount')::bigint<=1) AND count(DISTINCT c.ownership->>'customerId')=1
   ), account_latest_links AS (
     SELECT DISTINCT ON(body#>>'{result,contactId}') body->'result' decision FROM ${table}
     WHERE kind='servicecommands' AND body->>'kind'='contact.link'
     ORDER BY body#>>'{result,contactId}',(body#>>'{result,version}')::bigint DESC
+  ), account_link_lookup AS MATERIALIZED (
+    SELECT coalesce(jsonb_object_agg(decision->>'contactId',decision),'{}'::jsonb) decisions
+    FROM account_latest_links WHERE decision->>'contactId' IS NOT NULL
   ), canonical_contact_matches AS MATERIALIZED (
-    SELECT c.contact_id,c.body->>'scope' scope,c.body->>'externalContactId' external_contact_id,m.customer_id,
+    SELECT c.contact_id,c.body->>'scope' scope,c.body->>'externalContactId' external_contact_id,c.customer_id,
       c.body->>'observedAt' contact_observed_at,
       coalesce(d.manifest->>'sourceObservedAt',d.manifest->>'lastSuccessfulAt') directory_observed_at,
-      d.manifest->>'activeGeneration' directory_generation,m.matched_by
-    FROM account_contacts c JOIN account_identifier_matches m USING(contact_id)
-      CROSS JOIN account_roster_complete d LEFT JOIN account_latest_links l ON l.decision->>'contactId'=c.contact_id
-    WHERE m.primary_match AND c.body->>'origin'='gallabox_api'
+      d.manifest->>'activeGeneration' directory_generation,c.matched_by
+    FROM account_identifier_matches c
+      CROSS JOIN account_roster_complete d CROSS JOIN account_link_lookup l
+    WHERE c.primary_match AND c.body->>'origin'='gallabox_api'
       AND nullif(c.body->>'scope','') IS NOT NULL
       AND c.body->>'externalContactId' ~ '^[a-zA-Z0-9_-]{1,120}$'
       AND c.body->>'observedAt' ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$'
@@ -86,13 +96,13 @@ export function canonicalContactIdentityCtes() {
       AND coalesce(c.body->>'multiplePhones','false')='false' AND coalesce(c.body->>'multipleEmails','false')='false'
       AND coalesce(c.body->'reviewedPhoneProof','null'::jsonb)='null'::jsonb
       AND coalesce(c.body->'reviewedNativeSenderProof','null'::jsonb)='null'::jsonb
-      AND (nullif(c.body->>'customerId','') IS NULL OR c.body->>'customerId'=m.customer_id)
-      AND (l.decision IS NULL OR l.decision->>'operation'='revert')
+      AND (nullif(c.body->>'customerId','') IS NULL OR c.body->>'customerId'=c.customer_id)
+      AND (NOT coalesce(l.decisions ? c.contact_id,false) OR (l.decisions->c.contact_id)->>'operation'='revert')
       AND NOT EXISTS(SELECT 1 FROM ${table} t WHERE t.kind='serviceconversations' AND t.body->>'source'='gallabox'
         AND t.body->>'scope'=c.body->>'scope' AND t.body#>>'{sourceMetadata,externalContactId}'=c.body->>'externalContactId'
         AND (coalesce(t.body#>'{sourceMetadata,captureIdentityConflict}','false'::jsonb) NOT IN ('false'::jsonb,'null'::jsonb)
           OR t.body#>>'{sourceMetadata,identityMatch,state}'='needs_revalidation'
-          OR (nullif(t.body->>'customerId','') IS NOT NULL AND t.body->>'customerId'<>m.customer_id)))
+          OR (nullif(t.body->>'customerId','') IS NOT NULL AND t.body->>'customerId'<>c.customer_id)))
   )`;
 }
 

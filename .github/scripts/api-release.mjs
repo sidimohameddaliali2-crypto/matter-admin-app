@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { handoffApi } from './api-handoff.mjs';
 import { gatewayProtocol } from './api-gateway.mjs';
+import { compactReadPlan, compactReadPopulation } from '../../server/services/customerServiceReadPlan.js';
 import { publishWebsite, publishLiveWebsite, rollbackWebsite, rollbackLiveWebsite, checkPublicWebsite } from './website-release.mjs';
 
 const run = promisify(execFile);
@@ -31,6 +32,24 @@ export function customerServiceReadFailure(error) {
       if (Number.isInteger(value[name]) && value[name] >= 100 && value[name] <= 599) result[name] = value[name];
     for (const name of ['healthSuccess', 'databaseConnected'])
       if (typeof value[name] === 'boolean') result[name] = value[name];
+    if (value.diagnostic && /^[a-f0-9]{64}$/.test(value.diagnostic.querySha256 || '') && typeof value.diagnostic.available === 'boolean') {
+      const source = value.diagnostic, diagnostic = {querySha256:source.querySha256,available:source.available};
+      for (const name of ['elapsedMs','budgetMs','nodeCount','nestedLoopCount','seqScanCount','indexScanCount','cteScanCount','hashJoinCount'])
+        if (number(source[name])) diagnostic[name] = source[name];
+      for (const name of ['totalCost','planRows','maxPlanRows'])
+        if (Number.isFinite(source[name]) && source[name] >= 0) diagnostic[name] = source[name];
+      for (const name of ['jitPresent','jitSettingOff']) if (typeof source[name] === 'boolean') diagnostic[name] = source[name];
+      if (/^[A-Z0-9]{5}$/.test(source.databaseCode || '')) diagnostic.databaseCode = source.databaseCode;
+      if(Array.isArray(source.plan)){
+        const structural=compactReadPlan(source.plan);
+        diagnostic.plan=structural.plan;diagnostic.planTruncated=structural.planTruncated||source.planTruncated===true;
+      }
+      if(typeof source.populationAvailable==='boolean')diagnostic.populationAvailable=false;
+      const population=source.populationAvailable===true?compactReadPopulation(source.population):null;
+      if(population){diagnostic.populationAvailable=true;diagnostic.population=population;}
+      if(/^[A-Z0-9]{5}$/.test(source.populationDatabaseCode||''))diagnostic.populationDatabaseCode=source.populationDatabaseCode;
+      result.diagnostic = diagnostic;
+    }
     result.checks = (Array.isArray(value.checks) ? value.checks : []).filter(check => check && phases.slice(2).includes(check.name)
       && ['elapsedMs', 'count', 'returned'].every(name => number(check[name]))).slice(0, 3)
       .map(({ name, elapsedMs, count, returned }) => ({ name, elapsedMs, count, returned }));

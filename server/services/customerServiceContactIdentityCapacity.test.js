@@ -97,7 +97,7 @@ test('large saved inbox and customer reads retain exact identities without quadr
       .find(result => result.rows?.[0]?.['QUERY PLAN'])?.rows[0]['QUERY PLAN'][0].Plan;
     assert.ok(plan, `${name} must produce an execution plan`);
     assert.ok(examinedRows(plan) < totalRecords * 20,
-      `${name} examined ${examinedRows(plan)} rows for ${totalRecords} stored records; repeated whole-population scans exceed the read-work budget`);
+      `${name} examined ${examinedRows(plan)} rows; repeated whole-population scans exceed the ${totalRecords * 20}-row read-work budget`);
   };
 
   const normal = await reader.list({ actor, profile, filters: { source: 'native', status: 'open', limit: 50 } });
@@ -168,4 +168,52 @@ test('large saved inbox and customer reads retain exact identities without quadr
   for (const [index, sql] of reads.slice(collisionDirectoryStart).entries())
     await assertReadBudget(sql, `shared-identifier customer directory read ${index + 1}`);
   assert.deepEqual(await fingerprint(), collisionBefore, 'shared-identifier reads leave all source JSON unchanged');
+
+  await db.exec(`
+    DELETE FROM gallabox_private.inbox_record WHERE kind='servicemessages';
+    UPDATE gallabox_private.inbox_record r
+      SET body=r.body || jsonb_build_object('phone','97150'||lpad(i::text,7,'0'),'email','p'||i||'@fixture.invalid')
+      FROM generate_series(1,${customers}) i WHERE r.kind='servicecustomers' AND r.id='customer:'||i;
+    UPDATE gallabox_private.inbox_record r
+      SET body=r.body || jsonb_build_object('phone','97150'||lpad(i::text,7,'0'),'email','p'||i||'@fixture.invalid',
+        'matchState','matched','customerId','matter:'||lpad(i::text,5,'0'))
+      FROM generate_series(1,${customers}) i WHERE r.kind='servicesourcecontacts' AND r.id='contact:'||i;
+    UPDATE gallabox_private.inbox_record r
+      SET body=r.body || jsonb_build_object('customerId','matter:'||lpad(i::text,5,'0'),
+        'sourceMetadata',r.body->'sourceMetadata' || jsonb_build_object('identityMatch',jsonb_build_object('kind','current_contact')))
+      FROM generate_series(1,${customers}) i WHERE r.kind='serviceconversations' AND r.id=lpad(i::text,24,'0');
+    INSERT INTO gallabox_private.inbox_record(kind,id,body,payload,sha256,revision)
+      SELECT 'servicecommands','decision:'||i,jsonb_build_object('_id','decision:'||i,'kind','contact.link',
+        'result',jsonb_build_object('contactId','contact:'||i,'scope','fixture:channel','externalContactId','native-'||i,
+          'version',1,'operation','revert','customerId','matter:'||lpad(i::text,5,'0'))),'{}',repeat('a',64),1
+      FROM generate_series(1,${customers}) i;
+    UPDATE gallabox_private.inbox_record SET payload=body::text WHERE payload IS DISTINCT FROM body::text;
+    ANALYZE gallabox_private.inbox_record;
+  `);
+  const capturedBefore = await fingerprint();
+  assert.equal(capturedBefore.n, totalRecords - messages + customers);
+  for (const identity of [undefined, 'unlinked']) {
+    const result = await reader.list({ actor, profile,
+      filters: { source: 'native', status: 'open', identity, limit: 50 } });
+    const sql = reads.at(-1);
+    assert.equal(result.matchedCount, identity ? 10 : contacts);
+    assert.equal(result.hasMore, !identity);
+    assert.deepEqual(result.conversations.map(row => [row._id, row.customerId, row.threadCount]),
+      Array.from({ length: identity ? 10 : 50 }, (_, offset) => {
+        const contact = contacts - offset;
+        return [id(contact), contact <= customers ? 'matter:' + userId(contact) : null, 2];
+      }));
+    await assertReadBudget(sql, identity ? 'captured-sibling unlinked inbox' : 'captured-sibling inbox');
+  }
+  const capturedDirectoryStart = reads.length;
+  const capturedDirectory = await cloudCustomerDirectory({ store, actor, profile, rosterOnly: true,
+    subscriptionSource: { index: async () => ({ source: { state: 'available' }, byUser: new Map() }) } });
+  assert.equal(capturedDirectory.total, customers);
+  assert.deepEqual(capturedDirectory.records.map(row => [row.user_id, row.matchState]),
+    Array.from({ length: 50 }, (_, index) => [userId(index + 1), 'linked_identity_unverified']));
+  assert.deepEqual(capturedDirectory.counts, { directoryCustomers: customers, linkedCustomers: customers,
+    unmatchedContacts: 10, unmatchedConversations: 20 });
+  for (const [index, sql] of reads.slice(capturedDirectoryStart).entries())
+    await assertReadBudget(sql, `captured-sibling customer directory read ${index + 1}`);
+  assert.deepEqual(await fingerprint(), capturedBefore, 'captured and explicit-link evidence remains unchanged');
 });

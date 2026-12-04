@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handoffApi } from './api-handoff.mjs';
 import { customerServiceReadFailure } from './api-release.mjs';
+import {compactReadPlan,populationFields} from '../../server/services/customerServiceReadPlan.js';
 
 const candidate = { releaseId: 'new', role: 'web', port: 35001 };
 const previous = { releaseId: 'old', role: 'web', port: 35000 };
@@ -62,4 +63,33 @@ test('candidate read failures expose only structured phase, timing and count evi
   } }) }), { phase: 'health_boundary', code: 'HEALTH_BOUNDARY_FAILED', healthStatus: 200, serviceStatus: 503, healthSuccess: true, checks: [] });
   for (const stderr of ['private unstructured failure', '{invalid', JSON.stringify({ customerServiceReadFailure: { phase: 'private', code: 'READ_FAILED' } })])
     assert.deepEqual(customerServiceReadFailure({ stderr }), { phase: 'verification_process', code: 'FAILED' });
+});
+
+test('candidate plan diagnostics retain only bounded numeric and boolean evidence',()=>{
+  const diagnostic={querySha256:'a'.repeat(64),available:true,elapsedMs:12,budgetMs:3000,totalCost:120.5,planRows:1,maxPlanRows:4000,
+    nodeCount:4,nestedLoopCount:1,seqScanCount:1,indexScanCount:1,cteScanCount:0,hashJoinCount:0,jitPresent:true,jitSettingOff:true};
+  const unsafe={...diagnostic,sql:'private query',Plan:{Filter:'private actor'},Settings:{search_path:'private schema'},message:'private error'};
+  const parsed=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_BUDGET_EXCEEDED',diagnostic:unsafe}})});
+  assert.deepEqual(parsed,{phase:'inbox_open',code:'READ_BUDGET_EXCEEDED',diagnostic,checks:[]});
+  assert(!JSON.stringify(parsed).includes('private'));
+  const unavailable={querySha256:'a'.repeat(64),available:false,elapsedMs:3001,budgetMs:3000,databaseCode:'57014'};
+  assert.deepEqual(customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{...unavailable,totalCost:-1,jitPresent:'private',nodeCount:1.5}}})}).diagnostic,unavailable);
+  assert.equal(customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{querySha256:'private',available:true}}})}).diagnostic,undefined);
+});
+
+test('structural plan and population receipts retain the bounded fixed schema in deployment logs',()=>{
+  const population=Object.fromEntries(populationFields.map(name=>[name,1]));
+  const diagnostic={querySha256:'b'.repeat(64),available:true,plan:[{parent:-1,type:'Nested Loop',join:'Left',innerUnique:false,rows:20,cost:100,cte:'account_contact_evidence',index:'inbox_native_contact',relation:'inbox_record',subplan:'CTE account_contact_evidence',filter:'private'},
+    {parent:0,type:'Index Scan',cte:'private',index:'private',relation:'private',subplan:'private',expression:'private'}],planTruncated:false,populationAvailable:true,population:{...population,private:'hidden'}};
+  const parsed=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic}})});
+  assert.deepEqual(parsed.diagnostic.plan,[{parent:-1,type:'Nested Loop',rows:20,cost:100,join:'Left',innerUnique:false,cte:'account_contact_evidence',index:'inbox_native_contact',relation:'inbox_record',subplan:'CTE account_contact_evidence'},
+    {parent:0,type:'Index Scan'}]);
+  assert.deepEqual(parsed.diagnostic.population,population);assert.equal(parsed.diagnostic.populationAvailable,true);
+  assert(!JSON.stringify(parsed).includes('private'));
+  const large=compactReadPlan(Array.from({length:200},(_,i)=>({parent:i-1,type:'CTE Scan',cte:'account_identifier_matches',index:'inbox_record_contact',relation:'inbox_record',subplan:'CTE account_identifier_matches',rows:100000,cost:100000})));
+  const receipt=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{...diagnostic,...large,population}}})});
+  assert.equal(receipt.diagnostic.planTruncated,true);assert(Buffer.byteLength(JSON.stringify(receipt))<10000);
+  const unavailable=customerServiceReadFailure({stderr:JSON.stringify({customerServiceReadFailure:{phase:'inbox_open',code:'READ_FAILED',diagnostic:{querySha256:'b'.repeat(64),available:true,populationAvailable:true,population:{...population,servicecustomers:'private'},populationDatabaseCode:'57014'}}})});
+  assert.equal(unavailable.diagnostic.populationAvailable,false);assert.equal(unavailable.diagnostic.population,undefined);
+  assert.equal(unavailable.diagnostic.populationDatabaseCode,'57014');
 });

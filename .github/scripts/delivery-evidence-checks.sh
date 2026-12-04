@@ -51,13 +51,17 @@ case "${1:-}" in
       services/deliveryOrder.test.js services/deliveryCompletionFailure.test.js services/fleetProofReceipt.test.js \
       routes/trackerEvidence.test.js routes/truckoomTwoPins.test.js routes/drivers.vehicles.test.js \
       services/vehicleLocationCaptureStore.test.js services/driverLocationIngest.test.js \
-      services/deliveryPhotoUpload.test.js services/driverBagRouteReview.test.js \
+      services/deliveryPhotoUpload.test.js services/deliveryPhotoUpload.transport.test.js services/driverBagRouteReview.test.js \
+      services/matterMcp.test.js services/matterMcpOAuth.test.js \
+      services/customerServiceHistoryWorkbook.test.js services/customerServiceHistorySeeds.test.js \
       services/driverSync.integration.test.js services/driverCollectionSubmission.test.js services/collectionPickup.test.js \
       routes/driverLocationFreshness.test.js routes/bagOperations.test.js | tee "$results/server.tap"
     require_complete_server_tests
     ;;
   client)
     cd client
+    node --test scripts/verifySockjsDriver.cjs
+    node --test scripts/verifyClientLeafDependencies.cjs
     CI=true TZ=America/Los_Angeles REACT_APP_DISPATCH_FLEET_ENABLED=1 npm test -- \
       --watchAll=false --runInBand --json --outputFile="$results/jest.json" --runTestsByPath \
       src/pages/DispatcherWorkspace.test.js src/components/drivers/EditDriverModal.test.js \
@@ -67,7 +71,8 @@ case "${1:-}" in
       src/utils/driverCollectionPresentation.test.js src/store/slices/driverMobileSlice.visibility.test.js \
       src/pages/Collections.test.js src/pages/LiveTracking.test.js src/pages/Deliveries.driverVehicle.test.js \
       src/pages/BagOperations.test.js src/utils/driverLocationEvidence.test.js \
-      src/pages/Deliveries.matterImport.test.js src/pages/DeliveryFiltersActivity.test.js src/components/CustomControlsActivity.test.js
+      src/pages/Deliveries.matterImport.test.js src/pages/DeliveryFiltersActivity.test.js src/components/CustomControlsActivity.test.js \
+      src/pages/MenuManagement.test.js src/pages/YellowblockApp.workbook.test.js
     node -e 'const r=require(process.argv[1]); console.log(`Client tests: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests} skipped, ${r.numTodoTests} todo`); if (!r.success || !r.numTotalTests || r.numPassedTests !== r.numTotalTests || r.numPassedTestSuites !== r.numTotalTestSuites) process.exitCode=1' "$results/jest.json" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     ;;
   *) echo "Usage: bash .github/scripts/delivery-evidence-checks.sh identity|server|client" >&2; exit 2 ;;

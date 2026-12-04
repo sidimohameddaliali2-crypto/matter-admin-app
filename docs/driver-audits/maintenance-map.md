@@ -407,3 +407,7 @@ npm run build
 ```
 
 Finally verify the affected browser and live journey, including reload, failure and recovery. For documentation-only edits, check referenced files/anchors, route/config names and public/private boundaries; no application fixtures or production operations are needed.
+
+## Driver mobile dependency checks (2026-12-04)
+
+The prepared Android reliability dependency changes and exact spreadsheet provenance are recorded in [driver reliability dependency validation](../deployment/DRIVER_RELIABILITY_DEPENDENCIES.md). Use its actual SDK, workbook, protocol and container checks together with the unchanged delivery transaction and source-identity gates. Production provider, host, physical-device and collection-cycle acceptance remain separate prerequisites.

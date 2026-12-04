@@ -1,0 +1,60 @@
+name: Official spreadsheet dependency
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/driver-dependency-artifact.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  official-sheetjs:
+    if: github.repository == 'sidimohameddaliali2-crypto/matter-admin-app' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve the official patched archive and retain provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dependency-artifact
+          curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --location \
+            --max-time 60 --retry 2 \
+            --output dependency-artifact/xlsx-0.20.3.tgz \
+            --write-out '%{url_effective}' \
+            https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz > dependency-artifact/source-url.txt
+          python3 - <<'PY'
+          import base64, datetime, hashlib, json, os, pathlib, tarfile
+          root = pathlib.Path('dependency-artifact')
+          source = 'https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz'
+          assert (root / 'source-url.txt').read_text() == source, 'Unexpected vendor redirect'
+          archive = root / 'xlsx-0.20.3.tgz'
+          assert 0 < archive.stat().st_size <= 8 * 1024 * 1024, 'Unexpected archive size'
+          manifest = None
+          with tarfile.open(archive, 'r:gz') as package:
+              for count, member in enumerate(package, 1):
+                  assert count <= 20000, 'Too many archive entries'
+                  name = pathlib.PurePosixPath(member.name)
+                  assert not name.is_absolute() and '..' not in name.parts, 'Unsafe archive path'
+                  assert member.size <= 32 * 1024 * 1024, 'Unexpected archive entry size'
+                  if member.name == 'package/package.json':
+                      assert member.isfile() and member.size < 64 * 1024, 'Invalid manifest'
+                      manifest = json.load(package.extractfile(member))
+          assert manifest and manifest['name'] == 'xlsx' and manifest['version'] == '0.20.3'
+          data = archive.read_bytes()
+          receipt = {'sourceUrl': source, 'name': manifest['name'], 'version': manifest['version'],
+              'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+              'integrity': 'sha512-' + base64.b64encode(hashlib.sha512(data).digest()).decode(),
+              'retrievedAtUtc': datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              'runId': os.environ['GITHUB_RUN_ID'], 'sourceSha': os.environ['GITHUB_SHA']}
+          (root / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+          print(json.dumps(receipt, indent=2))
+          PY
+      - name: Retain the verified official dependency
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: official-sheetjs-0.20.3-${{ github.sha }}
+          path: dependency-artifact/
+          if-no-files-found: error
+          retention-days: 14
