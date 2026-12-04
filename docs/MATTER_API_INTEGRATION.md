@@ -33,16 +33,26 @@ syntax against the actual Gallabox response UI. Only continue on HTTP 200 with
 `success:true`; clear any previously saved ID on failure. Route not-found results
 and conflicts to staff review, never default to the first subscription.
 
-The phone is matched in the delivery-system `Customer` directory using exact full
-international/UAE-local variants, not a last-nine-digits suffix. This does not
-scan the entire MATTER roster and cannot discover a customer absent from that
-directory. Duplicate local records return 409 even if names agree. A saved
-permanent MATTER ID takes precedence; otherwise a saved subscription can establish
-the owner. A stale subscription 404 can fall back to the saved exact email for
-discovery. Email is not proof by itself: the fresh current MATTER detail must
-belong to the same permanent ID and contain the exact requested phone. No customer
-link is written or changed. An unlinked record with no upstream email result
-remains unresolved; this endpoint cannot invent its subscription ID.
+Phone discovery uses **only the MATTER API**, including customers absent from the
+internal delivery database. No internal Customer query, saved email or saved
+subscription link is used. The verified `/subscriptions` list does not include
+phones and no native upstream phone filter has been verified. Instead, reconcile
+every list page and read its subscription details, matching exact normalized full
+international/UAE-local numbers. Never match a last-nine-digits suffix or name.
+This covers the MATTER subscription population, not registrations with no
+subscription or a subscription detail with no usable phone.
+
+The resulting phone-to-permanent-customer-ID index is private, process-local
+memory for at most 60 seconds from the start of its source scan. Concurrent cold
+requests share one scan. Nothing is stored in MongoDB or Redis; no addresses,
+emails or complete profiles are retained in the index. New or changed source
+phones may take up to 60 seconds to appear; separate source reads are not an
+atomic snapshot. Distinct permanent IDs sharing a phone return 409. Multiple
+subscriptions for one permanent customer are checked as that customer's renewals.
+After discovery, read that permanent ID's subscriptions and current details again
+on every lookup, verifying owner, requested phone, status and business dates.
+No cached subscription ID is returned without these fresh reads. A changed
+current phone invalidates the index and returns a conflict.
 
 “Current” means exactly one standalone `active` or `paused` subscription whose
 verified `starting_date` through `cycle_end_date` includes today in the shared
@@ -50,21 +60,27 @@ business timezone. Embedded upcoming plans, future/expired plans, cancelled-only
 records and missing dates are not silently selected. This is not an entitlement
 or delivery-eligibility decision: cancelled plans can still be owed deliveries.
 
-All subscription pages must reconcile (maximum three pages / 300 summary records)
-and at most five plausible details are read. Ignored upstream filters, duplicate
-IDs, changing totals, partial metadata and mismatched identity fail closed. The
-request has a 10-second deadline; outstanding work retains its concurrency slot
-until it actually settles. Limits are 60 authenticated calls/minute and two
-concurrent reads per web process; overlapping handoff processes have independent
-budgets. No cache substitutes for fresh subscription detail. Results are no-store
-and expose only permanent ID, subscription ID/status, source and check time—no
-addresses, macros, staff tokens or raw provider errors.
+Discovery is bounded to ten pages / 1,000 subscription details, with at most eight
+simultaneous detail reads and a 25-second scan deadline. A cold lookup can therefore
+take longer than a warm lookup. A scan failure publishes no partial index and an
+expired index is never used as fallback. Current-customer verification is bounded
+to three pages / 300 summary records and five active/paused details. Ignored
+permanent-ID filters, duplicate IDs, changing totals, partial metadata and
+mismatched identity fail closed. The overall request has a 30-second deadline;
+outstanding work retains its concurrency slot until it actually settles. Keep
+Gallabox's request timeout long enough for the cold lookup where configurable.
+Limits remain 60 authenticated calls/minute and two concurrent lookups per web
+process; overlapping handoff processes have independent indexes and budgets.
+`checked_at` describes the final result check, not an atomic directory snapshot.
+Results are no-store and expose only permanent ID, subscription ID/status, source
+and check time—no addresses, macros, staff tokens or raw provider errors.
 
-HTTP outcomes: 400 invalid input; 401 wrong/missing key; 404 customer/link/current
+HTTP outcomes: 400 invalid input; 401 wrong/missing key; 404 customer/current
 subscription unavailable; 409 ambiguous/unverifiable identity or dates; 429 rate
 limit; 502 invalid upstream response; 503 unconfigured/unavailable/bounded-limit;
-504 deadline. Staff/provider/live Gallabox acceptance remains pending until the
-key is configured and the reviewed release is deployed. Fixture tests send no
+504 deadline. This direct-source revision requires its own provider/live Gallabox
+acceptance after the reviewed release. The URL, request body, private key and
+`data.subscription_id` mapping are unchanged. Fixture tests send no
 WhatsApp messages, mutate no customer/delivery records and start no background job.
 
 ## Customer profile allergens (24 November 2026)
