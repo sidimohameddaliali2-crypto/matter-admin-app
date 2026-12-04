@@ -1,0 +1,68 @@
+name: PostgreSQL driver staging checks
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'server/staging-postgres/**'
+      - 'server/utils/businessDate.js'
+      - '.github/workflows/driver-postgres-staging.yml'
+  push:
+    branches: ['codex/driver-postgres-staging']
+    paths:
+      - 'server/staging-postgres/**'
+      - '.github/workflows/driver-postgres-staging.yml'
+permissions:
+  contents: read
+jobs:
+  driver-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: doadmin
+          POSTGRES_PASSWORD: local_fixture_only_7c36
+          POSTGRES_DB: matter_staging
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U doadmin -d matter_staging"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      restored:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: doadmin
+          POSTGRES_PASSWORD: local_fixture_only_7c36
+          POSTGRES_DB: matter_staging
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U doadmin -d matter_staging"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: server/staging-postgres
+    env:
+      PGTESTPORT: '5432'
+      PGRESTOREPORT: '5433'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: server/staging-postgres/package-lock.json
+      - run: npm ci --ignore-scripts --no-fund
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm test
+      - run: node checks/verifyRuntime.js
+      - name: Restore only disposable fixture database
+        env:
+          SOURCE_CONTAINER: ${{ job.services.postgres.id }}
+          RESTORE_CONTAINER: ${{ job.services.restored.id }}
+        run: |
+          docker exec "$SOURCE_CONTAINER" pg_dump -U doadmin -d matter_staging -Fc -f /tmp/staging.dump
+          docker cp "$SOURCE_CONTAINER:/tmp/staging.dump" "$RUNNER_TEMP/staging.dump"
+          docker exec "$RESTORE_CONTAINER" psql -U doadmin -d matter_staging -v ON_ERROR_STOP=1 -c "CREATE ROLE matter_staging_app LOGIN PASSWORD 'fixture_app_only_7c36'; DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION doadmin;"
+          docker cp "$RUNNER_TEMP/staging.dump" "$RESTORE_CONTAINER:/tmp/staging.dump"
+          docker exec "$RESTORE_CONTAINER" pg_restore -U doadmin -d matter_staging --exit-on-error --no-owner /tmp/staging.dump
+      - run: node checks/verifyRecovery.js

@@ -1,5 +1,9 @@
 # Delivery-only staging API
 
+For the replacement Droplet using PostgreSQL, follow
+[PostgreSQL driver staging](DRIVER_POSTGRES_STAGING.md). The MongoDB entrypoint
+below is retained for historical compatibility and is not the replacement server.
+
 Run `npm run start:staging-delivery` from `server/`, or use PM2 with the same
 script, one process and `cwd` set to the absolute `server/` directory. This is a
 separate entrypoint; `npm start` still runs the full production application.
