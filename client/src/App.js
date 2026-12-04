@@ -56,10 +56,11 @@ import Renewal from './pages/Renewal';
 
 import Layout from './components/Layout';
 import { SocketProvider } from './contexts/SocketContext';
+import { customerServiceEntry } from './pages/support/navigation';
 
 const AdminMealSelectionV2 = React.lazy(() => import('./pages/adminMealSelectionV2/AdminMealSelectionV2'));
 const SupportWorkspace = React.lazy(() => import('./pages/support/SupportWorkspace'));
-const CustomerService = React.lazy(() => import('./pages/customerService/CustomerService'));
+const CustomerServiceRoute = React.lazy(() => import('./pages/customerService/CustomerServiceRoute'));
 
 
 const AccessDenied = ({ 
@@ -120,7 +121,7 @@ const getFirstAvailablePath = (user) => {
     { path: '/deliveries', permission: 'deliveries' },
     { path: '/reports', permission: 'reports' },
     { path: '/customers', permission: 'customers' },
-    { path: '/customer-service/chats', permission: 'customer_service' },
+    { path: customerServiceEntry, permission: 'customer_service' },
     { path: '/bags', permission: 'bags' },
     { path: '/events', permission: 'events' },
     { path: '/complaints', permission: 'complaints' },
@@ -413,6 +414,11 @@ function App() {
               </ProtectedRoute>
             } />
 
+            <Route path="/customer-service/workspace/tools/*" element={
+              <ProtectedRoute allowDispatchers allowStoreKeepers allowKitchen>
+                <PermissionBasedRoute permission="customer_service"><Layout><React.Suspense fallback={<div role="status" className="p-6">Loading customer service…</div>}><CustomerServiceRoute /></React.Suspense></Layout></PermissionBasedRoute>
+              </ProtectedRoute>
+            } />
             <Route path="/customer-service/workspace/*" element={
               <ProtectedRoute allowDispatchers allowStoreKeepers allowKitchen>
                 <PermissionBasedRoute permission="customer_service"><Layout><React.Suspense fallback={<div role="status" className="p-6">Loading customer service…</div>}><SupportWorkspace /></React.Suspense></Layout></PermissionBasedRoute>
@@ -420,7 +426,7 @@ function App() {
             } />
             <Route path="/customer-service/*" element={
               <ProtectedRoute allowDispatchers allowStoreKeepers allowKitchen>
-                <PermissionBasedRoute permission="customer_service"><Layout><React.Suspense fallback={<div role="status" className="p-6">Loading customer service…</div>}><CustomerService /></React.Suspense></Layout></PermissionBasedRoute>
+                <PermissionBasedRoute permission="customer_service"><Layout><React.Suspense fallback={<div role="status" className="p-6">Loading customer service…</div>}><CustomerServiceRoute /></React.Suspense></Layout></PermissionBasedRoute>
               </ProtectedRoute>
             } />
             <Route path="/complaints" element={

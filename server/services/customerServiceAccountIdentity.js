@@ -1,5 +1,6 @@
 import { cloudSqlText as lit } from './customerServiceCloudStore.js';
 import { conversationNavigationLink } from './customerServiceContactLinks.js';
+import { canonicalContactIdentityCtes } from './customerServiceContactIdentityRead.js';
 
 const table = 'gallabox_private.inbox_record';
 
@@ -40,11 +41,27 @@ export async function verifiedSourceAccount({ store, conversation, threads }) {
     WHERE kind='serviceconversations' AND body->>'source'='gallabox'
     AND body->>'scope'=${lit(conversation.scope)}
     AND body#>>'{sourceMetadata,externalContactId}'=${lit(contactId)}`);
-  if (!sourceGroupIdentity(conversation, related)) return null;
   const navigation = await conversationNavigationLink(store, conversation);
   if (navigation.linkOverride) return null;
   const contacts = await store.query(`SELECT COALESCE(json_agg(body),'[]') FROM ${table}
     WHERE kind='servicesourcecontacts' AND body->>'scope'=${lit(conversation.scope)}
     AND body->>'externalContactId'=${lit(contactId)}`);
-  return verifiedSourceAccountRecords({ conversation, threads: related, contacts, navigation });
+  const captured = verifiedSourceAccountRecords({ conversation, threads: related, contacts, navigation });
+  if (captured) return captured;
+  if (!Array.isArray(related) || !related.length || related.some(c =>
+    c.source !== 'gallabox' || c.scope !== conversation.scope ||
+    c.sourceMetadata?.externalContactId !== contactId ||
+    c.sourceMetadata?.captureIdentityConflict ||
+    c.sourceMetadata?.identityMatch?.state === 'needs_revalidation'
+  )) return null;
+  return store.query(`WITH ${canonicalContactIdentityCtes()}
+    SELECT jsonb_build_object('customerId',m.customer_id,'identityConversationId',${lit(String(conversation._id))},
+      'identityBasis','published_directory_contact','matchedBy',m.matched_by,
+      'directoryGeneration',m.directory_generation,'directoryObservedAt',m.directory_observed_at,
+      'contactObservedAt',m.contact_observed_at)
+    FROM canonical_contact_matches m
+    WHERE m.scope=${lit(conversation.scope)} AND m.external_contact_id=${lit(contactId)}
+      AND EXISTS(SELECT 1 FROM ${table} c WHERE c.kind='serviceconversations' AND c.id=${lit(String(conversation._id))}
+        AND c.body->>'source'='gallabox' AND c.body->>'scope'=m.scope
+        AND c.body#>>'{sourceMetadata,externalContactId}'=m.external_contact_id)`);
 }

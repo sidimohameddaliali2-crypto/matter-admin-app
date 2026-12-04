@@ -15,7 +15,7 @@ import ServiceMedia from '../../components/customerService/ServiceMedia';
 import TicketActions, { TicketOwnership } from './TicketActions';
 import { Activity, MessageSquare, Zap, StickyNote, ExternalLink } from 'lucide-react';
 import TicketInspector, { LinkedOperations } from './TicketInspector';
-import { workspaceRoot } from './navigation';
+import { workspaceRoot, workspaceToolsRoot } from './navigation';
 
 // Message markup follows the approved Frappe PreviewMessage adaptation (AGPL-3.0).
 function SourceMessage({ message, customerName, conversationId }) {
@@ -237,7 +237,7 @@ function TicketDetailView({ requestId, definitions, owners = [], caps = {}, staf
   );
   const legacy =
     t &&
-    '/customer-service/chats?period=all&conversation=' +
+    workspaceToolsRoot + '/chats?period=all&conversation=' +
       encodeURIComponent(t.conversationId) +
       '&request=' +
       encodeURIComponent(requestId);

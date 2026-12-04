@@ -1,5 +1,37 @@
 # Customer and subscription directory refresh
 
+## Current account-read candidate, 4 December 2026
+
+**CHANGE PREPARED, Asia/Dubai.** The candidate on `codex/support-inbox-customer-links-20261204` adds read-time account recovery against the existing canonical Supabase directory. It has not been deployed. The direction is F56 in the maintained [facts and constraints](https://docs.google.com/document/d/1CCDpZAO3ixXdjv853RWWdaFUt4Aw3oCYpEI0JbQ006o/edit). Engineering verification is separate from MC-012 operating acceptance and MC-014 measured staff benefit. See the [workspace routing and account states](support-workspace.md#current-candidate-4-december-2026).
+
+### Three independent source clocks
+
+| Source | What advances it | What it does not establish |
+| --- | --- | --- |
+| Published Nutrition roster | A successful, reconciled full publication from the authorized source machine | Continuous coverage of users registered after the publication, or a saved Gallabox contact link |
+| Gallabox contact and conversation capture | The existing hosted capture worker | A refreshed Nutrition roster or current subscription entitlement |
+| Subscription API | A new lookup by verified upstream User ID, with the directory status index cached for up to 30 seconds | The identity of an unresolved contact, physical collection or an executed refund |
+
+Publishing the roster does not rewrite `servicesourcecontacts` or captured conversation identity. The new fallback addresses that separation during reads. It keeps strict existing captured proof first. Where no such proof exists, it requires exactly one original `gallabox_api` contact, its native ID/scope and observation time, and an unambiguous exact normalized phone/email match to the current primary Nutrition profile. Current telephone and WhatsApp-number fields also participate. Saved historical profile and delivery identifiers only block collisions. Names, message wording and subscription state are not identity evidence.
+
+Automatic recovery requires exactly one ready manifest, its successful observation and active generation, full-directory/reconciled/source-pages-exhausted flags, and source/customer totals that agree with the published roster. A numeric or inconsistent upstream account key cannot supply authority. The exact string `user_id` is preserved, including leading zeros. Reviewed proof, an active manual link/unlink override, duplicate contact rows, conflicting identifiers and stale or reassigned thread evidence block new automatic recovery.
+
+This is a read-only match. It does not change source contact rows, messages, existing proof, worker ownership or historical tickets. The inbox applies the same identity before counting/filtering/pagination. Scoped customer discovery and ticket/operation checks retain the existing staff authorization and reject a directory-generation change during the request. A match on an assigned conversation does not expose its unassigned sibling conversations.
+
+### Unavailable and unmatched are different results
+
+An unavailable manifest, failed account request or failed source check must display **Account check unavailable**, with refresh/retry. When no established captured proof exists, missing completeness evidence or mismatched roster totals also make the account check unavailable. Existing strict captured proof retains its prior validation path. An unavailable check is not evidence that the account does not exist. A completed check against an available complete population with no verified match displays **Account not linked**. Contradictory or explicitly reviewed evidence uses **Account needs review**. A customer can have a valid account with no current subscription and still need support or bag collection. Staff may retain the captured message in an unlinked ticket without inventing a customer join.
+
+The specific contact in the 4 December screenshots still requires an authenticated comparison of its original provider identifiers and current Nutrition account. Screenshot activity alone does not prove the exact account, a missing source row or the cause of an unlinked state.
+
+### Future registrations and PR #286
+
+[PR #285](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/285) introduced the full eligible Nutrition roster and live subscription context. [PR #286](https://github.com/sidimohameddaliali2-crypto/matter-admin-app/pull/286) prepares a separate hosted roster path behind `CUSTOMER_SERVICE_LIVE_NUTRITION_ROSTER`. Its recorded provider check found no supported all-customer resource at `GET /api/v1/customers` with the integration configuration. That flag remains off until a supported authenticated source and complete pagination are verified.
+
+The contact-read candidate does not depend on enabling PR #286 and does not close its provider gap. Newly registered users still require a subsequent authorized full roster publication. Captured unmatched contacts can then be evaluated against that new complete generation without altering original capture evidence. The source-enabled owner must verify a new account and a changed-subscription account against Nutrition Admin after any authorized publication.
+
+## Existing publication procedure
+
 Workspace Users searches the published Nutrition roster, including eligible users with no subscriptions. Profile and ticket views read the same subscription API as Customer Management using the verified User ID. The directory status filter uses a complete API index cached for up to 30 seconds. Opening or refreshing a profile performs a new lookup. Source errors leave the account and its ticket history available.
 
 Run the operator on the machine that already has authorized read-only access to Matter Nutrition. It uses the existing local MySQL reader to capture one repeatable-read snapshot of eligible users, subscription ownership and import evidence. It reads the paginated subscription API and verifies the subscription details and owners. Gallabox capture runs separately.

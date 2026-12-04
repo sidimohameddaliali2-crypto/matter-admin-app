@@ -1,4 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { workspaceToolsRoot } from './navigation';
 import { useCommand } from './common';
 
 function TypeDialog({ existing, definitions, close, saved }) {
@@ -204,6 +206,12 @@ export default function Settings({ definitions, caps, refresh }) {
           Outgoing messages and provider tags are managed in Gallabox. Ticket
           types and QA categories are separate staff records.
         </p>
+      </section>
+      <section className="settings-section">
+        <h2>Review and source tools</h2>
+        <p><Link to={workspaceToolsRoot + '/reviews'}>Quality reviews</Link></p>
+        <p><Link to={workspaceToolsRoot + '/reporting'}>Customer service reporting</Link></p>
+        {(caps.supervise || caps.setup) && <p><Link to={workspaceToolsRoot + '/summary'}>Sources and team settings</Link></p>}
       </section>
       <section className="settings-section">
         <h2>Source and licences</h2>

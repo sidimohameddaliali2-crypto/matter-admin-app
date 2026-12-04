@@ -37,6 +37,9 @@
 .matter-support .captured-inbox .inbox-freshness { padding: 6px 20px; color: var(--matter-muted); font-size: 12px; border-bottom: 1px solid var(--matter-border); }
 .matter-support .captured-inbox .inbox-list-refresh { display: flex; justify-content: space-between; align-items: center; padding: 3px 16px 7px; color: var(--matter-muted); font-size: 12px; }
 .matter-support .captured-inbox .inbox-list-refresh button { display: inline-flex; align-items: center; padding: 5px; }
+.matter-support .captured-inbox .inbox-carried-filters { display: flex; align-items: center; gap: 8px; padding: 4px 16px 8px; font-size: 12px; color: var(--matter-muted); }
+.matter-support .captured-inbox .inbox-carried-filters span { min-width: 0; overflow-wrap: anywhere; }
+.matter-support .captured-inbox .inbox-carried-filters button { flex-shrink: 0; text-decoration: underline; }
 .matter-support .captured-inbox .chat-message-meta { flex-wrap: wrap; gap: 6px 10px; }
 .matter-support .captured-inbox .message-ticket-link { text-decoration: underline; color: var(--matter-dark); }
 .matter-support .captured-inbox .message-reply-context { padding: 7px 10px; margin: 0 0 8px; border-left: 2px solid var(--matter-muted); background: rgba(255,255,255,.4); }
