@@ -1,3 +1,5 @@
+import { rememberAssignedServiceDate } from '../services/collectionPickup.js';
+import { invalidateDriverWorklist } from '../services/driverWorklistSync.js';
 import { collectionCompletionResponse } from '../services/driverCollectionCompletion.js';
 import { driverScheduleFilter } from '../services/driverScheduleVisibility.js';
 import { collectionAssignmentDateError } from '../services/collectionAssignmentDate.js';
@@ -1419,6 +1421,7 @@ router.post('/', [
     const io = req.app.get('io');
     if (io) {
       io.emit('delivery:created', delivery);
+      invalidateDriverWorklist(io, delivery, 'created');
     } else {
       console.warn('Socket.io not initialized - cannot emit delivery:created');
     }
@@ -1554,7 +1557,7 @@ router.post('/bulk', [
 
     const io = req.app.get('io');
     if (io) {
-      createdDeliveries.forEach(delivery => io.emit('delivery:created', delivery));
+      createdDeliveries.forEach(delivery => { io.emit('delivery:created', delivery); invalidateDriverWorklist(io, delivery, 'created'); });
       console.log(`📡 Emitted delivery:created events for ${createdDeliveries.length} deliveries`);
     }
 
@@ -1658,6 +1661,10 @@ router.post('/optimize-routes/apply', [
       req.body.handoffs || [],
       req.body.kitchenReturns || [],
       { createdBy: req.user?._id, actor: req.user,
+        onChanged: (record, previous) => {
+          invalidateDriverWorklist(req.app.get('io'), record, 'route', previous);
+          req.app.get('io')?.emit('collection:worklistChanged', { requestId: String(record._id) });
+        },
         key: req.get('Idempotency-Key') || req.body.operationId }
     );
     res.json({ success: true, data: result });
@@ -1713,6 +1720,7 @@ router.patch('/assign-driver', [
         const event = assignmentHistoryEvent(delivery.driver, driver, { actor: req.user, at, operationId });
         if (!event && delivery.status !== 'pending') continue;
         if (delivery.type === 'Collection') delivery.$where = { updatedAt: delivery.updatedAt, status: delivery.status, driver: delivery.driver };
+        rememberAssignedServiceDate(delivery);
         delivery.driver = driverId;
         if (delivery.status === 'pending') delivery.status = 'assigned';
         if (event) {
@@ -1734,6 +1742,8 @@ router.patch('/assign-driver', [
     const io = req.app.get('io');
     if (io) {
       changedDeliveries.forEach(delivery => io.emit('delivery:updated', delivery));
+      const previous = new Map(reassignments.map(({ delivery, oldDriverId }) => [String(delivery._id), oldDriverId]));
+      changedDeliveries.forEach(delivery => invalidateDriverWorklist(io, delivery, 'assigned', previous.get(String(delivery._id))));
     } else {
       console.warn('Socket.io not initialized - cannot emit delivery updates (assign-driver)');
     }
@@ -1796,6 +1806,7 @@ router.patch('/unassign-driver', [
         const oldDriverId = deliveryRelationId(delivery.driver);
         if (!oldDriverId) continue;
         delivery.timeline.push(assignmentHistoryEvent(delivery.driver, null, { actor: req.user, at, operationId }));
+        rememberAssignedServiceDate(delivery);
         delivery.driver = null;
         if (['assigned', 'on_route', 'picked_up'].includes(delivery.status)) delivery.status = 'pending';
         await delivery.save({ session });
@@ -1813,6 +1824,7 @@ router.patch('/unassign-driver', [
     const io = req.app.get('io');
     if (io) {
       changedDeliveries.forEach(delivery => io.emit('delivery:updated', delivery));
+      removedFromDrivers.forEach(({ delivery, driverId }) => invalidateDriverWorklist(io, delivery, 'unassigned', driverId));
     } else {
       console.warn('Socket.io not initialized - cannot emit delivery updates (unassign-driver)');
     }
@@ -1859,6 +1871,7 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
     const io = req.app.get('io');
     if (io && !replayed) {
       io.emit('delivery:updated', delivery);
+      invalidateDriverWorklist(io, delivery, 'updated', originalDelivery.driver);
     } else if (!io && !replayed) {
       console.warn('Socket.io not initialized - cannot emit delivery:updated');
     }
@@ -1972,6 +1985,7 @@ router.post('/:id/start', [
     const io = req.app.get('io');
     if (io) {
       io.emit('delivery:statusUpdate', delivery);
+      invalidateDriverWorklist(io, delivery, 'status');
       io.emit('driver:statusUpdate', {
         driverId: req.user._id,
         status: 'busy'
@@ -1997,7 +2011,7 @@ router.post('/:id/start', [
 // @desc    Mark a collection as collected (Driver uploads proof photo)
 // @route   POST /api/deliveries/:id/collect
 // @access  Private/Driver,Admin,Dispatcher
-router.post('/:id/collect', authorize(['driver', 'admin', 'super_admin', 'dispatcher']), async (req, res, next) => {
+const collectHandlers = [authorize(['driver', 'admin', 'super_admin', 'dispatcher']), async (req, res, next) => {
   if (!effectivePermissions(req.user).deliveries) return res.status(403).json({ success: false, message: 'Collection access denied.' });
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, message: 'Invalid collection ID.' });
   if (!req.is('multipart/form-data')) return next();
@@ -2019,7 +2033,12 @@ router.post('/:id/collect', authorize(['driver', 'admin', 'super_admin', 'dispat
   } catch (error) {
     return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not confirm the collection. Keep the proof and retry.' });
   }
-});
+ }];
+router.post('/:id/collect', ...collectHandlers);
+router.post('/:id/collect/v2', (req, res, next) => {
+  res.setHeader('X-Matter-Collection-Contract', '2');
+  next();
+}, ...collectHandlers);
 
 // @desc    Complete delivery (Driver)
 // @route   POST /api/deliveries/:id/complete
@@ -2113,6 +2132,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const io = req.app.get('io');
     if (io) {
       io.emit('delivery:statusUpdate', delivery);
+      invalidateDriverWorklist(io, delivery, 'status');
       io.emit('driver:statusUpdate', {
         driverId: req.user._id,
         status: 'available'
@@ -2443,6 +2463,7 @@ router.delete('/by-ids', authorize(['admin', 'super_admin']), async (req, res) =
 
     const io = req.app.get('io');
     if (io) {
+      deliveriesToDelete.forEach(delivery => invalidateDriverWorklist(io, delivery, 'deleted'));
       io.emit('deliveries:deleted', {
         count: result.deletedCount,
         ids: deliveryIds
@@ -2509,6 +2530,7 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
 
     const io = req.app.get('io');
     if (io) {
+      deliveriesToDelete.forEach(delivery => invalidateDriverWorklist(io, delivery, 'deleted'));
       io.emit('deliveries:deleted', {
         count: result.deletedCount,
         dateRange: {

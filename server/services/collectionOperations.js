@@ -1,3 +1,4 @@
+import { pickupViewFilter } from './collectionPickup.js';
 import { businessDayStart, addDaysToDateKey, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 
 export const openCollectionStatuses = ['pending', 'assigned', 'on_route', 'picked_up', 'failed'];
@@ -26,10 +27,12 @@ export function collectionSearchFilter(query = {}) {
 }
 export function collectionListFilter(query = {}) {
   const view = query.view || 'open';
-  if (!['open', 'history', 'all', 'archived'].includes(view)) invalid('Choose Open, History, All or Archived collections.');
+  const pickupFilter = pickupViewFilter(view);
+  if (!pickupFilter && !['open', 'history', 'all', 'archived'].includes(view)) invalid('Choose Open, History, All or Archived collections.');
   const filter = { type: 'Collection', ...collectionSearchFilter(query) };
   filter['collectionArchive.archivedAt'] = view === 'archived' ? { $ne: null } : null;
-  if (!['all', 'archived'].includes(view)) filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
+  if (pickupFilter) Object.assign(filter, pickupFilter);
+  else if (!['all', 'archived'].includes(view)) filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
   if (query.driver === 'unassigned') filter.driver = null;
   else if (query.driver) {
     if (typeof query.driver !== 'string' || !/^[a-f\d]{24}$/i.test(query.driver)) invalid('Choose a valid driver.');

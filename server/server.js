@@ -1,3 +1,4 @@
+import { registerDriverWorklist } from './services/driverWorklistSync.js';
 import './loadEnv.js';
 import './observability/installActivity.js';
 import { startActivityHistory, activityJournal } from './observability/activityStore.js';
@@ -90,6 +91,7 @@ const io = new Server(server, {
   }
 });
 io.use(authenticateSocket);
+registerDriverWorklist(io);
 
 app.set('io', io);
 

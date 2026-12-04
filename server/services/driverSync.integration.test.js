@@ -48,6 +48,51 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
 
+  await t.test('linked two-label pickup returns one receipt across detail, tab and export after losing its response', async () => {
+    await reset();
+    const second = 'BAG-00524';
+    const original = await Bag.collection.findOne({ bagId: info.bagId });
+    delete original._id;
+    await Bag.collection.insertOne({ ...original, bagId: second });
+    await Delivery.updateOne({ _id: info.collection.id }, { $set: { 'collectionRequest.expectedQuantity': 2 } });
+    const submission = payload();
+    submission.bagIds.push(second);
+    submission.proof.scannedBags.push(second);
+    submission.proof.bagAcquisitions.push({ orderId: info.collection.id, bagId: second, method: 'qr', scannedAt: info.occurredAt });
+    submission.reportedQuantity = 2;
+    const path = '/api/deliveries/' + info.collection.id + '/collect/v2';
+    await request('/__fixture__/fault', { method: 'POST', body: { method: 'POST', path, kind: 'drop-response' } });
+    await assert.rejects(request(path, { method: 'POST', body: submission }));
+    const replay = await request(path, { method: 'POST', body: submission });
+    assert.equal(replay.status, 200); assert.equal(replay.body.duplicate, true);
+    const { body } = await request('/api/collections/' + info.collection.id + '/detail', { token: info.admin.token });
+    assert.equal(body.data.pickup.outcome, 'completed');
+    assert.equal(body.data.pickup.validatedLabelCount, 2);
+    assert.equal(body.data.pickup.reportedQuantity, 2);
+    const list = await request('/api/collections?view=completed', { token: info.admin.token });
+    assert.equal(list.body.total, 1);
+    assert.deepEqual(list.body.data[0].pickup, body.data.pickup);
+    const csv = await fetch(fixture.base + '/api/collections/export?view=completed',
+      { headers: { authorization: 'Bearer ' + info.admin.token } });
+    assert.equal(csv.status, 200);
+    assert.match(await csv.text(), /"completed","2","","2","2"/);
+    assert.ok((await fixture.state()).bags.every(bag => bag.custodyVersion === 2 && bag.location === 'driver'));
+  });
+
+  await t.test('unreadable label is retained on its original action, replay is idempotent', async () => {
+    await reset();
+    const input = payload(undefined, { reportedQuantity: 2, incompleteIdentification: true });
+    const first = await collect(input);
+    assert.equal(first.status, 409); assert.equal(first.body.collectionOpen, true);
+    const repeat = await collect(input);
+    assert.equal(repeat.status, 409); assert.equal(repeat.body.duplicate, true);
+    const detail = await request('/api/collections/' + info.collection.id + '/detail', { token: info.admin.token });
+    assert.equal(detail.body.data.pickup.reportedQuantity, 2);
+    assert.equal(detail.body.data.pickup.outcome, 'review');
+    assert.equal(detail.body.data.timeline.filter(e => e.operationId === input.eventId).length, 1);
+    assert.equal((await fixture.state()).bags[0].custodyVersion, 2);
+  });
+
   await t.test('expired login cannot mutate work; fresh authentication resumes the original action', async () => {
     await reset();
     assert.equal((await collect(payload(), { token: info.driverA.expiredToken })).status, 401);

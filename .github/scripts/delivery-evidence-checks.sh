@@ -52,7 +52,7 @@ case "${1:-}" in
       routes/trackerEvidence.test.js routes/truckoomTwoPins.test.js routes/drivers.vehicles.test.js \
       services/vehicleLocationCaptureStore.test.js services/driverLocationIngest.test.js \
       services/deliveryPhotoUpload.test.js services/driverBagRouteReview.test.js \
-      services/driverSync.integration.test.js services/driverCollectionSubmission.test.js \
+      services/driverSync.integration.test.js services/driverCollectionSubmission.test.js services/collectionPickup.test.js \
       routes/driverLocationFreshness.test.js routes/bagOperations.test.js | tee "$results/server.tap"
     require_complete_server_tests
     ;;

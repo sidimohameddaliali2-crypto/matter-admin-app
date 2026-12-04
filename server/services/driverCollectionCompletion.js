@@ -1,3 +1,5 @@
+import { toBusinessDateKey } from '../utils/businessDate.js';
+import { invalidateDriverWorklist } from '../services/driverWorklistSync.js';
 import Delivery from '../models/Delivery.js';
 import { collectionCompletion, collectionInputFingerprint } from './collectionCompletion.js';
 import { withDeliveryHistoryTransaction, recordDeliveryHistoryReporting } from './deliveryHistory.js';
@@ -34,7 +36,17 @@ export function normalizeCollectionSubmission(input) {
   const bagIds = submittedBagLists[0] || [];
   const noBags = input.noBagsAvailable === true || input.noBagsAvailable === 'true';
   if (noBags && (bagIds.length || proof.returnedBags?.length)) throw fault('A no-bag result cannot include collected bag labels.', 400);
-  return { ...input, eventId: input.eventId || input.operationId, photoUrl,
+  const quantity = typeof input.reportedQuantity === 'string' && /^\d{1,3}$/.test(input.reportedQuantity)
+    ? Number(input.reportedQuantity) : input.reportedQuantity;
+  const incompleteIdentification = input.incompleteIdentification === 'true' ? true :
+    input.incompleteIdentification === 'false' ? false : input.incompleteIdentification;
+  const distinctLabels = new Set(bagIds.map(normalizeBagId));
+  if (quantity != null && (!Number.isInteger(quantity) || quantity < distinctLabels.size || quantity > 100 ||
+      (noBags ? quantity !== 0 : quantity < 1))) throw fault('Reported bag quantity conflicts with the submitted labels or outcome.', 400);
+  if (incompleteIdentification != null && typeof incompleteIdentification !== 'boolean')
+    throw fault('Incomplete identification must be true or false.', 400);
+  if (noBags && incompleteIdentification) throw fault('A no-bag attempt cannot include unreadable labels.', 400);
+  return { ...input, reportedQuantity: quantity, incompleteIdentification, eventId: input.eventId || input.operationId, photoUrl,
     occurredAt: input.occurredAt || proof.timestamp, bagIds,
     proof: { ...proof, ...(photoUrl && { photoUrl }), scannedBags: proof.scannedBags || bagIds,
       ...(input.bagAcquisitions && !proof.bagAcquisitions && { bagAcquisitions: input.bagAcquisitions }) } };
@@ -63,10 +75,25 @@ export async function completeDriverCollection(id, rawInput, actor) {
       previousPhoto: primaryProofPhoto(record.proof), previousReceipt: record.fleetProofReceipt,
       handsetLocation: input.proof.location, replacedProof: true });
     const bagExceptions = await recordDeliveryBagMovements(working, { ...input, status: result.update.$set.status }, actor, { session, enqueue });
+    const acceptedLabels = new Set(working.proof.returnedBags || []);
+    const incomplete = input.incompleteIdentification === true || input.reportedQuantity > acceptedLabels.size;
+    if (incomplete) bagExceptions.push({ subjectKey: 'collection', action: 'collect', reason: 'Identification incomplete', status: 'needs_review' });
+    result.update.$set['collectionDetails.completionReceipt'].serviceDate = toBusinessDateKey(record.scheduledTime);
     const update = bagExceptions.length ? {
       $set: { proof: working.proof,
-        'collectionDetails.syncReview': { eventId, fingerprint, actor: actor._id, receivedAt: now, bagExceptions } },
+        'collectionDetails.syncReview': { eventId, fingerprint, actor: actor._id, receivedAt: now, occurredAt: result.update.$set.completedAt, serviceDate: toBusinessDateKey(record.scheduledTime), reportedQuantity: input.reportedQuantity,
+          incompleteIdentification: incomplete, submittedLabels: input.bagIds, bagAcquisitions: input.proof.bagAcquisitions, bagExceptions } },
+      $push: { timeline: { status: 'collection_review_saved', operationId: eventId, timestamp: now,
+        timestampMeaning: 'recorded_action', actor: { id: String(actor._id) },
+        newValues: { occurredAt: result.update.$set.completedAt, serviceDate: toBusinessDateKey(record.scheduledTime),
+          reportedQuantity: input.reportedQuantity ?? null, incompleteIdentification: incomplete, photoUrl: input.photoUrl,
+          submittedLabels: input.bagIds, bagAcquisitions: input.proof.bagAcquisitions, bagExceptions } } },
     } : { ...result.update, $set: { ...result.update.$set, proof: working.proof,
+      'collectionDetails.reportedQuantity': result.update.$set['collectionDetails.noBagsAvailable'] ? 0 : input.reportedQuantity ?? null,
+      'collectionDetails.validatedLabelCount': result.update.$set['collectionDetails.noBagsAvailable'] ? 0 : acceptedLabels.size || null,
+      'collectionDetails.incompleteIdentification': false,
+      'collectionDetails.partialReturn': !result.update.$set['collectionDetails.noBagsAvailable'] &&
+        input.reportedQuantity != null && record.collectionRequest?.expectedQuantity != null && input.reportedQuantity < record.collectionRequest.expectedQuantity,
       'collectionDetails.bagIds': working.proof.scannedBags || [] },
       $unset: { 'collectionDetails.syncReview': '' } };
     const delivery = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt,
@@ -86,7 +113,10 @@ export async function completeDriverCollection(id, rawInput, actor) {
 
 export async function collectionCompletionResponse(req, res, input) {
   const result = await completeDriverCollection(req.params.id, input, req.user);
-  if (!result.duplicate) req.app.get('io')?.emit('delivery:updated', result.delivery);
+  if (!result.duplicate) {
+    req.app.get('io')?.emit('delivery:updated', result.delivery);
+    invalidateDriverWorklist(req.app.get('io'), result.delivery, 'collection');
+  }
   return res.status(result.collectionOpen ? 409 : 200).json({ success: !result.collectionOpen,
     message: result.collectionOpen ? 'Bag evidence saved for review. This collection remains open.'
       : result.delivery.collectionDetails?.noBagsAvailable ? 'No-bag attempt recorded.' : 'Collection recorded.',

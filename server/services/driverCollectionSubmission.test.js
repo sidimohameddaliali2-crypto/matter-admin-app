@@ -89,3 +89,16 @@ test('a missing redundant label field does not reject a legacy submission', () =
     assert.deepEqual(result.proof.scannedBags, ['BAG-0001']);
   }
 });
+
+test('reported quantities and missing labels survive JSON and multipart without changing older submissions', () => {
+  for (const input of [{ reportedQuantity: 3, incompleteIdentification: true }, { reportedQuantity: '3', incompleteIdentification: 'true' }]) {
+    const result = normalizeCollectionSubmission({ ...input, bagIds: ['BAG-01', 'BAG-02'] });
+    assert.equal(result.reportedQuantity, 3);
+    assert.equal(result.incompleteIdentification, true);
+  }
+  assert.equal(normalizeCollectionSubmission({}).reportedQuantity, undefined);
+  for (const input of [{ reportedQuantity: 1, bagIds: ['X', 'Y'] }, { reportedQuantity: 2, noBagsAvailable: true },
+    { reportedQuantity: -1 }, { reportedQuantity: '1.5' }, { incompleteIdentification: 'unknown' }]) {
+    assert.throws(() => normalizeCollectionSubmission(input), error => error.statusCode === 400);
+  }
+});
