@@ -137,7 +137,7 @@ echo "   ✓ Throughput: 20 req/s → 200+ req/s"
 echo "   ✓ CPU utilization: 95% → 40-60%"
 echo ""
 echo -e "${GREEN}📚 Documentation:${NC}"
-echo "   See PERFORMANCE_OPTIMIZATION_DEPLOYMENT.md for details"
+echo "   Historical performance notes: https://github.com/sidimohameddaliali2-crypto/matter-admin-app/blob/6315e2879a61223aa5447d4959f865bcb5dc2cc4/PERFORMANCE_OPTIMIZATION_DEPLOYMENT.md"
 echo ""
 
 cd ..

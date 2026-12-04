@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 test('shared .env overrides cannot move a candidate to the live port or start its background jobs', async t => {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'matter-env-'));
+  const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'matter-env-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const source = fileURLToPath(new URL('../', import.meta.url));
   const release = path.join(root, 'release'), shared = path.join(root, 'shared');

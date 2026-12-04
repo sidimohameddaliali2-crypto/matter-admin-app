@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { lockCutoff, isInLockWindow } from '../models/SpaceOrder.js';
 
+process.env.LOCAL_TIMEZONE_OFFSET_MINUTES = '240';
+
 const deadlines = [
   ['2026-10-26', '2026-10-23T11:00:59.999Z'],
   ['2026-10-27', '2026-10-24T20:00:59.999Z'],

@@ -8,6 +8,7 @@
     "server": "node server.js",
     "create-admin": "node createAdmin.js",
     "test": "node --test",
+    "test:contracts": "node --test tests/apiEnvironmentOrder.test.js services/apiRuntimeEnv.test.js config/cache.test.js services/geocoding.test.js utils/businessDate.test.js services/partnerCutoff.test.js services/partnerOrderWorkflows.test.js observability/routeCatalog.test.js",
     "traceability:map": "node scripts/generateRouteMap.js",
     "traceability:check": "node scripts/generateRouteMap.js --check"
   },
