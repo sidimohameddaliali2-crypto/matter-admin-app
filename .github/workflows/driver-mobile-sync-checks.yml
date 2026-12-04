@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: sidimohameddaliali2-crypto/matter-android-app-
-          # Exact paired source. Advance this only with reviewed mobile contract changes.
+
           ref: b59bdc93651eb54c8a678b59ee18d3505d10b686
           path: android
           persist-credentials: false

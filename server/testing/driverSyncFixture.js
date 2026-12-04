@@ -1,4 +1,4 @@
-// Disposable loopback fixture. This module is never imported by server.js.
+
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';

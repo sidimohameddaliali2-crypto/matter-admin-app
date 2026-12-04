@@ -41,7 +41,7 @@ export async function recordDeliveryBagMovements(delivery, payload, user, transa
   const accepted = { deliver: [], collect: [] }, bagExceptions = [], scannedStock = [], acceptedCodes = new Set();
   const overlapping = new Set(outgoingCodes.filter(code => incomingCodes.includes(code)));
   const registered = new Map(), lookupErrors = new Map();
-  // Resolve aliases before writing: one physical tag cannot be outgoing and incoming.
+
   for (const code of new Set([...outgoingCodes, ...incomingCodes])) {
     try {
       registered.set(code, await findRegisteredBag(Bag.collection, code, transaction?.session));

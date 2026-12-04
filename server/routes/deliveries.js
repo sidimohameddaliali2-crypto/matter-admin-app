@@ -2032,8 +2032,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const normalizedLocation = normalizeLocationPayload(location);
 
     const requesterId = getUserId(req.user);
-    // Older installed apps have Collection actions queued against /complete.
-    // Delegate to the canonical guarded transition, never the meal-delivery state machine.
+
+
     const kind = await Delivery.findById(deliveryId).select('type').lean();
     if (kind?.type === 'Collection') {
       const file = req.files?.[0];

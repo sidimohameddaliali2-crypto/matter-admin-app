@@ -42,7 +42,8 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     const deliveries = feed.body.data?.deliveries || feed.body.deliveries || feed.body.data || feed.body;
     assert.ok(Array.isArray(deliveries));
     assert.ok(deliveries.some(row => row._id === info.collection.id && row.scheduledTime === info.collection.scheduledTime));
-    const foreign = await collect(payload(), { token: info.driverB.token });
+    const foreignProof = payload(); foreignProof.proof.cameraBinding.actorId = info.driverB.id;
+    const foreign = await collect(foreignProof, { token: info.driverB.token });
     assert.equal(foreign.status, 403);
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
   });
@@ -100,6 +101,22 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal(reply.status, 200, JSON.stringify(reply.body));
     assert.equal(reply.body.data.delivery.status, 'collected');
     assert.equal((await fixture.state()).bags[0].history.length, 1);
+  });
+
+  await t.test('receipt failure rolls back the collection and custody together, then the original retry succeeds', async () => {
+    await reset();
+    const updateOne = Delivery.updateOne;
+    const failure = t.mock.method(Delivery, 'updateOne', function (filter, update, options) {
+      if (update.$set?.fleetProofReceipt) throw new Error('Synthetic receipt storage failure');
+      return updateOne.call(this, filter, update, options);
+    });
+    const failed = await collect(payload());
+    failure.mock.restore();
+    assert.equal(failed.status, 500);
+    const state = await fixture.state();
+    assert.equal(state.bags[0].custodyVersion, 1); assert.equal(state.bags[0].history.length, 0);
+    assert.equal(state.deliveries.find(row => String(row._id) === info.collection.id).status, 'assigned');
+    assert.equal((await collect(payload())).status, 200);
   });
 
   await t.test('unknown bag evidence is durable, visible to staff and keeps the collection open on retry', async () => {

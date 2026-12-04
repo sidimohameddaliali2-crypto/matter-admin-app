@@ -23,7 +23,7 @@ export async function findBagMovementReview(bagId, command, actor, { session } =
   return review ? movementReviewReceipt(review) : null;
 }
 
-// Attempts are evidence, never permission to change custody. Preserve the first receipt on retries.
+
 export async function recordBagMovementReview(bagId, command, actor, error, { session } = {}) {
   const identity = movementReviewIdentity(bagId, command, actor);
   const subjectKey = `movement:${identity}`;

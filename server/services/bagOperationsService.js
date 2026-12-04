@@ -13,8 +13,8 @@ export async function loadBagSnapshot(db) {
   return {bags,customers,users,deliveries,scans};
 }
 export const staffName=user=>[user?.profile?.firstName,user?.profile?.lastName].filter(Boolean).join(' ')||user?.name||'Staff';
-// Keep movement exceptions independent of inventory records: an unknown tag must
-// remain reviewable without registering stock or asserting a physical movement.
+
+
 export function movementReviewSummary(review,users=new Map()) {
   const attempt=review.attempt||{};
   const reporter=users.get(String(attempt.driver||attempt.actor||''));

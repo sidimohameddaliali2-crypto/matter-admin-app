@@ -13,8 +13,8 @@ export function normalizeCollectionSubmission(input) {
   try { proof = typeof input.proof === 'string' ? JSON.parse(input.proof) : input.proof || {}; }
   catch { throw fault('Collection proof must be valid JSON.', 400); }
   if (!proof || typeof proof !== 'object' || Array.isArray(proof)) throw fault('Collection proof must be an object.', 400);
-  // Check the submitted references before filling defaults. Otherwise a top-level
-  // URL can silently replace the camera-bound original and conceal a mismatch.
+
+
   if (proof.images != null && !Array.isArray(proof.images)) throw fault('Collection proof images must be an array.', 400);
   const photoReferences = [input.photoUrl, proof.photoUrl, ...(proof.images || [])]
     .filter(value => value !== undefined && value !== null && value !== '');
@@ -64,15 +64,21 @@ export async function completeDriverCollection(id, rawInput, actor) {
       handsetLocation: input.proof.location, replacedProof: true });
     const bagExceptions = await recordDeliveryBagMovements(working, { ...input, status: result.update.$set.status }, actor, { session, enqueue });
     const update = bagExceptions.length ? {
-      $set: { proof: working.proof, fleetProofReceipt: working.fleetProofReceipt,
+      $set: { proof: working.proof,
         'collectionDetails.syncReview': { eventId, fingerprint, actor: actor._id, receivedAt: now, bagExceptions } },
     } : { ...result.update, $set: { ...result.update.$set, proof: working.proof,
-      fleetProofReceipt: working.fleetProofReceipt, 'collectionDetails.bagIds': working.proof.scannedBags || [] },
+      'collectionDetails.bagIds': working.proof.scannedBags || [] },
       $unset: { 'collectionDetails.syncReview': '' } };
     const delivery = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt,
       status: record.status, driver: record.driver, 'collectionArchive.archivedAt': null }, update,
     { session, new: true, runValidators: true });
     if (!delivery) throw fault('The collection changed. Refresh your route before retrying.', 409);
+    if (working.fleetProofReceipt) {
+      const receiptWrite = await Delivery.updateOne({ _id: record._id }, {
+        $set: { fleetProofReceipt: working.fleetProofReceipt },
+      }, { session });
+      if (receiptWrite.matchedCount !== 1) throw fault('The collection proof could not be confirmed. Keep it and retry.', 409);
+    }
     await recordDeliveryHistoryReporting(session, enqueue, [record._id]);
     return { delivery, duplicate: false, bagExceptions, collectionOpen: Boolean(bagExceptions.length) };
   });

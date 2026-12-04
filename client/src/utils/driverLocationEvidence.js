@@ -1,5 +1,5 @@
-// Keep the browser's original fix time through throttling and repeated
-// normalization. A send time cannot establish when GPS was observed.
+
+
 export function normalizeDriverPosition(position) {
   if (!position) return null;
   const coords=position.coords||position;

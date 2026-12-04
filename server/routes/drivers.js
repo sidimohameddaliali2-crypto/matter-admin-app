@@ -727,8 +727,8 @@ export function normalizeDriverLocationPayload(payload = {}, receivedAt = new Da
     speed: source.speed ?? null,
     altitude: source.altitude ?? null,
     address: payload.address ?? source.address ?? payload.formattedAddress ?? null,
-    // lastUpdated remains the observed clock for existing map clients. Receipt
-    // time is independent and never makes a delayed fix appear live.
+
+
     lastUpdated: recordedAt,
     recordedAt,
     receivedAt,

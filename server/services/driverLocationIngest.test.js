@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { locationBatch, ingestDriverLocations } from './driverLocationIngest.js';
 
-// These tests use dependency fixtures only. A missing fixture must never open a
-// connection to MongoDB, an API, or any other deployed service.
+
+
 net.Socket.prototype.connect = function () { throw new Error('Network disabled in driver-location fixture tests'); };
 
 const driver = 'a'.repeat(24);
@@ -34,8 +34,8 @@ function fixture({ omit = new Set(), bulkFailure } = {}) {
       return { lean: async () => [...rows.values()].filter(row => query._id.$in.includes(row._id) && String(row.driver) === String(query.driver)) };
     },
   };
-  // ObjectId survives here by string conversion; structuredClone would turn it
-  // into an opaque object, unlike actual BSON retrieval.
+
+
   const write = model.bulkWrite;
   model.bulkWrite = async (ops, options) => write(ops.map(op => ({updateOne: {...op.updateOne,
     update: {$setOnInsert: {...op.updateOne.update.$setOnInsert, driver: String(op.updateOne.update.$setOnInsert.driver)}}}})), options);
@@ -86,7 +86,7 @@ test('readback is the acknowledgement authority even after a nominal successful 
 test('uncertain write errors never manufacture an acknowledgement', async () => {
   const {model,rows} = fixture({bulkFailure:Object.assign(new Error('connection interrupted'),{code:91,writeErrors:[]})});
   await assert.rejects(ingestDriverLocations(driver,actor,{points:[point()]},{model,now}),/connection interrupted/);
-  assert.equal(rows.size,1); // client must retain and retry this uncertain outcome
+  assert.equal(rows.size,1);
 });
 
 test('parallel identical requests converge on one immutable record', async () => {
