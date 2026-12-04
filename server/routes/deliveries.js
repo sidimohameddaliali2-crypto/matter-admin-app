@@ -57,10 +57,24 @@ import { HANDOFF_DWELL_SECONDS, KITCHEN_RELOAD_DWELL_SECONDS } from '../services
 
 async function deleteReportingDeliveries(query) {
   return withReportingEvents(async (session, enqueue) => {
-    const deliveriesToDelete = await Delivery.find(query).session(session ?? null).lean();
-    const result = await Delivery.deleteMany(query, { session });
+    let deliveriesToDelete = await Delivery.find(query).session(session ?? null).lean();
+    if (deliveriesToDelete.some(row => row.collectionRequest?.followUpId || row.collectionRequest?.previousAttemptId)) {
+      throw Object.assign(new Error('This selection contains a linked collection visit. Preserve its history by archiving it in Collections.'), { statusCode: 409 });
+    }
+    const ids = deliveriesToDelete.map(row => row._id);
+    const result = await Delivery.deleteMany({
+      ...query,
+      _id: { $in: ids },
+      'collectionRequest.followUpId': null,
+      'collectionRequest.previousAttemptId': null,
+    }, { session });
     if (session && result.deletedCount !== deliveriesToDelete.length) {
-      throw new Error('Delivery selection changed during reporting delete');
+      throw Object.assign(new Error('The selection changed. Refresh before deleting.'), { statusCode: 409 });
+    }
+    if (!session && result.deletedCount !== ids.length) {
+      if (!result.deletedCount) throw Object.assign(new Error('The selection changed. Refresh before deleting.'), { statusCode: 409 });
+      const retained = new Set((await Delivery.distinct('_id', { _id: { $in: ids } })).map(String));
+      deliveriesToDelete = deliveriesToDelete.filter(row => !retained.has(String(row._id)));
     }
     await enqueue('delivery.removed', deliveriesToDelete.map(delivery => delivery._id));
     return { deliveriesToDelete, result };
@@ -2029,7 +2043,7 @@ const collectHandlers = [authorize(['driver', 'admin', 'super_admin', 'dispatche
       const source = req.file.location || req.file.path || '';
       photoUrl = /^https:\/\//.test(source) ? source : req.file.filename ? `/uploads/${req.file.filename}` : source.replace(/\\/g, '/').replace(/^.*?(uploads\/)/, '/$1');
     }
-    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl });
+    return await collectionCompletionResponse(req, res, { ...req.body, photoUrl }, res.locals?.collectionContract);
   } catch (error) {
     return res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not confirm the collection. Keep the proof and retry.' });
   }
@@ -2037,6 +2051,13 @@ const collectHandlers = [authorize(['driver', 'admin', 'super_admin', 'dispatche
 router.post('/:id/collect', ...collectHandlers);
 router.post('/:id/collect/v2', (req, res, next) => {
   res.setHeader('X-Matter-Collection-Contract', '2');
+  next();
+}, ...collectHandlers);
+
+router.post('/:id/collect/v3', (req, res, next) => {
+  res.setHeader('X-Matter-Collection-Contract', '3');
+  if (!req.is('application/json')) return res.status(415).json({ success: false, message: 'Upload the photo first, then submit the collection as JSON.' });
+  res.locals.collectionContract = 3;
   next();
 }, ...collectHandlers);
 
@@ -2466,7 +2487,7 @@ router.delete('/by-ids', authorize(['admin', 'super_admin']), async (req, res) =
       deliveriesToDelete.forEach(delivery => invalidateDriverWorklist(io, delivery, 'deleted'));
       io.emit('deliveries:deleted', {
         count: result.deletedCount,
-        ids: deliveryIds
+        ids: deliveriesToDelete.map(row => row._id)
       });
     }
 
@@ -2476,6 +2497,7 @@ router.delete('/by-ids', authorize(['admin', 'super_admin']), async (req, res) =
       data: { deletedCount: result.deletedCount }
     });
   } catch (error) {
+    if (error.statusCode === 409) return res.status(409).json({ success: false, message: error.message });
     console.error('Delete deliveries by ids error:', error);
     return res.status(500).json({ success: false, message: 'Server error' });
   }
@@ -2554,6 +2576,7 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
       }
     });
   } catch (error) {
+    if (error.statusCode === 409) return res.status(409).json({ success: false, message: error.message });
     console.error('Bulk delete deliveries error:', error);
     res.status(500).json({
       success: false,

@@ -42,3 +42,17 @@ test('driver counts, accepted labels, no bag and unknown quantities retain separ
   assert.equal(expectedQuantity(0), 0);
   assert.throws(() => expectedQuantity(false));
 });
+
+test('evidence counts use explicit QR acquisition and distinct labels across saved and held proof', () => {
+  const held = row('assigned','driver-a',{syncReview:{eventId:'held',bagAcquisitions:[
+    {bagId:'sample-1',method:'qr'}, {bagId:'sample-3',method:'qr'},
+  ]}});
+  held.proof = {bagAcquisitions:[{bagId:'SAMPLE-1',method:'qr'}, {bagId:'sample-2',method:'manual'}],
+    images:['/uploads/sample-test.jpg']};
+  const pickup=projectPickup(held);
+  assert.equal(pickup.qrCount,2);
+  assert.equal(pickup.photoUrl,'/uploads/sample-test.jpg');
+  const manual=projectPickup({...row('collected'),proof:{returnedBags:['old-label'],photoUrl:'javascript:alert(1)'}});
+  assert.equal(manual.qrCount,0);
+  assert.equal(manual.photoUrl,null);
+});

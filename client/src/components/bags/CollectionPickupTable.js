@@ -27,7 +27,7 @@ export function selectedBags(rows) {
     return total;
   }, { known: 0, unknown: 0 });
 }
-export default function CollectionPickupTable({ rows, selected, onSelect, onDetails, onAssign, completed, disabled, canLoadDrivers }) {
+export default function CollectionPickupTable({ rows, selected, onSelect, onDetails, onAssign, onSchedule, completed, disabled, canLoadDrivers }) {
   const today = dubaiDateKey();
   const eligible = rows.filter(row => canAssign(row, today));
   const all = eligible.length > 0 && eligible.every(row => selected.has(row._id));
@@ -52,9 +52,14 @@ export default function CollectionPickupTable({ rows, selected, onSelect, onDeta
           <td>{due === today ? 'Due today' : due || 'Date unavailable'}<small>{due && due < today && collectionIsOpen(row.status) ? 'Overdue · ' : ''}Time not confirmed</small></td>
           <td>{pickup.expectedQuantity ?? 'Not confirmed'}</td>
           <td>{assigned || (row.driver ? 'Assigned driver' : 'Unassigned')}</td>
-          <td><span className={'collection-outcome outcome-' + (pickup.outcome || 'unverified')}>{pickupOutcome(row)}</span></td>
+          <td><span className={'collection-outcome outcome-' + (pickup.outcome || 'unverified')}>{pickupOutcome(row)}</span>
+            {row.collectionRequest?.followUpId && <small><Link to={'/deliveries/'+row.collectionRequest.followUpId}>Follow-up scheduled</Link></small>}
+            {row.collectionRequest?.previousAttemptId && <small><Link to={'/deliveries/'+row.collectionRequest.previousAttemptId}>Original no-bag attempt</Link></small>}
+          </td>
           {completed && <><td>{pickup.reportedQuantity ?? 'Not recorded'}<small>{Number.isInteger(pickup.validatedLabelCount) ? pickup.validatedLabelCount + ' validated labels' : 'Label count not recorded'}</small></td><td>{timestamp(pickup.occurredAt)}</td><td>{pickup.evidenceMethod || 'Not recorded'}</td></>}
-          <td>{collectionIsOpen(row.status) && <button type="button" className="collection-secondary" disabled={disabled || !canAssign(row, today) || !canLoadDrivers} onClick={() => onAssign(row)}>{row.driver ? 'Change driver' : 'Assign driver'}</button>} <button type="button" className="collection-secondary" onClick={() => onDetails(row)}>Details</button></td>
+          <td>{pickup.outcome === 'no_bags' && !row.collectionArchive?.archivedAt && !row.collectionRequest?.followUpId &&
+            <button type="button" className="collection-secondary" disabled={disabled || !canLoadDrivers || !row.updatedAt} onClick={() => onSchedule(row)}>Schedule pickup</button>}
+            {collectionIsOpen(row.status) && <button type="button" className="collection-secondary" disabled={disabled || !canAssign(row, today) || !canLoadDrivers} onClick={() => onAssign(row)}>{row.driver ? 'Change driver' : 'Assign driver'}</button>} <button type="button" className="collection-secondary" onClick={() => onDetails(row)}>Details</button></td>
         </tr>;
       })}</tbody>
     </table>

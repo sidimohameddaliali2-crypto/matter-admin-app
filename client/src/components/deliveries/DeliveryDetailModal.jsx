@@ -32,7 +32,7 @@ const trackerSources = {
   truckoom_gps_samples: 'Truckoom GPS samples',
 };
 
-function Dialog({ children, onClose, name, className }) {
+export function Dialog({ children, onClose, name, className }) {
   const ref = useRef(null);
   useLayoutEffect(() => {
     const dialog = ref.current;
@@ -68,13 +68,15 @@ function Dialog({ children, onClose, name, className }) {
   </dialog>;
 }
 
-function Photo({ url, index }) {
+function Photo({ url, index, alt }) {
   const [failed, setFailed] = useState(false);
   return failed ? <span role="status">Photo {index + 1} could not be loaded.</span>
-    : <img src={url} alt={'Delivery proof ' + (index + 1)} referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
+    : <img src={url} alt={alt || 'Delivery proof ' + (index + 1)} referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
-function Photos({ proof, primaryProofUrl, referenceTime, urls }) {
+const photoSourceNames = { camera: 'Driver device camera', upload: 'File upload', unknown: 'Unknown' };
+
+export function Photos({ proof, primaryProofUrl, referenceTime = null, urls, title, photoAlt, showSource = false }) {
   const [selected, setSelected] = useState(null);
   const index = urls.indexOf(selected);
   const captured = primaryProofUrl ? parseDeliveryInstant(proof?.photoCapturedAt) : null;
@@ -82,24 +84,25 @@ function Photos({ proof, primaryProofUrl, referenceTime, urls }) {
   const captureLabel = captured === null ? 'Capture' : proof.photoSource === 'camera' ? 'Taken' : 'Capture reported';
   const captureTitle = primaryProofUrl && urls.length > 1 ? 'Primary photo ' + captureLabel.toLowerCase() : captureLabel;
   return <section className="delivery-photos" aria-label="Photo evidence">
-    <div className="delivery-section-heading"><h3>{urls.length > 1 ? 'Photos' : 'Photo'}</h3>
+    <div className="delivery-section-heading"><h3>{title || (urls.length > 1 ? 'Photos' : 'Photo')}</h3>
       {urls.length > 0 && <button type="button" className="delivery-text-button" onClick={() => setSelected(urls[0])}>Enlarge</button>}
     </div>
     {urls.length ? <>
       <div className={'delivery-gallery' + (urls.length > 1 ? ' delivery-gallery-many' : '')}>
         {urls.map((url, i) => <button key={url} type="button" onClick={() => setSelected(url)}
-          aria-label={'Enlarge delivery photo ' + (i + 1)}><Photo url={url} index={i} /></button>)}
+          aria-label={photoAlt ? 'Enlarge '+photoAlt : 'Enlarge delivery photo ' + (i + 1)}><Photo url={url} index={i} alt={photoAlt} /></button>)}
       </div>
       <dl className="delivery-photo-times">
+        {showSource && <div><dt>Photo source</dt><dd>{(primaryProofUrl && photoSourceNames[proof?.photoSource]) || 'Not recorded'}</dd></div>}
         <div><dt>{captureTitle}</dt><dd>{visibleEvidenceTime(captured, referenceTime)}</dd></div>
         {received !== null && <div><dt>Received</dt><dd>{visibleEvidenceTime(received, referenceTime)}</dd></div>}
       </dl>
     </> : <p className="delivery-muted">No delivery photo recorded.</p>}
     {proof?.notes && <p className="delivery-note"><strong>Proof notes</strong> {proof.notes}</p>}
-    {index !== -1 && <Dialog name="Enlarged delivery photo" className="delivery-lightbox" onClose={() => setSelected(null)}>
+    {index !== -1 && <Dialog name={photoAlt ? 'Enlarged '+photoAlt : 'Enlarged delivery photo'} className="delivery-lightbox" onClose={() => setSelected(null)}>
       <header className="delivery-section-heading"><h3>Photo {index + 1} of {urls.length}</h3>
         <button type="button" data-dialog-close className="delivery-text-button" onClick={() => setSelected(null)}>Close photo</button></header>
-      <Photo key={selected} url={selected} index={index} />
+      <Photo key={selected} url={selected} index={index} alt={photoAlt} />
       <div className="delivery-section-heading">
         <a href={selected} target="_blank" rel="noreferrer">Open original photo</a>
         {urls.length > 1 && <div className="delivery-photo-navigation">
@@ -174,7 +177,7 @@ function Details({ delivery, timing, proof, trackerVisit, phone, phoneGpsFix }) 
   const tracking = !delivery.type || delivery.type === 'Delivery';
   const { start, end, completion, alternatives } = timing;
   const trackerSource = trackerSources[visit.evidenceSource];
-  const photoSource = { camera: 'Driver device camera', upload: 'File upload', unknown: 'Unknown' }[proof?.photoSource];
+  const photoSource = photoSourceNames[proof?.photoSource];
   const photoCaptureLabel = proof?.photoSource === 'camera' ? 'Camera capture'
     : parseDeliveryInstant(proof?.photoCapturedAt) === null ? 'Photo capture' : 'Capture reported';
   return <details className="delivery-details">

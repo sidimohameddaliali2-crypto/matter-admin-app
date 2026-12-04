@@ -37,64 +37,32 @@ async function chooseFriday() {
   await click(document.querySelector('[data-day="2026-11-27"] button'));
   expect(document.querySelector('#collection-time')).toBeNull();
 }
-test('manual customer and clipboard address create an existing dispatch-compatible request', async () => {
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: jest.fn().mockResolvedValue('Home\n29 22nd St, Al Quoz, Dubai\nLatitude: 25.126898\nLongitude: 55.225061') } });
-  expect(button('Enter manually')).toBeUndefined();
-  await change('#collection-name', 'Jane Smith');
-  await click(button('Paste address'));
-  expect(document.querySelector('#collection-address').value).toBe('29 22nd St, Al Quoz, Dubai');
-  expect(document.querySelector('#collection-lat').value).toBe('25.126898');
-  await chooseFriday();
-  await click(document.querySelector('[type=checkbox]'));
-  await act(async () => { document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
-  expect(api.post).toHaveBeenCalledWith('/collections', expect.objectContaining({ customerSource: 'manual', customerName: 'Jane Smith', address: '29 22nd St, Al Quoz, Dubai', latitude: '25.126898', longitude: '55.225061', collectionDate: '2026-11-27', refundRequestedAfterCollection: true }));
-  expect(api.post.mock.calls[0][1].scheduledTime).toBeUndefined();
-  expect(container.textContent).toContain('Collection request created.');
-  await act(async () => { jest.advanceTimersByTime(300); });
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-});
-test('clipboard denial focuses the address field; direct paste fills details without a second step', async () => {
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: jest.fn().mockRejectedValue(new Error('denied')) } });
-  await change('#collection-name', 'Jane Smith');
-  await click(button('Paste address'));
-  expect(document.activeElement.id).toBe('collection-address');
-  expect(document.querySelector('#collection-pasted')).toBeNull();
-  await act(async () => {
-    const event = new Event('paste', { bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'clipboardData', { value: { getData: () => 'Home\nAl Quoz, Dubai\nLatitude: 25\nLongitude: 55' } });
-    document.querySelector('#collection-address').dispatchEvent(event);
-  });
-  expect(document.querySelector('#collection-label').value).toBe('Home');
-  expect(document.querySelector('#collection-lat').value).toBe('25');
-  expect(document.querySelector('#collection-lng').value).toBe('55');
-  await chooseFriday();
-  api.post.mockRejectedValue({ response: { data: { message: 'Please retry.' } } });
-  await act(async () => { document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
-  expect(document.querySelector('#collection-name').value).toBe('Jane Smith');
-  expect(document.querySelector('#collection-address').value).toBe('Al Quoz, Dubai');
-  expect(document.querySelector('[role=alert]').textContent).toBe('Please retry.');
-});
-test('selecting a search match fills customer details; changing the search clears the old identity', async () => {
-  const customer = { customerId: 'C001', firstName: 'Sara', lastName: 'Ahmed', phone: '+971500000001', address: 'Al Quoz, Dubai', gpsLocation: { address: 'Al Quoz, Dubai', lat: 25, lng: 55 } };
+async function pickSara(attributes = {}) {
+  const customer = { customerId: 'C001', firstName: 'Sara', lastName: 'Ahmed', phone: '+971500000001', address: 'Al Quoz, Dubai', gpsLocation: { address: 'Al Quoz, Dubai', lat: 25, lng: 55 }, ...attributes };
   api.get.mockImplementation(url => Promise.resolve({ data: { data: url === '/customers' ? [customer] : [], total: 0, pages: 0 } }));
   await change('#collection-customer', 'Sara');
   await act(async () => { jest.advanceTimersByTime(300); });
-  await click([...document.querySelectorAll('.collection-results button')][0]);
-  expect(document.querySelector('#collection-name').value).toBe('Sara Ahmed');
-  expect(document.querySelector('#collection-phone').value).toBe('+971500000001');
-  expect(document.querySelector('#collection-address').value).toBe('Al Quoz, Dubai');
-  expect(document.querySelector('#collection-lat').value).toBe('25');
+  await click(document.querySelector('.collection-results button'));
+}
+test('selected directory customer and date create a pickup with the matching saved address and coordinates', async () => {
+  await pickSara();
+  expect(document.querySelector('[role="dialog"]').textContent).toContain('C001 · +971500000001 · Al Quoz, Dubai');
   await chooseFriday();
-  await act(async () => { document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
-  expect(api.post).toHaveBeenCalledWith('/collections', expect.objectContaining({ customerSource: 'internal', customerId: 'C001', customerName: 'Sara Ahmed', refundRequestedAfterCollection: false }));
-  await click(button('Add collection'));
-  await change('#collection-customer', 'Sara');
-  await act(async () => { jest.advanceTimersByTime(300); });
-  await click([...document.querySelectorAll('.collection-results button')][0]);
+  await click(button('Create collection request'));
+  expect(api.post).toHaveBeenCalledWith('/collections', expect.objectContaining({ customerSource: 'internal', customerId: 'C001', customerName: 'Sara Ahmed', address: 'Al Quoz, Dubai', phone: '+971500000001', latitude: 25, longitude: 55, collectionDate: '2026-11-27', expectedQuantity: null, refundRequestedAfterCollection: false }));
+});
+test('editing the query clears the selected customer before submission', async () => {
+  await pickSara();
+  await chooseFriday();
   await change('#collection-customer', 'Someone else');
-  expect(document.querySelector('#collection-name').value).toBe('');
-  expect(document.querySelector('#collection-name').readOnly).toBe(false);
-  expect(document.querySelector('#collection-lat').value).toBe('');
+  expect(document.querySelector('[role="dialog"]').textContent).not.toContain('Al Quoz, Dubai');
+  expect(button('Create collection request').disabled).toBe(true);
+});
+test('a customer without a saved address cannot be scheduled', async () => {
+  await pickSara({ address: '' });
+  await chooseFriday();
+  expect(document.querySelector('[role="dialog"]').textContent).toContain('Add an address');
+  expect(button('Create collection request').disabled).toBe(true);
 });
 test('calendar enables only Tuesday, Friday and Saturday each week', async () => {
   await click(button('Choose a collection date'));
@@ -105,32 +73,31 @@ test('calendar enables only Tuesday, Friday and Saturday each week', async () =>
     expect(document.querySelector(`[data-day="${date}"] button`).disabled).toBe(false);
   }
 });
-test('refund tracking is accessible below the worklist; closing and reopening the modal preserves a draft', async () => {
-  await change('#collection-name', 'Draft customer');
+test('the Refunds tab opens and the Add collection modal preserves its draft', async () => {
+  await change('#collection-customer', 'Draft customer');
   await act(async () => { document.querySelector('[aria-label="Close add collection"]').click(); jest.advanceTimersByTime(300); });
-  const panels = [...container.querySelector('.collection-workspace').children];
-  expect(panels[0].textContent).toContain('Collection requests');
-  expect(panels[1].textContent).toContain('Refund tracking');
+  await click(button('Refunds'));
+  expect(container.textContent).toContain('Collection refunds');
   await click(button('Add collection'));
   expect(document.querySelector('[role="dialog"]').getAttribute('aria-labelledby')).toBe('collection-modal-title');
-  expect(document.querySelector('#collection-name').value).toBe('Draft customer');
+  expect(document.querySelector('#collection-customer').value).toBe('Draft customer');
 });
 
-test('open work is the default and shared customer/date filters reach the API', async () => {
-  expect(api.get).toHaveBeenCalledWith('/collections', {params:expect.objectContaining({view:'open',page:1})});
+test('all pickups is the default and the history search and date presets reach the API', async () => {
+  expect(api.get).toHaveBeenCalledWith('/collections', {params:expect.objectContaining({view:'all',page:1})});
   await act(async () => { document.querySelector('[aria-label="Close add collection"]').click(); jest.advanceTimersByTime(300); });
+  await click(button('History'));
   await change('#collection-list-search', 'Sara');
   await act(async () => jest.advanceTimersByTime(300));
-  await change('#collection-date-from', '2026-11-01');
-  await click(button('History'));
-  expect(api.get).toHaveBeenCalledWith('/collections', {params:expect.objectContaining({view:'history',search:'Sara',dateFrom:'2026-11-01',page:1})});
+  await click(document.querySelector('.date-filter > button'));
+  await click(button('This week'));
+  expect(api.get).toHaveBeenCalledWith('/collections', {params:expect.objectContaining({view:'history',search:'Sara',dateFrom:'2026-11-23',dateTo:'2026-11-29',page:1})});
 });
 test('past collection dates are disabled and duplicates require an explicit review', async () => {
   await click(button('Choose a collection date'));
   expect(document.querySelector('[data-day="2026-11-20"] button').disabled).toBe(true);
   await click(document.querySelector('[data-day="2026-11-27"] button'));
-  await change('#collection-name','Sara');
-  await change('#collection-address','Al Quoz');
+  await pickSara();
   api.post.mockRejectedValueOnce({response:{data:{code:'POSSIBLE_DUPLICATE',message:'Review existing request',duplicates:[{_id:'existing',customerName:'Sara',scheduledTime:'2026-11-26T20:00:00Z',status:'pending'}]}}});
   await act(async () => document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   expect(document.querySelector('[aria-label="Possible duplicate requests"]').textContent).toContain('Review possible duplicates');
@@ -150,7 +117,7 @@ test('older matching requests show a review warning without changing any records
   await act(async () => document.querySelector('[aria-labelledby="collection-modal-title"] button[aria-label="Close add collection"]').click());
   const row = { _id: 'collection-1', customerName: 'Angela', status: 'pending', scheduledTime: '2026-11-27T00:00:00+04:00', collectionRequest: { refundRequestedAfterCollection: true }, collectionRefund: { version: 2 } };
   api.get.mockImplementation(path => Promise.resolve({ data: path === '/collections' ? { data: [row], total: 1, pages: 1, canEditRefundRequest: true } : { data: [], total: 0, pages: 0 } }));
-  await click(button('Refresh')); await click(button('Details')); await click(button('Edit refund request'));
+  await click(button('Refresh')); await click(document.querySelector('button[aria-label^="Details for"]')); await click(button('Edit refund request'));
   expect(button('Save refund request').disabled).toBe(true);
   const dialog = document.querySelector('[aria-labelledby="collection-refund-edit-title"]');
   await click(dialog.querySelector('[type="checkbox"]'));
@@ -232,6 +199,7 @@ test('an open collection can be assigned from this page with its current revisio
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
   api.patch.mockResolvedValue({ data: { success: true } });
   await act(async () => root.render(<Collections key="assignment" />));
+  await click(container.querySelector('button[aria-label^="Details for"]'));
   await click(button('Assign driver'));
   await change('#collection-assign-driver', 'driver-1');
   await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
@@ -244,8 +212,11 @@ test('staff explicitly reschedule a collection with a reason and expected revisi
   const record = { _id: 'collection-2', customerName: 'Sara', status: 'assigned', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
   await act(async () => root.render(<Collections key="reschedule" />));
-  await click(button('Details')); await click(button('Reschedule collection'));
-  await change('#collection-reschedule-date', '2026-12-04');
+  await click(document.querySelector('button[aria-label^="Details for"]')); await click(button('Reschedule collection'));
+  const calendar = document.querySelector('[aria-labelledby="collection-reschedule-title"]');
+  expect(calendar.querySelector('[data-day="2026-11-28"] button').disabled).toBe(true);
+  await click(calendar.querySelector('[aria-label="Go to the Next Month"]'));
+  await click(calendar.querySelector('[data-day="2026-12-04"] button'));
   await change('#collection-reschedule-reason', 'Customer requested Friday');
   await act(async () => document.querySelector('[aria-labelledby="collection-reschedule-title"] form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(api.post).toHaveBeenCalledWith('/collections/collection-2/reschedule', { collectionDate: '2026-12-04', reason: 'Customer requested Friday', expectedUpdatedAt: record.updatedAt });
@@ -271,15 +242,18 @@ test('summary covers the selected date while the due list includes overdue picku
   const row = samplePickup('one', null);
   api.get.mockImplementation(async url => workspaceResponse(url, [row]));
   await act(async () => root.render(<Collections key="summary" />));
-  expect(container.textContent).toContain('8 / 12 assigned');
+  expect(container.textContent).toContain('8 / 12');
   expect(container.textContent).toContain('User ID unavailable');
-  expect(container.textContent).toContain('Time not confirmed');
+  expect(container.textContent).toContain('Need a driver');
   expect(container.textContent).toContain('Not confirmed');
   expect(api.get).toHaveBeenCalledWith('/collections/summary', { params: { serviceDate: '2026-11-24' } });
+  await click(container.querySelector('.admin-more summary'));
+  await click(button('Due and overdue'));
   expect(api.get).toHaveBeenCalledWith('/collections', { params: expect.objectContaining({ view: 'open', dateFrom: '', dateTo: '2026-11-24' }) });
+  await click(button('Collections'));
   await click(button('Completed'));
   expect(api.get).toHaveBeenCalledWith('/collections', { params: expect.objectContaining({ view: 'completed', dateFrom: '2026-11-24', dateTo: '2026-11-24' }) });
-  expect(container.textContent).toContain('Recorded bags');
+  expect(container.textContent).toContain('Bags recorded');
 });
 test('bulk assignment preserves the failed selection and the expected revision for each record', async () => {
   const rows = [samplePickup('one', 2), samplePickup('two', null)];
@@ -289,6 +263,8 @@ test('bulk assignment preserves the failed selection and the expected revision f
     return { data: { success: true } };
   });
   await act(async () => root.render(<Collections key="bulk" />));
+  await click(container.querySelector('.admin-more summary'));
+  await click(button('Bulk driver assignment'));
   await click(container.querySelector('[aria-label="Select eligible pickups on this page"]'));
   expect(container.textContent).toContain('2 known expected bags · 1 with unknown quantities');
   await change('[aria-label="Driver for selected pickups"]', 'driver-1');
@@ -303,7 +279,7 @@ test('a background refresh preserves the expected-quantity draft and flags a con
   let row = samplePickup('one', 2);
   api.get.mockImplementation(async url => workspaceResponse(url, [row]));
   await act(async () => root.render(<Collections key="detail" />));
-  await click(button('Details')); await click(button('Edit expected bags')); await change('#edit-pickup-quantity', '4');
+  await click(document.querySelector('button[aria-label^="Details for"]')); await click(button('Edit expected bags')); await change('#edit-pickup-quantity', '4');
   row = { ...row, updatedAt: '2026-11-24T08:00:00Z' };
   await signalUpdate();
   expect(document.querySelector('#edit-pickup-quantity').value).toBe('4');
@@ -318,7 +294,7 @@ test('an invalidation burst coalesces and failure leaves the last good date-scop
   api.get.mockClear(); api.get.mockRejectedValue(new Error('offline'));
   await act(async () => { listener(); listener(); listener(); jest.advanceTimersByTime(180); });
   expect(api.get.mock.calls.filter(([url]) => url === '/collections/summary')).toHaveLength(1);
-  expect(container.textContent).toContain('8 / 12 assigned');
+  expect(container.textContent).toContain('8 / 12');
   expect(container.textContent).toContain('Showing the last loaded totals');
   expect(container.textContent).toContain('Fixture one');
 });
@@ -330,8 +306,114 @@ test('a response for the previous service date cannot replace the selected date'
     return workspaceResponse(url, [], { ...sampleCohort, completed: 2 });
   });
   await act(async () => root.render(<Collections key="race" />));
-  await change('[aria-label="Service date in Dubai"]', '2026-11-27');
+  await click(document.querySelector('.date-filter > button'));
+  await click(button('Tomorrow'));
   await act(async () => finish(workspaceResponse('/collections/summary', [])));
-  expect(container.textContent).toContain('2 / 12 assigned');
-  expect(container.textContent).not.toContain('8 / 12 assigned');
+  expect(container.textContent).toContain('2 / 12');
+  expect(container.textContent).not.toContain('8 / 12');
+});
+
+test('No bags uses the scoped count and schedules a separate pickup, retaining the attempt in history', async () => {
+  const attempt = {...samplePickup('attempt', null), status: 'completed',
+    pickup: {outcome: 'no_bags', occurredAt: '2026-11-24T07:30:00Z', reportedQuantity: 0, user_id: 'demo-74'},
+    driver: {profile: {firstName: 'First', lastName: 'Driver'}}};
+  let child;
+  api.get.mockImplementation(async (url, config) => {
+    if (url !== '/collections') return workspaceResponse(url, [attempt]);
+    const rows = config.params.view === 'history' ? [attempt] : child || config.params.view !== 'no_bags' ? [] : [attempt];
+    return {data: {data: rows, pages: 1, total: rows.length, noBagsCount: child ? 0 : 1}};
+  });
+  api.post.mockRejectedValueOnce({response:{data:{message:'Confirmation unavailable'}}});
+  api.post.mockImplementation(async () => {
+    child = 'linked-collection';
+    attempt.collectionRequest = {followUpId: child};
+    return {data: {id:child, duplicate:true}};
+  });
+  await act(async () => root.render(<Collections key="no-bag-attempt"/>));
+  await click(button('No bags 1'));
+  expect(api.get).toHaveBeenCalledWith('/collections', {params: expect.objectContaining({view:'no_bags',dateFrom:'2026-11-24',dateTo:'2026-11-24'})});
+  expect(container.querySelector('[aria-label="Unscheduled no-bag attempts"]').textContent).toContain('First Driver');
+  await click(button('Schedule pickup'));
+  const dialog = document.querySelector('[aria-labelledby="no-bag-follow-up-title"]');
+  expect(dialog.querySelector('[data-day="2026-11-24"] button').disabled).toBe(true);
+  await click(dialog.querySelector('[data-day="2026-11-27"] button'));
+  expect(dialog.querySelector('button[type="submit"]').disabled).toBe(true);
+  await change('#no-bag-follow-up-driver','driver-1');
+  await click(dialog.querySelector('button[type="submit"]'));
+  expect(dialog.textContent).toContain('Confirmation unavailable');
+  await click(dialog.querySelector('button[type="submit"]'));
+  const [first, retry] = api.post.mock.calls;
+  expect(first).toEqual(['/collections/attempt/follow-up', {
+    collectionDate:'2026-11-27', driverId:'driver-1', expectedUpdatedAt:attempt.updatedAt, eventId:expect.any(String),
+  }]);
+  expect(retry).toEqual(first);
+  expect(container.textContent).toContain('No bags 0');
+  expect(container.querySelector('[aria-label="Unscheduled no-bag attempts"]')).toBeNull();
+  await click(button('History'));
+  expect(container.querySelector('a[href="/deliveries/linked-collection"]').textContent).toBe('Follow-up scheduled');
+  expect(container.textContent).toContain('No bags available');
+});
+
+test('the register carries scoped filters and totals across six-row pages and distinguishes QR evidence from validated labels', async () => {
+  const scanned = {...samplePickup('one', 3), status:'collected', pickup:{outcome:'completed',validatedLabelCount:3,qrCount:2}};
+  const manual = {...samplePickup('two', 1), status:'collected', pickup:{outcome:'completed',validatedLabelCount:1,qrCount:0}};
+  api.get.mockImplementation(async (url, config) => {
+    if (url!=='/collections') return workspaceResponse(url, []);
+    const rows = config.params.evidence==='qr' ? [scanned] : [scanned,manual];
+    return {data:{data:rows, total:7, pages:2, counts:{all:7,completed:5,in_progress:1,to_assign:1,follow_up:0}, noBagsCount:0}};
+  });
+  await act(async()=>root.render(<Collections key="evidence"/>));
+  expect(button('All 7').getAttribute('aria-pressed')).toBe('true');
+  expect(container.textContent).toContain('2 QR IDs');
+  expect(container.textContent).toContain('1 validated label');
+  await click(button('Completed 5'));
+  await click(button('Filters'));
+  await change('.extra select','qr');
+  await change('#collection-driver-filter','driver-1');
+  await click(container.querySelector('[aria-label="Next page"]'));
+  expect(api.get).toHaveBeenCalledWith('/collections',{params:expect.objectContaining({page:2,limit:6,view:'completed',evidence:'qr',driver:'driver-1'})});
+});
+
+test('scheduling the last no-bag attempt on page two returns to the remaining attempts', async () => {
+  const rows = Array.from({length:7}, (_, index) => ({
+    ...samplePickup('attempt-'+index, null), status:'completed',
+    pickup:{outcome:'no_bags',attemptDate:'2026-11-24',occurredAt:'2026-11-24T07:30:00Z'},
+  }));
+  let outstanding = rows;
+  api.get.mockImplementation(async (url, config) => {
+    if (url !== '/collections') return workspaceResponse(url, rows);
+    const start = (config.params.page - 1) * 6;
+    return {data:{data:outstanding.slice(start,start+6),pages:Math.ceil(outstanding.length/6),
+      total:outstanding.length,noBagsCount:outstanding.length}};
+  });
+  api.post.mockImplementation(async () => {
+    outstanding = rows.slice(0,6);
+    return {data:{id:'follow-up',success:true}};
+  });
+  await act(async()=>root.render(<Collections key="last-attempt"/>));
+  await click(button('No bags 7'));
+  await click(container.querySelector('[aria-label="Next page"]'));
+  await click(button('Schedule pickup'));
+  const dialog = document.querySelector('[aria-labelledby="no-bag-follow-up-title"]');
+  await click(dialog.querySelector('[data-day="2026-11-27"] button'));
+  await change('#no-bag-follow-up-driver','driver-1');
+  await click(dialog.querySelector('button[type="submit"]'));
+  expect(container.querySelector('[aria-label="Unscheduled no-bag attempts"] tbody').children).toHaveLength(6);
+  expect(container.textContent).toContain('No bags 6');
+  expect(container.textContent).not.toContain('No matching collections');
+});
+
+test('history uses the actual Dubai visit day and details make saved primary proof available', async () => {
+  const row = {...samplePickup('late-proof',null), status:'collected',
+    pickup:{outcome:'completed',serviceDate:'2026-11-24',occurredAt:'2026-11-24T20:02:00Z',photoUrl:'/uploads/late-proof.jpg'},
+    proof:{photoUrl:'/uploads/late-proof.jpg'}};
+  const noVisit = {...samplePickup('cancelled',null), status:'cancelled',
+    pickup:{outcome:'cancelled',serviceDate:'2026-11-23'}};
+  api.get.mockImplementation(async url=>workspaceResponse(url,[row,noVisit]));
+  await act(async()=>root.render(<Collections key="visit-date"/>));
+  await click(button('History'));
+  const visitDates = [...container.querySelectorAll('.pickup-register tbody tr')].map(tr=>tr.children[1].textContent);
+  expect(visitDates).toEqual(['2026-11-25','Not recordedScheduled 2026-11-23']);
+  await click(button('Fixture late-proof'));
+  expect(document.querySelector('[role="dialog"] a[href$="/uploads/late-proof.jpg"]').textContent).toBe('View proof photo 1');
 });
