@@ -6,6 +6,27 @@ import api from '../../utils/api';
 
 jest.mock('../../utils/api', () => ({ get: jest.fn(), post: jest.fn() }));
 
+test('all-future selection queues the scope and restores its saved progress independently of the selected date', async () => {
+  global.IS_REACT_ACT_ENVIRONMENT = true;
+  api.get.mockReset().mockResolvedValue({ data: { data: null } });
+  const job = { id: 'all-future', date: '2026-12-05', scope: 'all_future', status: 'running', progress: { phase: 'importing', completed: 10, total: 500 } };
+  api.post.mockReset().mockResolvedValue({ data: { data: job } });
+  const confirm = jest.spyOn(window, 'confirm').mockReturnValue(true);
+  const node = document.createElement('div'), root = createRoot(node);
+  try {
+    await act(async () => root.render(<MatterImportControl role="dispatcher" date="2026-12-12" onComplete={() => {}} />));
+    await act(async () => {
+      const select = node.querySelector('select');
+      select.value = 'all_future'; select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(api.get).toHaveBeenLastCalledWith('/matter/import-deliveries/status', { params: { date: '2026-12-12', scope: 'all_future' }, timeout: 15000 });
+    await act(async () => node.querySelector('button').click());
+    expect(api.post).toHaveBeenCalledWith('/matter/import-deliveries', { date: '2026-12-12', scope: 'all_future' }, { timeout: 15000 });
+    expect(node.textContent).toContain('All future dates from 2026-12-05');
+    expect(node.textContent).toContain('10 / 500');
+  } finally { await act(async () => root.unmount()); confirm.mockRestore(); }
+});
+
 test('calendar discovery never claims 100 percent or completion before delivery writes', () => {
   expect(importProgress({ status: 'running', progress: { phase: 'checking', completed: 354, total: 354 } }))
     .toEqual({ percent: 75, text: 'Checking subscription calendars: 354 / 354' });
@@ -49,6 +70,7 @@ test('incomplete result retains failure and review details and offers a delibera
   global.IS_REACT_ACT_ENVIRONMENT = true;
   api.get.mockResolvedValue({ data: { data: { id: 'incomplete-job', date: '2026-11-22', status: 'incomplete',
     message: 'Import incomplete.', result: { created: 3, failed: 1, noDeliveryWindow: 2, requiresReview: true,
+      unresolvedExamples: [{ subscriptionId: 'fixture-skipped', serviceDate: '2026-11-22', reason: 'duplicate-service-date' }],
       errors: [{ subscriptionId: 'synthetic', message: 'Unable to verify delivery schedule' }] } } } });
   const node = document.createElement('div');
   const root = createRoot(node);
@@ -59,6 +81,8 @@ test('incomplete result retains failure and review details and offers a delibera
     expect(node.textContent).toContain('1 failed');
     expect(node.textContent).toContain('2 without a delivery window');
     expect(node.textContent).toContain('Some deliveries need review');
+    expect(node.textContent).toContain('Subscription fixture-skipped · 2026-11-22');
+    expect(node.textContent).toContain('Matter returned more than one schedule entry for this date.');
     expect(node.textContent).toContain('Unable to verify delivery schedule');
     expect(node.querySelector('button').textContent).toContain('Retry');
     expect(node.querySelector('button').disabled).toBe(false);

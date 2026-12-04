@@ -108,7 +108,7 @@ export async function readReportingDeliverySnapshot(orderId) {
     if (session) query.session(session);
     else query.readConcern('majority');
     const delivery = await query
-      .select('customerId customerName company otherCompany type status address addressId addressDetails zone matterSubscriptionId matterCustomerId scheduledTime deliveredTime completedAt deliveryType lateMinutes earlyMinutes driver proof.photoUrl proof.images proof.timestamp proof.receivedAt proof.photoCapturedAt proof.photoSource proof.location proof.bagIds proof.bagId proof.qrSkipped gpsLocation updatedAt +reportingVersion +fleetProofReceipt +matterBookingObservations')
+      .select('customerId customerName company otherCompany type status address addressId addressDetails zone matterSubscriptionId matterCustomerId scheduledTime deliveredTime completedAt deliveryType lateMinutes earlyMinutes driver proof.photoUrl proof.images proof.timestamp proof.receivedAt proof.photoCapturedAt proof.photoSource proof.location proof.bagIds proof.bagId proof.qrSkipped gpsLocation updatedAt +reportingVersion +fleetProofReceipt +matterBookingObservations +matterBookingLineage')
       .populate({path:'driver',select:'profile.firstName profile.lastName profile.vehicleType',options:{session}}).maxTimeMS(5000).lean();
     if (!Number.isSafeInteger(delivery?.reportingVersion) || delivery.reportingVersion < 1) { data = null; return; }
     data = serializeReportingDelivery(delivery);

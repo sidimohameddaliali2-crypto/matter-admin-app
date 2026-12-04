@@ -17,6 +17,12 @@ function fakeDelivery(overrides = {}) {
     status: 'pending',
     gpsLocation: undefined,
     saves: 0,
+    set(path, value) {
+      const keys = path.split('.');
+      let target = this;
+      for (const key of keys.slice(0, -1)) target = target[key] ||= {};
+      target[keys[keys.length - 1]] = value;
+    },
     async save() { this.saves += 1; },
     ...overrides
   };
@@ -33,7 +39,7 @@ async function callHandler({ delivery, body, siblings = [] }) {
   const logs = [];
   Delivery.findById = async (id) => { calls.findById.push(id); return delivery; };
   Delivery.updateMany = async (...args) => { calls.updateMany.push(args); return { modifiedCount: 99 }; };
-  Delivery.find = (filter) => { calls.find.push(filter); return { select: () => ({ lean: async () => siblings }) }; };
+  Delivery.find = (filter) => { calls.find.push(filter); return { session() { return this; }, select() { return this; }, lean: async () => siblings }; };
   Customer.updateOne = (...args) => { calls.customerUpdateOne.push(args); return Promise.resolve({}); };
   console.info = (...args) => logs.push(args);
   try {
@@ -128,8 +134,10 @@ test('addressId: propagates only to same customer + same addressId, still-editab
   assert.ok(f.scheduledTime.$gte instanceof Date);
   assert.equal(r.calls.updateMany.length, 1);
   const [filter, update] = r.calls.updateMany[0];
-  assert.deepEqual(filter, { _id: { $in: ['f2', 'f3'] } });
-  assert.equal(update.$set['gpsLocation.lat'], 25.1);
+  assert.deepEqual(filter, { ...f, _id: { $in: ['f2', 'f3'] } });
+  assert.equal(update[0].$set['gpsLocation.lat'], 25.1);
+  assert.equal(delivery.matterSource.pinAddressId, '1042');
+  assert.equal(delivery.matterSource.pinAddress, delivery.address);
 });
 
 test('addressId: with no same-place job there is no write at all, and other locations cannot match', async () => {
@@ -146,11 +154,12 @@ test('addressId: audit line lists exactly which deliveries received the pin; rep
   const second = await callHandler({ delivery, body: { lat: 25.1, lng: 55.2 }, siblings: SAME_PLACE });
   assert.deepEqual(JSON.parse(first.logs[0][1]).propagatedTo, ['f2', 'f3']);
   assert.deepEqual(JSON.parse(first.logs[0][1]).addressId, '1042');
-  assert.deepEqual(first.calls.updateMany[0], second.calls.updateMany[0]);
+  assert.deepEqual(first.calls.updateMany[0][0], second.calls.updateMany[0][0]);
+  assert.equal(first.calls.updateMany[0][1][0].$set['gpsLocation.lat'], second.calls.updateMany[0][1][0].$set['gpsLocation.lat']);
 });
 
 test('editing the address text drops the stale addressId (pre-save hook)', async t => {
-  t.mock.method(Delivery, 'findById', () => ({ select: () => ({ lean: async () => ({ address: 'Old', addressId: '1042' }) }) }));
+  t.mock.method(Delivery, 'findById', () => ({ select() { return this; }, session() { return this; }, lean: async () => ({ address: 'Old', addressId: '1042' }) }));
   const doc = new Delivery({ customerId: 'C', customerName: 'N', scheduledTime: new Date(), address: 'Old', addressId: '1042' });
   doc.isNew = false;
   doc.$__reset?.();
@@ -171,7 +180,7 @@ test('editing the address text drops the stale addressId (pre-save hook)', async
 });
 
 test('update-style address edits ($set.address) also drop the stale addressId, unless the same write sets one', async t => {
-  t.mock.method(Delivery, 'findOne', () => ({ select: () => ({ lean: async () => ({ address: 'Old', addressId: '1042' }) }) }));
+  t.mock.method(Delivery, 'findOne', () => ({ select() { return this; }, session() { return this; }, lean: async () => ({ address: 'Old', addressId: '1042' }) }));
   const run = async (update) => {
     const query = Delivery.findOneAndUpdate({ _id: '6a1bbd6a925161da6ed226e9' }, update);
     await new Promise((resolve, reject) => {

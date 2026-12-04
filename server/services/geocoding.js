@@ -147,7 +147,10 @@ export async function resolveDeliveryCoordinatesCached(delivery) {
   if (customerId) {
     const customer = await Customer.findOne({ customerId }).select('gpsLocation').lean();
     const cached = customer?.gpsLocation;
-    if (cached && cached.address === normalizedAddress && isPlausibleCoordinate(cached.lat, cached.lng)) {
+    const addressId = String(delivery.addressId ?? '').trim();
+    const cachedAddressId = String(cached?.addressId ?? '').trim();
+    if (cached && normalizedAddress && cached.address === normalizedAddress && addressId === cachedAddressId
+      && isPlausibleCoordinate(cached.lat, cached.lng)) {
       return { lat: cached.lat, lng: cached.lng };
     }
   }

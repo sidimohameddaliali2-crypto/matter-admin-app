@@ -1,21 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bookingDeadlineEvidence, observeWebsiteDeadline, websiteDeadlineSource, withholdOverlappingWebsiteDeadlines } from './matterBookingDeadline.js';
+import { bookingDeadlineEvidence, observeWebsiteDeadline, websiteDeadlineSource, salesWebsiteDeadlineSources, withholdOverlappingWebsiteDeadlines } from './matterBookingDeadline.js';
 import { removeClientMatterImportIdentity } from '../middleware/matterImportIdentityInput.js';
 
 const date = '2026-11-29';
 const captured = '2026-11-28T02:00:00.000Z';
+const deliveryWindow = { id: 4, label: 'By 6 AM', timezone: 'Asia/Dubai' };
 const subscription = {
   customer_id: 'site-person', subscription_id: 'paid-subscription', subscription_status: 'active', currency: 'AED',
   cycle_start_date: '2026-11-01', cycle_end_date: '2026-11-30', total_deliveries: 20, gross_paid: 1000,
   payments: [{ id: 'bank-receipt', amount: 1000, currency: 'AED', date: '2026-10-30', status: 'active' }],
-  delivery_schedule: [{ date, status: 'active', food_days: 1, is_double: false }],
+  delivery_schedule: [{ date, status: 'active', food_days: 1, is_double: false, address_id: 'saved-address', delivery_window: deliveryWindow }],
   customer_addresses: [{ id: 'saved-address', status: 'active', current_delivery_address: true }],
-  delivery_window: { id: 4, label: 'By 6 AM', timezone: 'Asia/Dubai' },
+  delivery_window: deliveryWindow,
 };
 const order = { matterCustomerId: 'site-person', matterSubscriptionId: 'paid-subscription', addressId: 'saved-address',
   customerId: 'order-person', scheduledTime: date + 'T02:00:00.000Z' };
-const observe = (overrides = {}, clock = captured) => observeWebsiteDeadline(websiteDeadlineSource({ ...subscription, ...overrides }, clock), date);
+const observe = (overrides = {}, clock = captured) => {
+  const value = { ...subscription, ...overrides };
+  // These cases intentionally vary the selected date's window alongside the route-day display.
+  if (!Object.hasOwn(overrides, 'delivery_schedule') && Object.hasOwn(overrides, 'delivery_window')) {
+    value.delivery_schedule = subscription.delivery_schedule.map(entry => ({ ...entry, delivery_window: overrides.delivery_window }));
+  }
+  return observeWebsiteDeadline(websiteDeadlineSource(value, clock), date);
+};
 const read = (events, changes = {}) => bookingDeadlineEvidence({ ...order, ...changes,
   matterBookingObservations: events.map(event => ({ ...event, customerId: 'order-person' })) });
 
@@ -83,7 +91,8 @@ test('a restored deadline or address retains the differing pre-service observati
   const restored = observe({}, later);
   for (const changed of [
     observe({delivery_window:{id:5, label:'By 7 AM', timezone:'Asia/Dubai'}}, '2026-11-28T10:00:00.000Z'),
-    observe({customer_addresses:[{id:'different-address', status:'active', current_delivery_address:true}]}, '2026-11-28T10:00:00.000Z'),
+    observe({customer_addresses:[{id:'different-address', status:'active', current_delivery_address:true}],
+      delivery_schedule: subscription.delivery_schedule.map(entry => ({ ...entry, address_id: 'different-address' }))}, '2026-11-28T10:00:00.000Z'),
   ]) {
     const result = read([first, changed, restored]);
     assert.equal(result.effective.reference, result.original.reference);
@@ -107,6 +116,41 @@ test('normal delivery inputs cannot supply, update or rename a website observati
     $rename: { title: 'matterBookingObservations', matterBookingObservations: 'title' } };
   removeClientMatterImportIdentity(body);
   assert.deepEqual(body, { customerId: 'fixture', $set: {}, $rename: {} });
+});
+
+test('verified direct-renewal lineage preserves original and effective deadlines without allowing identity rebinding', () => {
+  const original = observe();
+  const observedAt = '2026-11-28T10:00:00.000Z';
+  const revised = observe({ subscription_id: 'renewal', delivery_window: { id: 5, label: 'By 7 AM', timezone: 'Asia/Dubai' } }, observedAt);
+  const link = { source: 'matter-direct-renewal-v1', serviceDate: date, customerId: order.customerId,
+    matterCustomerId: order.matterCustomerId, fromSubscriptionId: order.matterSubscriptionId, toSubscriptionId: 'renewal',
+    observedAt, recordedAt: observedAt };
+  const changes = { matterSubscriptionId: 'renewal', matterBookingLineage: [link] };
+  const before = read([original]);
+  const after = read([original, revised], changes);
+  assert.deepEqual(after.original, before.original);
+  assert.equal(after.effective.end, '2026-11-29T03:00:00.000Z');
+  assert.equal(after.state, 'partial');
+  assert.equal(read([original], changes).original.reference, original.reference);
+  assert.equal(read([original, revised], { matterSubscriptionId: 'renewal' }).reason, 'website-order-identity-changed');
+  for (const mutation of [{ customerId: 'other' }, { matterCustomerId: 'other' }, { serviceDate: '2026-11-30' },
+    { fromSubscriptionId: 'unrelated' }, { observedAt: '2026-11-29T02:00:00Z' }]) {
+    assert.equal(read([original, revised], { ...changes, matterBookingLineage: [{ ...link, ...mutation }] }).state, 'unverified');
+  }
+});
+
+test('a paid scheduled plan can establish a deadline while missing payment evidence remains unverified', () => {
+  assert.equal(observe({ subscription_status: 'scheduled' }).end, '2026-11-29T02:00:00.000Z');
+  assert.equal(observe({ subscription_status: 'scheduled', payments: [] }).reason, 'dated-payment-unverified');
+});
+
+test('hourly captures cannot substitute route-day values when date-specific fields are absent', () => {
+  const oldRecord = observe();
+  const [source] = salesWebsiteDeadlineSources({ ...subscription, delivery_schedule: [{ date, status: 'active' }] }, captured);
+  const missing = observeWebsiteDeadline(source, date);
+  assert.equal(missing.end, null);
+  assert.equal(missing.reason, 'active-address-unverified');
+  assert.equal(read([oldRecord]).original.reference, oldRecord.reference);
 });
 
 test('overlapping active subscriptions are held even before the hourly reconciliation', () => {

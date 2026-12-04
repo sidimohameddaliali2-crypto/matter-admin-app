@@ -13,6 +13,7 @@ import WeeklyMenu from './models/WeeklyMenu.js';
 import Customer from './models/Customer.js';
 import Bag from './models/Bag.js';
 import Delivery from './models/Delivery.js';
+import MatterImportJob from './models/MatterImportJob.js';
 
 const createIndexes = async () => {
   try {
@@ -57,6 +58,7 @@ const createIndexes = async () => {
     await safeCreateIndex(Delivery.collection, { status: 1 }, 'Delivery.status');
     await safeCreateIndex(Delivery.collection, { date: 1, status: 1 }, 'Delivery (date + status compound)');
 
+    await MatterImportJob.createIndexes();
     console.log('\n🎉 All indexes created successfully!');
     console.log('\n📊 Performance Impact:');
     console.log('   - Query speeds: 10-100x faster for indexed fields');

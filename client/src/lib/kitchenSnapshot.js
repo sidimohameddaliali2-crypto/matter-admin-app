@@ -139,8 +139,8 @@ export const loadKitchenSnapshot = async (api, menuId, dates, isCurrent = () => 
   const snackPreset = toSnackPresetState(rawSnackPreset);
   const single = dayKeys.length === 1 ? preparations.get(dayKeys[0]) : null;
   const selections = await enrichSelectionsWithNutrition(api, response.data.data || [], { current: new Map() }, { extended: true, matterInputs: [...preparations.values()].flatMap((result) => result.cached ? [] : result.data?.kitchenInputs || []),
-    productionScope: single && !single.cached && single.data?.rosterComplete === true
-      ? { complete: true, date: dayKeys[0], roster: single.data.kitchenRoster } : null });
+    productionScope: single
+      ? { complete: !single.cached && single.data?.rosterComplete === true, date: dayKeys[0], roster: single.data?.kitchenRoster || [] } : null });
   const rosters = new Map();
   const kitchenInputsByDate = new Map();
   for (const date of dayKeys) {
@@ -165,11 +165,23 @@ export const calculateKitchenSnapshot = ({ selections, rosters, kitchenInputsByD
     const coreInputsByDate = {};
     const allergyProfilesByDate = {};
     const dietaryProfilesByDate = {};
+    const deliveryProfilesByDate = {};
     const deliveryDates = dayKeys.filter((date) => {
       const roster = rosters.get(date) || [];
       if (entry.partner) return hasKitchenDeliveryOnDate(entry, roster, date);
       const sub = roster.find(candidate => matchesMatterSubscription(entry, candidate));
       const input = sub && inputsBySubscriptionByDate.get(date)?.get(String(sub.subscription_id));
+      if (sub) {
+        const resolution = sub.address_resolution || input?.delivery_address_resolution
+          || (entry.deliveryMetadataDate === date ? { status: entry.deliveryAddressStatus, reason: entry.deliveryAddressReason, address: entry.deliveryAddress } : null);
+        deliveryProfilesByDate[date] = {
+          deliveryAddress: resolution?.address || null,
+          deliveryAddressStatus: resolution?.status || 'unresolved',
+          deliveryAddressReason: resolution?.reason || 'missing-dated-address',
+          deliveryWindow: Object.prototype.hasOwnProperty.call(sub, 'delivery_window') ? sub.delivery_window
+            : input?.delivery_window || (entry.deliveryMetadataDate === date ? entry.deliveryWindow : null),
+        };
+      }
       if (input?.allergyProfile) allergyProfilesByDate[date] = input.allergyProfile;
       const planName = sub?.plan_name || input?.plan_name;
       if (planName) dietaryProfilesByDate[date] = {
@@ -197,7 +209,7 @@ export const calculateKitchenSnapshot = ({ selections, rosters, kitchenInputsByD
     const selectedMeals = calculated.selectedMeals.filter((meal) => deliveryDates.includes(getDateKey(meal.date)));
     return {
       ...calculated, selectedMeals, deliveryDates, allergyProfile: entry.allergyProfile, allergyProfilesByDate,
-      dietaryProfilesByDate, dayNotes: entry.dayNotes || [],
+      dietaryProfilesByDate, deliveryProfilesByDate, dayNotes: entry.dayNotes || [],
       totalWeight: selectedMeals.reduce((sum, meal) => sum + Number(meal.weight || 0), 0),
       totalCalories: selectedMeals.reduce((sum, meal) => sum + Number(meal.macros?.calories || 0), 0),
       hasMatterCoreLookupIssue: selectedMeals.some((meal) => meal.flags?.matterCoreLookupMissing),

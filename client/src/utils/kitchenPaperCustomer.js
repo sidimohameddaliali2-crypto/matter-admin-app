@@ -26,6 +26,15 @@ const timeTagFor = (entry, { parseDeliveryHour, formatDeliveryHourLabel }) => {
   return { text: /^\s*by\b/i.test(String(entry.deliveryWindow?.label || '')) ? `By ${label}` : label, has: true };
 };
 
+export const kitchenPaperDeliveryForDate = (entry, date) => {
+  if (entry.partner || !entry.deliveryProfilesByDate) return entry;
+  const profile = entry.deliveryProfilesByDate[date];
+  if (!profile || profile.deliveryAddressStatus !== 'resolved' || !profile.deliveryAddress) {
+    throw new Error(`Kitchen export blocked: Matter delivery address for ${date} is unresolved (${profile?.deliveryAddressReason || 'missing-dated-address'}).`);
+  }
+  return profile;
+};
+
 const orNA = (value) => (value === null || value === undefined || value === '' ? 'N/A' : value);
 const breakfastLabelFor = (entry) => (entry.breakfastIncluded === null || entry.breakfastIncluded === undefined
   ? 'N/A'
@@ -78,9 +87,10 @@ export const downloadCustomerPaperPdf = async ({ entry, fromKey, toKey, helpers 
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const name = entry.customerName || entry.email || 'Unknown customer';
-  const tag = entry.partner ? null : timeTagFor(entry, helpers);
 
   days.forEach((day, dayIndex) => {
+    const delivery = kitchenPaperDeliveryForDate(entry, day.dateKey);
+    const tag = entry.partner ? null : timeTagFor(delivery, helpers);
     if (dayIndex > 0) doc.addPage();
     let y = 18;
 
@@ -111,7 +121,7 @@ export const downloadCustomerPaperPdf = async ({ entry, fromKey, toKey, helpers 
     doc.setFontSize(11);
     const subLine = entry.partner
       ? `Partner: ${entry.partner?.businessName || 'Partner'}`
-      : `Address: ${formatAddress(entry.deliveryAddress)}`;
+      : `Address: ${formatAddress(delivery.deliveryAddress)}`;
     const subLines = doc.splitTextToSize(subLine, pageWidth - 28);
     doc.text(subLines, 14, y);
     y += subLines.length * 5.2 + 0.8;
@@ -201,10 +211,11 @@ export const downloadCustomerPaperWord = ({ entry, fromKey, toKey, helpers }) =>
   if (days.length === 0) return { ok: false, days, skipped };
   const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const name = entry.customerName || entry.email || 'Unknown customer';
-  const tag = entry.partner ? null : timeTagFor(entry, helpers);
   const rangeLabel = `${formatDateLabel(days[0].dateKey)}${days.length > 1 ? ` to ${formatDateLabel(days[days.length - 1].dateKey)}` : ''}`;
 
   const pages = days.map((day, dayIndex) => {
+    const delivery = kitchenPaperDeliveryForDate(entry, day.dateKey);
+    const tag = entry.partner ? null : timeTagFor(delivery, helpers);
     const rows = day.meals.map((meal) => {
       const label = getMealLabel(meal);
       return `<tr><td>${esc(label.mealType)}</td><td>${kitchenPaperMealWordHtml(meal, label.mealName, esc, 9)}</td>`
@@ -220,7 +231,7 @@ export const downloadCustomerPaperWord = ({ entry, fromKey, toKey, helpers }) =>
     return `
       <h1 style="font-size:18pt;margin:0;${dayIndex > 0 ? 'page-break-before:always' : ''}">Kitchen Prep Sheet — ${esc(formatDateLabel(day.dateKey))}</h1>
       <p style="margin:8pt 0 0 0;font-size:15pt"><b>${esc(name)}</b>${tag ? ` &nbsp;&nbsp;<span style="background:${tag.has ? '#1e293b' : '#94a3b8'};color:#ffffff;font-size:10pt;font-weight:bold">&nbsp;${esc(tag.text)}&nbsp;</span>` : ''}</p>
-      <p style="margin:0;font-size:11pt">${esc(entry.partner ? `Partner: ${entry.partner?.businessName || 'Partner'}` : `Address: ${formatAddress(entry.deliveryAddress)}`)}</p>
+      <p style="margin:0;font-size:11pt">${esc(entry.partner ? `Partner: ${entry.partner?.businessName || 'Partner'}` : `Address: ${formatAddress(delivery.deliveryAddress)}`)}</p>
       <p style="margin:0;font-size:11pt"><b>Plan: ${esc(entry.planName || 'N/A')} | Meals/day: ${esc(orNA(entry.mealsPerDay))} | Snacks/day: ${esc(orNA(entry.snacksPerDay))} | Breakfast included: ${breakfastLabelFor(entry)}</b></p>
       <p style="margin:0;font-size:11pt;color:#be123c"><b>Exclusions: ${esc(exclusionsText(entry, day.dateKey))}</b></p>
       <p style="margin:0;font-size:11pt;color:#be123c"><b>${esc(kitchenPaperAllergyLine(entry, day.dateKey))}</b></p>
