@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { handoffApi } from './api-handoff.mjs';
 import { gatewayProtocol } from './api-gateway.mjs';
-import { compactReadPlan, compactReadPopulation } from '../../server/services/customerServiceReadPlan.js';
+import { compactReadPlan, compactReadPopulation, compactReadComponents } from '../../server/services/customerServiceReadPlan.js';
 import { publishWebsite, publishLiveWebsite, rollbackWebsite, rollbackLiveWebsite, checkPublicWebsite } from './website-release.mjs';
 
 const run = promisify(execFile);
@@ -48,6 +48,7 @@ export function customerServiceReadFailure(error) {
       const population=source.populationAvailable===true?compactReadPopulation(source.population):null;
       if(population){diagnostic.populationAvailable=true;diagnostic.population=population;}
       if(/^[A-Z0-9]{5}$/.test(source.populationDatabaseCode||''))diagnostic.populationDatabaseCode=source.populationDatabaseCode;
+      if(Array.isArray(source.components))diagnostic.components=compactReadComponents(source.components);
       result.diagnostic = diagnostic;
     }
     result.checks = (Array.isArray(value.checks) ? value.checks : []).filter(check => check && phases.slice(2).includes(check.name)
