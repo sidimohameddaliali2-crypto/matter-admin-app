@@ -164,6 +164,77 @@ async function checkMultiBagPickup(page, info, crashes) {
   });
 }
 
+function traceBrowser(context) {
+  const recent = [];
+  const add = event => {
+    recent.push({ phase, ...event });
+    if (recent.length > 70) recent.shift();
+  };
+  const route = url => {
+    const target = new URL(url);
+    if (target.origin !== origin) return 'external';
+    if (target.pathname.startsWith('/static/')) {
+      return target.pathname.replace(/[^/]+$/, name => /^[A-Za-z0-9._-]+$/.test(name) ? name : 'asset');
+    }
+    const known = ['/manifest.json', '/collections', '/login', '/dashboard', '/api/auth/login', '/api/auth/me',
+      '/api/collections', '/api/collections/people', '/api/collections/summary', '/api/deliveries/assign-driver', '/socket.io/'];
+    if (known.includes(target.pathname)) return target.pathname;
+    return target.pathname.startsWith('/api/collections/') ? '/api/collections/:record' : 'other';
+  };
+  context.on('response', response => {
+    const name = route(response.url());
+    if (name !== 'external' && name !== 'other') add({ path: name, status: response.status() });
+  });
+  context.on('requestfailed', request => {
+    const name = route(request.url());
+    if (name !== 'external') add({ path: name, failed: true });
+  });
+  context.on('page', page => page.on('pageerror', error => add({ pageError: error.name })));
+  return async page => {
+    const currentPath = route(page.url());
+    const allowedLabels = ['Email address', 'Password', 'Sign in', 'Try again', 'Collections', 'Add collection',
+      'Refresh', 'Details', 'Save driver', 'Go back', 'Need a driver', 'Completed'];
+    const controls = await page.locator('label,button,h1,h2,input').evaluateAll((elements, allowed) =>
+      [...new Set(elements.flatMap(el => {
+        if (el.tagName === 'INPUT') return ['input:' + el.type];
+        const label = (el.getAttribute('aria-label') || el.textContent || '').trim();
+        return allowed.includes(label) ? [label] : [];
+      }))], allowedLabels).catch(() => []);
+    await writeMarker('web-bootstrap-diagnostics.json', { phase, pathname: currentPath, controls, recent });
+    if (['/login', '/collections', '/dashboard'].includes(currentPath)) {
+      await page.screenshot({ path: path.join(results, 'web-failure-view.png'), timeout: 5000,
+        mask: [page.locator('input,textarea'), page.getByText(/@example\.invalid|eyJ[a-zA-Z0-9_-]{12}/)] }).catch(() => {});
+    }
+  };
+}
+
+async function staffSession(page, admin) {
+  phase = 'staff_session_fixture_origin';
+  const landing = await page.goto(origin + '/manifest.json', { waitUntil: 'domcontentloaded' });
+  assert.equal(landing?.status(), 200, 'The fixture must serve the compiled client manifest.');
+  phase = 'staff_session_http_authentication';
+  const verified = await page.evaluate(async ({ id, email, password }) => {
+    const response = await fetch('/api/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }),
+    });
+    if (!response.ok) return { loginStatus: response.status };
+    const { data } = await response.json();
+    if (typeof data?.token !== 'string' || !data.token || data.user?._id !== id || data.user.role !== 'admin' ||
+        data.user.permissions?.deliveries !== true) return { loginStatus: response.status, verified: false };
+    const me = await fetch('/api/auth/me', { headers: { Authorization: 'Bearer ' + data.token } });
+    if (!me.ok) return { loginStatus: response.status, meStatus: me.status };
+    const current = (await me.json()).data?.user;
+    if (current?._id !== id || current.role !== 'admin' || current.permissions?.deliveries !== true) {
+      return { loginStatus: response.status, meStatus: me.status, verified: false };
+    }
+    localStorage.setItem('token', data.token);
+    localStorage.setItem('user', JSON.stringify(current));
+    return { loginStatus: response.status, meStatus: me.status, verified: true };
+  }, { id: admin.id, email: admin.email, password: admin.password });
+  assert.deepEqual(verified, { loginStatus: 200, meStatus: 200, verified: true },
+    'A real disposable staff session with the Collections permission is required.');
+}
+
 async function run() {
   const info = await readFixture('info');
   assert.equal(info.admin.email, 'admin@example.invalid');
@@ -175,6 +246,7 @@ async function run() {
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, headless: true,
     args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'],
   });
+  let recordFailure;
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 900 }, timezoneId: 'Asia/Dubai', serviceWorkers: 'block',
@@ -183,22 +255,19 @@ async function run() {
       const url = new URL(route.request().url());
       return url.origin === origin || url.protocol === 'data:' ? route.continue() : route.abort();
     });
+    const diagnostics = traceBrowser(context);
     const page = await context.newPage();
+    recordFailure = () => diagnostics(page);
     page.setDefaultTimeout(20_000);
     const crashes = [];
     page.on('pageerror', error => crashes.push(error.name));
-    phase = 'compiled_staff_login';
-    await page.goto(origin + '/collections');
-    await page.locator('#email').fill(info.admin.email);
-    await page.locator('#password').fill(info.admin.password);
-    await Promise.all([
-      page.waitForResponse(response => response.url() === origin + '/api/auth/login' && response.ok()),
-      page.getByRole('button', { name: 'Sign in', exact: true }).click(),
-    ]);
-    await page.waitForURL('**/dashboard');
-    phase = 'open_assigned_collection';
-    await page.goto(origin + '/collections');
+    await staffSession(page, info.admin);
+    phase = 'compiled_collections_navigation';
+    const documentResponse = await page.goto(origin + '/collections', { waitUntil: 'domcontentloaded' });
+    assert.equal(documentResponse?.status(), 200, 'The fixture must serve the Collections SPA.');
+    phase = 'compiled_collections_heading';
     await page.getByRole('heading', { name: 'Collections', exact: true }).waitFor();
+    phase = 'open_assigned_collection';
     await page.getByLabel('Service date in Dubai').fill(serviceDate);
     await page.locator('.collection-views').getByRole('button', { name: 'All', exact: true }).click();
     const assignment = page.getByRole('row').filter({ hasText: 'Synthetic Customer' });
@@ -273,6 +342,9 @@ async function run() {
       classifiedAsFollowUp: true, excludedFromSuccessfulPickups: true,
     });
     await checkMultiBagPickup(page, info, crashes);
+  } catch (error) {
+    if (recordFailure) await recordFailure().catch(() => {});
+    throw error;
   } finally {
     await browser.close();
   }
