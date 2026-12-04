@@ -472,7 +472,9 @@ try {
   await page.waitForURL(url => url.pathname === '/customer-service/workspace/tools/chats');
   assert.equal(new URL(page.url()).searchParams.get('request'), cancellation._id);
   assert.equal(new URL(page.url()).searchParams.get('conversation'), session.conversationId);
-  await page.locator('.cs-inbox-transcript').getByText('I would like to cancel my subscription. Please check the effective date.',{exact:true}).waitFor();
+  const sourceBubble = page.locator('.cs-inbox-transcript #cs-message-' + session.cancellationMessageId + ' .cs-bubble');
+  await sourceBubble.waitFor();
+  assert.match(await sourceBubble.innerText(), /^I would like to cancel my subscription\. Please check the effective date\.\s*\d{2}:\d{2}\s*$/);
   await page.getByRole('link', { name: 'Back to inbox', exact: true }).waitFor();
   assert.equal(await page.locator('.cs-inbox-list').count(), 0);
   assert.equal(await page.getByRole('textbox', { name: 'Search customer service', exact: true }).count(), 0);
