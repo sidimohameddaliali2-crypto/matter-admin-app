@@ -24,7 +24,7 @@ jobs:
         with:
           repository: sidimohameddaliali2-crypto/matter-android-app-
 
-          ref: 228f234fbf5c98e2f7432939da49ee0c89c42608
+          ref: 2ca4e5d43995b3ed616bd6325adf253e60bc72dd
           path: android
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
