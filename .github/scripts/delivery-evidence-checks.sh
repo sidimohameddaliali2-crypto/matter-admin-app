@@ -40,6 +40,7 @@ case "${1:-}" in
     export TRACKER_AUDIT_TEST_MONGO_URI='mongodb://127.0.0.1:27017/tracker_audit_test_reporting_ci?directConnection=true'
     cd server
     node --test --test-reporter=tap --test-concurrency=1 \
+      config/mongoConnection.test.js \
       services/reportingOutbox.test.js services/reportingOutbox.integration.test.js \
       services/retainedVehiclePlayback.test.js services/truckoomHistoryService.test.js \
       services/matterDeliveryInsert.test.js services/truckoomVisitSync.test.js services/truckoomVisitRules.test.js \

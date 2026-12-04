@@ -23,6 +23,7 @@ console.log('🔧 Environment check:', {
 
 import express from 'express';
 import mongoose from 'mongoose';
+import { mongoConnectionOptions } from './config/mongoConnection.js';
 import cors from 'cors';
 import compression from 'compression';
 import http from 'http';
@@ -119,18 +120,7 @@ app.use(express.static(path.join(__dirname, '../client/build'), {
 
 const connectDB = async () => {
   try {
-    const conn = await mongoose.connect(process.env.MONGODB_URI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-      serverSelectionTimeoutMS: 5000,
-      socketTimeoutMS: 45000,
-      maxPoolSize: 20,
-      minPoolSize: 5,
-      retryWrites: true,
-      ssl: true,
-      tlsAllowInvalidCertificates: true,
-      tlsAllowInvalidHostnames: true,
-    });
+    const conn = await mongoose.connect(process.env.MONGODB_URI, mongoConnectionOptions(process.env.MONGODB_URI));
     console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
     void driverAuditIntegration.prewarm().then(ready => {
       reportReady = process.env.DRIVER_AUDIT_ENABLED !== '1' || ready === true;
