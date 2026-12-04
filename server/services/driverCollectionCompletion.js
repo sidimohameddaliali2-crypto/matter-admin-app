@@ -76,7 +76,7 @@ export async function completeDriverCollection(id, rawInput, actor) {
     if (working.fleetProofReceipt) {
       const receiptWrite = await Delivery.updateOne({ _id: record._id }, {
         $set: { fleetProofReceipt: working.fleetProofReceipt },
-      }, { session });
+      }, { session, timestamps: false });
       if (receiptWrite.matchedCount !== 1) throw fault('The collection proof could not be confirmed. Keep it and retry.', 409);
     }
     await recordDeliveryHistoryReporting(session, enqueue, [record._id]);

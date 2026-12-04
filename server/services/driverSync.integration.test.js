@@ -54,6 +54,7 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await fixture.state()).bags[0].custodyVersion, 1);
     const result = await collect(payload()); assert.equal(result.status, 200, JSON.stringify(result.body));
     const state = await fixture.state(), row = state.deliveries.find(item => String(item._id) === info.collection.id);
+    assert.equal(result.body.data.delivery.updatedAt, row.updatedAt.toISOString(), 'The response must carry the committed delivery revision.');
     assert.equal(row.status, 'collected'); assert.equal(row.collectionDetails.collectedAt.toISOString(), info.occurredAt);
     assert.equal(row.proof.photoCapturedAt.toISOString(), info.occurredAt);
     assert.equal(row.fleetProofReceipt?.handsetFix?.observedAt?.toISOString(), info.occurredAt);
@@ -110,13 +111,23 @@ test('driver login, worklist, proof, collection custody and receipts through rea
       if (update.$set?.fleetProofReceipt) throw new Error('Synthetic receipt storage failure');
       return updateOne.call(this, filter, update, options);
     });
-    const failed = await collect(payload());
-    failure.mock.restore();
+    let failed;
+    try { failed = await collect(payload()); }
+    finally { failure.mock.restore(); }
     assert.equal(failed.status, 500);
     const state = await fixture.state();
     assert.equal(state.bags[0].custodyVersion, 1); assert.equal(state.bags[0].history.length, 0);
-    assert.equal(state.deliveries.find(row => String(row._id) === info.collection.id).status, 'assigned');
+    const rolledBack = state.deliveries.find(row => String(row._id) === info.collection.id);
+    assert.equal(rolledBack.status, 'assigned');
+    assert.equal(rolledBack.fleetProofReceipt, undefined);
+    assert.equal(rolledBack.collectionDetails?.completionReceipt, undefined);
+    assert.equal(rolledBack.timeline.filter(event => event.status === 'collected').length, 0);
     assert.equal((await collect(payload())).status, 200);
+    const retry = await fixture.state();
+    const completed = retry.deliveries.find(row => String(row._id) === info.collection.id);
+    assert.equal(retry.bags[0].history.filter(event => event.eventType === 'collect').length, 1);
+    assert.equal(completed.timeline.filter(event => event.status === 'collected').length, 1);
+    assert.equal(completed.fleetProofReceipt.handsetFix.observedAt.toISOString(), info.occurredAt);
   });
 
   await t.test('unknown bag evidence is durable, visible to staff and keeps the collection open on retry', async () => {
