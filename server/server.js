@@ -1,6 +1,6 @@
-import { registerDriverWorklist } from './services/driverWorklistSync.js';
 import './loadEnv.js';
 import './observability/installActivity.js';
+import { registerDriverWorklist } from './services/driverWorklistSync.js';
 import { startActivityHistory, activityJournal } from './observability/activityStore.js';
 import { apiRuntimeSettings, createApiRuntime } from './services/apiRuntime.js';
 import { createRequestTrace } from './observability/requestTrace.js';

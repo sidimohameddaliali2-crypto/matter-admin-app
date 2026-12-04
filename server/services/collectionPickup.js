@@ -4,7 +4,6 @@ const open = ['pending', 'assigned', 'on_route', 'picked_up', 'failed'];
 const followUp = ['partial', 'no_bags', 'review', 'unverified'];
 const views = { to_assign: ['to_assign'], in_progress: ['in_progress'], completed: ['completed'], follow_up: followUp };
 
-// Ordered conditions drive both the database filter and the response projection.
 const rules = [
   ['cancelled', 'status', ['cancelled']],
   ['review', 'collectionDetails.syncReview.eventId', 'present'],
@@ -63,7 +62,6 @@ export function cohortQuery(date) {
 function hasHistoricalAssignment(record, date) {
   let serviceDate = record.scheduledTime ? toBusinessDateKey(record.scheduledTime) : null;
   let assigned = Boolean(record.driver);
-  // Walk stored transitions backwards. An assignment event's recording day may precede the service day.
   for (const event of [...(record.timeline || [])].reverse()) {
     const before = event.oldValues || {};
     const after = event.newValues || {};
@@ -86,7 +84,6 @@ export async function summarizePickups(rows, date) {
     const current = record.scheduledTime && toBusinessDateKey(record.scheduledTime) === date;
     const request = record.collectionRequest || {};
     const manual = record.collectionDetails?.manualReport;
-    // Outside prospective tracking, a present driver is positive evidence. Lost or moved assignments may be absent.
     if (!request.cohortTracked) counts.coverage = 'limited';
     const assigned = request.assignedServiceDates?.includes(date) || (current && record.driver) || hasHistoricalAssignment(record, date) ||
       (manual?.previousDriver && manual.previousScheduledTime && toBusinessDateKey(manual.previousScheduledTime) === date);

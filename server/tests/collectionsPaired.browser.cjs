@@ -1,5 +1,3 @@
-// The compiled staff client assigns the second pickup through normal controls.
-// The installed Android client owns the separate prior-day pickup outcome.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -98,7 +96,6 @@ async function checkMultiBagPickup(page, info, crashes) {
     timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(new Date(info.assignmentPickup.scheduledTime));
   phase = 'wait_for_native_multibag';
-  // The earlier native checks deliberately force-stop and recover offline evidence.
   await waitForPhone('phone-multibag-ready.json', 12 * 60_000);
   phase = 'assign_native_multibag';
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -212,8 +209,6 @@ async function run() {
     const drawer = page.getByRole('dialog', { name: 'Synthetic Customer' });
     await drawer.getByRole('button', { name: 'Edit expected bags' }).waitFor();
     await page.waitForFunction(() => !document.querySelector('.collection-drawer [role=status]'));
-    // Capture the render timestamp on the browser event loop, independently
-    // of the test runner's polling interval and its fixture-state read.
     await page.evaluate(() => {
       const observer = new MutationObserver(() => {
         const row = [...document.querySelectorAll('.collection-table tbody tr')]
@@ -283,7 +278,6 @@ async function run() {
   }
 }
 run().catch(async error => {
-  // Do not serialize login requests, user records or session headers.
   await writeMarker('web-failure.json', { phase, error: error.name, message: error.name === 'AssertionError' ? String(error.message).split('\n')[0].slice(0, 200) : 'Browser or fixture step failed.' });
   console.error('Paired web acceptance failed. See web-failure.json.');
   process.exitCode = 1;

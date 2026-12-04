@@ -30,7 +30,12 @@ export function collectionListFilter(query = {}) {
   const pickupFilter = pickupViewFilter(view);
   if (!pickupFilter && !['open', 'history', 'all', 'archived'].includes(view)) invalid('Choose Open, History, All or Archived collections.');
   const filter = { type: 'Collection', ...collectionSearchFilter(query) };
-  filter['collectionArchive.archivedAt'] = view === 'archived' ? { $ne: null } : null;
+  if (view !== 'completed') filter['collectionArchive.archivedAt'] = view === 'archived' ? { $ne: null } : null;
+  if (view === 'completed') filter.$and = [{ $or: [{ driver: { $ne: null } },
+    { $expr: { $in: [{ $dateToString: { date: '$scheduledTime', format: '%Y-%m-%d', timezone: 'Asia/Dubai', onNull: null } },
+      { $ifNull: ['$collectionRequest.assignedServiceDates', []] }] } },
+    { 'timeline.oldValues.driver.id': { $exists: true }, 'timeline.oldValues.scheduledTime': { $exists: false } }] }];
+
   if (pickupFilter) Object.assign(filter, pickupFilter);
   else if (!['all', 'archived'].includes(view)) filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
   if (query.driver === 'unassigned') filter.driver = null;

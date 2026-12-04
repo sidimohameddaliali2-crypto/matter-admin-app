@@ -93,6 +93,31 @@ test('driver login, worklist, proof, collection custody and receipts through rea
     assert.equal((await fixture.state()).bags[0].custodyVersion, 2);
   });
 
+  await t.test('service-date totals remain stable across two pages, archived successes and a narrowed export', async () => {
+    await reset();
+    const serviceDate = '2030-01-04', scheduledTime = new Date('2030-01-03T20:00:00Z');
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      type: 'Collection', customerId: 'pagination-fixture-' + i, customerName: 'Paged sample ' + i,
+      scheduledTime, driver: info.driverA.id, status: i < 27 ? 'collected' : i === 27 ? 'completed' : 'assigned',
+      collectionRequest: { cohortTracked: true, assignedServiceDates: [serviceDate] },
+      collectionDetails: { noBagsAvailable: i === 27 },
+      ...(i === 0 && { collectionArchive: { archivedAt: new Date(), previousStatus: 'collected' } }),
+    }));
+    await Delivery.insertMany(rows);
+    const args = { token: info.admin.token };
+    const summary = await request('/api/collections/summary?serviceDate=' + serviceDate, args);
+    assert.equal(summary.status, 200);
+    const cohort = summary.body.cohort;
+    assert.deepEqual([cohort.completed, cohort.assigned, cohort.noBags, cohort.inProgress], [27, 30, 1, 2]);
+    const query = 'view=completed&dateFrom=' + serviceDate + '&dateTo=' + serviceDate;
+    const pages = await Promise.all([1, 2].map(page => request('/api/collections?' + query + '&page=' + page, args)));
+    assert.deepEqual(pages.map(page => page.body.data.length), [25, 2]);
+    assert.ok(pages.every(page => page.body.total === 27));
+    const csv = await fetch(fixture.base + '/api/collections/export?' + query, { headers: { authorization: 'Bearer ' + info.admin.token } });
+    assert.equal(csv.status, 200);
+    assert.equal((await csv.text()).trim().split('\r\n').length - 1, 27);
+  });
+
   await t.test('expired login cannot mutate work; fresh authentication resumes the original action', async () => {
     await reset();
     assert.equal((await collect(payload(), { token: info.driverA.expiredToken })).status, 401);

@@ -110,7 +110,6 @@ export async function createDriverSyncFixture({ uri, port = 0, compiledCollectio
   const io = new Server(server);
   io.use(authenticateSocket);
   registerDriverWorklist(io);
-  // Record the post-transaction broadcast instant on this synthetic fixture only.
   const broadcast = io.emit.bind(io);
   io.emit = (event, record, ...args) => {
     if (event === 'delivery:updated' && String(record?._id) === info?.assignmentPickup?.id)

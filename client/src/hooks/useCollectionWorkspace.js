@@ -2,10 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSocket } from '../contexts/SocketContext';
 import api from '../utils/api';
 
+const maxAgeMs = 25_000;
 const events = ['connect', 'collection:worklistChanged', 'delivery:created', 'delivery:updated', 'delivery:statusUpdate', 'deliveries:deleted'];
 
-// Keep the last successful read for each surface during reconnects and retries.
-// A result may only update the date, query and open drawer that requested it.
 export default function useCollectionWorkspace(params, serviceDate, detailId) {
   const { socket } = useSocket();
   const listKey = JSON.stringify(params);
@@ -16,7 +15,7 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
   const [loading, setLoading] = useState(true);
   const [refundRefreshKey, setRefundRefreshKey] = useState(0);
   const [connected, setConnected] = useState(Boolean(socket?.connected));
-  const state = useRef({ generation: 0, current: null, mounted: false, active: null, pending: false });
+  const state = useRef({ generation: 0, current: null, mounted: false, active: null, pending: false, lastAttempt: 0, lastSuccess: 0 });
 
   const refresh = useCallback(() => {
     const job = state.current;
@@ -29,6 +28,7 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
         job.pending = false;
         const { generation, current } = job;
         const valid = () => job.mounted && generation === job.generation;
+        job.lastAttempt = Date.now();
         setLoading(true);
         const read = async (key, url, config, accept, scope) => {
           try {
@@ -36,13 +36,14 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
             if (!valid()) return;
             accept(data);
             setErrors(previous => ({ ...previous, [key]: null }));
+            return true;
           } catch (error) {
             if (valid()) setErrors(previous => ({ ...previous, [key]: {
               scope, message: error.response?.data?.message || 'Could not refresh. Try again.',
             } }));
           }
         };
-        await Promise.all([
+        const results = await Promise.all([
           read('list', '/collections', { params: JSON.parse(current.listKey) }, data => {
             if (!Array.isArray(data.data) || !Number.isInteger(data.total)) throw new Error('Invalid response');
             setList({ ...data, key: current.listKey, readAt: Date.now() });
@@ -50,12 +51,14 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
           read('summary', '/collections/summary', { params: { serviceDate: current.serviceDate } }, data => {
             setSummary({ ...data, key: current.serviceDate, readAt: Date.now() });
           }, current.serviceDate),
-          current.detailId && read('detail', '/collections/' + current.detailId + '/detail', undefined, data => {
+          current.detailId ? read('detail', '/collections/' + current.detailId + '/detail', undefined, data => {
             if (String(data.data?._id) !== current.detailId) throw new Error('Wrong collection');
             setDetail({ ...data.data, readAt: Date.now() });
-          }, current.detailId),
+          }, current.detailId) : true,
         ]);
         if (valid()) {
+          job.lastAttempt = Date.now();
+          job.lastSuccess = results.every(Boolean) ? job.lastAttempt : 0;
           setLoading(false);
           setRefundRefreshKey(value => value + 1);
         }
@@ -74,21 +77,30 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
 
   useEffect(() => {
     let timer;
-    const request = () => {
-      if (document.visibilityState === 'hidden' || navigator.onLine === false) return;
+    let invalidated = false;
+    const available = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
+    const stale = () => Date.now() - state.current.lastSuccess >= maxAgeMs;
+    const schedule = () => {
       clearTimeout(timer);
-      timer = setTimeout(refresh, 180);
+      if (!available() || (!invalidated && (!stale() || state.current.active))) return;
+      timer = setTimeout(() => {
+        if (available() && (invalidated || (stale() && !state.current.active))) {
+          invalidated = false;
+          refresh();
+        }
+      }, 180);
     };
+    const request = () => { invalidated = true; schedule(); };
     const freshness = setInterval(() => {
-      if (document.visibilityState !== 'hidden' && navigator.onLine !== false && !state.current.active) request();
-    }, 25_000);
+      if (available() && !state.current.active && Date.now() - state.current.lastAttempt >= maxAgeMs) schedule();
+    }, 5000);
     const connect = () => { setConnected(true); request(); };
-    const disconnect = () => setConnected(false);
+    const disconnect = () => { invalidated = true; setConnected(false); };
     setConnected(Boolean(socket?.connected));
     events.forEach(name => socket?.on(name, name === 'connect' ? connect : request));
     socket?.on('disconnect', disconnect);
-    document.addEventListener('visibilitychange', request);
-    window.addEventListener('focus', request);
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('focus', schedule);
     window.addEventListener('online', request);
     window.addEventListener('offline', disconnect);
     return () => {
@@ -96,8 +108,8 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
       clearTimeout(timer);
       events.forEach(name => socket?.off(name, name === 'connect' ? connect : request));
       socket?.off('disconnect', disconnect);
-      document.removeEventListener('visibilitychange', request);
-      window.removeEventListener('focus', request);
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('focus', schedule);
       window.removeEventListener('online', request);
       window.removeEventListener('offline', disconnect);
     };

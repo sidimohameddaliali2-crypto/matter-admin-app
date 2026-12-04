@@ -27,13 +27,14 @@ function currentCustomer(store,customerId,snap) {
  return store.query(`SELECT body FROM ${table} WHERE kind='servicecustomers' AND body->>'customerId'=${lit(customerId)} AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} LIMIT 1;`);
 }
 
-// Collection readers receive only an exact canonical ID from the active directory generation.
 export async function collectionUserIds(store, keys) {
  const ids = [...new Set(keys.filter(key => typeof key === 'string' && key.startsWith('matter:')))];
  if (!store || !ids.length) return new Map();
  const snap = await snapshot(store);
  if (snap.source.state !== 'available') return new Map();
- const rows = await store.query(`SELECT coalesce(jsonb_agg(body),'[]') FROM ${table}
+ const rows = await store.query(`SELECT coalesce(jsonb_agg(jsonb_build_object(
+   'customerId',body->'customerId','matterCustomerId',body->'matterCustomerId',
+   'eligibleForAutomaticMatching',body->'eligibleForAutomaticMatching','sourceStates',body->'sourceStates')),'[]') FROM ${table}
    WHERE kind='servicecustomers' AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)}
    AND body->>'customerId' IN (${ids.map(lit).join(',')});`);
  await unchanged(store,snap);

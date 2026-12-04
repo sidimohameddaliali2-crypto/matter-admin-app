@@ -44,7 +44,6 @@ async function projectRows(records) {
   try {
     ids = await collectionUserIds(cloudInbox()?.store, records.map(row => row.customerId));
   } catch {
-    // Identity is optional for this read. Never substitute the legacy customer key.
   }
   return records.map(record => ({ ...record, pickup: projectPickup(record, ids) }));
 }

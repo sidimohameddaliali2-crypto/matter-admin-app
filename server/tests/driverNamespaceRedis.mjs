@@ -1,4 +1,3 @@
-// Hosted disposable Redis. Two independent worker processes use the production namespace and adapter.
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { once } from 'node:events';

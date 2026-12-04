@@ -162,14 +162,70 @@ test('older matching requests show a review warning without changing any records
  });
 
 
-test('collection page does not poll in the background', async () => {
-  await click(document.querySelector('[aria-label="Close add collection"]'));
-  await act(async () => { jest.advanceTimersByTime(300); });
-  const calls = api.get.mock.calls.length;
-  await act(async () => { jest.advanceTimersByTime(120000); });
-  expect(api.get.mock.calls.length).toBe(calls);
+test('collection page does not poll in the background and refreshes on stale resume', async () => {
+  const visibility = jest.spyOn(document, 'visibilityState', 'get');
+  try {
+    await click(document.querySelector('[aria-label="Close add collection"]'));
+    await act(async () => { jest.advanceTimersByTime(300); });
+    api.get.mockClear();
+    visibility.mockReturnValue('hidden');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      jest.advanceTimersByTime(120000);
+    });
+    expect(api.get).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      jest.advanceTimersByTime(180);
+    });
+    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary']);
+  } finally { visibility.mockRestore(); }
 });
 
+test('visible snapshots recover missed events once stale and skip fresh focus and timer reads', async () => {
+  const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    await click(document.querySelector('[aria-label="Close add collection"]'));
+    await act(async () => { jest.advanceTimersByTime(300); });
+    api.get.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      jest.advanceTimersByTime(22000);
+    });
+    expect(api.get).not.toHaveBeenCalled();
+    await signalUpdate();
+    expect(api.get.mock.calls.filter(([url]) => url === '/collections')).toHaveLength(1);
+    api.get.mockClear();
+    await act(async () => { jest.advanceTimersByTime(22000); });
+    expect(api.get).not.toHaveBeenCalled();
+    await act(async () => { jest.advanceTimersByTime(6000); });
+    await act(async () => { jest.advanceTimersByTime(180); });
+    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary']);
+    await act(async () => { window.dispatchEvent(new Event('focus')); jest.advanceTimersByTime(180); });
+    expect(api.get.mock.calls).toHaveLength(2);
+  } finally { visibility.mockRestore(); }
+});
+
+test('a hidden invalidation is retained and a pending debounce cannot read after hiding', async () => {
+  const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  try {
+    const listener = [...mockSocket.on.mock.calls].reverse().find(([event]) => event === 'delivery:updated')[1];
+    api.get.mockClear();
+    await act(async () => {
+      listener();
+      visibility.mockReturnValue('hidden');
+      jest.advanceTimersByTime(500);
+      listener();
+      jest.advanceTimersByTime(500);
+    });
+    expect(api.get).not.toHaveBeenCalled();
+    visibility.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); jest.advanceTimersByTime(180); });
+    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary']);
+  } finally { visibility.mockRestore(); }
+});
 
 test('an open collection can be assigned from this page with its current revision', async () => {
   const record = { _id: 'collection-1', customerName: 'Sara', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
