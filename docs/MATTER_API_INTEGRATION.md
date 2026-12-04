@@ -43,11 +43,15 @@ This covers the MATTER subscription population, not registrations with no
 subscription or a subscription detail with no usable phone.
 
 The resulting phone-to-permanent-customer-ID index is private, process-local
-memory for at most 60 seconds from the start of its source scan. Concurrent cold
-requests share one scan. Nothing is stored in MongoDB or Redis; no addresses,
+memory for at most five minutes after a complete source scan. A configured
+managed web API prepares it at startup and refreshes it every two minutes;
+legacy GPS/import owners, local preview and unconfigured processes do not start
+that timer. Shutdown clears the timer and aborts outstanding scan reads. Concurrent
+cold requests share one scan. Nothing is stored in MongoDB or Redis; no addresses,
 emails or complete profiles are retained in the index. New or changed source
-phones may take up to 60 seconds to appear; separate source reads are not an
-atomic snapshot. Distinct permanent IDs sharing a phone return 409. Multiple
+phones appear on the next completed refresh; separate source reads are not an
+atomic snapshot. A scan can itself take up to two minutes. Distinct permanent IDs
+sharing a phone return 409. Multiple
 subscriptions for one permanent customer are checked as that customer's renewals.
 After discovery, read that permanent ID's subscriptions and current details again
 on every lookup, verifying owner, requested phone, status and business dates.
@@ -61,14 +65,17 @@ records and missing dates are not silently selected. This is not an entitlement
 or delivery-eligibility decision: cancelled plans can still be owed deliveries.
 
 Discovery is bounded to ten pages / 1,000 subscription details, with at most eight
-simultaneous detail reads and a 25-second scan deadline. A cold lookup can therefore
-take longer than a warm lookup. A scan failure publishes no partial index and an
-expired index is never used as fallback. Current-customer verification is bounded
+simultaneous detail reads and a two-minute scan deadline. It runs outside the
+Gallabox HTTP request. Without a usable index, the endpoint promptly returns
+HTTP 503 `LOOKUP_PREPARING` with `Retry-After: 10` while the scan continues.
+Existing valid indexes remain usable during refresh, but no partial index is
+published and an expired index is never used as fallback. A failed refresh is
+reported as a safe source error when no usable index remains. Current-customer verification is bounded
 to three pages / 300 summary records and five active/paused details. Ignored
 permanent-ID filters, duplicate IDs, changing totals, partial metadata and
-mismatched identity fail closed. The overall request has a 30-second deadline;
+mismatched identity fail closed. Fresh per-customer verification has an eight-second deadline;
 outstanding work retains its concurrency slot until it actually settles. Keep
-Gallabox's request timeout long enough for the cold lookup where configurable.
+Gallabox's request timeout long enough for that verification where configurable.
 Limits remain 60 authenticated calls/minute and two concurrent lookups per web
 process; overlapping handoff processes have independent indexes and budgets.
 `checked_at` describes the final result check, not an atomic directory snapshot.
@@ -82,6 +89,17 @@ limit; 502 invalid upstream response; 503 unconfigured/unavailable/bounded-limit
 acceptance after the reviewed release. The URL, request body, private key and
 `data.subscription_id` mapping are unchanged. Fixture tests send no
 WhatsApp messages, mutate no customer/delivery records and start no background job.
+
+Warm-up fix (4 December): a real authenticated production check returned
+`LOOKUP_TIMEOUT` after 25.05 seconds on the previous request-bound scan. This is
+evidence that the old cold-scan budget is insufficient, not a missing customer or
+invalid Gallabox key. The revised managed-web-only warmer needs new live timing
+acceptance. In Gallabox, handle `LOOKUP_PREPARING` by clearing any prior ID, waiting
+ten seconds and retrying the same lookup (at most twelve warm-up retries, then
+staff review). Other failures use the existing failure path; never continue with
+a missing or previously saved ID. A web deploy can initially return preparing
+while its new process builds the index. Preparation is separate from general API
+health readiness and does not delay website availability or restart GPS/import jobs.
 
 ## Customer profile allergens (24 November 2026)
 

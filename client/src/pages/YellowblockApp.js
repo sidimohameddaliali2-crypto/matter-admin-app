@@ -47,6 +47,7 @@ import {
   MessageCircle,
 } from 'lucide-react';
 import XLSX from 'xlsx-js-style';
+import * as XLSXReader from 'xlsx';
 
 
 const STATUS_COLORS = {
@@ -834,9 +835,9 @@ const AssetManagementView = () => {
 
     try {
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data, { type: 'array' });
+      const workbook = XLSXReader.read(data, { type: 'array' });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+      const rows = XLSXReader.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
       if (!rows.length) {
         throw new Error('The file is empty.');

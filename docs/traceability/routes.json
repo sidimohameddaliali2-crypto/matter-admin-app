@@ -152,7 +152,7 @@
     "server/routes/externalDeliveryApi.js": "fb3c5e60c29305a281881c1b49808153b946067bc86fae40aaf6739c9b2ea432",
     "server/routes/externalDriverLocationApi.js": "9a069d74b83e3f80b8906c5f8591ea1e642668c6f60c950dbe0017abd9ce9b91",
     "server/routes/externalReportingApi.js": "00ae3bd1ac508d138f1f59cfb59216ebfb290f122a52cd52c742c40ea0fc1aa2",
-    "server/routes/gallaboxSubscriptionLookup.js": "e758c2c95c2560b59c0373b94c6924295ad7e7a6233f24daf1421e29bc60e9a1",
+    "server/routes/gallaboxSubscriptionLookup.js": "4e8aa2972db45aa5b5bd144f81c5e21f4e0331c2960285ff5125474150410fe0",
     "server/routes/handoffs.js": "9976017aaa0a8ee2f04e8b4a841e11be1c6208676efb7c5b80446e440fde8b42",
     "server/routes/incidents.js": "7a0638861dde86a0adc8715bd553b4826dd9e8fad16983a71597cd6cca2cab78",
     "server/routes/index.js": "b958488aa38e5b94ca235ad490446fba34b63cdb9d15cfc31c020950e08331d5",
@@ -178,7 +178,7 @@
     "server/routes/webhooks.js": "f7ad7ac00c0261df0d6dddc8e362949e06bd2f4860a51efd6ee46c13b6879a81",
     "server/routes/xero.js": "2d0d2f2f78460e8e42013a4a75110739fa785f71cae67dba0762018851079fda",
     "server/routes/yellowblock.js": "c7f9d60f0b442798eb694d39183ce7a2ad73e91137bdd61bf3b381027acca129",
-    "server/server.js": "941855f39bc13760dbab175423be63c3666f84f848c9dd5758a79e056af15b42",
+    "server/server.js": "62172ce5d4d498b484b15e3ed817381aca8002073c00fa1cb03a38b8e96506f5",
     "server/services/customerServiceAdminMount.js": "ce874f9f42f0b827fe2185edc98c4184add0fbbe853ffef47ceba6dd24d86db1",
     "server/services/driverAuditIntegration.js": "6663b54b98285a7e99e4bd7edac33af0f9f3cb905257f4282593207f79898453",
     "server/vendor/driver-audits/integration/cloud/cloud-http.mjs": "b4daaedf7f9b2a8df9ea5fa9660b98f8291e880723843730e8d1f22b0f69017a"
@@ -11702,7 +11702,7 @@
     {
       "id": "ff24eea0b31cda2a",
       "method": "POST",
-      "source": "server/routes/gallaboxSubscriptionLookup.js:34",
+      "source": "server/routes/gallaboxSubscriptionLookup.js:44",
       "description": null,
       "handlerGuards": [
         "express.json({ limit: '2kb' })"
@@ -12899,7 +12899,7 @@
     {
       "id": "089abcb7620e7ade",
       "method": "GET",
-      "source": "server/server.js:279",
+      "source": "server/server.js:281",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12929,7 +12929,7 @@
     {
       "id": "c29a469271fd28ce",
       "method": "HEAD",
-      "source": "server/server.js:291",
+      "source": "server/server.js:293",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -12953,7 +12953,7 @@
     {
       "id": "6d60c150d6a24c0b",
       "method": "GET",
-      "source": "server/server.js:295",
+      "source": "server/server.js:297",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -12979,7 +12979,7 @@
     {
       "id": "eafb4524ecc7b522",
       "method": "GET",
-      "source": "server/server.js:303",
+      "source": "server/server.js:305",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13007,7 +13007,7 @@
     {
       "id": "710f3d0488501add",
       "method": "GET",
-      "source": "server/server.js:321",
+      "source": "server/server.js:323",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13958,12 +13958,12 @@
     {
       "event": "connection",
       "direction": "on",
-      "source": "server/server.js:311"
+      "source": "server/server.js:313"
     },
     {
       "event": "disconnect",
       "direction": "on",
-      "source": "server/server.js:316"
+      "source": "server/server.js:318"
     },
     {
       "event": "driver:join",

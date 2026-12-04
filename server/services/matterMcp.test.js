@@ -202,7 +202,9 @@ test('guarded deletion checks admin rights and atomically refuses stale or wrong
   const events = [];
   context.mock.method(User, 'findById', identifier => ({ select: async () => ({ _id: identifier,
     role: identifier === managerId ? 'manager' : 'admin', isActive: true }) }));
-  context.mock.method(Delivery, 'find', filter => ({ lean: async () => {
+  context.mock.method(Delivery, 'find', filter => ({
+    session(value) { assert.equal(value, null); return this; },
+    lean: async () => {
     const snapshot = [...records.values()].filter(entry => matches(entry, filter)).map(entry => ({ ...entry }));
     if (race) { record.updatedAt = '2026-11-05T08:00:01.000Z'; race = false; }
     return snapshot;

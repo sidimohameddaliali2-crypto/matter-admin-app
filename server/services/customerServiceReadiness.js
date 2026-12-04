@@ -1,17 +1,74 @@
+import {createHash} from 'node:crypto';
 import {cloudInbox, configureCloudInbox} from './customerServiceCloudStore.js';
 import {createCloudInboxReader} from './customerServiceCloudInbox.js';
 import {cloudCustomerDirectory} from './customerServiceCloudDirectory.js';
 import {getServiceCapabilities} from './customerServicePolicy.js';
+import {compactReadPlan,compactReadPopulation,populationFields} from './customerServiceReadPlan.js';
 
 const budgetMs = 15000;
+const diagnosticBudgetMs = 3000;
+const populationKinds=populationFields.slice(0,-2);
+const populationSql=`SELECT jsonb_build_object(${populationKinds.map(kind=>`'${kind}',count(*) FILTER(WHERE kind='${kind}')`).join(',')},
+  'profileObservationElements',coalesce(sum(CASE WHEN kind='servicecustomers' AND jsonb_typeof(body->'profileObservations')='array' THEN jsonb_array_length(body->'profileObservations') ELSE 0 END),0),
+  'deliveryProfileElements',coalesce(sum(CASE WHEN kind='servicecustomers' AND jsonb_typeof(body->'deliveryProfiles')='array' THEN jsonb_array_length(body->'deliveryProfiles') ELSE 0 END),0))
+  FROM gallabox_private.inbox_record WHERE kind IN(${populationKinds.map(kind=>`'${kind}'`).join(',')});`;
+
+export async function explainReadFailure({store,sql,now=Date.now}) {
+  const started=now(),result={querySha256:createHash('sha256').update(sql).digest('hex'),available:false,budgetMs:diagnosticBudgetMs};
+  const prefix=/^\s*SET LOCAL jit=off;\s*/.exec(sql),statement=sql.slice(prefix?.[0].length||0).trim().replace(/;\s*$/,'');
+  if(!/^(SELECT|WITH)\s/i.test(statement)||statement.includes(';'))return {...result,elapsedMs:Math.max(0,now()-started)};
+  let timer;
+  try {
+    const output=await Promise.race([
+      store.query(`SET LOCAL statement_timeout=${diagnosticBudgetMs}; ${prefix?'SET LOCAL jit=off; ':''}EXPLAIN (FORMAT JSON, SETTINGS TRUE) ${statement};`,{write:false,timeoutMs:diagnosticBudgetMs,maxBytes:262144}),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Diagnostic budget exceeded.')),diagnosticBudgetMs);}),
+    ]);
+    if(now()-started>=diagnosticBudgetMs)throw new Error('Diagnostic budget exceeded.');
+    const document=Array.isArray(output)&&output.length===1?output[0]:null;
+    if(!document?.Plan||typeof document.Plan!=='object')throw new Error('Diagnostic plan unavailable.');
+    const counts={nodeCount:0,nestedLoopCount:0,seqScanCount:0,indexScanCount:0,cteScanCount:0,hashJoinCount:0},pending=[{node:document.Plan,parent:-1}],nodes=[];
+    let maxPlanRows=0;
+    while(pending.length){
+      const {node,parent}=pending.pop();if(!node||typeof node!=='object'||++counts.nodeCount>4096)throw new Error('Diagnostic plan unavailable.');
+      const index=nodes.length;
+      nodes.push({parent,type:node['Node Type'],rows:node['Plan Rows'],cost:node['Total Cost'],join:node['Join Type'],innerUnique:node['Inner Unique'],cte:node['CTE Name'],index:node['Index Name'],relation:node['Relation Name'],subplan:node['Subplan Name']});
+      if(Number.isFinite(node['Plan Rows'])&&node['Plan Rows']>=0)maxPlanRows=Math.max(maxPlanRows,node['Plan Rows']);
+      if(node['Node Type']==='Nested Loop')counts.nestedLoopCount++;
+      if(node['Node Type']==='Seq Scan')counts.seqScanCount++;
+      if(['Index Scan','Index Only Scan','Bitmap Index Scan'].includes(node['Node Type']))counts.indexScanCount++;
+      if(node['Node Type']==='CTE Scan')counts.cteScanCount++;
+      if(node['Node Type']==='Hash Join')counts.hashJoinCount++;
+      if(Array.isArray(node.Plans))for(const child of [...node.Plans].reverse())pending.push({node:child,parent:index});
+    }
+    const metrics={};
+    for(const [key,name] of [['Total Cost','totalCost'],['Plan Rows','planRows']])if(Number.isFinite(document.Plan[key])&&document.Plan[key]>=0)metrics[name]=document.Plan[key];
+    Object.assign(result,{available:true,...metrics,maxPlanRows,...counts,...compactReadPlan(nodes),jitPresent:Boolean(document.JIT&&typeof document.JIT==='object')});
+    if(['on','off'].includes(document.Settings?.jit))result.jitSettingOff=document.Settings.jit==='off';
+    clearTimeout(timer);
+    result.populationAvailable=false;
+    const remaining=Math.floor(diagnosticBudgetMs-(now()-started));
+    if(remaining>0)try{
+      const population=await Promise.race([
+        store.query(`SET LOCAL statement_timeout=${Math.max(1,remaining)}; ${populationSql}`,{write:false,timeoutMs:Math.max(1,remaining),maxBytes:8192}),
+        new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Diagnostic budget exceeded.')),Math.max(1,remaining));}),
+      ]);
+      if(now()-started<diagnosticBudgetMs){const values=compactReadPopulation(population);if(values){result.population=values;result.populationAvailable=true;}}
+    }catch(error){const code=error.databaseCode||error.code;if(/^[A-Z0-9]{5}$/.test(code||''))result.populationDatabaseCode=code;}
+  }catch(error){
+    const code=error.databaseCode||error.code;if(/^[A-Z0-9]{5}$/.test(code||''))result.databaseCode=code;
+  }finally{clearTimeout(timer);}
+  return {...result,elapsedMs:Math.max(0,now()-started)};
+}
 
 export async function verifyCanonicalCustomerServiceReads({store, now = Date.now}) {
   let deadline = now() + budgetMs;
+  let currentQuery;
   const checks = [];
   const timedOut = () => Object.assign(new Error('Read verification timed out.'), {readCode:'READ_BUDGET_EXCEEDED'});
   const runCheck = async (phase, run) => {
     const started = now();
     deadline = started + budgetMs;
+    currentQuery = null;
     let timer;
     try {
       const data = await Promise.race([
@@ -26,6 +83,8 @@ export async function verifyCanonicalCustomerServiceReads({store, now = Date.now
       const failure = new Error(phase === 'staff_context' ? 'Customer-service read verification requires an existing active linked staff membership.' : `Customer-service canonical read verification failed: ${phase}${databaseCode ? ` (${databaseCode})` : ''}.`);
       if (databaseCode) failure.databaseCode = databaseCode;
       failure.customerServiceReadFailure = {phase,code,elapsedMs:Math.max(0,now()-started),budgetMs,checks:[...checks],...(databaseCode?{databaseCode}:{})};
+      deadline = 0;
+      if(currentQuery&&phase!=='staff_context')failure.customerServiceReadFailure.diagnostic=await explainReadFailure({store,sql:currentQuery,now});
       throw failure;
     } finally { clearTimeout(timer); }
   };
@@ -33,6 +92,7 @@ export async function verifyCanonicalCustomerServiceReads({store, now = Date.now
     query(sql, options = {}) {
       if (options.write) throw new Error('Customer-service read verification requires read-only queries.');
       if (now() >= deadline) throw timedOut();
+      currentQuery = sql;
       return store.query(sql, {...options, write: false, timeoutMs: budgetMs});
     },
   };

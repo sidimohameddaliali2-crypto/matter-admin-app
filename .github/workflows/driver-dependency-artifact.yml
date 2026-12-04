@@ -10,7 +10,6 @@ permissions:
 
 jobs:
   official-sheetjs:
-    # Public standard runner only; no account, production data or paid service.
     if: github.repository == 'sidimohameddaliali2-crypto/matter-admin-app' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 5

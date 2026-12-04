@@ -5,11 +5,11 @@ import { createGallaboxSubscriptionLookupRouter } from './gallaboxSubscriptionLo
 
 const key = 'fixture-key-'.repeat(6);
 async function fixture(options, work) {
-  const app = express(); app.use('/api/integrations/gallabox', createGallaboxSubscriptionLookupRouter(options));
+  const app = express(); const router = createGallaboxSubscriptionLookupRouter(options); app.use('/api/integrations/gallabox', router);
   const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
   const url = `http://127.0.0.1:${server.address().port}/api/integrations/gallabox/subscription-lookup`;
   const call = (body = { phone: '+971501234567' }, headers = { 'x-api-key': key }) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-  try { await work(call); } finally { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
+  try { await work(call); } finally { router.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 }
 
 test('disabled/wrong/staff/broad delivery keys cannot access the lookup; revoked key takes effect', async () => {
@@ -69,4 +69,30 @@ test('deadline returns a safe timeout and keeps unfinished source work inside th
     for (let i = 0; i < 2; i++) { const response = await call(); assert.equal(response.status, 504); assert.equal((await response.json()).code, 'LOOKUP_TIMEOUT'); }
     assert.equal((await call()).status, 429); finish();
   });
+});
+
+test('warming is a quick retryable JSON response, not an empty string or a missing customer', async () => {
+  await fixture({ env: { GALLABOX_SUBSCRIPTION_LOOKUP_KEY: key }, lookup: async (phone, options) => {
+    assert.equal(options.waitForDirectory, false);
+    throw Object.assign(Error('private'), { code: 'LOOKUP_PREPARING', statusCode: 503 });
+  } }, async call => {
+    const response = await call(); assert.equal(response.status, 503); assert.equal(response.headers.get('Retry-After'), '10');
+    assert.equal((await response.json()).code, 'LOOKUP_PREPARING');
+  });
+});
+
+test('only a configured managed web API warms and refreshes; close releases its timer and scanner', async () => {
+  let warmed = 0, closed = 0, cancelled = 0, tick;
+  const lookup = Object.assign(async () => ({}), { warm: async () => { warmed++; }, close: () => { closed++; } });
+  const base = { GALLABOX_SUBSCRIPTION_LOOKUP_KEY: key };
+  for (const env of [{}, base, { ...base, MATTER_API_WEB_ONLY: '1', LOCAL_PREVIEW_MODE: '1' }]) {
+    const router = createGallaboxSubscriptionLookupRouter({ env, lookup, schedule: () => assert.fail('No timer on jobs owner/preview/unconfigured API') }); router.close();
+  }
+  assert.equal(warmed, 0);
+  const timer = { unref() {} };
+  const router = createGallaboxSubscriptionLookupRouter({ env: { ...base, MATTER_API_WEB_ONLY: '1' }, lookup,
+    schedule: (callback, ms) => { tick = callback; assert.equal(ms, 120000); return timer; },
+    cancelSchedule: actual => { assert.equal(actual, timer); cancelled++; },
+  });
+  assert.equal(warmed, 1); tick(); assert.equal(warmed, 2); router.close(); assert.equal(cancelled, 1); assert.equal(closed, 4);
 });

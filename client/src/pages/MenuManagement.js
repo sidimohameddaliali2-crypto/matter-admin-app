@@ -19,6 +19,7 @@ import SupyRecipeSearch from '../components/SupyRecipeSearch';
 import IngredientTagEditor from '../components/IngredientTagEditor';
 import { toSentenceCase } from '../utils/textFormat';
 import XLSX from 'xlsx-js-style';
+import * as XLSXReader from 'xlsx';
 import html2canvas from 'html2canvas';
 import jsPDF from 'jspdf';
 import {
@@ -514,9 +515,9 @@ const MenuManagement = () => {
       setUploadError(null);
 
       const data = await file.arrayBuffer();
-      const workbook = XLSX.read(data, { type: 'array' });
+      const workbook = XLSXReader.read(data, { type: 'array' });
       const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+      const rows = XLSXReader.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
 
       if (!rows.length) {
         throw new Error('The file is empty.');
