@@ -2,7 +2,6 @@ import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 import { updateUser } from './userSlice';
 
-// Safe localStorage parsing function
 const getStoredUser = () => {
   try {
     const userStr = localStorage.getItem('user');
@@ -29,7 +28,6 @@ export const login = createAsyncThunk(
     try {
       const response = await api.post('/auth/login', { email, password });
       
-      // Safely store in localStorage
       try {
         localStorage.setItem('token', response.data.data.token);
         localStorage.setItem('user', JSON.stringify(response.data.data.user));
@@ -76,7 +74,6 @@ const authSlice = createSlice({
   },
   reducers: {
     logout: (state) => {
-      // Clear the report session together with the existing staff session.
       fetch('/api/driver-audits/session', {method:'DELETE', credentials:'same-origin', keepalive:true}).catch(()=>{});
       state.user = null;
       state.token = null;
@@ -121,11 +118,9 @@ const authSlice = createSlice({
           state.user = action.payload;
         }
       })
-      // Sync auth user when their own record is updated (e.g. permissions changed)
       .addCase(updateUser.fulfilled, (state, action) => {
         if (state.user && state.user._id === action.payload._id) {
           const updatedUser = { ...action.payload };
-          // Only login and /auth/me establish this server-derived access flag.
           delete updatedUser.canViewActivityHistory;
           if (typeof state.user.canViewActivityHistory === 'boolean') {
             updatedUser.canViewActivityHistory = state.user.canViewActivityHistory;

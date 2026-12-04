@@ -41,8 +41,6 @@ const DeliveryChanges = () => {
   };
 
   const loadChanges = () => {
-    // customerId is matched client-side (visibleGroups) since the backend only
-    // supports an exact customerId match, not a name/partial search.
     const { status, startDate, endDate } = filters;
     dispatch(fetchDeliveryChanges({ status, startDate, endDate }));
   };
@@ -51,7 +49,6 @@ const DeliveryChanges = () => {
   try {
     console.log('Applying change:', changeId);
     
-    // First, let's debug what's happening
     const debugResponse = await api.get(`/delivery-changes/debug/${changeId}`);
     console.log('Debug info:', debugResponse.data);
 
@@ -60,12 +57,11 @@ const DeliveryChanges = () => {
       return;
     }
 
-    // Now apply the change
     const response = await api.post(`/delivery-changes/${changeId}/apply`);
     
     if (response.data.success) {
       alert('Changes applied successfully!');
-      loadChanges(); // Refresh the list
+      loadChanges();
     } else {
       throw new Error(response.data.message);
     }
@@ -103,7 +99,6 @@ const DeliveryChanges = () => {
       return '—';
     }
     
-    // Special formatting for specific fields
     if (fieldKey === 'scheduledTime' && typeof value === 'string') {
       try {
         const date = new Date(value);
@@ -120,31 +115,25 @@ const DeliveryChanges = () => {
     }
     
     if (typeof value === 'object') {
-      // Handle driver objects - show firstName or driver name
       if (fieldKey === 'driver') {
         if (value.profile && value.profile.firstName) {
           return value.profile.firstName;
         }
         if (value.firstName) return value.firstName;
         if (value.name) return value.name;
-        // If it's just an ID, return it
         return JSON.stringify(value).substring(0, 20) + '...';
       }
       
-      // Handle nested objects with old/new values
       if (value.newValue !== undefined && value.oldValue !== undefined) {
-        // Format based on field type
         const oldFormatted = formatChangeValue(value.oldValue, fieldKey);
         const newFormatted = formatChangeValue(value.newValue, fieldKey);
         return `${oldFormatted} → ${newFormatted}`;
       }
       
-      // Try to extract meaningful properties
       if (value.name) return value.name;
       if (value.firstName && value.lastName) return `${value.firstName} ${value.lastName}`;
       if (value.firstName) return value.firstName;
       
-      // Last resort - stringify but keep it readable
       const str = JSON.stringify(value);
       return str.length > 50 ? str.substring(0, 47) + '...' : str;
     }
@@ -164,8 +153,6 @@ const DeliveryChanges = () => {
     return { label: 'Active', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', dot: 'bg-emerald-500' };
   };
 
-  // Every change a customer has requested — address, zone, timing, whatever —
-  // belongs on one card per customer, not one card per request or per date.
   const groupedChanges = useMemo(() => {
     const groups = new Map();
     changes.forEach((change) => {
@@ -186,11 +173,6 @@ const DeliveryChanges = () => {
     });
   }, [changes]);
 
-  // Which single request should "represent" the card face, and what date
-  // status drives its badge — an Active request always wins (something is
-  // happening right now); otherwise the soonest Upcoming request wins even if
-  // other requests on the card have already Completed; only when every
-  // request has passed does the card read as Completed.
   const getFeaturedInstance = (group) => {
     const withStatus = group.instances.map((instance) => ({ instance, status: getDateStatus(instance) }));
     const active = withStatus.find((entry) => entry.status.label === 'Active');
@@ -224,7 +206,6 @@ const DeliveryChanges = () => {
   const openSlideOut = (group) => setSelectedGroup(group);
   const closeSlideOut = () => setSelectedGroup(null);
 
-  // Mobile accordion cards + compact filter disclosure
   const [expandedCards, setExpandedCards] = useState({});
   const toggleCard = (key) => setExpandedCards((prev) => ({ ...prev, [key]: !prev[key] }));
   const [showMobileDateFilter, setShowMobileDateFilter] = useState(false);
@@ -261,7 +242,6 @@ const DeliveryChanges = () => {
           </div>
       </div>
 
-      {/* Mobile: search, compact filters, accordion list */}
       <div className="lg:hidden -mx-4 md:-mx-6">
         <div className="sticky top-0 z-30 bg-gray-50/95 backdrop-blur-md px-4 py-3 space-y-3 border-b border-gray-200/70">
           <div className="relative w-full">
@@ -633,7 +613,6 @@ const DeliveryChanges = () => {
       )}
       </div>
 
-      {/* Slide-out Detail Panel (desktop) */}
       <AnimatePresence>
         {selectedGroup && (
           <>

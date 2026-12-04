@@ -1,5 +1,3 @@
-// Delivery forms can submit a whole record. Ignore the server-owned financial
-// capture so ordinary edits can neither forge nor erase historical pricing.
 export function removeClientMatterRevenue(value) {
   if (!value || typeof value !== 'object') return;
   for (const key of Object.keys(value)) {

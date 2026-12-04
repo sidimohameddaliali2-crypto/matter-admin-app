@@ -29,7 +29,6 @@ const api = axios.create({
   baseURL: API_BASE_URL,
 });
 
-// Add token to requests
 api.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
@@ -44,7 +43,6 @@ api.interceptors.request.use(
   }
 );
 
-// Handle responses and errors
 api.interceptors.response.use(
   (response) => {
     const rotated = response.headers?.['x-customer-service-session'];
@@ -53,7 +51,6 @@ api.interceptors.response.use(
     return response;
   },
   (error) => {
-    // Log API errors for debugging
     if (error.response) {
       console.error('API Error:', {
         method: error.config?.method,
@@ -61,8 +58,6 @@ api.interceptors.response.use(
       });
     }
 
-    // Only force logout for actual app-auth failures.
-    // Do not logout on third-party/API 401s (e.g., Shopify token issues).
     if (error.response?.status === 401) {
       const requestUrl = String(error.config?.url || '');
       const backendMessage = String(error.response?.data?.message || error.response?.data?.error || '');
@@ -77,7 +72,6 @@ api.interceptors.response.use(
       }
     }
 
-    // Handle access denied
     if (error.response?.status === 403) {
       console.error('Access denied:', error.response.status);
     }

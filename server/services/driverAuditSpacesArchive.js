@@ -24,8 +24,6 @@ export function validateDriverAuditPhotoRetention(rules) {
     }
     let prefix = rule.Prefix ?? filter?.Prefix ?? filter?.And?.Prefix ?? '';
     if (typeof prefix !== 'string') throw Error('Existing photo retention is inconclusive');
-    // Tag/size filters may still match a referenced photo. A narrower selector
-    // never proves that expiration cannot remove one of the original uploads.
     if ('photos/'.startsWith(prefix) || prefix.startsWith('photos/')) {
       throw Error('Existing photo uploads have an overlapping expiration rule');
     }
@@ -127,8 +125,6 @@ export function createDriverAuditLinkedPhotoReader({ env = process.env, fetchImp
   });
 }
 
-// Always observe an already-created promise, including a synchronous abort in
-// iterator.next(). Otherwise a late stream rejection could escape cancellation.
 function abortable(promise, signal) {
   return new Promise((resolve, reject) => {
     const aborted = () => reject(signal.reason || Error('Native archive operation cancelled'));
@@ -290,8 +286,6 @@ export function createDriverAuditSpacesArchive({ env = process.env, client, anon
       try { await getBytes(key, body.length, digest(body), signal); return; }
       catch (error) {
         if (recoverAlternate && /integrity/.test(error.message)) {
-          // A prior interrupted test may have left only this exact non-customer
-          // alternate. It is the sole path where restoring owned bytes is legal.
           await getBytes(key, alternate.length, digest(alternate), signal);
           await put(key, body, false, signal);
         } else if (missing(error)) {
@@ -309,8 +303,6 @@ export function createDriverAuditSpacesArchive({ env = process.env, client, anon
     if (conditionalSupport === undefined) {
       try {
         await put(root + 'conditional.json', alternate, true, signal);
-        // If this succeeds, the provider ignored the condition. Restore only our
-        // fixed, non-customer sentinel; evidence keys have no overwrite route.
         await put(root + 'conditional.json', condition, false, signal);
         conditionalSupport = false;
       }
@@ -402,7 +394,6 @@ export function createDriverAuditSpacesArchive({ env = process.env, client, anon
           || bytes.length > maximumBytes || digest(bytes) !== key.slice(0, 64)) {
         return Promise.reject(Error('Native Spaces archive object binding is invalid'));
       }
-      // Own the admitted bytes: a caller cannot mutate its Buffer during I/O.
       const body = Buffer.from(bytes), objectKey = driverAuditSpacesArchivePrefix + key;
       return operation(signal, async bounded => {
         const proof = await ensurePrivate(bounded);
@@ -424,8 +415,6 @@ export function createDriverAuditSpacesArchive({ env = process.env, client, anon
                 etag: original.etag, versionId: original.versionId }, { key, bytes: body.length });
             } catch (error) {
               bounded.throwIfAborted();
-              // A missing/mutated/unverifiable current upload cannot represent
-              // historical bytes. Preserve the supplied original privately.
               if (!missing(error) && !/integrity|reference/.test(error.message)) throw error;
               if (photoHints.get(sha256)?.key === candidate.key) photoHints.delete(sha256);
             }
@@ -435,10 +424,6 @@ export function createDriverAuditSpacesArchive({ env = process.env, client, anon
           await getBytes(objectKey, body.length, digest(body), bounded);
         } catch (error) {
           if (!missing(error)) throw error;
-          // Every permitted producer for this content-addressed key has exactly
-          // these bytes. On providers without conditional PUT, concurrent absent
-          // writes are therefore identical; present corrupt bytes are never
-          // overwritten. The probe records which contract the provider supports.
           try { await put(objectKey, body, proof.conditionalWrites, bounded); }
           catch (writeError) {
             if (![409, 412].includes(status(writeError)) && writeError?.name !== 'PreconditionFailed') throw writeError;

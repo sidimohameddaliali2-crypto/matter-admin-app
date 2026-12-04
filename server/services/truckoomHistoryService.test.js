@@ -103,8 +103,6 @@ test('a delayed sync reserves three minutes from acquisition and records the act
   const writes=setup(t);
   const cycleStart=new Date(+end-5*60000);
   const actualRequest=new Date(+end+3*60000);
-  // Simulate earlier sync work and the cache read delaying this API request
-  // across midnight, beyond the entire original three-minute reservation.
   t.mock.method(TruckoomTrackHistory,'findById',()=>({lean:async()=>{
     t.mock.method(Date,'now',()=>+actualRequest);
     return null;

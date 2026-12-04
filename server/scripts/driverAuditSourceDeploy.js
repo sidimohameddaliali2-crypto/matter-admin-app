@@ -28,8 +28,6 @@ function requireDeployment(condition, message) {
   if (!condition) throw new Error(message);
 }
 
-// The adapter keeps process supervision separate from the source data plane.
-// Every activation retains the exact reviewed file identities for recovery.
 export async function manageDriverAuditSource({ operation, config, adapter, now = new Date() }) {
   let worker = await adapter.worker();
   requireDeployment(!worker || worker.config === config.file, 'Registered source worker configuration differs.');
@@ -180,7 +178,7 @@ async function inspectHost(shell, commit) {
   }));
   let archiveCacheDirectory = null;
   try { archiveCacheDirectory = await registeredArchiveCacheDirectory(registered); }
-  catch { /* The host check still reports health when the cache is unavailable. */ }
+  catch {  }
   const disk = await fs.statfs(appRoot);
   const memory = await fs.readFile('/proc/meminfo', 'utf8').catch(() => '');
   const available = /^MemAvailable:\s+(\d+) kB$/m.exec(memory);
@@ -269,8 +267,6 @@ async function runtimeAdapter(config, shell) {
       if (config.executionHost === 'sidi' && sync.length === 1 && sync[0].pm2_env?.status === 'stopped') {
         await withDriverAuditHeldQualificationSync({ config, ...await heldSyncLifecycle(shell) }, verify);
       } else await verify();
-      // Controlled sync verification and durable pause can consume part of the
-      // fresh window. Re-read every pinned release proof before dispatch.
       await verifyDriverAuditSourceRelease(config, reference);
       return { reference };
     },
@@ -301,8 +297,6 @@ async function runtimeAdapter(config, shell) {
       if (worker.status !== 'stopped') await pm2(['stop', sourceName], shell);
       const stopped = await registeredWorker(shell);
       requireDeployment(stopped?.id === worker.id && stopped.status === 'stopped', 'Source process did not stop.');
-      // Wait for the worker's OS lock too. A PM2 status alone does not prove
-      // that the last in-flight handler has left its critical section.
       const { acquireWorkerLock } = await import('../vendor/driver-audits/integration/hosted/worker-lock.mjs');
       const lock = await acquireWorkerLock(path.join(sourceRoot, 'source-worker.lock'));
       await lock.release();
@@ -345,8 +339,6 @@ export async function deployDriverAuditSource(operation, shell = process.env) {
   requireDeployment(typeof executable === 'string' && path.isAbsolute(executable)
     && executable === configured.nodeExecutable, 'The qualified source Node executable is required.');
   if (await fs.realpath(executable) !== await fs.realpath(process.execPath)) {
-    // Ordinary app deployments may use another Node major version. Re-execute
-    // the control operation with the source worker's qualified interpreter.
     const output = await exec(executable, [fileURLToPath(import.meta.url), operation], {
       cwd: appRoot, env: shell, timeout: action.startsWith('qualify') ? 54 * 60_000 : 360_000, maxBuffer: 1024 * 1024,
     });

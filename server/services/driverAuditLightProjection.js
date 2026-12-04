@@ -69,8 +69,6 @@ function rowsByKey(rows, label) {
   return result;
 }
 
-// Only transforms already verified immutable inputs. It performs no IO, chooses
-// no authority and never treats an unresolved history or review input as empty.
 export function buildDriverAuditLightProjection({ publication, view, gps, browser, descriptor,
   corrections = null, decisions = null, sourceHistoryCases, reviewSnapshot, photoBindingRegistry } = {}) {
   check(publication?.version === 1 && object(publication.head) && digest(publication.catalog?.sha256)

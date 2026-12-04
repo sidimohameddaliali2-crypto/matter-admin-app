@@ -3,11 +3,8 @@ import { TIMING_LABELS, bucketLabel, shortDayLabel } from '../../../utils/delive
 
 const fmt = (n) => Number(n).toLocaleString('en-GB');
 const TIMINGS = ['early', 'on', 'late'];
-// Top to bottom. Missing timing only stacks in the single-day (hourly) view.
 const STACK_ORDER = ['unknown', 'late', 'on', 'early'];
 
-// Axis labels are thinned so a long range stays readable: about 15 labels on wide screens,
-// about 6 on phones (every bucket keeps its own hover, focus and select target).
 export const labelSteps = (count) => ({ wide: Math.max(1, Math.ceil(count / 15)), narrow: Math.max(1, Math.ceil(count / 6)) });
 
 export const Dot = ({ timing }) => <i className={`mo-dot mo-${timing}`} aria-hidden="true" />;
@@ -32,8 +29,6 @@ function BucketTooltip({ bucket, style }) {
   );
 }
 
-// Stacked counts chart. Hover/focus only shows a tooltip; activating a segment or a
-// label selects it (the owner narrows the table with it, never the overview totals).
 function WorkspaceChart({ grouped, selectedKey, selectedTiming, onSelect }) {
   const [tip, setTip] = useState(null);
   const hourly = grouped.grouping === 'hour';
@@ -44,8 +39,6 @@ function WorkspaceChart({ grouped, selectedKey, selectedTiming, onSelect }) {
   const steps = labelSteps(grouped.buckets.length);
   const stack = hourly ? STACK_ORDER : STACK_ORDER.filter((t) => t !== 'unknown');
 
-  // Fixed-position tooltip anchored to the column and clamped to the viewport, so the
-  // chart's horizontal scroll container never clips it.
   const show = (bucket, el) => {
     const rect = el.getBoundingClientRect();
     const left = Math.min(Math.max(rect.left + rect.width / 2, 110), window.innerWidth - 110);

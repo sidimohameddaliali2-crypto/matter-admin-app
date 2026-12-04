@@ -1,10 +1,5 @@
 import mongoose from 'mongoose';
 
-/**
- * A single petrol/fuel purchase logged against a vehicle. Kept in its own
- * collection (rather than an array on Vehicle) so history is unbounded and
- * easy to query/aggregate for spend reports.
- */
 const fuelLogSchema = new mongoose.Schema(
   {
     vehicle: {
@@ -13,13 +8,11 @@ const fuelLogSchema = new mongoose.Schema(
       required: true,
       index: true
     },
-    // When the fuel was purchased (defaults to now).
     date: {
       type: Date,
       default: Date.now,
       index: true
     },
-    // Money spent on this fill-up.
     amount: {
       type: Number,
       required: true,
@@ -31,7 +24,6 @@ const fuelLogSchema = new mongoose.Schema(
       trim: true,
       uppercase: true
     },
-    // Optional extra detail.
     liters: {
       type: Number,
       min: 0,
@@ -52,7 +44,6 @@ const fuelLogSchema = new mongoose.Schema(
       trim: true,
       maxlength: 500
     },
-    // Who recorded the entry.
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

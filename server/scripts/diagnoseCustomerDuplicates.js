@@ -1,12 +1,3 @@
-// Read-only diagnostic: for a given name/email search term, prints every
-// matching Customer document and every MenuSelectionRecord that references
-// any of them (by customer ref OR by raw email), across every menu. Makes no
-// changes. Use this to see exactly why a customer is showing up twice on
-// Kitchen List — e.g. two separate Customer docs, or two MenuSelectionRecords
-// for the same menu that didn't get consolidated onto one Customer ref.
-//
-// Usage: node scripts/diagnoseCustomerDuplicates.js "morales"
-//        node scripts/diagnoseCustomerDuplicates.js "agustin@crossfitloth.com"
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -63,11 +54,6 @@ const run = async () => {
     const customerIds = customers.map((c) => String(c._id));
     const emails = customers.map((c) => String(c.email || '').toLowerCase()).filter(Boolean);
 
-    // Also searched directly by the record's OWN denormalized firstName/
-    // lastName/email — not just via the Customer docs found above. A record
-    // with no valid `customer` ref and an email that matches no real
-    // Customer (an orphan) would otherwise be invisible to this report even
-    // though it's exactly the kind of duplicate this script exists to catch.
     const records = await MenuSelectionRecord.find({
       $or: [
         { customer: { $in: customers.map((c) => c._id) } },
@@ -99,10 +85,6 @@ const run = async () => {
       console.log('');
     });
 
-    // Flag the specific patterns that cause "shows up twice" on Kitchen List:
-    // (a) more than one Customer doc for what's presumably the same person,
-    // (b) more than one MenuSelectionRecord for the SAME menu among the
-    //     matched records (whether or not they point at the same customer).
     console.log('=== Flags ===');
     if (customers.length > 1) {
       console.log(`⚠ ${customers.length} separate Customer documents matched this search — likely duplicate identities.`);

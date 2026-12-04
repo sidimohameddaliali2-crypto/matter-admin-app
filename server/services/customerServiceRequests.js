@@ -233,7 +233,6 @@ export async function commandRequest({actor,requestId,id:recordId,version,operat
  if(result?.rejected)fail(result.rejected);return result;
 }
 async function flagsFor(r,rules,now){
- // Only explicit linked evidence contributes to this request's response clock.
  if(!rules.some(rule=>rule.active&&rule.id==='response_overdue'))return requestFlags(r,rules,now,null);
  const {evidence,views,truncated}=await currentEvidence([r]);
  const waiting=truncated?null:measureRequest(views[0],evidence,{asOf:now.toISOString()}).episodes.find(episode=>episode.state==='pending');
@@ -262,8 +261,6 @@ export async function listRequests({actor,profile,filters={}}){
  if(filters.originMessageId!==undefined&&(queue!=='conversation'||!filters.conversationId))fail('A source-message request lookup requires its conversation scope.');
  if(queue==='conversation'){
   statusCounts=await cloudInbox().store.query(`SELECT jsonb_build_object('open',count(*) FILTER(WHERE body->>'status' IN ('open','waiting')),'resolved',count(*) FILTER(WHERE body->>'status'='resolved'),'non_customer',count(*) FILTER(WHERE body->>'status'='non_customer')) FROM gallabox_private.inbox_record WHERE kind='servicerequests' ${where.length?'AND '+where.join(' AND '):''};`);
-  // A deep link selects its exact record across tabs, while retaining the caller's
-  // authorized conversation scope. It must not disappear behind an old page offset.
   if(filters.originMessageId!==undefined)where.push(`body->>'originMessageId'=${lit(id(filters.originMessageId))}`);
   if(filters.requestId!==undefined)where.push(`id=${lit(id(filters.requestId))}`);
   else if(filters.originMessageId===undefined&&filters.status)where.push(filters.status==='open'?"body->>'status' IN ('open','waiting')":`body->>'status'=${lit(filters.status)}`);
@@ -294,7 +291,6 @@ export async function configureRequestGrants({actor,requestId,userId,grants,reas
  cloudOnly();return mutate({actor,requestId,kind:'request.grants',payload:{userId,grants,reason}},async(ctx,session)=>{need(ctx,'supervise');if(!Array.isArray(grants)||grants.some(g=>!REQUEST_PERMISSIONS.includes(g)))fail('Unknown permission.');requiredText(reason,'Permission reason');await eligibleOwner(id(userId),session);const staff=await Staff.findOne({userId});staff.history.push({actorId:actor._id,at:new Date(),before:{grants:staff.grants},after:{grants},reason});staff.grants=grants;await staff.save();return plain(staff);});
 }
 
-// The Follow-ups page reads the same embedded obligations edited in the inbox.
 export async function listRequestFollowups({actor,filters={}}){
  cloudOnly();const ctx=await context(actor,null);need(ctx,'view');
  const offset=Number(filters.offset||0);if(!Number.isSafeInteger(offset)||offset<0||offset>100000)fail('Invalid page.');
@@ -320,9 +316,6 @@ export async function configureMetricsCalendar({actor,requestId,calendar,version
 }
 async function insightsFor(records){
  const {evidence,views,truncated}=await currentEvidence(records),selected=evidence.map(m=>String(m._id)),calendar=await metricsCalendar();
- // Conversation context is included on reads, not copied into the durable
- // record. Count both explicit links and conversation scopes so the same reply
- // cannot become an independently attributed answer to sibling issues.
  const table='gallabox_private.inbox_record';
  const useCounts=selected.length?await cloudInbox().store.query(`WITH selected AS(SELECT id,body->>'conversationId' conversation_id FROM ${table} WHERE kind='servicemessages' AND id IN(${selected.map(lit).join(',')})), uses AS(
   SELECT e.message_id,r.id request_id FROM ${table} r CROSS JOIN LATERAL jsonb_array_elements_text(COALESCE(r.body->'evidenceMessageIds','[]')) e(message_id) WHERE r.kind='servicerequests' AND e.message_id IN(${selected.map(lit).join(',')})

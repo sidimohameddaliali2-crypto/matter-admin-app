@@ -22,9 +22,6 @@ const represented = (items = [], archived = [], meals = false) => {
   });
 };
 
-// No deletion or merging on reads. Only suppress an already-approved archived
-// copy when its retained account exists and the recreated copy adds no choices,
-// notes, or pauses. Changed/unverified records remain visible for review.
 export const excludeRecreatedArchivedAliases = (records, archives) => records.filter(row => {
   if (row.matterCustomerId) return true;
   return !archives.some(archive => {

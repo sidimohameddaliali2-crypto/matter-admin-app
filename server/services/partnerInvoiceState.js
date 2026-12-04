@@ -1,8 +1,6 @@
 import Invoice from '../models/Invoice.js';
 import InvoiceLine from '../models/InvoiceLine.js';
 
-// Legacy deadline locking could leave a locked order without invoices. A pair
-// is complete only when both locked documents have their line snapshots.
 export const invoicedPartnerOrders = async (orderIds) => {
   if (!orderIds.length) return new Set();
   const invoices = await Invoice.find({ order: { $in: orderIds }, status: 'locked' }).select('_id order type');

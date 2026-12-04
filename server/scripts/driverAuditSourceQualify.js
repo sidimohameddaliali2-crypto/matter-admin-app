@@ -217,7 +217,6 @@ export function runDriverAuditQualificationChild({ mode, inputFile, executable, 
         resolve(message.result);
       }
       if (message?.kind === 'read-archive' && !closing && readArchive) {
-        // The parent performs only budgeted, content-addressed archive reads.
         pendingReads = pendingReads.then(async () => {
           if (closing) return;
           const key = message.key;
@@ -286,9 +285,6 @@ function checkedStoppedSync(rows, expectedRoot) {
   return root;
 }
 
-// The sync process must be real and online for the existing PID/RSS checks,
-// while its build/publication work stays queued behind this actual source
-// lease. The private token is never supplied to lifecycle callbacks or JSON.
 async function runDriverAuditHeldQualificationSync({ config, supervisor, startSync, stopSync, signal }, operation) {
   requireQualification(typeof supervisor === 'function' && typeof startSync === 'function' && typeof stopSync === 'function',
     'Managed qualification lifecycle callbacks are required.');
@@ -298,8 +294,6 @@ async function runDriverAuditHeldQualificationSync({ config, supervisor, startSy
   const interrupt = () => controller.abort(Object.assign(new Error('Host qualification interrupted.'), { code: 'interrupted' }));
   const interrupts = ['SIGTERM', 'SIGINT', 'SIGHUP'];
   const lifecycleSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  // Persistent handlers also protect startup and repeated interruption during
-  // cleanup. Remove only these handlers after observed stop AND lock release.
   for (const event of interrupts) process.on(event, interrupt);
   try {
     const result = await withDriverAuditHeavyWork({ root, owner: 'source',
@@ -316,13 +310,11 @@ async function runDriverAuditHeldQualificationSync({ config, supervisor, startSy
         return result;
       } finally {
         heldQualificationLeases.delete(heldQualificationLease);
-        // A failed pause/inspection must not release admission to the queued
-        // worker. Cancellation ends qualification, but never cancels this stop.
         for (;;) {
           let pauseCompleted = false;
-          try { await stopSync(); pauseCompleted = true; } catch { /* Inspect below, then retry the durable pause. */ }
+          try { await stopSync(); pauseCompleted = true; } catch {  }
           try { checkedStoppedSync(await supervisor(), syncRoot); if (pauseCompleted) break; }
-          catch { /* Retain admission while a process is online or inspection fails. */ }
+          catch {  }
           await new Promise(resolve => setTimeout(resolve, 250));
         }
       }
@@ -332,8 +324,6 @@ async function runDriverAuditHeldQualificationSync({ config, supervisor, startSy
   } finally { for (const event of interrupts) process.off(event, interrupt); }
 }
 
-// Existing online host-verification callbacks may share the safe lifecycle,
-// but receive no capability to bypass qualification's nested heavy admission.
 export function withDriverAuditHeldQualificationSync(options, operation) {
   requireQualification(typeof operation === 'function', 'A held qualification operation is required.');
   return runDriverAuditHeldQualificationSync(options, () => operation());
@@ -412,8 +402,6 @@ async function stageBuilderBaseline(source, target, manifestSha256, startReserve
   await fs.mkdir(target, { mode: 0o700 });
   for (const [name, hash] of files) {
     signal.throwIfAborted();
-    // The archive-backed builder accepts an omitted local immutable chunk.
-    // Its independent, verified object reader uses the original as a cache.
     if (name === 'archive-' + hash + '.private.bin') continue;
     const from = path.join(source, name);
     const to = path.join(target, name);

@@ -6,7 +6,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState(null);
 
-  // Function to get company color based on company name
   const getCompanyColor = (companyName) => {
     const colorMap = {
       'Yellow Block': {
@@ -33,12 +32,9 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
     };
   };
 
-  // Yellow Block event delivered by a Matter driver: half Yellow Block pink,
-  // half Matter blue, and labelled as such.
   const isMatterDriven = (event) => event.companyName === 'Yellow Block' && event.driverProvider === 'matter';
   const SPLIT_BACKGROUND = 'linear-gradient(to right, #f0a3ed 0%, #f0a3ed 50%, #2563eb 50%, #2563eb 100%)';
 
-  // Get calendar days for current month
   const getDaysInMonth = (date) => {
     return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
   };
@@ -51,7 +47,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
   const firstDay = getFirstDayOfMonth(currentDate);
   const calendarDays = [];
 
-  // Add empty cells for days before month starts
   for (let i = 0; i < firstDay; i++) {
     calendarDays.push(null);
   }
@@ -60,7 +55,6 @@ const EventCalendarView = ({ events, onEventClick, onDayClick, hideDetailPanel =
     calendarDays.push(new Date(currentDate.getFullYear(), currentDate.getMonth(), i));
   }
 
-  // Group events by date
   const eventsByDate = useMemo(() => {
     const grouped = {};
     events.forEach((event) => {

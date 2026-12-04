@@ -32,7 +32,6 @@ async function testDifferentQueries() {
 
   console.log('Testing different query fields for Order: Web Data\n');
 
-  // Get first record to know what to search for
   const getResp = await axios.get(
     `${baseURL}/fmi/data/vLatest/databases/${database}/layouts/Order%3A%20Web%20Data/records?_limit=1`,
     {

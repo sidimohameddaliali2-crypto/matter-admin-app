@@ -5,10 +5,6 @@ import { motion } from 'framer-motion';
 import { Grid } from 'react-window';
 import { Phone, Star } from 'lucide-react';
 import jsPDF from 'jspdf';
-// jspdf-autotable v5 no longer auto-patches jsPDF.prototype.autoTable on
-// import inside a bundler (its side-effect patch only fires if it finds a
-// `window.jsPDF` global, which doesn't exist in a CRA/webpack build) — call
-// the functional API (autoTable(doc, options)) instead of doc.autoTable(...).
 import autoTable from 'jspdf-autotable';
 import XLSX from 'xlsx-js-style';
 import { fetchDrivers, toggleDriverStatus } from '../store/slices/driverSlice';
@@ -28,7 +24,6 @@ const VEHICLE_TYPE_META = {
   car: { label: 'Car', icon: 'directions_car' },
 };
 
-// Matches the category options in components/drivers/LogDeductionModal.js.
 const DEDUCTION_CATEGORY_LABELS = {
   fine: 'Traffic Fine',
   damage: 'Equipment / Vehicle Damage',
@@ -48,22 +43,18 @@ const isOnVacation = (driver) => {
   return new Date(v.currentStart) <= today && today <= new Date(v.currentEnd);
 };
 
-// A driver is flagged for review when performance is poor, regardless of their
-// available/busy/offline status — mirrors the mockup's amber "warning" card state
-// using real KPI/complaint data instead of an invented status.
 const needsReview = (driver) => {
   const score = driver?.kpi?.score || 0;
   const complaints = driver?.kpi?.complaintsCount || 0;
   return score > 0 && score < 70 || complaints >= 3;
 };
 
-// Virtualized Driver Grid Component for large lists
 const VirtualizedDriverGrid = memo(({ drivers, onToggleStatus }) => {
-  const columnCount = 3; // xl:grid-cols-3
+  const columnCount = 3;
   const rowCount = Math.ceil(drivers.length / columnCount);
-  const cardWidth = 350; // approximate card width
-  const cardHeight = 420; // approximate card height
-  const gap = 24; // gap-6
+  const cardWidth = 350;
+  const cardHeight = 420;
+  const gap = 24;
 
   const Cell = useCallback(({ columnIndex, rowIndex, style }) => {
     const index = rowIndex * columnCount + columnIndex;
@@ -100,7 +91,6 @@ const Drivers = () => {
   const dispatch = useDispatch();
   const { drivers, isLoading, error } = useSelector(state => state.driver);
 
-  // Extract drivers array from response - handle both array and object responses
   const driversArray = Array.isArray(drivers)
     ? drivers
     : (drivers?.data || drivers?.drivers || []);
@@ -111,8 +101,6 @@ const Drivers = () => {
 
   const [search, setSearch] = useState('');
 
-  // "Active" here means the badge shown on the card: enabled AND currently
-  // available (not busy/offline) — not just "not disabled".
   const isActiveDriver = (d) => d?.isActive !== false && d?.profile?.status === 'available';
 
   const activeDriverCount = useMemo(
@@ -130,23 +118,11 @@ const Drivers = () => {
           return name.includes(q) || phone.includes(q);
         });
 
-    // Active drivers first, everyone else (busy/offline/disabled) after.
-    // Array.prototype.sort is stable, so each group keeps its original order.
     return [...base].sort((a, b) => Number(isActiveDriver(b)) - Number(isActiveDriver(a)));
   }, [driversArray, search]);
 
-  // "Active" here means employed/enabled (isActive !== false) — deliberately
-  // NOT the stricter available/busy/offline "Active" badge shown on cards
-  // (isActiveDriver above). A driver who's busy or offline right now is
-  // still an active employee and still owed a salary slip.
   const isEnabledDriver = (d) => d?.isActive !== false;
 
-  // Shared by both the PDF and Excel salary exports so they can never
-  // disagree — same current-pay-period deduction filter and net-salary
-  // formula the driver's own detail page uses (currentMonthDeductions /
-  // netSalary in DriverDetail.js). Returns raw values; each export formats
-  // them for its own medium (display strings for the PDF, real numbers for
-  // the spreadsheet).
   const getDriverSalaryInfo = (driver, now) => {
     const firstName = driver?.profile?.firstName || '';
     const lastName = driver?.profile?.lastName || '';
@@ -193,7 +169,6 @@ const Drivers = () => {
 
       let y = margin;
 
-      // Header
       pdf.setFontSize(20);
       pdf.setFont('helvetica', 'bold');
       pdf.setTextColor(5, 23, 71);
@@ -218,7 +193,6 @@ const Drivers = () => {
       pdf.text(`Pay period: ${periodLabel}`, margin, y);
       y += 8;
 
-      // Employee details
       autoTable(pdf, {
         startY: y,
         theme: 'plain',
@@ -242,7 +216,6 @@ const Drivers = () => {
       });
       y = pdf.lastAutoTable.finalY + 8;
 
-      // Earnings
       pdf.setFontSize(11);
       pdf.setFont('helvetica', 'bold');
       pdf.setTextColor(15, 23, 42);
@@ -259,10 +232,6 @@ const Drivers = () => {
       });
       y = pdf.lastAutoTable.finalY + 8;
 
-      // Deductions — traffic fines, equipment/vehicle damage, or other
-      // logged deductions for this pay period only. Only rendered when
-      // there's actually something to show, per the driver's own logged
-      // deductions (LogDeductionModal / profile.deductions) — never invented.
       if (currentMonthDeductions.length > 0) {
         pdf.setFontSize(11);
         pdf.setFont('helvetica', 'bold');
@@ -288,8 +257,6 @@ const Drivers = () => {
         y = pdf.lastAutoTable.finalY + 8;
       }
 
-      // Net salary — base salary minus this period's deductions (0 when
-      // there are none), same formula the driver detail page uses.
       autoTable(pdf, {
         startY: y,
         theme: 'plain',
@@ -300,7 +267,6 @@ const Drivers = () => {
       });
       y = pdf.lastAutoTable.finalY + 6;
 
-      // Performance — informational context only, doesn't affect the amount above.
       pdf.setFontSize(11);
       pdf.setFont('helvetica', 'bold');
       pdf.setTextColor(15, 23, 42);
@@ -350,9 +316,6 @@ const Drivers = () => {
       const { fullName, baseSalary, hasSalary, currentMonthDeductions, totalDeductions, netSalary } =
         getDriverSalaryInfo(driver, now);
 
-      // One combined description per driver — e.g. "Traffic Fine: Speeding
-      // (12/09/2026); Other: Lost bag (18/09/2026)" — so multiple fines in
-      // the same period still fit the one-row-per-driver table.
       const fineDescription = currentMonthDeductions
         .map((d) => {
           const label = DEDUCTION_CATEGORY_LABELS[d.category] || 'Other';

@@ -1,7 +1,6 @@
 import axios from 'axios';
 import Customer from '../models/Customer.js';
 
-// Dedicated Geocoding API key; falls back to the general Maps key.
 const GOOGLE_GEOCODING_API_KEY = process.env.GOOGLE_GEOCODING_API_KEY || process.env.GOOGLE_MAPS_API_KEY;
 
 async function geocodeWithGoogle(address) {
@@ -30,17 +29,10 @@ async function geocodeWithGoogle(address) {
   return null;
 }
 
-/**
- * Extract coordinates from Google Maps URL
- * Supports formats like:
- * https://www.google.com/maps/place/Villa+433...@25.1234,55.5678,15z
- * https://maps.google.com/?q=loc:25.1234,55.5678
- */
 export function extractCoordsFromGoogleMapsUrl(url) {
   if (!url || typeof url !== 'string') return null;
 
   try {
-    // Pattern 1: @lat,lng format
     const atMatch = url.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
     if (atMatch) {
       return {
@@ -49,7 +41,6 @@ export function extractCoordsFromGoogleMapsUrl(url) {
       };
     }
 
-    // Pattern 2: loc:lat,lng format
     const locMatch = url.match(/loc:(-?\d+\.\d+),(-?\d+\.\d+)/);
     if (locMatch) {
       return {
@@ -65,13 +56,6 @@ export function extractCoordsFromGoogleMapsUrl(url) {
   }
 }
 
-/**
- * A pin typed or pasted by a person: either "25.1234, 55.5678" or a full
- * Google Maps link containing the coordinates (@lat,lng, loc:lat,lng, q=lat,lng
- * or the !3d..!4d.. form). Returns { lat, lng } or null. Short share links
- * (maps.app.goo.gl) carry no coordinates and can't be resolved offline, so they
- * return null.
- */
 export function parsePinInput(input) {
   if (!input || typeof input !== 'string') return null;
   const text = input.trim();
@@ -86,25 +70,6 @@ export function parsePinInput(input) {
   return null;
 }
 
-/**
- * Geocode an address to get lat/lng.
- *
- * Google only — deliberately, since 2026-09-05. This used to fall back to
- * Nominatim (OSM) whenever Google failed or wasn't configured; the owner
- * asked to drop that after a Nominatim mismatch sent a real Dubai address
- * ("Meadows 5, Street 5") to Islamabad, Pakistan.
- *
- * Note this doesn't fully solve wrong-country mismatches by itself: Google's
- * `region: 'AE'` param is a soft bias, not a hard restriction, so a short or
- * ambiguous string can still confidently match a much stronger exact-name hit
- * abroad — verified directly against this address book, e.g. "The DEN" and
- * "Algeria St, Villa 46" both landed in the UK / South Africa via Google too,
- * the same way "Algeria St" once did via Nominatim. That's why every caller
- * layers a depot-proximity plausibility check on top of this (see
- * isPlausibleCoordinate) rather than trusting any single geocode result
- * blindly — the check, not the provider, is what actually prevents a wrong
- * pin from being stored or displayed.
- */
 export async function geocodeAddress(address) {
   if (!address || typeof address !== 'string' || address.trim().length === 0) {
     return null;
@@ -112,27 +77,9 @@ export async function geocodeAddress(address) {
   return geocodeWithGoogle(address);
 }
 
-// Some historical records have garbage in gpsLocation — e.g. an address's
-// own unit/floor number ("1702 Volante Tower...") ended up stored as the
-// latitude somewhere upstream of this function. A plain typeof-number check
-// doesn't catch that (1702 is a number), so anything trusting stored
-// coordinates as-is needs an actual geographic sanity check first. (0,0) is
-// excluded too — a common "never actually set" default, not a real UAE
-// address.
-//
-// A world-bounds check alone isn't enough either: Google Geocoding can
-// confidently return a perfectly valid Earth coordinate for the WRONG
-// place when an address is short/generic — e.g. "Algeria St, Villa 46" (a
-// real Dubai street) matched to Algeria St in *Johannesburg, South
-// Africa*, and "Meadows 5, Street 5" (a real Dubai community) matched to
-// somewhere in Islamabad. Both passed a plain lat/lng-range check and only
-// showed up as a ~25-hour "drive time" once fed into route optimization.
-// So anything claiming to be a delivery coordinate also has to be within a
-// generous radius of the depot — real service area, not just "a place on
-// Earth."
 const DEPOT_LAT = Number(process.env.DELIVERY_DEPOT_LAT);
 const DEPOT_LNG = Number(process.env.DELIVERY_DEPOT_LNG);
-const MAX_PLAUSIBLE_DISTANCE_KM = 300; // generously covers all of the UAE plus nearby GCC border areas
+const MAX_PLAUSIBLE_DISTANCE_KM = 300;
 
 export function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
@@ -154,19 +101,7 @@ export function isPlausibleCoordinate(lat, lng) {
   return true;
 }
 
-/**
- * Coordinates a delivery already carries — NEVER a guess from its address.
- * Priority: existing coords > a pin extracted from a Google Maps link.
- *
- * Owner (2026-10-12): automatic Google geocoding is off. An address-text guess
- * could land on the wrong street/community inside the service area (the 300 km
- * plausibility check only catches wildly wrong ones) and then get reused
- * silently, so a delivery with no pin stays unpinned until a dispatcher places
- * one (or deliberately runs the Google/2GIS geocode buttons on Driver Routes,
- * which go through POST /deliveries/geocode-google and geocodeAddress above).
- */
 export async function resolveDeliveryCoordinates(delivery) {
-  // If already has coordinates in gpsLocation, return them
   if (delivery.gpsLocation && typeof delivery.gpsLocation === 'object') {
     if (isPlausibleCoordinate(delivery.gpsLocation.lat, delivery.gpsLocation.lng)) {
       return {
@@ -175,7 +110,6 @@ export async function resolveDeliveryCoordinates(delivery) {
       };
     }
   }
-  // If already has coordinates as top-level fields
   if (delivery.location && typeof delivery.location === 'object') {
     if (isPlausibleCoordinate(delivery.location.lat, delivery.location.lng)) {
       return {
@@ -191,7 +125,6 @@ export async function resolveDeliveryCoordinates(delivery) {
     };
   }
 
-  // Try to extract from Google Maps URL if present
   if (delivery.mapsUrl && typeof delivery.mapsUrl === 'string') {
     const extracted = extractCoordsFromGoogleMapsUrl(delivery.mapsUrl);
     if (extracted && isPlausibleCoordinate(extracted.lat, extracted.lng)) {
@@ -203,14 +136,6 @@ export async function resolveDeliveryCoordinates(delivery) {
   return null;
 }
 
-/**
- * Same as resolveDeliveryCoordinates, plus the customer's saved pin
- * (Customer.gpsLocation) when it was saved for this exact address text —
- * so a pin a dispatcher placed once is reused for every later delivery to that
- * address. Read-only: it never calls Google and never writes a guess onto the
- * customer (see the note on resolveDeliveryCoordinates). Returns null when
- * there's no real pin to give.
- */
 export async function resolveDeliveryCoordinatesCached(delivery) {
   if (isPlausibleCoordinate(delivery.gpsLocation?.lat, delivery.gpsLocation?.lng)) {
     return { lat: delivery.gpsLocation.lat, lng: delivery.gpsLocation.lng };

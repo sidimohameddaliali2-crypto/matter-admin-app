@@ -22,7 +22,6 @@ const CommunicationSchema = new mongoose.Schema(
     deliveryFee: { type: String },
     bagDeposit: { type: String },
     paymentMethod: { type: String, enum: ['cash', 'payment_link'], default: 'cash' },
-    // New Customer specific fields
     deliveryTiming: { type: String },
     address: { type: String },
     referredBy: { type: String },
@@ -35,7 +34,7 @@ const CommunicationSchema = new mongoose.Schema(
     dislikes: { type: String },
     breakfast: { type: String, enum: ['yes', 'no'] },
     discountRate: { type: String },
-    mentions: [{ type: String }], // raw inputs (e.g., @name or Uxxxxxxxx)
+    mentions: [{ type: String }],
     slackText: { type: String },
     sentToSlack: { type: Boolean, default: false },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }

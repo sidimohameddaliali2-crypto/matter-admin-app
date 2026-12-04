@@ -3,16 +3,11 @@ import axios from 'axios';
 import User from '../models/User.js';
 import Delivery from '../models/Delivery.js';
 
-/**
- * AI-powered delivery assignment service
- * Uses OpenAI or rule-based scoring to assign deliveries to optimal drivers
- */
 
-// Calculate distance between two coordinates (Haversine formula)
 const calculateDistance = (lat1, lon1, lat2, lon2) => {
   if (!lat1 || !lon1 || !lat2 || !lon2) return Infinity;
   
-  const R = 6371; // Earth's radius in km
+  const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
   const dLon = (lon2 - lon1) * Math.PI / 180;
   const a = 
@@ -23,10 +18,8 @@ const calculateDistance = (lat1, lon1, lat2, lon2) => {
   return R * c;
 };
 
-// Get driver's current location (from last delivery or profile)
 const getDriverLocation = async (driverId) => {
   try {
-    // Get driver's most recent completed delivery location
     const lastDelivery = await Delivery.findOne({
       driver: driverId,
       status: 'delivered'
@@ -42,7 +35,6 @@ const getDriverLocation = async (driverId) => {
       };
     }
 
-    // Fallback to driver's home base or default location
     const driver = await User.findById(driverId).select('profile').lean();
     return driver?.profile?.location || null;
   } catch (error) {
@@ -51,7 +43,6 @@ const getDriverLocation = async (driverId) => {
   }
 };
 
-// Get driver's current workload
 const getDriverWorkload = async (driverId, date) => {
   try {
     const startOfDay = new Date(date);
@@ -77,7 +68,6 @@ const getDriverWorkload = async (driverId, date) => {
   }
 };
 
-// Get driver's historical performance
 const getDriverPerformance = async (driverId) => {
   try {
     const thirtyDaysAgo = new Date();
@@ -109,57 +99,47 @@ const getDriverPerformance = async (driverId) => {
   }
 };
 
-// Calculate driver score for a delivery
 const calculateDriverScore = (driver, delivery, options = {}) => {
-  let score = 0; // Start with 0, build up based on matches
+  let score = 0;
 
-  // CRITICAL: Check 35 delivery limit
   if (driver.workload.total >= 35) {
-    return 0; // Driver has reached daily limit
+    return 0;
   }
 
-  // PRIORITY 1: Zone/Area Match (MOST IMPORTANT - 50 points)
   if (driver.areas && delivery.area && driver.areas.includes(delivery.area)) {
-    score += 50; // Zone match is top priority
+    score += 50;
   } else if (delivery.area) {
-    score -= 30; // Heavy penalty for wrong zone
+    score -= 30;
   }
 
-  // PRIORITY 2: Workload Balance (30 points max)
-  // Favor drivers with fewer deliveries
   const workloadScore = Math.max(0, 30 - (driver.workload.total * 1.5));
   score += workloadScore;
 
-  // PRIORITY 3: Distance within zone (20 points)
   if (driver.distance !== null && driver.distance !== Infinity) {
-    const distanceScore = Math.max(0, 20 - driver.distance); // Closer is better
+    const distanceScore = Math.max(0, 20 - driver.distance);
     score += distanceScore;
   } else {
-    score += 10; // Neutral for unknown location
+    score += 10;
   }
 
-  // Factor 4: Performance bonus (0 to +15 points)
   const performanceBonus = (driver.performance.onTimeRate / 100) * 15;
   score += performanceBonus;
 
-  // Factor 5: Company preference (+10 points)
   if (driver.preferredCompanies && delivery.company && 
       driver.preferredCompanies.includes(delivery.company)) {
     score += 10;
   }
 
-  // Factor 6: Timing consideration - penalize if driver has conflicting time slots
   if (driver.workload.inProgress > 0) {
-    score -= 10; // Currently busy with other deliveries
+    score -= 10;
   }
 
   return Math.max(0, Math.min(100, score));
 };
 
-// Use OpenAI for intelligent assignment (optional)
 const useOpenAIAssignment = async (drivers, delivery) => {
   if (!process.env.OPENAI_API_KEY) {
-    return null; // Fall back to rule-based scoring
+    return null;
   }
 
   try {
@@ -208,7 +188,6 @@ Based on distance, workload, performance, and area knowledge, which driver shoul
     const aiResponse = response.data.choices[0].message.content.trim();
     console.log('OpenAI recommendation:', aiResponse);
 
-    // Parse driver number from response
     const match = aiResponse.match(/(\d+)/);
     if (match) {
       const driverIndex = parseInt(match[1]) - 1;
@@ -238,15 +217,14 @@ export const autoAssignDelivery = async (delivery, options = {}) => {
   try {
     const {
       useAI = false,
-      maxDistance = 50, // km
-      minScore = 20, // Adjusted for new zone-based scoring
+      maxDistance = 50,
+      minScore = 20,
       excludeDrivers = [],
-      maxDeliveriesPerDriver = 35 // Daily limit per driver
+      maxDeliveriesPerDriver = 35
     } = options;
 
     console.log(`🤖 Auto-assigning delivery ${delivery._id}...`);
 
-    // Get all available drivers
     const drivers = await User.find({
       role: 'driver',
       _id: { $nin: excludeDrivers },
@@ -261,7 +239,6 @@ export const autoAssignDelivery = async (delivery, options = {}) => {
 
     console.log(`Found ${drivers.length} available drivers`);
 
-    // Enrich driver data
     const enrichedDrivers = await Promise.all(
       drivers.map(async (driver) => {
         const location = await getDriverLocation(driver._id);
@@ -292,13 +269,11 @@ export const autoAssignDelivery = async (delivery, options = {}) => {
       })
     );
 
-    // Calculate scores for each driver
     const scoredDrivers = enrichedDrivers.map(driver => ({
       ...driver,
       score: calculateDriverScore(driver, delivery, options)
     }));
 
-    // Filter and sort by score
     const eligibleDrivers = scoredDrivers
       .filter(d => d.score >= minScore)
       .sort((a, b) => b.score - a.score);
@@ -318,13 +293,11 @@ export const autoAssignDelivery = async (delivery, options = {}) => {
       distance: d.distance === Infinity ? 'Unknown' : d.distance.toFixed(2) + ' km'
     })));
 
-    // Try OpenAI assignment if enabled
     let assignmentResult = null;
     if (useAI) {
       assignmentResult = await useOpenAIAssignment(eligibleDrivers.slice(0, 5), delivery);
     }
 
-    // Fall back to rule-based scoring if AI not used or failed
     if (!assignmentResult) {
       assignmentResult = {
         driver: eligibleDrivers[0],
@@ -359,10 +332,6 @@ export const autoAssignDelivery = async (delivery, options = {}) => {
   }
 };
 
-/**
- * Batch auto-assign multiple deliveries
- * Respects zone priority, 35 delivery limit per driver, and timing
- */
 export const batchAutoAssign = async (deliveries, options = {}) => {
   const results = {
     success: [],
@@ -375,7 +344,6 @@ export const batchAutoAssign = async (deliveries, options = {}) => {
     try {
       const assignment = await autoAssignDelivery(delivery, options);
       
-      // Update delivery with assigned driver
       delivery.driver = assignment.assignedDriver.id;
       delivery.status = 'assigned';
       await saveReportingDelivery(delivery);

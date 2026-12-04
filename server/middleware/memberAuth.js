@@ -12,7 +12,6 @@ export const memberProtect = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Not authorized, no token' });
     }
     const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
-    // Requires memberId claim — internal user ({ id }) and partner ({ partnerId }) tokens fail here
     if (!decoded.memberId) {
       return res.status(401).json({ success: false, message: 'Invalid token type' });
     }
@@ -27,7 +26,6 @@ export const memberProtect = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Partner account is unavailable' });
     }
     req.member = member;
-    // Deliberate: lets menu/price handlers be copied verbatim from partnerPortal.js
     req.partner = member.partner;
     req.activityActor ||= Object.freeze(activityActor(req));
     next();

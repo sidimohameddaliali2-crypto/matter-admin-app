@@ -13,8 +13,6 @@ const timeOf = value => {
   return String(hour).padStart(2, '0') + ':' + (match[2] || '00');
 };
 
-// The website publishes a customer's current "By" selection. Neither the
-// label nor a payment authorizes reconstructing a promised opening time.
 export function websiteDeadlineSource(sub, observedAt, profile = normalizeSalesProfile(sub)) {
   const address = resolveMatterDeliveryAddress(sub.customer_addresses).address;
   const paid = captureSalesAllocation(profile, observedAt);
@@ -87,13 +85,9 @@ export function bookingDeadlineEvidence(delivery) {
   if (!first) return { state: 'unverified', reason: latest.reason || 'website-deadline-unverified' };
   const bound = row => ({ addressId: row.addressId, start: null, end: row.end,
     observedAt: row.observedAt, reference: row.reference });
-  // A later reversion can make the first and most recent observations look
-  // identical. Retain the first differing dated reading for the grader.
   const firstDifferent = observations.find(row => row.end &&
     (row.end !== first.end || row.addressId !== first.addressId));
   const conflictingClock = observations.some(row => row.observedAt === latest.observedAt && row.reference !== latest.reference);
-  // Keep the first clock that established the current run. Repeated reads
-  // agree, but can later bracket a different reading that arrived out of order.
   const priorDifferent = observations.findLast(row => row.reference !== latest.reference);
   const effective = priorDifferent
     ? observations.find(row => row.observedAt > priorDifferent.observedAt)

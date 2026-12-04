@@ -1,4 +1,3 @@
-// Owner (2026-11-09): only Menu Selection items have delivery-date windows.
 export const partnerMenuNameKey = name => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 export const partnerMenuNamePattern = name => new RegExp('^\\s*' + String(name || '').trim().split(/\s+/)
   .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+') + '\\s*$', 'i');
@@ -8,8 +7,6 @@ export const partnerMenuView = item => {
   return value.source === 'menu-selection' ? value : { ...value, availableFrom: null, availableTo: null };
 };
 
-// Filter for the partner/date first. During editing prefer the order's IDs,
-// retaining every referenced duplicate so each original line stays editable.
 export const uniquePartnerMenuItems = (items, referencedIds = []) => {
   const referenced = new Set(referencedIds.map(String));
   const seen = new Set();

@@ -1,5 +1,3 @@
-// Verified 2026-11-06: native media.path uses this host, with account/file paths.
-// Provider URLs remain private and no API credentials are forwarded to storage.
 export const SERVICE_MEDIA_LIMIT = 20 * 1024 * 1024;
 const documents = new Set(['application/pdf','text/html','application/octet-stream','application/zip','application/x-zip-compressed','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']);
 const supported = new Set(['image/jpeg','image/png','image/webp','image/gif','audio/ogg','audio/mpeg','audio/mp4','audio/wav','audio/webm','video/mp4','video/webm','application/pdf']);
@@ -35,7 +33,6 @@ export async function fetchServiceMedia(message, {fetchImpl = fetch} = {}) {
   if(!size) throw error('Attachment is empty.', 502);
   return {body:Buffer.concat(chunks),mimeType:actual};
 }
-// Authorization must finish before any lookup or provider request.
 export async function loadServiceIssueMedia({issueId,messageId,actor,profile}, {getDetail,getMessage,fetchImpl} = {}) {
   const detail = await getDetail({issueId,actor,profile});
   if(!detail.messages.some(m => String(m._id) === messageId)) throw error('Attachment not found in this conversation.',404);
@@ -43,8 +40,6 @@ export async function loadServiceIssueMedia({issueId,messageId,actor,profile}, {
   if(!message || String(message.conversationId) !== String(detail.issue.conversationId)) throw error('Attachment not found in this conversation.',404);
   return fetchServiceMedia(message,{fetchImpl});
 }
-// Inbox attachments are available to active service members independently of
-// review assignment, but only after validating the exact captured conversation.
 export async function loadServiceConversationMedia({conversationId,messageId,actor,profile},{getConversation,getMessage,fetchImpl}={}){
  const conversation=await getConversation({conversationId,actor,profile});
  const message=await getMessage(messageId);

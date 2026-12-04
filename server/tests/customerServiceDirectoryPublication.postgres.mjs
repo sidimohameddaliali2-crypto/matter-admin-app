@@ -39,8 +39,6 @@ try {
     uniqueCustomers:1,sourceSubscriptionTotal:2,detailsRead:2,detailsFailed:0,sourcePagesExhausted:true}};
   assert.equal((await publishDirectory({store,mysql,api})).applied,false);
   assert.equal(await query('SELECT count(*)::integer FROM gallabox_private.inbox_staging'),0);
-  // A conflicting newer source, discovered during the final transaction, must
-  // roll back the first mirror as well as the directory and revision.
   await query("INSERT INTO customer_service_private.live_source VALUES('matter_api_subscriptions','newer',now()+interval '1 day',1,'{}',now())");
   await assert.rejects(publishDirectory({store,mysql,api,apply:true}));
   assert.equal(await query('SELECT revision::int FROM gallabox_private.inbox_head'),0);

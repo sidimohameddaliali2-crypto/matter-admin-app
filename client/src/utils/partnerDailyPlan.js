@@ -41,9 +41,6 @@ export function quotePlanDay(day, menu) {
   return { ...day, items };
 }
 
-// Share the same conservative comparison for retry and removal recovery. If
-// the cart was edited after an uncertain submission, keep the saved order and
-// direct the partner to My Orders rather than treating it as removable.
 export function assertAcceptedPlanDayMatches(day, order) {
   const expected = Object.values(day.items).map(i => [i.id, i.quantity]).sort();
   const actual = (order.lines || []).map(l => [String(l.menuItem?._id || l.menuItem), l.quantity]).sort();
@@ -52,7 +49,6 @@ export function assertAcceptedPlanDayMatches(day, order) {
   }
 }
 
-// A retry never rewrites an order that was accepted when its response was lost.
 export async function submitPlanDay(api, day, onDraftSaved) {
   const lines = Object.values(day.items).map(item => ({ menuItemId: item.id, quantity: item.quantity }));
   if (day.orderId) {
@@ -64,8 +60,6 @@ export async function submitPlanDay(api, day, onDraftSaved) {
     }
     if (existing.data.status !== 'draft') throw new Error('The saved order for ' + day.date + ' can no longer be submitted.');
     if (!Array.isArray(existing.data.lines)) throw new Error('Could not verify the saved draft items for ' + day.date + '. Please retry.');
-    // The server merges draft lines. Omission does not remove an old meal:
-    // explicitly delete every stored item that is absent from the latest cart.
     const reconciledIds = new Set(lines.map(line => line.menuItemId));
     for (const stored of existing.data.lines) {
       const id = stored?.menuItem?._id || stored?.menuItem;

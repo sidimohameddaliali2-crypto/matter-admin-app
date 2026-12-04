@@ -14,8 +14,6 @@ import { randomUUID } from 'node:crypto';
 export const provisionalStages = ['record_change_started', 'record_waiting_for_commit'];
 export const terminalStages = ['record_saved', 'record_not_saved', 'record_not_changed', 'record_batch_result'];
 
-// Each event is committed to a private disk file before database delivery. Stable
-// event IDs make retries and concurrent process drains idempotent in Mongo.
 export function createActivityJournal({
   directory,
   persist,
@@ -90,7 +88,6 @@ export function createActivityJournal({
       if (error.code !== 'EEXIST') throw error;
     }
     await acknowledge(temporary);
-    // Directory sync protects the committed filename when a host loses power.
     const dir = await open(directory, 'r');
     try {
       await dir.sync();
@@ -172,7 +169,6 @@ export function createActivityJournal({
     },
     async recover() {
       await initialize();
-      // A completed tmp file can be recovered after a process crashed before linking.
       for (const name of (await readdir(directory)).filter((value) => value.endsWith('.tmp'))) {
         const file = path.join(directory, name);
         const info = await stat(file);

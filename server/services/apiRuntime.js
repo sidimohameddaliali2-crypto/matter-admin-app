@@ -14,8 +14,6 @@ export function apiRuntimeSettings(env = process.env) {
   return { releaseId, port, sharedRoot };
 }
 
-// Only the isolated web release gets a control socket. Legacy startup continues
-// to own scheduled work; web handoffs never stop or duplicate those jobs.
 export function createApiRuntime({ settings, readiness, disconnectSockets = () => {}, onStop = async () => {} }) {
   let activeRequests = 0, draining = false;
   const status = () => ({ releaseId: settings.releaseId, backgroundJobs: false, activeRequests, draining, ...readiness() });

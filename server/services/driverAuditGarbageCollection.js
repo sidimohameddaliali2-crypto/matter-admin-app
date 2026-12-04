@@ -123,8 +123,6 @@ export async function collectDriverAuditGarbage({db,client,archive,writerToken,a
       if(hash(JSON.stringify(await readState(control,options)))!==expected){
         throw new Error('The audit head, stage or ledger changed after archive verification.');
       }
-      // A conditional write to the lock and head gives MongoDB a write conflict
-      // if a concurrent operator changes either record during this transaction.
       const writer=await control.updateOne({_id:'direct-writer',token:writerToken},{$inc:{gcFence:1}},options);
       const head=await control.updateOne({_id:'head','head.sourceBodySha256':state.head.sourceBodySha256},{$inc:{gcFence:1}},options);
       if(writer.matchedCount!==1||head.matchedCount!==1)throw new Error('The audit GC writer or head changed.');

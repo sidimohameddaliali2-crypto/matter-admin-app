@@ -1,22 +1,3 @@
-// One-time follow-up to mergeUnnamedCustomerIntoRealRecord.js (2026-09-29):
-// for the real internal Customer records that absorbed a throwaway
-// duplicate, their Customer.email is a billing/contact address that differs
-// from the email they actually sign into the menu-selection link with. That
-// mismatch is WHY the automatic match missed them and spawned a throwaway
-// record in the first place — without fixing it, the exact same thing
-// happens again on their next selection. This overwrites Customer.email
-// with the sign-in email (confirmed by the user to be safe here) for a
-// fixed, explicit list of customerId -> email pairs.
-//
-// Does NOT touch matterSubscriptionId — some of these customers have more
-// than one Matter subscription and it's not clear which is current; that
-// field is left untouched deliberately.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply.
-//
-// Usage:
-//   node scripts/backfillSignInEmailForMergedCustomers.js            (dry run)
-//   node scripts/backfillSignInEmailForMergedCustomers.js --apply    (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -24,8 +5,6 @@ import Customer from '../models/Customer.js';
 
 const APPLY = process.argv.includes('--apply');
 
-// customerId -> sign-in email (from scripts/output/unnamed-email-prefix-customers.csv
-// and merge-candidates.csv, 2026-09-29 merge run)
 const PAIRS = [
   ['CUST-000120997', 'agustin@crossfitalioth.com'],
   ['CUST-000122578', 'fpts2fqznx@privaterelay.appleid.com'],

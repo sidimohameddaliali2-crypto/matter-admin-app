@@ -12,9 +12,6 @@ import { saveReviewedFleetEdit } from '../services/fleetDispatchAdapter.js';
 import { saveTrackerAssignment } from '../services/fleetAssignmentGuard.js';
 import { trackerAliasFilter, trackerField } from '../services/fleetDispatchStore.js';
 
-// Live vehicle GPS (owner, 2026-09-24) — gated by the existing "live_map"
-// permission (already on for admin/manager/dispatcher by default, see
-// client/src/constants/permissions.js) rather than a new permission key.
 const router = express.Router();
 router.use(protect, checkPermission('live_map'));
 
@@ -23,12 +20,8 @@ function nameOf(driver) {
   return parts.length > 0 ? parts.join(' ') : driver.email || 'Driver';
 }
 
-// A phone position older than this is still returned (as "last seen"), but
-// flagged `stale` so the map can dim it instead of passing it off as live.
 const APP_LOCATION_STALE_MS = 12 * 60 * 60 * 1000;
 
-// The driver app's own reported position (User.location) with its street
-// address (the app sends coordinates only — see services/reverseGeocode.js).
 async function appLocationOf(driver) {
   if (driver.location?.latitude == null || driver.location?.longitude == null) return null;
   const latitude = Number(driver.location?.latitude);
@@ -114,9 +107,6 @@ const DRIVER_MAPPING_FIELDS = 'profile.firstName profile.lastName profile.colorC
 const publicMapping = driver => driver
   ? { id: String(driver._id), name: nameOf(driver), colorCode: driver.profile?.colorCode || null } : null;
 
-// @route PUT /api/truckoom/vehicles/:vehicleNo/driver
-// Managed aliases require a reviewed Dispatch operation. Legacy callers can
-// explicitly release a mapping or send a keyed transfer naming both holders.
 router.put('/vehicles/:vehicleNo/driver', async (req, res) => {
   try {
     const alias = trackerAlias(req.params.vehicleNo);

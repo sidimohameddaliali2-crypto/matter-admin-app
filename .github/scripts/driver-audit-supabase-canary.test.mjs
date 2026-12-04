@@ -241,7 +241,6 @@ test('default and maximum canary windows use bounded Nginx tokens with no gap or
     const text = Buffer.from(value.enabled.main, 'base64').toString();
     const tokens = [...text.matchAll(/"~(\^[^"\n]+)" 1;/g)];
     assert(tokens.length > 0);
-    // Nginx's configuration reader rejects a single 4096-byte parameter.
     for (const token of tokens) assert(Buffer.byteLength(token[0]) < 1024, 'Each generated regex must remain well below the parser limit');
     const route = tokens.map(token => new RegExp(token[1])).filter(expression => expression.source.includes(value.selector));
     const entry = tokens.map(token => new RegExp(token[1])).filter(expression => !expression.source.includes(value.selector));

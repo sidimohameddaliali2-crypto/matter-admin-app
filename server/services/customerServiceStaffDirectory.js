@@ -18,6 +18,5 @@ export async function sourceStaffUser(id){
 }
 export async function resolveStaffLogin(provider,subject){
  if(!cloudInbox()?.workflow)return null;
- // Resolve and check the exact login plus active staff in one snapshot. No access cache.
  return await cloudInbox().store.query(`SELECT ${staffUserProjection} FROM gallabox_private.staff_login l JOIN gallabox_private.staff_directory d ON d.id=l.staff_id WHERE l.provider=${lit(provider)} AND l.subject=${lit(subject)} AND l.active AND d.active;`);
 }

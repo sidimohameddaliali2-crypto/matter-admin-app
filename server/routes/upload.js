@@ -44,7 +44,6 @@ const localLogoUpload = multer({
   }
 });
 
-// Error handler for multer
 const handleMulterError = (err, req, res, next) => {
   if (err instanceof multer.MulterError) {
     if (err.code === 'LIMIT_FILE_SIZE') {
@@ -61,7 +60,6 @@ const handleMulterError = (err, req, res, next) => {
   next(err);
 };
 
-// Memory storage for direct SDK uploads (avoids multer-s3 compatibility issues)
 const memoryUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -71,7 +69,6 @@ const memoryUpload = multer({
   }
 });
 
-// Upload delivery photo
 router.post('/delivery-photo', protect, (req, res, next) => {
   memoryUpload.single('image')(req, res, (err) => {
     if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
@@ -102,7 +99,6 @@ router.post('/delivery-photo', protect, (req, res, next) => {
       ContentType: req.file.mimetype || 'image/jpeg',
     };
 
-    // Try upload with public ACL first; fall back without ACL if bucket disallows it
     try {
       await s3.send(new PutObjectCommand({ ...uploadParams, ACL: 'public-read' }));
     } catch (aclErr) {
@@ -138,13 +134,12 @@ router.post('/delivery-photo', protect, (req, res, next) => {
   }
 });
 
-// Upload bag tag logo (shared)
 router.post('/bag-tag-logo', protect, (req, res, next) => {
   const USE_SPACES = Boolean(process.env.SPACES_KEY && process.env.SPACES_SECRET && process.env.SPACES_BUCKET);
 
   const upload = USE_SPACES
     ? getUploadToSpaces({
-        maxFileSize: 2 * 1024 * 1024, // 2MB limit for logo
+        maxFileSize: 2 * 1024 * 1024,
         keyBuilder: (req, file, cb) => {
           const ext = (path.extname(file.originalname) || '.png').toLowerCase();
           cb(null, `bag-tags/logo${ext}`);
@@ -185,10 +180,8 @@ router.post('/bag-tag-logo', protect, (req, res, next) => {
   }
 });
 
-// Get current bag tag logo URL (public - no auth needed)
 router.get('/bag-tag-logo', async (req, res) => {
   try {
-    // Prefer CDN/Spaces if configured and the object actually exists
     const s3 = getS3Client();
     const bucketName = process.env.SPACES_BUCKET;
     const candidateKeys = [
@@ -206,7 +199,6 @@ router.get('/bag-tag-logo', async (req, res) => {
           const url = buildPublicUrl(key);
           if (url) return res.json({ success: true, url });
         } catch (err) {
-          // Ignore 404s and continue checking the next candidate
           if (err?.$metadata?.httpStatusCode && err.$metadata.httpStatusCode !== 404) {
             console.warn('Spaces logo headObject error for', key, err.message);
           }
@@ -214,7 +206,6 @@ router.get('/bag-tag-logo', async (req, res) => {
       }
     }
 
-    // Fallback to local file
     ensureUploadsDir();
     const candidates = ['logo.png', 'logo.jpg', 'logo.jpeg', 'logo.webp', 'logo.svg'];
     const files = fs.existsSync(uploadsDir) ? fs.readdirSync(uploadsDir) : [];

@@ -149,8 +149,6 @@ async function validateContents(contents, releaseSha) {
   return { proof, candidate, index, from, objects: contents.objects };
 }
 
-// The injectable clock and backend are only fixture boundaries. The CLI uses
-// the real time, metered Supabase backend and authenticated private input.
 export async function runDriverAuditHostedIndexStage({ mode, root, contents, releaseSha, bundleSha256, env = process.env,
   backend, signal, clock = Date.now } = {}) {
   check(['check', 'stage', 'select'].includes(mode) && commit(releaseSha) && digest(bundleSha256)
@@ -190,8 +188,6 @@ export async function runDriverAuditHostedIndexStage({ mode, root, contents, rel
   window();
   const room = row => row.limitBytes - row.usedBytes - row.reservedBytes;
   const allowance = Math.min(room(usage.day), room(usage.month));
-  // Reserve room for both directions, fixed request accounting and the final
-  // state readback. All actual remote requests use ordinary admission below.
   const stageBytes = index.objectBytes * 2 + index.objectCount * 64 * 1024 + 4 * MiB;
   check(usage.day.period === proof.notBefore.slice(0, 10) && usage.month.period === proof.notBefore.slice(0, 7)
     && Number.isSafeInteger(allowance) && allowance >= (mode === 'stage' && !stage ? stageBytes : 2 * MiB),

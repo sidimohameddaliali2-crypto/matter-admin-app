@@ -1,4 +1,3 @@
-// Recover source presentation fields without rewriting the original message body.
 export function nativeContentFromWhatsapp(wa) {
  if(!wa||wa.type==='text')return null;
  const kind=wa.type,template=wa.template;

@@ -14,10 +14,8 @@ import { eachBusinessDate, getBusinessDayBounds, parseTimeOfDay } from '../utils
 
 const router = express.Router();
 
-// Slack notifier for delivery changes
 async function sendDeliveryChangeToSlack(changesPayload, meta = {}) {
   try {
-    // Check if Slack notifications are enabled
     if (process.env.ENABLE_SLACK_NOTIFICATIONS === '0') {
       console.log('Slack notifications disabled; skipping delivery change notification');
       return;
@@ -37,7 +35,6 @@ async function sendDeliveryChangeToSlack(changesPayload, meta = {}) {
     for (const change of changesPayload) {
       const scheduledDate = change.scheduledDate ? new Date(change.scheduledDate).toISOString().slice(0, 10) : 'n/a';
       
-      // Convert Map to plain object if needed
       let changesObj = change.changes;
       if (changesObj instanceof Map) {
         changesObj = Object.fromEntries(changesObj);
@@ -45,7 +42,6 @@ async function sendDeliveryChangeToSlack(changesPayload, meta = {}) {
         changesObj = changesObj.toObject();
       }
       
-      // Format the changes with nice labels
       const changeLines = [];
       if (changesObj) {
         if (changesObj.address) {
@@ -63,7 +59,6 @@ async function sendDeliveryChangeToSlack(changesPayload, meta = {}) {
         if (changesObj.notes) {
           changeLines.push(`• *Notes:* ${changesObj.notes}`);
         }
-        // Add any other fields that aren't internal
         for (const [field, value] of Object.entries(changesObj)) {
           if (!['address', 'scheduledTime', 'company', 'phone', 'notes'].includes(field) && 
               !field.startsWith('$') && !field.startsWith('_')) {
@@ -74,24 +69,21 @@ async function sendDeliveryChangeToSlack(changesPayload, meta = {}) {
       }
 
       if (changeLines.length === 0) {
-        continue; // Skip if no valid changes
+        continue;
       }
 
       lines.push(`*Customer:* ${change.customerName || 'Unknown'} (${change.customerId || 'N/A'})`);
       
-      // Check if this is a range (multiple dates)
       if (change.rangeCount && change.rangeCount > 1 && change.rangeStartDate && change.rangeEndDate) {
         const startDate = new Date(change.rangeStartDate);
         const endDate = new Date(change.rangeEndDate);
         const startStr = startDate.toISOString().slice(0, 10);
         const endStr = endDate.toISOString().slice(0, 10);
         
-        // Calculate the pattern (daily or weekly)
         const daysDiff = Math.floor((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1;
         const isWeekly = daysDiff === 7 || daysDiff % 7 === 0;
         const pattern = isWeekly ? 'Weekly' : 'Daily';
         
-        // Get day of week
         const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
         const dayName = daysOfWeek[startDate.getDay()];
         
@@ -111,7 +103,6 @@ async function sendDeliveryChangeToSlack(changesPayload, meta = {}) {
   }
 }
 
-// Test route to verify delivery-changes router is working
 router.get('/test', (req, res) => {
   res.json({ 
     success: true, 
@@ -120,7 +111,6 @@ router.get('/test', (req, res) => {
   });
 });
 
-// Test POST route without authentication
 router.post('/test-post', (req, res) => {
   res.json({ 
     success: true, 
@@ -130,7 +120,6 @@ router.post('/test-post', (req, res) => {
   });
 });
 
-// DEBUG: Check status of specific delivery change
 router.get('/debug/:changeId', async (req, res) => {
   try {
     const change = await DeliveryChange.findById(req.params.changeId)
@@ -165,12 +154,11 @@ router.get('/debug/:changeId', async (req, res) => {
   }
 });
 
-// Configure multer for file uploads
 const storage = multer.memoryStorage();
 const upload = multer({ 
   storage: storage,
   limits: {
-    fileSize: 10 * 1024 * 1024 // 10MB limit
+    fileSize: 10 * 1024 * 1024
   },
   fileFilter: (req, file, cb) => {
     if (file.mimetype === 'text/csv' || 
@@ -183,7 +171,6 @@ const upload = multer({
   }
 });
 
-// Helper function to apply changes to delivery
 export async function applyChangesToDelivery(delivery, changes) {
   return updateReportingDelivery(Delivery, delivery._id, { $set: deliveryChangeFields(delivery, changes) });
 }
@@ -234,9 +221,6 @@ export async function applyChangesToDelivery(delivery, changes) {
     return { matchConfidence, matchingFields };
   }
 
-  // Date-only ranges are Dubai business days, same window manual apply uses
-  // (issue #12). UTC-midnight bounds missed a 03:00 Dubai job and caught the
-  // next morning's instead.
   export async function createChangesForDateRange({
     customerId,
     customerName,
@@ -249,7 +233,7 @@ export async function applyChangesToDelivery(delivery, changes) {
     fileReference,
     matchConfidence = 0,
     matchingFields = [],
-    daysOfWeek = [] // optional: filter by weekdays (0=Sun..6=Sat), Dubai calendar
+    daysOfWeek = []
   }) {
     const days = eachBusinessDate(startDate, endDate);
     const totalDays = days.length;
@@ -265,7 +249,6 @@ export async function applyChangesToDelivery(delivery, changes) {
     for (let offset = 0; offset < totalDays; offset += 1) {
       const day = days[offset];
 
-      // Weekday is the business date, not UTC weekday of 20:00 the evening before.
       if (Array.isArray(daysOfWeek) && daysOfWeek.length > 0) {
         if (!daysOfWeek.includes(day.weekday)) {
           continue;
@@ -309,7 +292,6 @@ export async function applyChangesToDelivery(delivery, changes) {
     return createdChanges;
   }
 
-// CREATE MANUAL DELIVERY CHANGE
 router.post('/manual', async (req, res) => {
   console.log('=== MANUAL ROUTE HIT ===');
   console.log('Method:', req.method);
@@ -384,7 +366,6 @@ router.post('/manual', async (req, res) => {
       daysOfWeek: Array.isArray(daysOfWeek) ? daysOfWeek : []
     });
 
-    // Fire-and-forget Slack notification
     const submitterName = req.user?.profile?.firstName
       ? `${req.user.profile.firstName} ${req.user.profile.lastName || ''}`.trim()
       : req.user?.email || req.user?._id || 'Unknown user';
@@ -414,8 +395,6 @@ router.post('/manual', async (req, res) => {
   }
 });
 
-// GET PENDING CHANGES FOR A SPECIFIC CUSTOMER AND DATE
-// Get pending changes for a specific customer and date
 router.get('/pending', protect, async (req, res) => {
   try {
     const { customerId, scheduledDate } = req.query;
@@ -428,7 +407,6 @@ router.get('/pending', protect, async (req, res) => {
       });
     }
 
-    // Same Dubai business day as apply and range creation (issue #12).
     let startOfDay;
     let endOfDayExclusive;
     try {
@@ -442,7 +420,6 @@ router.get('/pending', protect, async (req, res) => {
 
     console.log('Date range for search:', { startOfDay, endOfDayExclusive });
 
-    // First, let's see ALL changes for this customer regardless of status
     const allChangesForCustomer = await DeliveryChange.find({
       customerId: customerId
     }).sort({ createdAt: -1 }).limit(5);
@@ -491,7 +468,6 @@ router.get('/pending', protect, async (req, res) => {
   }
 });
 
-// DEBUG ENDPOINT - Get all changes for a specific customer
 router.get('/debug/customer/:customerId', protect, async (req, res) => {
   try {
     const changes = await DeliveryChange.find({ customerId: req.params.customerId })
@@ -499,7 +475,6 @@ router.get('/debug/customer/:customerId', protect, async (req, res) => {
       .populate('appliedToDelivery', 'customerName scheduledTime')
       .lean();
     
-    // Also get deliveries for this customer
     const deliveries = await Delivery.find({ customerId: req.params.customerId })
       .select('customerId customerName scheduledTime status')
       .sort({ scheduledTime: -1 })
@@ -533,7 +508,6 @@ router.get('/debug/customer/:customerId', protect, async (req, res) => {
   }
 });
 
-// Both response shapes are kept for their existing callers.
 function handleApplyChange(idParam, legacy = false) {
   return async (req, res) => {
     try {
@@ -555,7 +529,6 @@ function handleApplyChange(idParam, legacy = false) {
 router.post('/:id/apply', protect, handleApplyChange('id'));
 router.post('/apply/:changeId', protect, admin, handleApplyChange('changeId', true));
 
-// GET ALL DELIVERY CHANGES
 router.get('/', protect, admin, async (req, res) => {
   try {
     const { 
@@ -604,7 +577,6 @@ router.get('/', protect, admin, async (req, res) => {
   }
 });
 
-// UPLOAD DELIVERY CHANGES VIA FILE
 router.post('/upload', protect, upload.single('file'), async (req, res) => {
   console.log('=== DELIVERY CHANGES UPLOAD STARTED ===');
   console.log('User:', req.user ? { id: req.user._id, role: req.user.role } : 'No user');
@@ -623,7 +595,6 @@ router.post('/upload', protect, upload.single('file'), async (req, res) => {
     const fileBuffer = req.file.buffer;
     const fileName = req.file.originalname;
 
-    // Parse CSV file
     const parseCSV = () => {
       return new Promise((resolve, reject) => {
         const stream = require('stream');
@@ -633,7 +604,6 @@ router.post('/upload', protect, upload.single('file'), async (req, res) => {
         bufferStream
           .pipe(csv())
           .on('data', (data) => {
-            // Validate required fields
             if (!data.customerId && !data.customerName) {
               errors.push({
                 row: results.length + 1,
@@ -667,7 +637,6 @@ router.post('/upload', protect, upload.single('file'), async (req, res) => {
               parsedEndDate = endDateValue;
             }
 
-            // Parse changes
             const changes = {};
             const changeableFields = [
               'address', 'scheduledTime', 'company', 'notes', 
@@ -722,7 +691,6 @@ router.post('/upload', protect, upload.single('file'), async (req, res) => {
       console.log('First parsed record:', results[0]);
     }
 
-    // Process each change
     const processedChanges = [];
     for (const changeData of results) {
       try {

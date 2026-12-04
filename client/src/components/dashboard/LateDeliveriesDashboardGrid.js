@@ -175,7 +175,6 @@ const LateDeliveriesDashboardGrid = () => {
     dispatch(fetchBags({ page: 1, limit: 5000 }));
   }, [dispatch]);
 
-  // Static layout only; no saved layout hydration.
 
   const dateRange = useMemo(() => {
     const today = new Date();
@@ -495,7 +494,6 @@ const LateDeliveriesDashboardGrid = () => {
         </div>
       )}
 
-      {/* static container replaces grid; preserves order and spacing */}
       <div className="space-y-6">
         <div key="header" className="h-full">
           <motion.div 

@@ -1,11 +1,3 @@
-// Delivery timing queries for the dashboard's delivery overview (metrics, chart, table).
-//
-// Timing rules deliberately mirror GET /deliveries/late-early so the numbers on
-// the dashboard agree with each other: a delivery is "delivered" when
-// status === 'delivered' and it has a deliveredTime; diff = deliveredTime -
-// scheduledTime in whole minutes; early = more than 180 min before the
-// scheduled time, late = after it, anything else on time. Deliveries that are
-// not delivered yet have no timing ("unknown") and are kept out of the rate.
 import mongoose from 'mongoose';
 import Delivery from '../models/Delivery.js';
 import { EARLY_THRESHOLD_MINUTES } from '../utils/businessDate.js';
@@ -27,7 +19,6 @@ function mongoTimezone() {
 }
 const TZ = mongoTimezone();
 
-// Inclusive business-day range ("YYYY-MM-DD".."YYYY-MM-DD") -> [start, endExclusive) Dates.
 export function businessRangeBounds(start, end) {
   if (!DAY_RE.test(start || '') || !DAY_RE.test(end || '')) {
     throw new Error('start and end must be YYYY-MM-DD');
@@ -78,8 +69,6 @@ const timingLabel = {
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const clean = (value, max = 100) => String(value ?? '').trim().slice(0, max);
 
-// range match + optional record filters. `skip` lets the filter-option query
-// ignore the dimension being listed.
 function baseMatch({ from, to }, filters = {}, skip = []) {
   const match = { scheduledTime: { $gte: from, $lt: to }, type: { $ne: 'Task' } };
 
@@ -118,8 +107,6 @@ function addTo(entry, timing, count) {
   entry.total += count;
 }
 
-// Per-day counts, per-hour counts (single-day ranges only), lateness stats and the
-// zone / driver / status options available in the range.
 export async function getTimingOverview(range, filters = {}, { hourly = false } = {}) {
   const main = [
     { $match: baseMatch(range, filters) },
@@ -216,8 +203,6 @@ export async function getTimingOverview(range, filters = {}, { hourly = false } 
   return { days, hours: hourly ? hours : null, lateness, facets };
 }
 
-// Paginated records behind the table, a chart segment or an export.
-// bucket: optional { hour } narrows to one scheduled Dubai hour.
 export async function getTimingRecords(range, filters = {}, {
   timing = 'all', hour = null, page = 1, limit = 25,
 } = {}) {

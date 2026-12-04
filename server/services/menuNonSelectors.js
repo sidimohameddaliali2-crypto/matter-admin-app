@@ -14,9 +14,6 @@ const hasMenuChoice = (record, startDate, endDate) => (record.selectedMeals || [
   return !meal.isAutoAssigned && Number(meal.quantity ?? 1) > 0 && date && date >= startDate && date <= endDate;
 });
 
-// Legacy rows can retain a previous cycle's subscription and storage email.
-// Resolve that exact subscription to its permanent customer ID before falling
-// back to email. This is a read-only, per-report lookup; never relink records.
 export async function resolveLegacySelectionIdentities(deliveries, records, startDate, endDate) {
   const owners = new Map();
   for (const row of deliveries) {
@@ -64,7 +61,6 @@ export function customersWithoutMenuSelections(deliveries, records, startDate, e
   const selected = new Set();
   for (const record of records) {
     if (!hasMenuChoice(record, startDate, endDate)) continue;
-    // Permanent IDs cannot be overridden by another person's matching email.
     if (key(record.matterCustomerId)) { selected.add(key(record.matterCustomerId)); continue; }
     const exact = subscriptionOwners.get(key(record.matterSubscriptionId));
     const owners = exact?.size ? exact : emailOwners.get(emailKey(record.matterEmail || record.email));
@@ -81,12 +77,8 @@ export async function getMenuNonSelectors(menuId) {
   if (!menu) throw Object.assign(new Error('Menu not found.'), { statusCode: 404 });
   const startDate = businessDateKeyOf(menu.startDate), endDate = businessDateKeyOf(menu.endDate);
   if (!startDate || !endDate || startDate > endDate) throw failure('This menu has an invalid date range.');
-  // One live range check, not seven daily sweeps. Upstream rejects incomplete
-  // rosters so an unavailable Matter response never becomes an empty result.
   const deliveries = await matter.findSubscriptionsWithDeliveryInRange(startDate, endDate);
   if (!Array.isArray(deliveries)) throw failure('Matter delivery availability could not be verified. Retry.');
-  // Read selections AFTER the potentially long Matter lookup so choices made
-  // while it was running are reflected in the result. No auto-assignment/writes.
   const records = await MenuSelectionRecord.find({ weeklyMenuId: menuId })
     .select('weeklyMenuId email matterEmail matterCustomerId matterSubscriptionId selectedMeals skippedDays dayNotes').lean();
   const aliases = records.filter(record => !record.matterCustomerId).map(record => record.email);

@@ -1,5 +1,3 @@
-// Normalize legacy/imported components before the simplified editor reads them.
-// Do this once on entry, so exclusions deliberately removed in the editor stay removed.
 export function editorComponents(meal, kind, isSaladBase) {
   const components = meal.components.map(c => ({ ...c, exclusions: [...(c.exclusions || [])] }));
   if (kind === 'Snack') {
@@ -15,7 +13,6 @@ export function editorComponents(meal, kind, isSaladBase) {
     }
   }
   return components.map(c => {
-    // Breakfast has no salad section: retain legacy Sauce 2 in its editable extras.
     if (kind === 'Breakfast' && c.type === 'Salad') return { ...c, type: 'Vegetable' };
     if (kind === 'Breakfast' && c.type === 'Sauce 2') return { ...c, type: 'Extra sauce / topping' };
     return c.type === 'Breakfast' ? { ...c, type: 'Protein' } : c;

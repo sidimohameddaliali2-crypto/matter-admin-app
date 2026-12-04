@@ -32,14 +32,14 @@ async function testLayoutNames() {
   }
 
   const layoutNames = [
-    'Lead%3A%20Web%20Data',           // Lead: Web Data (current)
-    'Leads',                           // Just Leads
-    'Lead',                            // Just Lead
-    'Leads%3A%20Web%20Data',          // Leads: Web Data (old plural)
-    'Lead%20Web%20Data',              // Lead Web Data (no colon)
-    'Leads%20Web%20Data',             // Leads Web Data (no colon)
-    'LeadLayout',                      // LeadLayout
-    'Lead%20Layout',                  // Lead Layout
+    'Lead%3A%20Web%20Data',
+    'Leads',
+    'Lead',
+    'Leads%3A%20Web%20Data',
+    'Lead%20Web%20Data',
+    'Leads%20Web%20Data',
+    'LeadLayout',
+    'Lead%20Layout',
   ];
 
   console.log('Testing different Lead layout name variations...\n');

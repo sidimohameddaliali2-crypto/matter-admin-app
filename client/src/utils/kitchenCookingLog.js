@@ -41,16 +41,12 @@ const compatibleBreakfasts = (first, second) => {
     || breakfastComponentKey(first[field]) === breakfastComponentKey(second[field]));
 };
 
-// Excel stores only 15 significant digits. Preserve the integer from the
-// exact decimal calculation for the exported inputs, including after Excel
-// recalculates. If staff change the inputs, calculate from their new values.
 const pieceFormula = (gramsCell, pieceCell, component, pieces, bufferCell) => {
   const bufferChecks = bufferCell ? `,${bufferCell}=5%` : '';
   const multiplier = bufferCell ? `*(1+${bufferCell})` : '';
   return `IF(AND(${gramsCell}=${component.baseGrams},${pieceCell}=${component.gramsPerPiece}${bufferChecks}),${pieces},ROUNDUP(${gramsCell}${multiplier}/${pieceCell},0))`;
 };
 
-// Production planning only. Never resize saved portions or change macros.
 export function buildCookingLog(entries, date, catalog) {
   const blocks = new Map();
   const portionWeights = new WeakMap();
@@ -111,15 +107,10 @@ export function buildCookingLog(entries, date, catalog) {
     const salad = item.cycleMeal?.isSaladBase === true || recipe.some(component => component.type === 'Salad');
     const coreMain = category === 'meal' && (meal.flags?.matterCorePlan === true || clean(entry.planName).toLowerCase() === 'matter core');
     for (const [kind, label] of [['protein', 'Portion'], ['carb', 'Carb'], ['veg', salad ? 'Salad base' : 'Veg']]) {
-      // Core main meals have no vegetable portion. A PCS salad must not be
-      // inferred from recipe metadata when the calculated portion excludes it.
       if (kind === 'veg' && salad && coreMain) continue;
-      // Breakfast/snack recipes often have no separate carb or veg component.
       if (pcs && kind !== 'protein' && names[kind] === 'Component not recorded') continue;
       const unit = kind === 'protein' ? portion.unit : pcs || (kind === 'veg' && salad) ? 'PCS' : 'KG';
       const gramsPerPiece = kind === 'protein' && category === 'meal' && unit === 'PCS' ? portion.gramsPerPiece : undefined;
-      // Sum the calculator's gram quantities first. Converting each 150g
-      // portion to 0.15kg before adding can turn 3000g into 2.999999999999999kg.
       const componentName = (kind === 'protein' && portion.componentName) || names[kind];
       const grams = Number(meal[`${kind}Weight`]) || 0;
       add(label, componentName, unit, unit === 'PCS' && !gramsPerPiece ? qty : grams * qty, gramsPerPiece, grams);
@@ -189,8 +180,6 @@ export function cookingLogWorkbook(XLSX, blocks, date) {
           base[`G${baseRow + 1}`].c = [{ a: 'MATTER', t: `Portion rule: ${component.gramsPerPiece}g per piece. INITIAL adds the buffer to total assigned grams, divides by grams per piece and rounds up once. Base quantity here is before the buffer.` }];
         }
         const ref = `Calculation!E${baseRow + 1}`, kg = component.unit === 'KG';
-        // Calculate tenths of buffered kg directly from source grams using
-        // the exact 105/10000 ratio; do not apply a fixed floating-point epsilon.
         const bufferedKg = kg && block.category === 'meal';
         const pieceWeight = component.gramsPerPiece;
         const initial = pieceWeight ? (component.bufferedPieces ?? bufferedPortionPieces(component.baseGrams, pieceWeight))

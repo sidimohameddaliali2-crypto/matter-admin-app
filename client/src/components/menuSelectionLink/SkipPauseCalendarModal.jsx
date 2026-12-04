@@ -7,7 +7,6 @@ const fmtShort = (key) => {
   return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 };
 
-// New pauses require explicit selections. Dates are paired chronologically.
 const SkipPauseCalendarModal = ({ open, loading, pauses, submitting, preview, weekendEnabled = false, activeDeliveryDates = [], unavailableDates = [], availabilityError, submissionError, onCancel, onConfirm }) => {
   const [drafts, setDrafts] = useState([]);
   useEffect(() => {

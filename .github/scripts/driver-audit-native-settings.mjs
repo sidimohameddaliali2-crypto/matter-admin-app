@@ -46,9 +46,6 @@ async function immutable(file, bytes, read) {
 }
 
 async function commitEnvironment(file, before, after) {
-  // The proposal was produced by the existing managed-settings writer on an
-  // isolated exact copy. Never let that writer adopt a newer effective file as
-  // its baseline while applying values captured from this older plan.
   requireSettings((await environmentBytes(file)).equals(before), 'Application settings changed before the planned write');
   const temporary = file + '.native-' + randomUUID() + '.tmp';
   try {
@@ -59,8 +56,6 @@ async function commitEnvironment(file, before, after) {
   } finally { await fs.rm(temporary, { force: true }); }
 }
 
-// All host modules and paths are resolved after the exact checkout guard. The
-// optional adapters exist only for isolated fixtures; dispatch passes identities.
 export async function runDriverAuditNativeSettings({ operation, sessionId, profileSha256, expectedSha, appRoot }, adapters = {}) {
   let phase = 'checkout', lock, connection;
   const execute = adapters.exec || adapters.execute || exec, env = adapters.env || process.env;
@@ -256,8 +251,6 @@ export async function runDriverAuditNativeSettings({ operation, sessionId, profi
       try { await persisted.sync(); } finally { await persisted.close(); }
       const directory = await fs.open(server, 'r');
       try { await directory.sync(); } finally { await directory.close(); }
-      // The existing pause operation stops the worker without saving PM2's dump.
-      // Saving this already-stopped registration does not start either worker.
       await execute('pm2', ['save'], { timeout: 10000, maxBuffer: 256 * 1024 });
       await recheck(after);
     } else {

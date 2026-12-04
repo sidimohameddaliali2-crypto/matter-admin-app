@@ -23,7 +23,6 @@ test('active queues ignore date restrictions but resolved history retains them; 
 test('cloud query applies independent queues before pagination and keeps older backlog visible',async()=>{
  let sql='';const reader=createCloudInboxReader({query:async query=>{sql=query;return {blind:[],groups:[],issues:[],last:[]}}});
  const args={actor:{_id:'aaaaaaaaaaaaaaaaaaaaaaaa',role:'super_admin',isActive:true},profile:{active:true,role:'supervisor'},filters:{status:'open',assignment:'unassigned',from:'2026-11-08',to:'2026-11-08'}};
- // Capability fields are deliberately the same ones used by the real staff gate.
  args.profile={enabled:true,mode:'supervisor',userId:args.actor._id};
  await reader.list(args);
  assert.match(sql,/providerInbox,status/);assert.match(sql,/providerInbox,assignment/);assert.doesNotMatch(sql,/timestamptz>=/);

@@ -1,6 +1,4 @@
-// Area/Zone detection mappings for UAE
 const AREA_MAPPINGS = [
-  // Dubai Areas
   {
     keywords: [
       'al muteena', 'almuteena', 'muteena',
@@ -2934,15 +2932,11 @@ function detectAreaFromAddress(address, currentZone = '', options = {}) {
     const { company = '', skipAutoCorrect = false } = options;
     const normalizedAddress = address.toLowerCase().trim();
 
-    // Don't auto-correct if:
-    // 1. Address contains "Abu Dhabi" 
-    // 2. Company is "Swiftbox"
     if (skipAutoCorrect || normalizedAddress.includes('abu dhabi') || company?.toLowerCase().includes('swiftbox')) {
       console.log(`📍 Skipping auto-detection for address: "${address}" (Abu Dhabi address or Swiftbox company)`);
       return currentZone || '';
     }
 
-    // Search through area mappings
     for (const mapping of AREA_MAPPINGS) {
       if (!mapping || !mapping.keywords || !Array.isArray(mapping.keywords)) {
         console.warn('Invalid area mapping found:', mapping);
@@ -2957,7 +2951,6 @@ function detectAreaFromAddress(address, currentZone = '', options = {}) {
       }
     }
 
-    // No match found, return current zone
     console.log(`📍 No area match found in address: "${address}", keeping current zone: "${currentZone}"`);
     return currentZone || '';
   } catch (error) {
@@ -2966,5 +2959,4 @@ function detectAreaFromAddress(address, currentZone = '', options = {}) {
   }
 }
 
-// Export at the end to ensure array is fully parsed
 export { AREA_MAPPINGS, detectAreaFromAddress };

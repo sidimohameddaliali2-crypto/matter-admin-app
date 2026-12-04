@@ -13,8 +13,6 @@ export function parseHistoryTimestamp(value) {
   return parsed.toISOString();
 }
 
-// This workbook is a curated review, not the native message export. Preserve its
-// source observations without inferring account, contact, sender or conversation.
 export function extractHistoryWorkbook(bytes) {
   const workbook = XLSX.read(bytes, { type:'buffer' });
   const sheet = workbook.Sheets['Customer chats'];
@@ -74,8 +72,6 @@ export function extractHistoryWorkbook(bytes) {
   }};
 }
 
-// Synthetic groups are connected components of overlapping curated transcript
-// rows. They are explicitly NOT native Gallabox conversations or customer links.
 export function prepareIsolatedHistoryBatches(extraction) {
   const parents=new Map(extraction.messages.map(m=>[m.externalMessageId,m.externalMessageId]));
   function root(id){let at=id;while(parents.get(at)!==at)at=parents.get(at);while(parents.get(id)!==id){const next=parents.get(id);parents.set(id,at);id=next;}return at;}

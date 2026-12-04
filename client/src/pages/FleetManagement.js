@@ -384,7 +384,7 @@ const FleetManagement = () => {
   const [typeFilter, setTypeFilter] = useState('all');
   const [page, setPage] = useState(1);
 
-  const [formModal, setFormModal] = useState(null); // { } for add, vehicle object for edit
+  const [formModal, setFormModal] = useState(null);
   const [deletingVehicle, setDeletingVehicle] = useState(null);
   const [fuelModalVehicle, setFuelModalVehicle] = useState(null);
 

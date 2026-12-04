@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
 
-// Observed read-only customer-list action. The host/path cannot be configured:
-// Nutrition session cookies must never be sent to the separate v1 API service.
 const endpoint = 'https://admin.matternutrition.xyz/customers';
 const defaultAction = '40cf3c4d92f5b4cee202f07e3b97d51514b28cf8f8';
 const text = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : '';
@@ -31,7 +29,6 @@ async function readPage({ page, pageSize, cookie, action, fetchImpl, maxPageByte
       chunks.push(value);
     }
   } finally { reader.releaseLock(); }
-  // Only accept the observed two-record JSON action envelope, never evaluate RSC.
   const records = new Map();
   for (const line of Buffer.concat(chunks).toString('utf8').split('\n').filter(Boolean)) {
     const match = /^([0-9a-f]+):(.*)$/.exec(line);
@@ -53,8 +50,6 @@ export async function readNutritionCustomerDirectory({ env = process.env, fetchI
   }
   try {
     const rows = [], ids = new Set(), digests = []; let total, pages, bytes = 0, requests = 0;
-    // A first-page reread detects boundary drift. It still cannot
-    // prove an atomic database snapshot because the source supplies no token.
     for (let pass = 0; pass < 2; pass++) {
       for (let page = 1; page <= (pass ? 1 : (pages ?? 1)); page++) {
         const result = await readPage({ page, pageSize, cookie, action, fetchImpl, maxPageBytes, timeoutMs });
@@ -84,7 +79,6 @@ export async function readNutritionCustomerDirectory({ env = process.env, fetchI
     report.customersWithPhone = customers.filter(c=>c.phone).length;
     return { customers, report };
   } catch {
-    // No response bodies, upstream errors, names or cookies escape this boundary.
     throw new Error('Nutrition customer directory read failed; previous local directory must be retained.');
   }
 }

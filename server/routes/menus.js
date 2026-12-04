@@ -54,7 +54,6 @@ import { previewSkipPauses, applyConfirmedPauses, resolveSubscriptionContext, va
 const router = express.Router();
 router.use('/:id/kitchen-customers/:customerId', protect, kitchenMealEditsRouter);
 
-// Read-only production feed for both Kitchen List and Kitchen Counting.
 router.get('/kitchen-partner-orders', protect, (req, res, next) => {
   const permissions = effectivePermissions(req.user);
   if (!permissions.kitchen_list && !permissions.kitchen_counting) {
@@ -72,7 +71,6 @@ const toDayKey = (value) => {
   return s.length >= 10 ? s.slice(0, 10) : s;
 };
 
-// Add `days` calendar days to a "YYYY-MM-DD" string, returning "YYYY-MM-DD".
 const addDaysToDateKey = (dateKey, days) => {
   const [y, m, d] = String(dateKey).split('-').map(Number);
   const date = new Date(y, m - 1, d);
@@ -93,11 +91,6 @@ const buildEmailRegex = (email) => {
 
 const isValidObjectId = (value) => mongoose.isValidObjectId(value);
 
-// menuItemId is an optional ObjectId ref — meals with no linked catalog item
-// (e.g. auto-assigned snacks/main meals) legitimately have none. Mongoose
-// accepts `undefined` for an optional field but throws a cast error on `''`,
-// so this normalizes any falsy/empty value to undefined before it's ever
-// assigned to a document.
 const toMenuItemId = (value) => {
   const raw = (value && typeof value === 'object' && value._id) ? value._id : value;
   return raw === '' || raw === null || raw === undefined ? undefined : raw;
@@ -158,9 +151,6 @@ const parseKitchenBreakfastPresetsByName = (menuDoc) => {
   }, {});
 };
 
-// Global, name-keyed snack macro table (see KitchenSnackPreset). Each entry
-// is that snack's own fixed C/P/F, used directly wherever the name matches —
-// never divided by snacksPerDay, unlike the per-date Snack Rotation list.
 const normalizeSnackKey = normalizeBreakfastKey;
 
 const normalizeSnackPresetEntry = (raw = {}) => ({
@@ -206,23 +196,12 @@ const normalizeKitchenMacros = (rawMacros) => {
   };
 };
 
-// ============================================
-// CUSTOMER MEAL DATA ROUTES
-// ============================================
 
-/**
- * GET /api/customers/:customerId/meal-profile
- * Fetch customer meal preferences (DB only).
- * Optional query param: menuId — when provided, loads the customer's selections
- * for that specific menu from MenuSelectionRecord (historical). Falls back to
- * customer.selectedMeals when no MenuSelectionRecord exists yet (e.g. old data).
- */
 router.get('/customers/:customerId/meal-profile', async (req, res) => {
   try {
     const { customerId } = req.params;
     const { email, menuId } = req.query;
 
-    // normalize incoming email values
     const resolvedEmail = String(email || (customerId.includes('@') ? customerId : '')).trim();
 
     console.log('=== GET meal-profile called ===');
@@ -230,11 +209,7 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
     console.log('email from query:', email);
     console.log('menuId from query:', menuId);
 
-    // Try to get from cache first (30 minute TTL for profiles)
-    // Include menuId in cache key so per-menu loads are cached separately
     const cacheKey = `customer:profile:${customerId}:${resolvedEmail}:${menuId || ''}`;
-    // Only use cache when a specific menuId is requested (historical menu selections).
-    // For plain profile views (no menuId), always read from DB so edits are reflected immediately.
     if (menuId) {
       const cached = await cacheGet(cacheKey);
       if (cached) {
@@ -246,16 +221,6 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
       }
     }
 
-    // Strict, exact match only — internal Customer Management data (email or
-    // customerId), nothing else. This deliberately does NOT fall back to
-    // guessing via a Matter API lookup + phone/name matching: that fallback
-    // used to silently attach a customer to a DIFFERENT internal record
-    // (whoever's phone/name happened to match), which is exactly the kind of
-    // wrong-identity/duplicate-record problem this app has repeatedly hit.
-    // Used by the internal admin Customers page (with or without an email —
-    // customerId alone is a valid lookup here). The customer-FACING
-    // menu-selection sign-in uses the separate /subscription-profile route
-    // below instead, which resolves identity straight from Matter.
     let customer = null;
     let matchedBy = resolvedEmail ? 'email' : null;
     if (resolvedEmail) {
@@ -280,12 +245,7 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
       await customer.populate('partner', 'businessName businessType menuSelectionEnabled');
     }
 
-    // Determine which selections to return.
-    // If menuId is provided, prefer the MenuSelectionRecord for that specific menu
-    // so customers loading an older link see their historical selections for that menu.
     let consolidatedMeals = [];
-    // True only when we found a real MenuSelectionRecord for this specific menu.
-    // The frontend uses this to decide whether to skip straight to the "All Set" page.
     let foundMenuSelectionRecord = false;
 
     if (menuId && resolvedEmail) {
@@ -293,10 +253,6 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
         weeklyMenuId: menuId,
         email: buildEmailRegex(resolvedEmail)
       });
-      // Kitchen-side auto-assigned meals (isAutoAssigned) live in the same
-      // array as customer-picked ones, but must never appear in the
-      // customer-facing preview/confirmation — only the Kitchen List should
-      // see them. So they're excluded here before anything is returned.
       const manuallySelectedMeals = (record?.selectedMeals || []).filter((m) => !m.isAutoAssigned);
 
       if (record && manuallySelectedMeals.length > 0) {
@@ -318,9 +274,6 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
       }
     }
 
-    // Fall back to customer.selectedMeals only when no MenuSelectionRecord was found.
-    // These meals may belong to a DIFFERENT menu — the frontend will check currentWeekMenu
-    // to decide whether they apply to the current link.
     if (consolidatedMeals.length === 0) {
       let rawMeals = customer.selectedMeals || [];
       if (rawMeals.length > 0) {
@@ -352,7 +305,6 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
         });
         consolidatedMeals = Array.from(consolidatedMap.values());
 
-        // Save consolidated meals back to database if they changed
         if (consolidatedMeals.length !== customer.selectedMeals.length) {
           customer.selectedMeals = consolidatedMeals;
           await customer.save();
@@ -368,8 +320,6 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
       phone: customer.phone,
       partner: customer.partner || null,
       mealPerDay: customer.mealPerDay,
-      // Menu-selection Partner members (Partner.menuSelectionEnabled) have no
-      // daily meal cap — the client bypasses the mealPerDay gate when this is set.
       unlimitedMeals: !!customer.unlimitedMeals,
       breakfastInclude: customer.breakfastInclude,
       mealSnack: customer.mealSnack,
@@ -381,10 +331,7 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
       athleatSyncedAt: customer.athleatSyncedAt,
       selectedMeals: consolidatedMeals,
       macros: customer.macros || { C: 0, P: 0, F: 0 },
-      // currentWeekMenu reflects what the customer last submitted regardless of menu
       currentWeekMenu: customer.currentWeekMenu,
-      // hasSubmittedForRequestedMenu = true ONLY when a real MenuSelectionRecord was found
-      // for the requested menuId. Never true from the customer.selectedMeals fallback.
       hasSubmittedForRequestedMenu: foundMenuSelectionRecord,
       lastMenuSelectionDate: customer.lastMenuSelectionDate,
       weekend: customer.weekend || false,
@@ -393,10 +340,8 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
       note: null
     };
 
-    // Only cache when a specific menuId was requested (historical selections).
-    // Plain profile views skip caching so edits are always reflected on refresh.
     if (menuId) {
-      await cacheSet(cacheKey, returnData, 300); // 5 min TTL
+      await cacheSet(cacheKey, returnData, 300);
     }
 
     return res.json({
@@ -409,22 +354,6 @@ router.get('/customers/:customerId/meal-profile', async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/customers/:email/subscription-profile
- *
- * The customer-facing menu-selection sign-in (MenuSelectionLink.jsx /
- * MenuSelection.jsx) — separate from GET /meal-profile above, which is
- * shared with the internal admin Customers page and must keep working off
- * internal Customer Management data with or without an email.
- *
- * Identity/plan data (meal frequency, breakfast include, snack count, plan
- * name, macros) is resolved straight from Matter by an EXACT email lookup —
- * never internal Customer matching, and never a fuzzy phone/name fallback.
- * If the typed email has no Matter subscription, this returns a clear error
- * instead of guessing. Owner (2026-10-21): allergies alone come from the
- * linked internal Customer allergy profile. Identity, entitlements and
- * dietary exclusions remain Matter-owned.
- */
 router.get('/customers/:email/subscription-profile', async (req, res) => {
   try {
     const resolvedEmail = String(req.query.email || req.params.email || '').trim();
@@ -515,10 +444,6 @@ router.get('/customers/:email/subscription-profile', async (req, res) => {
   }
 });
 
-/**
- * GET /api/customers/:customerId/filemaker-layouts
- * Fetch raw FileMaker layout data for a customer (Customer, Leads, Orders)
- */
 router.get('/customers/:customerId/filemaker-layouts', async (req, res) => {
   try {
     const { customerId } = req.params;
@@ -626,10 +551,6 @@ router.get('/customers/:customerId/filemaker-layouts', async (req, res) => {
   }
 });
 
-/**
- * POST /api/customers/:customerId/meal-profile
- * Update customer meal preferences
- */
 router.post('/customers/:customerId/meal-profile', async (req, res) => {
   try {
     const { customerId } = req.params;
@@ -663,9 +584,6 @@ router.post('/customers/:customerId/meal-profile', async (req, res) => {
     if (preferences !== undefined) updateFields.preferences = preferences;
     if (macros !== undefined) updateFields.macros = macros;
 
-    // Links/unlinks this customer to a B2B Partner whose members order via
-    // Menu Selection — linking to a menuSelectionEnabled partner auto-applies
-    // its preset macros and lifts the daily meal cap unless explicitly overridden.
     if (partner === '' || partner === null) {
       updateFields.partner = null;
     } else if (partner) {
@@ -681,14 +599,12 @@ router.post('/customers/:customerId/meal-profile', async (req, res) => {
     }
     if (unlimitedMeals !== undefined) updateFields.unlimitedMeals = !!unlimitedMeals;
 
-    // findOneAndUpdate is atomic and avoids stale-read race conditions
     const customer = await Customer.findOneAndUpdate(
       { customerId },
       { $set: updateFields },
       { new: true, upsert: true, runValidators: true }
     );
 
-    // Invalidate ALL possible cache key variants for this customer
     const emailVal = customer.email || '';
     const keysToDelete = [
       `customer:profile:${customerId}::`,
@@ -697,7 +613,6 @@ router.post('/customers/:customerId/meal-profile', async (req, res) => {
     ];
     await Promise.all([
       cacheDeletePattern(`customer:profile:${customerId}:*`),
-      // Also clear email-keyed entries (used when customer accesses via share link with email)
       cacheDeletePattern(`customer:profile:${emailVal}:*`),
       ...keysToDelete.map(k => cacheDelete(k).catch(() => {}))
     ]);
@@ -716,10 +631,6 @@ router.post('/customers/:customerId/meal-profile', async (req, res) => {
   }
 });
 
-/**
- * GET /api/customers/:customerId/complete-profile
- * Fetch COMPLETE customer profile (DB only)
- */
 router.get('/customers/:customerId/complete-profile', async (req, res) => {
   try {
     const { customerId } = req.params;
@@ -770,10 +681,6 @@ router.get('/customers/:customerId/complete-profile', async (req, res) => {
   }
 });
 
-/**
- * GET /api/customers/:customerId/filemaker-raw
- * Fetch raw data placeholder (external API disabled)
- */
 router.get('/customers/:customerId/filemaker-raw', async (req, res) => {
   try {
     const { customerId } = req.params;
@@ -839,14 +746,7 @@ router.get('/customers/:customerId/filemaker-raw', async (req, res) => {
   }
 });
 
-// ============================================
-// WEEKLY MENU ROUTES
-// ============================================
 
-/**
- * GET /api/menus
- * Get all weekly menus (admin only)
- */
 router.get('/', protect, async (req, res) => {
   try {
     const { page = 1, limit = 10, isActive = 'true' } = req.query;
@@ -865,10 +765,6 @@ router.get('/', protect, async (req, res) => {
 
     const total = await WeeklyMenu.countDocuments(query);
 
-    // Real per-day customer selection counts (quantity-aware), for the list
-    // card's day strip. Client does the local-date bucketing (same pattern
-    // as the existing per-day meal-item counts) to avoid server/browser
-    // timezone mismatches, so we just hand over raw {date, count} pairs.
     const menuIds = menus.map((m) => m._id);
     const selectionAgg = menuIds.length > 0
       ? await MenuSelectionRecord.aggregate([
@@ -915,10 +811,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/kitchen-list
- * Returns the active menu list for the kitchen list page.
- */
 router.get('/kitchen-list', protect, async (req, res) => {
   try {
     const menus = await WeeklyMenu.find({ isActive: true })
@@ -943,10 +835,6 @@ router.get('/kitchen-list', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/kitchen-breakfast-presets
- * Returns the global kitchen breakfast presets shared across all menus.
- */
 router.get('/kitchen-breakfast-presets', protect, async (req, res) => {
   try {
     const doc = await KitchenBreakfastPreset.findOne({ key: 'global' }).lean();
@@ -967,10 +855,6 @@ router.get('/kitchen-breakfast-presets', protect, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/kitchen-breakfast-presets
- * Saves the global kitchen breakfast presets shared across all menus.
- */
 router.put('/kitchen-breakfast-presets', protect, async (req, res) => {
   try {
     const { presets = [], defaultPreset = null } = req.body || {};
@@ -1020,12 +904,6 @@ router.put('/kitchen-breakfast-presets', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/kitchen-snack-presets
- * Returns the global, name-keyed snack macro table shared across all menus
- * and dates (see KitchenSnackPreset). Used as a fallback at calc time when a
- * snack's name matches an entry here — see calculateKitchenListEntry.
- */
 router.get('/kitchen-snack-presets', protect, async (req, res) => {
   try {
     const doc = await KitchenSnackPreset.findOne({ key: 'global' }).lean();
@@ -1052,11 +930,6 @@ router.get('/kitchen-fallback-snacks', protect, async (_req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/kitchen-snack-presets
- * Saves individual global snack entries without replacing unrelated presets.
- * Body: { presets: [{ snackName, C, P, F }, ...], removeKeys?: [name, ...] }
- */
 const saveKitchenSnackPresets = async (req, res) => {
   try {
     const update = snackPresetUpdate(req.body || {});
@@ -1082,10 +955,6 @@ const saveKitchenSnackPresets = async (req, res) => {
 router.put('/kitchen-snack-presets', protect, saveKitchenSnackPresets);
 router.patch('/kitchen-snack-presets', protect, saveKitchenSnackPresets);
 
-/**
- * GET /api/menus/:id/breakfast-presets
- * Returns imported breakfast presets for a menu.
- */
 router.get('/:id/breakfast-presets', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -1116,10 +985,6 @@ router.get('/:id/breakfast-presets', protect, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/:id/breakfast-presets
- * Saves imported breakfast presets for a menu.
- */
 router.put('/:id/breakfast-presets', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -1187,13 +1052,6 @@ const toDateKey = (value) => {
   return d.toISOString().slice(0, 10);
 };
 
-// Owner (2026-10-09): one person must never end up with two selection records
-// for the same menu. A person can have two Customer profiles (the internal one,
-// linked to their Matter subscription, and one under their Matter email); an
-// assignment aimed at the Matter email while the linked profile's record already
-// exists used to upsert a SECOND record, so their meals were cooked and counted
-// twice. Before assigning, point such a target at the email the person's
-// existing record is saved under (found through the Matter subscription id).
 const canonicalizeAssignCustomers = async (menuId, customers, matterInputs = [], { onlySnacks = false, date } = {}) => {
   if (!Array.isArray(customers) || !customers.length) return customers;
   const records = await MenuSelectionRecord.find({ weeklyMenuId: menuId }).select('email matterEmail matterCustomerId matterSubscriptionId').lean();
@@ -1227,12 +1085,6 @@ const canonicalizeAssignCustomers = async (menuId, customers, matterInputs = [],
   return verified.map((customer, index) => ({ ...customer, nutrition: profiles[index] }));
 };
 
-// Owner (2026-10-09): the weekly menu file (Menu Management upload — MEAL TYPE,
-// INTOLERANCES, DAY, MEAL NAME, SLOT, PROTEIN TYPE) is the single source for the
-// rotation. Where a date has no hand-built rotation saved on the menu itself
-// (mainMealOptionsByDate / breakfastOptionsByDate), the Kitchen List reads the
-// rotation straight from that day's MenuItems instead: main/sub by SLOT with
-// PROTEIN TYPE, breakfast by name. Anything saved on the menu wins.
 const splitIntolerances = (value) => String(value || '').split(/[,;|\n\r]/).map((s) => s.trim()).filter(Boolean);
 const getMenuItemRotationByDate = async (menuDoc) => {
   const ids = (menuDoc?.meals || []).flatMap((m) => m.items || []);
@@ -1255,20 +1107,11 @@ const getMenuItemRotationByDate = async (menuDoc) => {
   return out;
 };
 
-// A legacy record's value may still be a plain array (before the first/second
-// split) — treat it as the "first" pool so old data keeps working.
 const normalizeSnackPools = (value) => {
   if (Array.isArray(value)) return { first: value, second: [] };
   return { first: value?.first || [], second: value?.second || [] };
 };
 
-// Owner (2026-10-06): snacks uploaded with a menu are added to that day's snack
-// pool, so the kitchen's snack auto-assign can draw them. Additive only: options
-// already in the pool keep their kitchen-set macros and exclusions, and a name
-// already present is not duplicated. New names go to whichever of first/second is
-// smaller, so the slot alternation stays balanced. Uploaded snacks carry no
-// macros, so they start at 0 until the kitchen sets them. The item's
-// INTOLERANCES are used as the snack's exclusions.
 const mergeUploadedSnackPools = (menu, days) => {
   for (const day of days) {
     const dateKey = toDateKey(day?.date);
@@ -1294,11 +1137,6 @@ const mergeUploadedSnackPools = (menu, days) => {
   }
 };
 
-/**
- * GET /api/menus/:id/snack-options
- * Returns the kitchen-defined snack ingredient options, keyed by date, each
- * split into a "first" and "second" pool.
- */
 router.get('/:id/snack-options', protect, async (req, res) => {
   try {
     const menu = await WeeklyMenu.findById(req.params.id).select('snackOptionsByDate').lean();
@@ -1318,14 +1156,6 @@ router.get('/:id/snack-options', protect, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/:id/snack-options
- * Replaces the "first" and "second" snack pools for one date, OR — when
- * `entries` is given — for many dates at once in a single save (see
- * main-meal-options above for why: the weekly upload used to PUT once per date).
- * Body: { date: 'YYYY-MM-DD', first: [{ name, exclusions, C, P, F }], second: [...] }
- *   or: { entries: [{ date, first, second }, ...] }
- */
 router.put('/:id/snack-options', protect, async (req, res) => {
   try {
     const { date, first, second, entries } = req.body || {};
@@ -1386,11 +1216,6 @@ router.put('/:id/snack-options', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/:id/breakfast-options
- * Returns the kitchen-defined per-date breakfast rotation (name + exclusions).
- * Macros are resolved separately by name against breakfastPresetsByName.
- */
 router.get('/:id/breakfast-options', protect, async (req, res) => {
   try {
     const menu = await WeeklyMenu.findById(req.params.id).select('breakfastOptionsByDate meals').lean();
@@ -1414,14 +1239,6 @@ router.get('/:id/breakfast-options', protect, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/:id/breakfast-options
- * Replaces the breakfast rotation for one date, OR — when `entries` is
- * given — for many dates at once in a single save (see main-meal-options
- * above for why).
- * Body: { date: 'YYYY-MM-DD', options: [{ name, exclusions }] }
- *   or: { entries: [{ date, options }, ...] }
- */
 router.put('/:id/breakfast-options', protect, async (req, res) => {
   try {
     const { date, options, entries } = req.body || {};
@@ -1505,7 +1322,6 @@ const sameKitchenRecipe = (option, existing) => option._id && existing._id
 const kitchenAssignedDishes = (meals, datedItems) => {
   const itemsById = new Map(datedItems.map(item => [String(item._id), item]));
   return meals.map(meal => {
-    // Build-your-own meals borrow a dated item ID as a placeholder.
     const ingredientSelection = meal.proteinChoice && /^meal\s+\d+\s*-\s*protein:/i.test(String(meal.mealName || '').trim());
     const id = meal.menuItemId?._id || meal.menuItemId;
     const datedItem = id && !ingredientSelection ? itemsById.get(String(id)) : null;
@@ -1518,8 +1334,6 @@ const kitchenAssignedDishes = (meals, datedItems) => {
 };
 
 const savedCoreMealSlots = (meals, total) => {
-  // The Kitchen List expands numbered rows consecutively, and starts a
-  // merged unnumbered row at zero. Use those positions when they all fit.
   if (meals.some(meal => Number.isInteger(meal.slotNumber))) {
     const expanded = Array(total).fill(null);
     const fits = meals.every(meal => {
@@ -1546,8 +1360,6 @@ const savedCoreMealSlots = (meals, total) => {
     firstSlots.set(meal, slot);
     usedPortions.set(meal, 1);
   }
-  // Give each saved dish its first slot before inferring slots for extra
-  // portions on merged rows. This preserves distinct first-rotation dishes.
   for (const meal of meals) {
     if (firstSlots.has(meal)) continue;
     const slot = slots.indexOf(null);
@@ -1556,8 +1368,6 @@ const savedCoreMealSlots = (meals, total) => {
     firstSlots.set(meal, slot);
     usedPortions.set(meal, 1);
   }
-  // Explicit slot numbers identify the following copies of a merged row
-  // when another saved dish does not already need that slot.
   for (const [meal, first] of firstSlots) {
     if (meal.slotNumber !== first) continue;
     for (let offset = 1; offset < meal.quantity && first + offset < total; offset += 1) {
@@ -1580,25 +1390,6 @@ const savedCoreMealSlots = (meals, total) => {
   return slots;
 };
 
-/**
- * POST /api/menus/:id/assign-snacks
- * Ensures each customer's snack slots are filled for that day (from their
- * website subscription's snacks_per_day). Each date has a "first" and
- * "second" snack pool; slot 1 (and every odd slot) draws from "first", slot 2
- * (and every even slot) from "second" — so a 2-snack/day customer gets
- * exactly one from each, a 50/50 split — falling back to the other pool if
- * one has no eligible option. Each pick is random within its pool, skipping
- * any option whose exclusion tags match the customer's exclusion list.
- * Idempotent: only fills in missing slots, never duplicates existing
- * assignments. Macros for each slot are the ingredient's macros divided by
- * the day's snack count.
- *
- * Body: { date, customers: [{ email }] } — scopes to just these customers'
- * snacks for just this date (used by the unified Auto-Assign action for
- * customers missing a selection on a specific date). Omit both to fall back
- * to the old menu-wide behavior (every customer's selection record, every
- * date they have non-snack meals for).
- */
 async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs = [], collectAllergyReviews = false } = {}) {
     if (Array.isArray(customers)) customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs, { date });
     const scopedDateKey = date ? toDateKey(date) : null;
@@ -1620,11 +1411,8 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
       ? allRecords.filter((r) => scopedEmails.has(String(r.email || '').trim().toLowerCase()))
       : allRecords;
 
-    // Preflight every unscoped date before any customer or meal write.
     if (!scopedDateKey) for (const day of new Set(records.flatMap(record => (record.selectedMeals || []).filter(meal => meal.mealType !== 'snack').map(meal => toDateKey(meal.date))).filter(Boolean))) assertKitchenSelectionClosed(menu, day);
 
-    // Nutrition lookups (2 Matter API calls each) dominate runtime — run every
-    // customer concurrently instead of one at a time.
     const ingredientReads = new Map();
     const allergyOptionsByDate = new Map();
     const coreSnackBatches = new Map();
@@ -1644,9 +1432,6 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
       const subscriptionNutrition = nutritionByRecord[index];
       await reconcileMenuSkippedDays(record, subscriptionNutrition);
 
-      // Scoped runs only ever touch the one requested date — even if the
-      // customer has meals on other dates already, this call has no business
-      // touching those.
       const dateKeys = scopedDateKey
         ? [scopedDateKey]
         : Array.from(new Set(
@@ -1677,8 +1462,6 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
         }
         let dayRecord = record;
         if (hasCoreSnack) {
-          // A former Core subscriber should use the current plan's rotation.
-          // Re-read so a menu-wide run sees writes made on earlier dates.
           dayRecord = await MenuSelectionRecord.findOne({ _id: record._id }).lean();
           if (!dayRecord || await kitchenDateUnavailable(dayRecord, dateKey, nutrition)) continue;
         }
@@ -1697,8 +1480,6 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
         const dayPools = Array.isArray(rawPools)
           ? { first: rawPools, second: [] }
           : { first: rawPools?.first || [], second: rawPools?.second || [] };
-        // Share the executed Promise, not a Mongoose Query: awaiting the same
-        // Query in concurrent customer workers attempts to execute it again.
         if (!ingredientReads.has(dateKey)) ingredientReads.set(dateKey, MenuItem.find({
           _id: { $in: (menu.meals || []).flatMap(day => day.items || []) }, itemDate: new Date(dateKey), mealType: 'snack',
         }).lean().exec());
@@ -1748,12 +1529,6 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
 
         if (newSnacks.length === 0) continue;
 
-        // Conditional write: only add these snacks if the record STILL has
-        // the snack count for this date that we computed from. Two runs can
-        // overlap (the background auto-populate job + a manual Auto-Assign,
-        // or two staff tabs) — both used to read "0 snacks" and both push,
-        // doubling the customer's snacks. The loser of the race now matches
-        // nothing and simply skips.
         newSnacks.forEach(meal => Object.assign(meal, menuMealPlanFields(menuNutritionForDate(nutrition, toDayKey(meal.date)))));
         await assertAssignmentMacros(newSnacks);
         const dayStart = new Date(dateKey);
@@ -1812,7 +1587,6 @@ async function runAssignSnacks(menuId, { date, customers } = {}, { matterInputs 
 router.post('/:id/assign-snacks', protect, async (req, res) => {
   try {
     const { date, customers } = req.body || {};
-    // Request data scopes the run; nutrition and allergies come from the server.
     const targets = Array.isArray(customers) ? customers.map(({ email, matterCustomerId, subscriptionId }) =>
       ({ email, matterCustomerId, subscriptionId })) : customers;
     const result = await runAssignSnacks(req.params.id, { date, customers: targets });
@@ -1826,10 +1600,6 @@ router.post('/:id/assign-snacks', protect, async (req, res) => {
   }
 });
 
-// Runs `mapper` over `items` with at most `limit` in flight at once — server-
-// side equivalent of the client's kitchenData.js helper, used here so a
-// Matter Core batch's per-customer nutrition lookups (for snacks_per_day)
-// don't fire all at once.
 const mapWithConcurrency = async (items, limit, mapper) => {
   const results = new Array(items.length);
   let nextIndex = 0;
@@ -1844,40 +1614,6 @@ const mapWithConcurrency = async (items, limit, mapper) => {
   return results;
 };
 
-/**
- * Matter Core plan customers skip the chicken/beef/fish type rotation and
- * exclusion filtering entirely: a customer needing N main meals just gets
- * matterCoreMealOptionsByDate[dateKey][0..N-1] in order (offset by however
- * many they already have that day), one breakfast is always the date's FIRST
- * breakfast option (never random), and snacks are always each pool's FIRST
- * item (never random) — "first meal available, second meal available."
- * Idempotent per customer, same as runAssignMainMeals/runAssignSnacks: only
- * fills the gap between what they already have and what they need.
- *
- * Breakfast does NOT reduce the main meal count here (unlike
- * runAssignMainMeals, where breakfastInclude counts as one of
- * meal_frequency's slots) — a Matter Core customer with meal_frequency 2 and
- * breakfastInclude on gets 2 main meals AND a breakfast, not 1 main meal.
- *
- * `customers` here additionally carries `subscriptionId` (the Matter
- * subscription id) so snacks_per_day can be looked up directly, and
- * `mealFrequency` from that same subscription (see runAutoPopulateMissing).
- *
- * `snackOnly` (default false): when true, main meal and breakfast filling is
- * skipped entirely — only snacks are considered. Used for customers who
- * already made their own meal selection: snacks are never customer-
- * selectable, so they're always auto-assigned regardless, but an existing
- * selection must never be touched otherwise.
- *
- * `includeBreakfast` (only meaningful with snackOnly): also fill the plan's
- * extra breakfast for a customer whose Matter plan includes one — still
- * without touching their main meals. Owner (2026-10-19): a Matter Core
- * customer with breakfast included always gets 1 breakfast on top of their
- * meals.
- *
- * `onlySnacks`: the standalone snack action skips main and breakfast writes
- * and can fall back to the other eligible pool.
- */
 async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly = false, includeBreakfast = false, onlySnacks = false, matterInputs = [], collectAllergyReviews = false } = {}) {
 
   const menu = await WeeklyMenu.findById(menuId)
@@ -1889,25 +1625,15 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
   assertKitchenSelectionClosed(menu, dateKey);
   customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs, { onlySnacks, date: dateKey });
 
-  // Candidates come from that day's MenuItem records tagged usedForCorePlan
-  // (set in the meal editor) rather than the older matterCoreMealOptionsByDate
-  // list — same switchover as runAssignMainMeals, and the same reasoning:
-  // the meal editor is now the one place a dish gets entered, so this no
-  // longer needs a duplicate, hand-typed list to stay in sync with.
   const corePlanMenuItems = onlySnacks ? [] : (await MenuItem.find({
     _id: { $in: (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item)) },
     itemDate: new Date(dateKey),
     mealType: 'main',
     usedForCorePlan: true
   }).lean()).map(identifyKitchenMenuItem);
-  // Owner (2026-11-04): Core mains must be explicitly tagged on this date.
-  // An old rotation list is not evidence that a dish is still tagged. With
-  // no tags, keep the slots unassigned until staff configure the Core menu.
   const mealList = corePlanMenuItems.map(toKitchenOption);
   let breakfastOptions = (menu.breakfastOptionsByDate || {})[dateKey] || [];
   if (!onlySnacks) {
-    // Hydrate saved rotations too: cycle component exclusions live on the
-    // dated item. Without a rotation, use the menu's file order.
     const dayBreakfastItems = await MenuItem.find({ _id: { $in: (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item)) }, itemDate: new Date(dateKey), mealType: 'breakfast' }).sort({ _id: 1 }).lean();
     breakfastOptions = breakfastOptions.length ? mergeKitchenMetadata(breakfastOptions, dayBreakfastItems) : dayBreakfastItems.map(toKitchenOption);
   }
@@ -1933,13 +1659,7 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     (a, b) => String(a.name || a.email || '').localeCompare(String(b.name || b.email || ''))
   );
 
-  // snacks_per_day lives on the Matter website subscription, not on the
-  // caller-supplied customer shape — fetched here (bounded concurrency)
-  // directly by subscription id, since these customers were already resolved
-  // from a specific Matter subscription by the caller.
   const snacksPerDayBySubscriptionId = new Map();
-  // The same Matter nutrition record carries the customer's delivery dates,
-  // which decide whether this date is a Matter Core DOUBLE delivery day.
   const deliveryDatesBySubscriptionId = new Map();
   await mapWithConcurrency(
     sortedCustomers.filter((c) => c.subscriptionId),
@@ -1991,20 +1711,10 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
       (m) => m.mealType === 'snack' && toDateKey(m.date) === dateKey
     );
 
-    // Matter subscription's own breakfast_included wins; Customer profile is fallback.
     const breakfastInclude = typeof customer.breakfastIncluded === 'boolean'
       ? customer.breakfastIncluded
       : (breakfastIncludeByEmail.get(email.toLowerCase()) || false);
-    // Unlike the standard-plan assignment (runAssignMainMeals), breakfast is
-    // never subtracted from the main meal count for Matter Core — it's
-    // always an extra on top of the full meal_frequency, per the plan's
-    // own rules.
     const mealFrequency = Math.max(1, Number(customer.mealFrequency) || 1);
-    // Owner (2026-10-23): a customer delivered only Mon/Wed/Fri gets a DOUBLE
-    // delivery on Monday (+Tuesday) and Wednesday (+Thursday): twice their
-    // meals that day. 1 meal/day -> the date's first AND second Matter Core
-    // meal (never the same meal twice); 2+ meals/day -> their usual meals
-    // doubled (A, B, A, B). Friday stays single.
     const isDoubleDay = isMatterCoreDoubleDay(dateKey, deliveryDatesBySubscriptionId.get(customer.subscriptionId), customer.nutrition.double_delivery_dates);
     if (isDoubleDay) doubleDeliveryCustomers += 1;
     const corePlan = String(customer.nutrition.plan_name || '').trim().toLowerCase() === 'matter core';
@@ -2021,8 +1731,6 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     const eligibleCoreMeals = safeCoreMeals.filter(option => !optionExcludedByCustomer(option, exclusions));
     const coreChoices = eligibleCoreMeals.length ? eligibleCoreMeals : safeCoreMeals;
 
-    // snackOnly skips main meals — except on a double day, where the extra
-    // meals are still topped up for a customer who already has the usual set.
     if (!onlySnacks && (!snackOnly || isDoubleDay) && slotsNeeded > 0) {
       const assignedDishes = kitchenAssignedDishes(existingMainMeals, corePlanMenuItems);
       const unused = option => !assignedDishes.some(saved => sameKitchenDish(option, saved));
@@ -2082,8 +1790,6 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
           for (let count = portionsOf(repeatDishes, dish); count < target; count += 1) savedRotationDeficits.push(dish);
         }
       }
-      // Complete a recoverable doubled set from its saved quantities, even
-      // when a historical row can be placed in either rotation.
       const useSavedRotation = savedRotationDeficits.length === positions.length;
       const useSmallPoolTargets = !useSavedRotation && smallPoolDeficits.length === positions.length;
       const unpaired = useSavedRotation ? savedRotationDeficits : useSmallPoolTargets ? smallPoolDeficits
@@ -2105,8 +1811,6 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
           const firstSaved = savedSlots[rotationIndex];
           const unusedRepeat = option => !repeatDishes.some(dish => sameKitchenDish(option, dish));
           const needsRepeat = option => portionsOf(resolvedRotation, option) > portionsOf(repeatDishes, option);
-          // A merged row's inferred slots do not establish a repeat order.
-          // Keep the original positional choice when it confirms that repeat.
           const preferredIndex = firstSaved?.quantity > 1 ? (existingMainMealsCount + additionIndex) % mealFrequency : rotationIndex;
           const preferred = rotatedCoreChoice(preferredIndex);
           hasKnownCounterpart = planned && needsRepeat(planned) && Number.isInteger(firstSaved?.slotNumber)
@@ -2156,7 +1860,6 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
         }
         if (repeatsRotation) savedQuantities.set(chosen, (savedQuantities.get(chosen) || 0) + 1);
         assignedDishes.push(chosen);
-        // Quantity copies already occupy numbered rows in the Kitchen List.
         let slotNumber = position;
         while (usedSlots.has(slotNumber)) slotNumber = (slotNumber + 1) % totalNeeded;
         usedSlots.add(slotNumber);
@@ -2198,9 +1901,6 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     const snacksPerDay = customer.subscriptionId
       ? (snacksPerDayBySubscriptionId.get(customer.subscriptionId) || 0)
       : 0;
-    // Legacy snacks have no slot number. Infer their pool using the same
-    // customer-eligible candidates used for assignment, with an original
-    // pool fallback for saved snacks that have since become ineligible.
     const eligibleSnackPools = {
       first: snackPools.first.filter(option => allergyAllows(option) && !kitchenSnackConflicts(option, exclusions).length),
       second: snackPools.second.filter(option => allergyAllows(option) && !kitchenSnackConflicts(option, exclusions).length),
@@ -2221,7 +1921,6 @@ async function runAssignMatterCoreMeals(menuId, dateKey, customers, { snackOnly 
     if (addOnMultiplier === 2 || existingSnacks.some(meal => meal.coreDeliveryFoodDay)) {
       const savedPortions = existingSnacks.reduce((sum, meal) => sum + Math.max(1, Math.floor(Number(meal.quantity) || 1)), 0);
       const stillNeeded = Math.max(0, requiredSnacks - savedPortions);
-      // Prefer usable gaps when legacy portions overlap numbered slots.
       const usable = missingSnackSlots.filter(slot => poolForSlot(slot).length);
       missingSnackSlots = [...usable, ...missingSnackSlots.filter(slot => !usable.includes(slot))].slice(0, stillNeeded);
     }
@@ -2313,27 +2012,6 @@ router.post('/:id/assign-matter-core-meals', protect, async (req, res) => {
   }
 });
 
-/**
- * POST /api/menus/:id/auto-populate-missing
- * Body: { date }
- *
- * Kitchen counting should never silently miss a Matter subscriber who has a
- * delivery that day but never submitted a menu selection themselves. This
- * finds every Matter website subscription with an active delivery on `date`,
- * resolves each to an internal Customer via the same match cascade used
- * elsewhere (manual link -> email -> phone -> name — see
- * customerMatchService), and for any that still have no selection for that
- * date, runs the same main-meal/breakfast/snack assignment kitchen staff
- * already trigger manually (runAssignMainMeals/runAssignSnacks), so the
- * gap-filling logic only exists once. A customer already matched internally
- * (even under a different email) is reused, never duplicated — a new
- * Customer is only created when the full cascade finds nothing at all.
- *
- * findSubscriptionsWithDeliveryOnDate does a full-detail Matter API fetch per
- * active subscription, so the result is cached briefly per (menu, date) —
- * this is meant to run once per kitchen page load for a date, not on every
- * request.
- */
 async function runAutoPopulateMissing(menuId, dateKey, options) {
   const window = await readKitchenSelectionWindow(menuId, dateKey);
   if (!window.canAutoAssign) throw Object.assign(new Error(window.message), { statusCode: 409, code: 'KITCHEN_SELECTION_OPEN', selectionWindow: window });
@@ -2372,7 +2050,7 @@ async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs =
   const sourceOptions = { matterInputs, collectAllergyReviews };
   const roster = subscriptions.map(({ kitchen_inputs, ...subscription }) => subscription);
   let alreadyCovered = 0;
-  const newlyCreatedCustomers = 0; // Compatibility: kitchen never creates Internal customers.
+  const newlyCreatedCustomers = 0;
   const needsAssignment = [], needsMatterCoreAssignment = [], needsSnackOnly = [], needsMatterCoreSnackOnly = [];
   const allergyOptionsByDate = new Map();
   const reviewSaved = (record, nutrition) => collectAllergyReviews
@@ -2383,8 +2061,6 @@ async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs =
     if (matches.length > 1) throw new Error('Multiple saved selections match the same Matter customer. Resolve the duplicate selection before production.');
     let record = matches[0];
     await reconcileMenuSkippedDays(record, nutrition);
-    // The permanent customer owns the weekly record. Dated meals carry the
-    // upcoming subscription ID without repointing the existing current link.
     const linkedSubscriptionId = nutrition.is_upcoming_plan && record?.matterSubscriptionId
       ? record.matterSubscriptionId : identity.matterSubscriptionId;
     if (record && (!record.matterCustomerId || record.matterEmail !== identity.matterEmail || record.matterSubscriptionId !== linkedSubscriptionId || normalizeMatterEmail(record.email) !== identity.matterEmail)) {
@@ -2477,10 +2153,6 @@ async function populateMissingKitchenSelections(menuId, dateKey, { freshInputs =
     assignedMatterCoreSnacksOnly
   };
 
-  // 15 min TTL — long enough to cover a kitchen shift's repeat page loads
-  // for the same date without re-running the expensive Matter sweep, short
-  // enough that a delivery-schedule change or new submission is picked up
-  // again soon.
   if (preparationHasFailures(summary)) {
     await cacheDelete(cacheKey);
     const failure = kitchenPreparationFailure(summary, dateKey);
@@ -2537,10 +2209,6 @@ router.post('/:id/auto-populate-missing', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/:id/main-meal-options
- * Returns the kitchen-defined main meal rotation + fallback sub meals, keyed by date.
- */
 router.get('/:id/main-meal-options', protect, async (req, res) => {
   try {
     const menu = await WeeklyMenu.findById(req.params.id).select('mainMealOptionsByDate meals').lean();
@@ -2566,15 +2234,6 @@ router.get('/:id/main-meal-options', protect, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/:id/main-meal-options
- * Replaces the main meal rotation + fallback sub meals for one date, OR —
- * when `entries` is given — for many dates at once in a single save (used by
- * the weekly menu upload, which used to PUT once per date sequentially;
- * uploading a full week could mean 7+ round trips just for this one type).
- * Body: { date, mainMeals: [{name, type, exclusions}], subMeals: [...] }
- *   or: { entries: [{ date, mainMeals, subMeals }, ...] }
- */
 router.put('/:id/main-meal-options', protect, async (req, res) => {
   try {
     const { date, mainMeals, subMeals, entries } = req.body || {};
@@ -2633,11 +2292,6 @@ router.put('/:id/main-meal-options', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/:id/matter-core-meal-options
- * Returns the kitchen-defined Matter Core meal rotation, keyed by date — a
- * plain ordered list, no type/exclusion fields (see matterCoreMealOptionSchema).
- */
 router.get('/:id/matter-core-meal-options', protect, async (req, res) => {
   try {
     const menu = await WeeklyMenu.findById(req.params.id).select('matterCoreMealOptionsByDate').lean();
@@ -2657,12 +2311,6 @@ router.get('/:id/matter-core-meal-options', protect, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/menus/:id/matter-core-meal-options
- * Replaces the Matter Core meal list for one date, OR — when `entries` is
- * given — for many dates at once (same batch pattern as main-meal-options).
- * Body: { date, meals: [{name}] } or: { entries: [{ date, meals }, ...] }
- */
 router.put('/:id/matter-core-meal-options', protect, async (req, res) => {
   try {
     const { date, meals, entries } = req.body || {};
@@ -2709,37 +2357,6 @@ router.put('/:id/matter-core-meal-options', protect, async (req, res) => {
   }
 });
 
-/**
- * POST /api/menus/:id/assign-main-meals
- * Fills in a main meal (and, when the customer's profile has
- * breakfastInclude set, a breakfast) for each given customer on a date.
- * Main meals are assigned in a fixed type order — chicken, then beef, then
- * fish — one per slot, up to how many meals the customer needs. If a type's
- * main option is on the customer's exclusion list (or was already used
- * today), that slot falls back to the SUB meal of the SAME type, never a
- * different type's sub or the main/sub pool at large. A customer can never
- * receive the same dish twice in one day — every choice (main or sub) is
- * checked against what's already been assigned to them today first.
- *
- * When breakfastInclude is set, breakfast counts as one of the customer's
- * meal_frequency slots (e.g. meal_frequency 3 + breakfastInclude = 2 main
- * meals + 1 breakfast, not 3 main meals), and one breakfast is picked at
- * random from that date's breakfastOptionsByDate — filtered by the
- * customer's exclusions the same way main/sub meals and snacks are.
- *
- * Idempotent per customer: only fills the gap between their existing main
- * meals that day and their (breakfast-adjusted) meal_frequency, and never
- * adds a second breakfast if one already exists that day.
- * Body: { date, customers: [{ email, name, customerId, mealFrequency, exclusions }] }
- */
-/**
- * Core "fill in main meals + breakfast" logic shared by the manual
- * POST /:id/assign-main-meals route (kitchen-staff-triggered, explicit
- * customer list from the UI) and the automatic auto-populate-missing route
- * (Stage 3 — runs the same assignment for Matter customers who never
- * submitted a selection at all). `customers` here is the same shape both
- * callers already use: [{ email, name, customerId, mealFrequency, exclusions }].
- */
 async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [], collectAllergyReviews = false } = {}) {
 
     const menu = await WeeklyMenu.findById(menuId)
@@ -2751,13 +2368,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
     assertKitchenSelectionClosed(menu, dateKey);
     customers = await canonicalizeAssignCustomers(menuId, customers, matterInputs, { date: dateKey });
 
-    // Rotation candidates come from that day's MenuItem records (tagged
-    // portionType + rotationCategory in the meal editor) rather than the
-    // older mainMealOptionsByDate pool — the meal editor is now the single
-    // place a dish's name/protein type/ingredients get entered, so the
-    // rotation no longer needs a duplicate, hand-typed pool to stay in sync
-    // with. `intolerances` (already a comma/semicolon/pipe list on MenuItem)
-    // fills the same role mainMealOptionSchema.exclusions used to.
     const allowedItemIds = (menu.meals || []).flatMap((day) => (day.items || []).map((item) => item._id || item));
     const dayMenuItems = (await MenuItem.find({
       _id: { $in: allowedItemIds },
@@ -2767,9 +2377,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
     let mainMeals = dayMenuItems.filter((i) => i.rotationCategory === 'main').map(toKitchenOption);
     let subMeals = dayMenuItems.filter((i) => i.rotationCategory === 'sub').map(toKitchenOption);
 
-    // Fallback for dates that haven't been tagged in the new meal editor yet
-    // (e.g. a week planned before this switchover) — use the older,
-    // manually-curated pool so auto-assign doesn't break for those dates.
     if (mainMeals.length === 0) {
       const legacy = buildLegacyKitchenMainRotation(menu.mainMealOptionsByDate?.[dateKey], dayMenuItems);
       mainMeals = legacy.mains;
@@ -2778,8 +2385,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
 
     let breakfastOptions = (menu.breakfastOptionsByDate || {})[dateKey] || [];
     {
-      // Hydrate saved rotations with dated component exclusions; when absent,
-      // use that day's breakfast dishes from the menu file itself.
       const dayBreakfastItems = await MenuItem.find({ _id: { $in: allowedItemIds }, itemDate: new Date(dateKey), mealType: 'breakfast' }).lean();
       breakfastOptions = breakfastOptions.length ? mergeKitchenMetadata(breakfastOptions, dayBreakfastItems) : dayBreakfastItems.map(toKitchenOption);
     }
@@ -2788,11 +2393,8 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
       return { error: 'No main meals configured for this date', status: 400 };
     }
 
-    // breakfastInclude lives on the Customer profile, not the Matter subscription
-    // payload — batch-fetch it once for every customer being assigned.
     const breakfastIncludeByEmail = new Map(customers.map((c) => [normalizeMatterEmail(c.email), c.breakfastIncluded]));
 
-    // Stable order so re-running is deterministic and repeatable.
     const sortedCustomers = [...customers].sort(
       (a, b) => String(a.name || a.email || '').localeCompare(String(b.name || b.email || ''))
     );
@@ -2831,17 +2433,10 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
       const safeMains = mainMeals.filter(allergyAllows);
       const safeSubs = subMeals.filter(allergyAllows);
 
-      // The Matter subscription's own breakfast_included flag (passed by the
-      // caller) wins; the internal Customer profile is only the fallback.
       const breakfastInclude = typeof customer.breakfastIncluded === 'boolean'
         ? customer.breakfastIncluded
         : (breakfastIncludeByEmail.get(email.toLowerCase()) || false);
       const eligibleBreakfasts = breakfastOptions.filter(option => allergyAllows(option) && !optionExcludedByCustomer(option, customerExclusions));
-      // Breakfast only takes one of meal_frequency's slots if the customer
-      // will actually GET one (or already has one). If there's no eligible
-      // breakfast that day (no options, or every option hits their
-      // exclusions), the slot goes back to a main meal — otherwise a 2-meal
-      // customer ended up with 1 meal and no breakfast at all.
       const breakfastCoversASlot = breakfastInclude && (hasBreakfastAlready || eligibleBreakfasts.length > 0);
       const baseMealFrequency = Math.max(1, Number(customer.mealFrequency) || 1);
       const totalNeeded = Math.max(0, baseMealFrequency - (breakfastCoversASlot ? 1 : 0));
@@ -2849,16 +2444,9 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
 
       const assignedMeals = [];
 
-      // Seed with what the customer already has today, so a re-run (or a
-      // customer who already self-selected some meals) never duplicates a
-      // dish they already have, on top of never duplicating within this run.
       const assignedDishesToday = kitchenAssignedDishes(existingMainMeals, dayMenuItems);
 
       if (slotsNeeded > 0) {
-        // One type per slot, in order — chicken, beef, fish. Slots beyond 3
-        // (an unusually high meal count) cycle back through the type order;
-        // the no-duplicate-dish check below still applies, so a repeated
-        // type only succeeds if that type's pool has more than one option.
         const typesForSlots = [];
         for (let slot = 0; slot < slotsNeeded; slot += 1) {
           typesForSlots.push(MAIN_MEAL_TYPE_ORDER[slot % MAIN_MEAL_TYPE_ORDER.length]);
@@ -2869,12 +2457,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
           const isEligible = (opt) => !optionExcludedByCustomer(opt, customerExclusions)
             && !assignedDishesToday.some(existing => sameKitchenDish(opt, existing));
 
-          // Owner request: a slot should never stay empty. Walk the types
-          // starting at this slot's own type and wrapping around the
-          // chicken → beef → fish order; for each type try its main first,
-          // then its sub, before moving to the next type (main of type 1,
-          // sub of type 1, main of type 2, sub of type 2, main of type 3,
-          // sub of type 3).
           const startIndex = MAIN_MEAL_TYPE_ORDER.indexOf(type);
           for (let offset = 0; offset < MAIN_MEAL_TYPE_ORDER.length && !chosen; offset += 1) {
             const tryType = MAIN_MEAL_TYPE_ORDER[(startIndex + offset) % MAIN_MEAL_TYPE_ORDER.length];
@@ -2883,10 +2465,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
               || null;
           }
 
-          // Owner (2026-09-30): a slot must never be skipped. If every dish
-          // that day is already on this customer's plate (e.g. a 4-meal
-          // customer on a day with only 3 dishes), repeat one — same type
-          // walk, exclusions still respected.
           if (!chosen) {
             for (let offset = 0; offset < MAIN_MEAL_TYPE_ORDER.length && !chosen; offset += 1) {
               const tryType = MAIN_MEAL_TYPE_ORDER[(startIndex + offset) % MAIN_MEAL_TYPE_ORDER.length];
@@ -2897,11 +2475,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
             if (chosen) repeatedDish += 1;
           }
 
-          // Owner (2026-09-30): never leave a slot empty. If every dish that
-          // day hits the customer's exclusions, give the one that clashes
-          // with the fewest (type order breaks ties) and save the clashing
-          // exclusions on the meal — it shows as "Needs attention" on the
-          // Kitchen List and kitchen paper so it's swapped before it goes out.
           if (!chosen) {
             const conflictsFor = (opt) => {
               return kitchenConflictList(opt, customerExclusions);
@@ -2942,10 +2515,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
         mealName: meal.rotationName || meal.name,
         manualProteinType: meal.type,
         quantity: 1,
-        // Disambiguates same-mealType slots (e.g. a 3rd meal, also labeled
-        // "main") so they're never mistaken for duplicates of each other
-        // when read back — see the mealType/slotNumber consolidation key in
-        // GET /:id/selections.
         slotNumber: existingMainMealsCount + index,
         ...kitchenConflictFields(meal, customerExclusions),
         isAutoAssigned: true
@@ -2964,8 +2533,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
           });
           assignedBreakfast += 1;
         } else {
-          // The existing standard-plan policy returns an unavailable breakfast's
-          // slot to the main meals above. A fulfilled replacement is not a gap.
           if (existingMainMealsCount + assignedMeals.length >= baseMealFrequency) substitutedBreakfastWithMain += 1;
           else skippedBreakfastNoOption += 1;
         }
@@ -2980,9 +2547,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
           $setOnInsert: {
             weeklyMenuId: menuId,
             email,
-            // customerRef is only supplied by the auto-populate job (Stage 3),
-            // which already resolved the internal Customer — the manual UI
-            // path doesn't have it and falls back to the email-based index.
             matterCustomerId: customer.matterCustomerId,
           matterEmail: customer.matterEmail,
           matterSubscriptionId: customer.matterSubscriptionId,
@@ -3010,14 +2574,6 @@ async function runAssignMainMeals(menuId, dateKey, customers, { matterInputs = [
     };
 }
 
-/**
- * Kitchen List → "Assign Partner Meals". Owner (2026-09-29): kitchen staff
- * pick a Partner, then one of its members (a Customer linked via
- * Customer.partner), and add that date's dishes to them by hand. Those
- * members get fixed Lean-plan macros (C35 P30 F15 per main meal — applied in
- * kitchenListCalculations) and print under the kitchen paper's "Partners"
- * section, not by emirate.
- */
 router.get('/kitchen-partners', protect, async (req, res) => {
   try {
     const partners = await Partner.find({})
@@ -3033,14 +2589,6 @@ router.get('/kitchen-partners', protect, async (req, res) => {
 
 router.get('/kitchen-partners/:partnerId/members', protect, async (_req, res) => res.status(409).json({ success: false, message: 'This legacy workflow used Internal customer records. Kitchen customers must be verified in Matter.' }));
 
-/**
- * GET /api/menus/:id/day-dishes?date=YYYY-MM-DD
- * Every dish available on that date, for the partner-meal picker: main
- * dishes from the meal editor's MenuItem records (falling back to the older
- * mainMealOptionsByDate pool), plus the date's breakfast and snack options.
- */
-// Compact, date-scoped recipe labels for cook counts, including auto-assigned
-// portions that reference a rotation name instead of a MenuItem ID.
 router.get('/:id/kitchen-components', protect, async (req, res) => {
   try {
     const date = toDateKey(req.query.date);
@@ -3104,13 +2652,6 @@ router.get('/:id/day-dishes', protect, async (req, res) => {
   }
 });
 
-/**
- * POST /api/menus/:id/partner-meals
- * Body: { date, customerId (Customer _id), meals: [{ mealType, mealName, menuItemId?, quantity }] }
- * Appends the meals to that member's selection for this menu (creating the
- * record if needed), marked isAutoAssigned so they never show in the
- * customer-facing selection preview.
- */
 router.post('/:id/partner-meals', protect, async (_req, res) => res.status(409).json({ success: false, message: 'This legacy workflow used Internal customer records. Kitchen customers must be verified in Matter.' }));
 
 router.post('/:id/assign-main-meals', protect, async (req, res) => {
@@ -3135,16 +2676,11 @@ router.post('/:id/assign-main-meals', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/share/:token
- * Access menu via share link (public)
- */
 router.get('/share/:token', async (req, res) => {
   try {
     const { token } = req.params;
     const cacheKey = `menu:share:${token}`;
 
-    // Try to get from cache first (5 minute TTL for share links)
     const cached = await cacheGet(cacheKey);
     if (cached) {
       return res.json({
@@ -3174,18 +2710,14 @@ router.get('/share/:token', async (req, res) => {
       });
     }
 
-    // Check if link has expired
     if (menu.shareLink.expiresAt && new Date() > menu.shareLink.expiresAt) {
-      // Auto-extend expired links by 30 days
       menu.shareLink.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
       await menu.save();
     }
 
-    // Increment view count
     menu.viewCount += 1;
     await menu.save();
 
-    // Cache the response for 5 minutes
     await cacheSet(cacheKey, menu.toObject(), 300);
 
     console.log('=== Returning menu from /share/:token ===');
@@ -3206,10 +2738,6 @@ router.get('/share/:token', async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/:id
- * Get a weekly menu with populated items (admin only)
- */
 router.get('/:id', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -3244,10 +2772,6 @@ router.get('/:id', protect, async (req, res) => {
   }
 });
 
-/**
- * POST /api/menus
- * Create a new weekly menu (admin only)
- */
 const saveMenuResponse = async (req, res, creating) => {
   try {
     if (!creating && !isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: 'Menu not found' });
@@ -3260,7 +2784,6 @@ const saveMenuResponse = async (req, res, creating) => {
     catch { warnings.push('Menu saved, but its public cache could not be refreshed. Retry the public menu shortly.'); }
     try {
       if (menu.isPublished) await syncMenuSelectionMainMealsToPartnerMenu(menu);
-      // A saved withdrawal must remove its breakfast dates as well.
       await syncMenuSelectionBreakfastsToPartnerMenu(menu);
     } catch (error) {
       console.error('Partner menu sync failed after menu commit:', error.message);
@@ -3279,16 +2802,8 @@ const saveMenuResponse = async (req, res, creating) => {
 
 router.post('/', protect, (req, res) => saveMenuResponse(req, res, true));
 
-/**
- * PUT /api/menus/:id
- * Update weekly menu (admin only)
- */
 router.put('/:id', protect, (req, res) => saveMenuResponse(req, res, false));
 
-/**
- * GET /api/menus/:id/share-link
- * Get shareable link for menu
- */
 router.get('/:id/share-link', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -3325,10 +2840,6 @@ router.get('/:id/share-link', protect, async (req, res) => {
   }
 });
 
-/**
- * DELETE /api/menus/:id
- * Delete weekly menu (admin only)
- */
 router.delete('/:id', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -3360,12 +2871,6 @@ router.delete('/:id', protect, async (req, res) => {
   }
 });
 
-/**
- * GET /api/menus/:id/selections
- * Get customers who selected this menu (admin only).
- * Reads local meal choices only. Matter supplies customer details separately.
- * This GET never backfills or reads Internal Customer records.
- */
 router.get('/:id/kitchen-dates', protect, async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) return res.status(404).json({ success: false, message: 'Menu not found' });
@@ -3373,8 +2878,6 @@ router.get('/:id/kitchen-dates', protect, async (req, res) => {
       .select('startDate endDate mainMealOptionsByDate breakfastOptionsByDate snackOptionsByDate meals.items').lean();
     if (!menu) return res.status(404).json({ success: false, message: 'Menu not found' });
     const itemIds = (menu.meals || []).flatMap(day => day.items || []);
-    // Rotation endpoints also discover dates from linked uploaded MenuItems.
-    // Read only their distinct dates here, never the full meal/customer data.
     const [dates, uploadedDates] = await Promise.all([
       MenuSelectionRecord.aggregate([
         { $match: { weeklyMenuId: new mongoose.Types.ObjectId(req.params.id) } },
@@ -3415,8 +2918,6 @@ router.get('/:id/selections', protect, async (req, res) => {
     const visible = excludeRecreatedArchivedAliases(rows, archives);
     let names = null;
     if (req.query?.includeNames === 'true') {
-      // Summary names only: no live macro/address requests while browsing.
-      // Failed name lookup must not hide saved customer choices.
       try { names = menuSelectionNames(visible, await matterApiService.listAllSubscriptions()); }
       catch { names = new Map(); }
     }
@@ -3434,16 +2935,7 @@ router.get('/:id/selections', protect, async (req, res) => {
   } catch (error) { res.status(500).json({ success: false, message: error.message }); }
 });
 
-// ============================================
-// SUPY RECIPE SEARCH
-// ============================================
 
-/**
- * GET /api/menus/supy-recipes/search?q=chicken
- * Typeahead search over the retailer's Supy recipes, used by the meal
- * editor to pull a recipe's ingredients into a meal (portion/carb/veg/
- * sauce for lunch & dinner, or the whole meal for breakfast & snack).
- */
 router.get('/supy-recipes/search', protect, async (req, res) => {
   try {
     const results = await supyService.searchRecipes(req.query.q);
@@ -3457,14 +2949,7 @@ router.get('/supy-recipes/search', protect, async (req, res) => {
   }
 });
 
-// ============================================
-// MENU ITEM ROUTES
-// ============================================
 
-/**
- * GET /api/menu-items
- * Get menu items with filters
- */
 router.get('/items', async (req, res) => {
   try {
     const { date, mealType, mealPlan, isAvailable = true } = req.query;
@@ -3490,10 +2975,6 @@ router.get('/items', async (req, res) => {
   }
 });
 
-/**
- * POST /api/menu-items
- * Create menu item (admin only)
- */
 router.post('/items', protect, async (req, res) => {
   try {
     const {
@@ -3570,16 +3051,6 @@ router.post('/items', protect, async (req, res) => {
   }
 });
 
-/**
- * POST /api/customers/:email/skip-pause-preview
- * Read-only: for each date the customer has currently marked as skipped in
- * the selection screen, return Matter's date availability — WITHOUT calling
- * Matter's pause endpoint. Powers the pause-confirmation calendar shown
- * before the customer confirms their submission (see select-meals below,
- * which applies whatever the customer actually confirms, not a recompute of
- * this preview).
- * Body: { dates: ["YYYY-MM-DD", ...] }
- */
 router.post('/customers/:email/skip-pause-preview', async (req, res) => {
   try {
     const cleanEmail = String(req.params.email || '').trim();
@@ -3598,8 +3069,6 @@ router.post('/customers/:email/skip-pause-preview', async (req, res) => {
       ? await MenuSelectionRecord.findOne(matterSelectionFilter(req.body.weeklyMenuId, matterSub)).lean() : null;
     const preview = await previewSkipPauses({
       email: cleanEmail,
-      // Match the exact Matter email used at sign-in. An internal match may
-      // still point at the subscription from before the customer's renewal.
       matterSubscriptionId: matterSub?.subscription_id || null,
       matterCustomerId: matterSub?.customer_id || null,
       skippedDateKeys: dates,
@@ -3611,7 +3080,6 @@ router.post('/customers/:email/skip-pause-preview', async (req, res) => {
     res.json({ success: true, data: preview });
   } catch (error) {
     console.error('Error previewing skip pauses:', error);
-    // Show the lookup error in the calendar and require a retry before confirming.
     const dates = Array.isArray(req.body?.dates) ? req.body.dates.map(toDayKey).filter(Boolean) : [];
     res.json({
       success: true,
@@ -3620,10 +3088,6 @@ router.post('/customers/:email/skip-pause-preview', async (req, res) => {
   }
 });
 
-/**
- * POST /api/customers/:email/select-meals
- * Customer selects meals from weekly menu
- */
 router.post('/customers/:email/select-meals', async (req, res) => {
   try {
     const { email } = req.params;
@@ -3631,25 +3095,14 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     if (!Array.isArray(selections) || selections.some(sel => !sel || typeof sel !== 'object' || Array.isArray(sel))) return res.status(400).json({ success: false, message: 'Could not save your selections.' });
     if (!isValidObjectId(weeklyMenuId)) return res.status(409).json({ success: false, message: 'Could not save your selections.' });
     const cleanEmail = String(email || '').trim();
-    // Logged onto the MenuSelectionRecord below — the customer-facing sign-in
-    // (subscription-profile) resolves identity from this exact Matter
-    // subscription, so recording it here traces which subscription a given
-    // submission was actually made against.
     const cleanSubscriptionId = subscriptionId ? String(subscriptionId).trim() : undefined;
 
-    // Days the customer explicitly skipped in the selection flow (deduped, normalized)
     let skippedDateKeys = Array.from(new Set(
       (Array.isArray(skippedDates) ? skippedDates : [])
         .map(toDayKey)
         .filter(Boolean)
     ));
 
-    // What the customer actually confirmed in the pause-confirmation calendar
-    // (skip-pause-preview -> SkipPauseCalendarModal), keyed by date: whether
-    // to pause Matter deliveries for that day and on which resume date, or to
-    // decline the pause entirely in legacy submissions. Every new pause now
-    // requires an explicit resume date; missing/declined decisions are
-    // rejected below before any meals are saved.
     const pauseDecisionByDate = new Map(
       (Array.isArray(pauseDecisions) ? pauseDecisions : [])
         .map((d) => [toDayKey(d?.date), d])
@@ -3665,8 +3118,6 @@ router.post('/customers/:email/select-meals', async (req, res) => {
       console.log('Total meals (with quantity):', totalWithQty);
     }
 
-    // Matter verifies the email and permanent ID. Internal Customer profiles
-    // are intentionally neither read nor written by menu submission.
     let matterSub = null;
     try {
       matterSub = await matterApiService.getKitchenNutrition({ email: cleanEmail });
@@ -3681,7 +3132,6 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     const customer = { ...identity, email: identity.matterEmail, selectedMeals: [] };
     const selectionFilter = matterSelectionFilter(weeklyMenuId, matterSub);
 
-    // Require an explicit date for every new pause before saving anything.
     const prior = weeklyMenuId ? await MenuSelectionRecord.findOne(selectionFilter)
       .select('skippedDays unpausedDays matterCustomerId matterSubscriptionId weeklyMenuId selectedMeals').lean() : null;
     if (matterSub.replaces_subscription_id) {
@@ -3691,8 +3141,6 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     }
     await reconcileMenuSkippedDays(prior, matterSub);
     const restoredDates = new Set(restoredMenuSkipDates(prior, matterSub));
-    // A stale tab still submits its old locked skips. Require a reload rather
-    // than silently restoring that skip or saving an empty day as complete.
     const staleSkip = skippedDateKeys.find((date) => restoredDates.has(date)
       && !(pauseDecisionByDate.get(date)?.action === 'pause'
         && pauseDecisionByDate.get(date)?.alreadyPaused === false
@@ -3763,7 +3211,6 @@ router.post('/customers/:email/select-meals', async (req, res) => {
       return res.status(409).json({ success: false, message: 'Your Matter plan changed or was not verified. Reopen the pause calendar before confirming.' });
     }
 
-    // Validate before any selection or pause write, using the stored menu and verified profile.
     const checkedSelections = await validatedMenuSelections({ menuId: weeklyMenuId, loadedMenu: menu, nutrition: matterSub,
       selections: selections.filter(sel => !skippedDateKeys.includes(toDayKey(sel.date))) });
     const mappedSelections = checkedSelections.map(sel => ({
@@ -3780,7 +3227,7 @@ router.post('/customers/:email/select-meals', async (req, res) => {
       carbChoice: sel.carbChoice,
       sauceChoice: sel.sauceChoice,
       manualProteinType: String(sel.manualProteinType || '').trim().toLowerCase(),
-      quantity: Number(sel.quantity) || 1,  // Explicitly convert to number
+      quantity: Number(sel.quantity) || 1,
       carbVegPreference: sel.carbVegPreference || undefined,
       carbVegAction: sel.carbVegAction || undefined,
       carbVegConflict: sel.carbVegConflict?.length ? sel.carbVegConflict : undefined,
@@ -3788,7 +3235,6 @@ router.post('/customers/:email/select-meals', async (req, res) => {
       vegConflict: sel.vegConflict?.length ? sel.vegConflict : undefined,
       keptCarbConflict: sel.keptCarbConflict?.length ? sel.keptCarbConflict : undefined,
       keptVegConflict: sel.keptVegConflict?.length ? sel.keptVegConflict : undefined,
-      // Conflict flags are recomputed from stored components, never trusted from the browser.
       needsSauceChange: !!sel.needsSauceChange,
       needsGarnishChange: !!sel.needsGarnishChange,
       sauceConflict: sel.sauceConflict?.length ? sel.sauceConflict : undefined,
@@ -3804,24 +3250,16 @@ router.post('/customers/:email/select-meals', async (req, res) => {
     })));
 
     customer.selectedMeals = mappedSelections;
-    const resolvedMacros = undefined; // Portion inputs always come from Matter at calculation time.
+    const resolvedMacros = undefined;
     const matterExclusion = (matterSub.exclusions || []).join(', ');
 
-    // Upsert a MenuSelectionRecord so historical selections per menu are preserved
-    // even after the customer moves on to a newer menu week.
-    // A date a prior submit already resolved to success/already_paused must
-    // never be re-applied to Matter.
     if (weeklyMenuId) {
-      // Keep recorded outcomes unless the customer explicitly requests a
-      // fresh attempt for a still-open date.
       const skippedDays = skippedDateKeys.map((date) => {
         const previous = priorByDate.get(date);
         if (previous && (committedPauses.has(date) || !pauseDecisionByDate.has(date))) return previous;
         return { date, pauseStatus: 'pending' };
       });
 
-      // A later customer submission can edit other days in the menu. Keep
-      // saved portions on closed delivery dates.
       const now = new Date();
       const newlyClosedRequest = checkClosedRequest(now);
       if (newlyClosedRequest) return closedResponse(newlyClosedRequest);
@@ -3857,21 +3295,11 @@ router.post('/customers/:email/select-meals', async (req, res) => {
       console.log('MenuSelectionRecord upserted for', customer.email, 'menu', weeklyMenuId, '- skipped days:', skippedDateKeys.length);
     }
 
-    // Refresh selection count from MenuSelectionRecord (authoritative, never decrements on menu switch)
     if (weeklyMenuId) {
       const selectionTotal = await MenuSelectionRecord.countDocuments({ weeklyMenuId });
       await WeeklyMenu.findByIdAndUpdate(weeklyMenuId, { $set: { selectionCount: selectionTotal } });
     }
 
-    // Apply the customer's CONFIRMED pause decisions (from the pause-
-    // confirmation calendar, skip-pause-preview -> SkipPauseCalendarModal)
-    // synchronously, before responding — the customer only sees "done" once
-    // this has actually been attempted, never a server recompute of what
-    // the customer explicitly selected. Matter failures are caught inside
-    // applyConfirmedPauses, recorded on skippedDays, and returned for the
-    // customer to review/retry. Skips any date a prior submit already resolved to
-    // success/already_paused, same dedupe as the skippedDays build above, so
-    // a re-submit never double-pauses.
     const pauseResults = decisions.filter(decision => decision.action === 'decline').map(decision => ({ date: decision.date, pauseStatus: 'declined' }));
     if (decisions.length > 0) {
       const groups = new Map();
@@ -3922,10 +3350,6 @@ router.post('/customers/:email/select-meals', async (req, res) => {
   }
 });
 
-/**
- * DELETE /api/menus/:menuId/selections/:email
- * Admin deletes a customer's selection record for a specific menu.
- */
 router.delete('/:menuId/selections/:email', protect, async (req, res) => {
   try {
     const { menuId, email } = req.params;
@@ -3940,7 +3364,6 @@ router.delete('/:menuId/selections/:email', protect, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Selection record not found' });
     }
 
-    // Only the selection record and menu counter belong to this operation.
     const selectionTotal = await MenuSelectionRecord.countDocuments({ weeklyMenuId: menuId });
     await WeeklyMenu.findByIdAndUpdate(menuId, { $set: { selectionCount: selectionTotal } });
 
@@ -3951,7 +3374,6 @@ router.delete('/:menuId/selections/:email', protect, async (req, res) => {
   }
 });
 
-// Admin: update macro presets (breakfast / snack) for a customer's selection record
 router.patch('/:menuId/selections/:email/macros-presets', protect, async (req, res) => {
   try {
     const { menuId } = req.params;
@@ -3979,10 +3401,6 @@ router.patch('/:menuId/selections/:email/macros-presets', protect, async (req, r
   }
 });
 
-// Kitchen-only note for a customer on one specific delivery day — shown in
-// Kitchen List and printed on the Day Kitchen Paper for that date, never
-// sent to the customer. Body: { date: "YYYY-MM-DD", note }. An empty/blank
-// note removes that date's entry instead of storing a blank string.
 router.patch('/:menuId/selections/:email/day-notes', protect, async (req, res) => {
   try {
     const { menuId } = req.params;
@@ -4020,14 +3438,6 @@ router.patch('/:menuId/selections/:email/day-notes', protect, async (req, res) =
   }
 });
 
-// Bulk-set a free-text remark on specific meals for one customer — driven by
-// Kitchen List's "Upload Meal Remarks" Excel upload (matched by customer +
-// date + meal name). Any text is accepted (not limited to a fixed set of
-// keywords) — an empty remark clears it, same convention as dayNotes.
-// Batched per customer (one call covers every row the upload had for them)
-// rather than one request per meal, same reasoning as the weekly menu
-// upload avoiding a round trip per row.
-// Body: { entries: [{ date: "YYYY-MM-DD", mealName, remark }, ...] }
 router.patch('/:menuId/selections/:email/meal-remarks', protect, async (req, res) => {
   try {
     const { menuId } = req.params;
@@ -4060,8 +3470,6 @@ router.patch('/:menuId/selections/:email/meal-remarks', protect, async (req, res
       const sameDateAndName = (record.selectedMeals || []).filter(
         (m) => toDateKey(m.date) === dateKey && normalizeMealName(m.mealName) === mealNameKey
       );
-      // The Kitchen List meal card also sends slotNumber so two portions of
-      // the same dish on one day can carry different remarks.
       const meal = (entry?.slotNumber !== undefined && entry?.slotNumber !== null
         && sameDateAndName.find((m) => m.slotNumber === entry.slotNumber))
         || sameDateAndName[0];
@@ -4083,7 +3491,6 @@ router.patch('/:menuId/selections/:email/meal-remarks', protect, async (req, res
   }
 });
 
-// Admin override: update a customer's meal selections for a given menu
 router.put('/:menuId/selections/:email', protect, async (req, res) => {
   try {
     const { menuId } = req.params;

@@ -6,7 +6,6 @@ const LOCAL_TZ_OFFSET_MINUTES = parseInt(process.env.REACT_APP_LOCAL_TIMEZONE_OF
 const EARLY_NEXT_DAY_ENABLED = String(process.env.REACT_APP_ENABLE_EARLY_NEXT_DAY || '1') === '1';
 const NEXT_DAY_AVAILABLE_HOUR = parseInt(process.env.REACT_APP_NEXT_DAY_AVAILABLE_HOUR || '16', 10);
 
-// Async thunks for driver mobile
 export const fetchDriverDeliveries = createAsyncThunk(
   'driverMobile/fetchDriverDeliveries',
   async (_, { rejectWithValue }) => {
@@ -35,14 +34,12 @@ export const fetchDriverDeliveries = createAsyncThunk(
         NEXT_DAY_AVAILABLE_HOUR
       });
       
-      // Try the driver/today endpoint first, with fallback to main endpoint
       let response;
       try {
         response = await api.get('/deliveries/driver/today');
         console.log('✅ Successfully fetched from /driver/today endpoint');
       } catch (error) {
         console.log('⚠️ Fallback to main /deliveries endpoint with date parameters');
-        // Fallback: use main endpoint with date filters
         response = await api.get('/deliveries', {
           params: {
             dateFrom: dateFrom.toISOString(),
@@ -69,7 +66,6 @@ export const fetchDriverDeliveries = createAsyncThunk(
       
       console.log('📦 API Response:', response);
       
-      // Handle nested response structure
       let deliveries = [];
       
       if (response.data && response.data.data && Array.isArray(response.data.data.deliveries)) {
@@ -90,7 +86,6 @@ export const fetchDriverDeliveries = createAsyncThunk(
         console.warn('⚠️ No deliveries found for today. Checking if there are any deliveries at all...');
       }
       
-      // Ensure each delivery has required fields
       const processedDeliveries = deliveries.map(delivery => ({
         _id: delivery._id,
         customerName: delivery.customerName || 'Customer',
@@ -108,8 +103,6 @@ export const fetchDriverDeliveries = createAsyncThunk(
       }));
       
       console.log('✅ Processed deliveries:', processedDeliveries.length);
-      // Only the /driver/today endpoint knows about handoffs; the date-range
-      // fallback doesn't, so this is simply empty on that path.
       const handoffs = Array.isArray(response.data?.data?.handoffs) ? response.data.data.handoffs : [];
 
       return { deliveries: processedDeliveries, handoffs };
@@ -133,7 +126,6 @@ export const updateDeliveryStatus = createAsyncThunk(
       
       console.log('Update delivery response:', response.data);
       
-      // Return the updated delivery data
       return requireDeliveryConfirmation(response.data, deliveryId, status);
     } catch (error) {
       console.error('Error updating delivery status:', error);
@@ -146,7 +138,6 @@ const driverMobileSlice = createSlice({
   name: 'driverMobile',
   initialState: {
     deliveries: [],
-    // Van↔bike meetings this driver is part of today (from /deliveries/driver/today).
     handoffs: [],
     currentDelivery: null,
     isLoading: false,
@@ -186,7 +177,6 @@ const driverMobileSlice = createSlice({
         if (state.fetchRequestId !== action.meta.requestId) return;
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to fetch deliveries';
-        // Preserve the last confirmed feed when a background request fails.
       })
       .addCase(updateDeliveryStatus.pending, (state) => {
         state.isLoading = true;

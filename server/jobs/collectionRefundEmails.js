@@ -6,7 +6,7 @@ import { collectionRefundFilter } from '../services/collectionRefund.js';
 import { enqueueRefundLink, refundAlreadyPaid } from '../services/collectionRefundLinks.js';
 import { sendPortalRefundEmail } from '../services/collectionRefundEmail.js';
 
-export const EMAIL_RETRY_WINDOW_MS = 20 * 60000; // Less than Brevo's 30-minute deduplication window.
+export const EMAIL_RETRY_WINDOW_MS = 20 * 60000;
 export async function runCollectionRefundEmailsOnce({ send = sendPortalRefundEmail, now } = {}) {
   if (!process.env.BREVO_API_KEY?.trim() || process.env.COLLECTION_REFUND_EMAILS_ENABLED === 'false') return;
   await CollectionRefundLink.init();

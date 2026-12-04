@@ -5,8 +5,6 @@ import MenuItem from '../models/MenuItem.js';
 import { assignItemToAllActivePartners } from './partnerMenuAssignment.js';
 import { partnerMenuNameKey, partnerMenuNamePattern } from './partnerMenuCatalog.js';
 
-// Owner (2026-11-17): default AED 20, editable in Master Menu. Existing prices
-// are never overwritten by a later menu publish or rotation edit.
 export const PARTNER_BREAKFAST_DEFAULT_PRICE = 20;
 const entries = value => value instanceof Map ? [...value.entries()] : Object.entries(value || {});
 const dateKey = value => {
@@ -50,9 +48,6 @@ const schedulePatch = schedule => {
     availableFrom: dates.length ? new Date(dates[0]) : null, availableTo: dates.length ? new Date(dates.at(-1)) : null};
 };
 
-// Take a write fence on the source menu in the same transaction as each
-// schedule write. Concurrent source saves conflict with this fence, so the
-// transaction retries from the current source rather than a request snapshot.
 async function updateSchedule(id, menuId, syncKey) {
   for (let attempt = 0; attempt < 10; attempt++) {
     const applied = await mongoose.connection.transaction(async session => {
@@ -65,8 +60,6 @@ async function updateSchedule(id, menuId, syncKey) {
         .flatMap(day => day.items || []).map(id => String(id?._id || id)) : [];
       const items = ids.length ? await MenuItem.find({_id: {$in: ids}, mealType: 'breakfast', isAvailable: true})
         .session(session).select('mealName itemDate isAvailable').lean() : [];
-      // Master Menu names are editable; the source identity survives renames.
-      // The supplied key/name fallback adopts legacy items without a stored key.
       const sourceKey = item.breakfastSyncKey ?? syncKey ?? partnerMenuNameKey(item.name);
       const dish = menu.isPublished ? partnerBreakfastDays(menu, items)
         .find(dish => partnerMenuNameKey(dish.name) === sourceKey) : null;
@@ -98,7 +91,6 @@ export async function syncMenuSelectionBreakfastsToPartnerMenu(menu) {
   const dishes = menu.isPublished ? partnerBreakfastDays(menu, items) : [];
   const retained = new Set();
   let created = 0, updated = 0;
-  // Wait for the unique index before any first-publication create race.
   if (dishes.length) await PartnerMenuItem.init();
   for (const dish of dishes) {
     const key = partnerMenuNameKey(dish.name);
@@ -115,7 +107,6 @@ export async function syncMenuSelectionBreakfastsToPartnerMenu(menu) {
         id = item._id; created++;
       } catch (error) {
         if (error.code !== 11000) throw error;
-        // Another publisher created this dish after our lookup.
         const winner = await canonicalBreakfast(key);
         if (!winner) throw error;
         id = winner._id; updated++;
@@ -124,7 +115,6 @@ export async function syncMenuSelectionBreakfastsToPartnerMenu(menu) {
     try { await updateSchedule(id, menuId, key); }
     catch (error) {
       if (error.code !== 11000) throw error;
-      // Two workers may also race to adopt pre-existing casing duplicates.
       const winner = await canonicalBreakfast(key);
       if (!winner) throw error;
       id = winner._id;
@@ -133,8 +123,6 @@ export async function syncMenuSelectionBreakfastsToPartnerMenu(menu) {
     retained.add(String(id));
     await assignItemToAllActivePartners(id);
   }
-  // Withdrawal and removed options clear only this menu's contribution. The
-  // same revision check protects dates concurrently supplied by other menus.
   const previous = await PartnerMenuItem.find({source: 'menu-selection', mealType: 'breakfast', [`menuSelectionDatesByMenu.${menuId}`]: {$exists: true}}).lean();
   for (const item of previous) {
     if (retained.has(String(item._id))) continue;

@@ -13,9 +13,6 @@ export const libraryMealKind = meal => {
   return /B'FAST|OATS/.test(meal.category || '') ? 'Breakfast' : /SNACK/.test(meal.category || '') ? 'Snack' : 'Main';
 };
 
-// IDs, workbook locations and cycle days identify occurrences, not recipes.
-// Preserve all operational fields (including notes/adaptations and attachments)
-// so different dietary/preparation variants can never be collapsed by name.
 export function mealFingerprint(meal, { ignoreQuantity = false } = {}) {
   const base = component => stable({ ...without(component, componentSource), type: ['Protein','Portion','Breakfast','Snack'].includes(component.type) ? 'Portion' : component.type, exclusions: sortedTerms(component.exclusions), allergens: sortedTerms(component.allergens), ingredients: component.ingredients || [], notes: component.notes || '', adaptation: component.adaptation || 'Not reviewed', replacement: component.replacement || '' });
   const components = meal.components || [], byId = new Map(components.map(component => [component.id, component]));

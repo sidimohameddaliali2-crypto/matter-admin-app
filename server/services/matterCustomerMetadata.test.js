@@ -66,8 +66,6 @@ test('refresh only writes changed verified labels and fences concurrent refreshe
   doc.matterMetadata.updated_at = new Date('2026-11-24');
   assert.equal((await refresh()).updated, 0);
   assert.equal(writes.length, 1);
-  // A renewed subscription can have been bought before the old record's last
-  // update; its independent timestamp must not prevent the new labels loading.
   const renewed = row({ subscription_id: 103, updated_at: '2026-11-20T10:00:00Z', upcoming_plan: null });
   const next = createCustomerMetadataRefresh({ api: apiFor([renewed]), customers, clock: () => new Date('2026-11-25') });
   assert.equal((await next()).updated, 1);

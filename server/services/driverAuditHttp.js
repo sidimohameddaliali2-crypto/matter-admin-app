@@ -10,8 +10,6 @@ const deny = () => Object.assign(Error('The existing staff session could not be 
 export const readerIngressHeader = 'x-matter-report-reader';
 export const readerActorHeader = 'x-matter-report-activity-actor';
 
-// Keep the application's existing staff account, activation and report
-// permission checks. This process never opens a user or reporting database.
 export function createDriverAuditStaffProxy({ fetchImpl = fetch, port = 5000 } = {}) {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('A fixed local staff port is required');
   const staffEndpoint = 'http://127.0.0.1:' + port + '/api/auth/me';
@@ -33,8 +31,6 @@ export function createDriverAuditStaffProxy({ fetchImpl = fetch, port = 5000 } =
     if (value?.success !== true || !/^[a-f0-9]{24}$/.test(user?._id || '') || typeof user.email !== 'string'
       || user.email.length > 320 || typeof user.role !== 'string' || user.isActive === false
       || !user.permissions || typeof user.permissions !== 'object' || Array.isArray(user.permissions)) throw deny();
-    // /auth/me runs the original protect middleware, which rejects deactivated
-    // accounts before its success response. It returns effective permissions.
     return { _id: user._id, email: user.email, role: user.role, isActive: true,
       profile: { firstName: user.profile?.firstName, lastName: user.profile?.lastName },
       permissions: { reports: user.permissions.reports === true } };

@@ -1,5 +1,3 @@
-// Run with: npm test (node --test) from server/.
-// Fixture tests for customer-chosen resume dates — no DB, no Matter API.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyConfirmedPauses, previewSkipPauses, resolveSubscriptionContext, validateRequiredResumeDates, expandSaturdaySkips } from './matterPauseResumeService.js';

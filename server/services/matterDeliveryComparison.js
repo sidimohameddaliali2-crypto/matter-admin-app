@@ -1,5 +1,3 @@
-// Read-only comparison. A current Matter snapshot cannot establish a future
-// or historical effective address/window, nor invalidate a dispatcher correction.
 export function compareMatterDelivery(delivery, proposed, { date, fetchedAt, addressResolution } = {}) {
   const conflicts = [];
   const fields = ['addressId', 'address', 'scheduledTime', 'zone', 'gpsLocation', 'addressDetails'];

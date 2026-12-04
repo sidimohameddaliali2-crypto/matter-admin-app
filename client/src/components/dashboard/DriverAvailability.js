@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import { User, Clock, CheckCircle, XCircle } from 'lucide-react';
 
 const DriverAvailability = ({ drivers = [] }) => {
-  // Ensure drivers is always an array
   const safeDrivers = Array.isArray(drivers) ? drivers : [];
 
   const getStatusColor = (status) => {
@@ -31,7 +30,6 @@ const DriverAvailability = ({ drivers = [] }) => {
       <div className="space-y-3">
         {safeDrivers.length > 0 ? (
           safeDrivers.map((driver, index) => {
-            // Ensure driver has required properties
             const driverProfile = driver?.profile || {};
             const firstName = driverProfile.firstName || 'Unknown';
             const lastName = driverProfile.lastName || 'Driver';

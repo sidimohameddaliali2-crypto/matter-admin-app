@@ -1,4 +1,3 @@
-// Automatic zone rules: emirate Abu Dhabi, or zone "Dubai South" -> zone "Abu Dhabi".
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Delivery from './Delivery.js';
@@ -23,7 +22,7 @@ test('rule: everything else is left alone', () => {
   assert.equal(applyZoneRules({ zone: 'Dubai Marina', city: 'DUBAI' }), 'Dubai Marina');
   assert.equal(applyZoneRules({ zone: 'Al Barsha', city: undefined }), 'Al Barsha');
   assert.equal(applyZoneRules({ zone: undefined, city: 'Sharjah' }), undefined);
-  assert.equal(isAbuDhabiEmirate('Dubai - Abu Dhabi Road'), false); // must START with Abu Dhabi
+  assert.equal(isAbuDhabiEmirate('Dubai - Abu Dhabi Road'), false);
   assert.equal(isAbuDhabiEmirate(null), false);
 });
 
@@ -34,7 +33,7 @@ test('new/bulk-inserted deliveries get the rule applied on validate', async () =
   await a.validate();
   assert.equal(a.zone, 'Abu Dhabi');
 
-  const b = make({ zone: 'Dubai South' }); // e.g. a CSV upload whose address was auto-detected as Dubai South
+  const b = make({ zone: 'Dubai South' });
   await b.validate();
   assert.equal(b.zone, 'Abu Dhabi');
 
@@ -54,7 +53,7 @@ async function runUpdateHook(update, { onFile = null, op = 'findOneAndUpdate' } 
   const origFindOne = Delivery.findOne;
   Delivery.findOne = () => ({ select: () => ({ lean: async () => (onFile ? { addressDetails: { city: onFile } } : null) }) });
   try {
-    const query = Delivery.findOneAndUpdate({ _id: '6a1bbd6a925161da6ed226e9' }, update); // built, never executed
+    const query = Delivery.findOneAndUpdate({ _id: '6a1bbd6a925161da6ed226e9' }, update);
     query.op = op;
     await new Promise((resolve, reject) => {
       Delivery.schema.s.hooks.execPre(op, query, [], (err) => (err ? reject(err) : resolve()));

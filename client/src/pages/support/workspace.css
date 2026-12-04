@@ -367,7 +367,6 @@
 }
 
 
-/* Keep Frappe Button slot icons and text on the same line. */
 .matter-support button > .truncate.leading-tighter { display:inline-flex;align-items:center;justify-content:center;gap:.4rem; }
 
 .matter-support .chat-message.internal { background:#fff8e6;border-color:#e9dfbc;align-self:stretch;max-width:100%; }

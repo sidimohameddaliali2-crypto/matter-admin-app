@@ -145,8 +145,6 @@ test('response limits include JSON escaping and apply to reused disk bodies', as
 
 test('existing shared archive cache reads the same body file and its OS lock prevents a second writer', async t => {
   const f = await fixture(t);
-  // The real managed archive writer explicitly creates this file privately
-  // before acquiring its shared OS lock; the generic worker helper does not.
   await fs.writeFile(path.join(f.cacheDirectory, '.archive-cache-write.sqlite'), '', { mode: 0o600 });
   const held = await acquireWorkerLock(path.join(f.cacheDirectory, '.archive-cache-write'));
   try { assert.deepEqual(await f.read(), f.current()); await assert.rejects(fs.stat(f.pointer), { code: 'ENOENT' }); }

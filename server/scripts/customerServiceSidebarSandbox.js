@@ -1,4 +1,3 @@
-// Fictional, loopback-only practice harness. Never mounted by the normal app.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -84,8 +83,6 @@ export async function installSidebarSandbox({app,pool,manifest,manifestPath,root
    await client.query('COMMIT');return {id:eventId,case_id:id,kind,body,created_at:at};
   }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
  }));
- // This checker is additional QA evidence enforcement; normal action validation,
- // ownership, stale-version checks and idempotent command handling still run.
  app.use('/api/customer-service',async(req,res,next)=>{
   if(req.method!=='POST'||!/^\/(work-items|requests\/[a-f0-9]{24}\/commands)$/.test(req.path)||req.body.outcomeCode!=='day_credit_applied')return next();
   try{

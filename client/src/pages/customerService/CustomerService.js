@@ -42,8 +42,6 @@ function SupervisorSetup({ onConfigured }) {
 export default function CustomerService() {
   const user = useSelector(state => state.auth?.user);
   const identity = idOf(user);
-  // An explicit account change discards the prior account's in-memory views
-  // and drafts. A transient request failure does not change this boundary.
   return identity ? <CustomerServiceWorkspace key={identity} user={user} /> : <section className="cs-card"><p role="status">Checking staff sign-in…</p></section>;
 }
 

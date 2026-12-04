@@ -38,8 +38,6 @@ function records(rows, required, sheet) {
   });
 }
 
-// Preserve the workbook's terminology and raw notes. In particular, do not
-// interpret “NO DAIRY & GLUTEN FREE OPTION” as an approved dietary adaptation.
 export function parseMealWorkbook(sheets) {
   if (!sheets.Meals || !sheets.Components) throw new Error('This import needs both Meals and Components sheets.');
   const rows = records(sheets.Meals, ['Meal ID', 'Day', 'Meal category', 'Temperature', 'Meal name', 'Protein / main item', 'Carb', 'Vegetable', 'Sauce', 'Garnish', 'Tags', 'Carb combined with veg', 'Preparation / option notes'], 'Meals');
@@ -81,7 +79,6 @@ export function parseMealWorkbook(sheets) {
       adaptation: 'Not reviewed', relationship: 'Not reviewed', replacement: '',
     });
   });
-  // Do not silently lose populated meal components if their detail row is absent.
   rows.forEach(row => {
     const meal = byId.get(row['Meal ID']);
     [['Protein / main item', ['Protein', 'Breakfast', 'Snack']], ['Carb', ['Carb']], ['Vegetable', ['Vegetable']], ['Sauce', ['Sauce']], ['Sauce 2', ['Sauce 2', 'Extra sauce / topping']], ['Garnish', ['Garnish']]].forEach(([column, types]) => {
@@ -101,12 +98,10 @@ export function componentName(meal, type) {
   return meal.components.filter(c => (type === 'Main item' ? ['Protein', 'Breakfast', 'Snack'].includes(c.type) : type === 'Vegetable' ? ['Vegetable', 'Salad'].includes(c.type) : c.type === type)).map(c => c.name).join(' + ') || meal.absentSlots?.[type] || '—';
 }
 
-// A main meal can occupy either Main or Sub; that belongs to the assignment.
 export function cycleSlots(meal) {
   return mealFormat(meal) === 'Breakfast' ? [0] : mealFormat(meal) === 'Snack' ? [3] : [1, 2];
 }
 
-// A single library recipe may have several source-workbook cycle occurrences.
 export function cycleDayIndexes(meal) {
   return [...new Set([meal.day, ...(meal.cycleDays || [])].flatMap(day => day === 'DAY 6 & 7' ? [5, 6] : /^DAY ([1-7])$/.test(day || '') ? [Number(day.slice(-1)) - 1] : []))];
 }

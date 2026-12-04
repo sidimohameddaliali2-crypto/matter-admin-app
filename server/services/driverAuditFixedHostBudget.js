@@ -6,10 +6,6 @@ const month = /^\d{4}-(?:0[1-9]|1[0-2])$/;
 const integer = (value, minimum, maximum) => Number.isSafeInteger(value) && value >= minimum && value <= maximum;
 const requireBudget = (condition, message) => { if (!condition) throw Error(message); };
 
-// Admission for the fixed server, independent of the preserved Vercel money
-// ledgers. All pools on one backend share slots. The source supervisor's heavy
-// work lock and child timeout provide the cross-process and execution bounds.
-// An unfinished slot is never recycled on a timer: that work may still run.
 export function createDriverAuditFixedHostBudgetFactory({ maxConcurrent = 4, maxReservations = 10_000 } = {}) {
   requireBudget(integer(maxConcurrent, 1, 4) && integer(maxReservations, 1, 10_000), 'Invalid fixed host admission bounds');
   const active = new Map(), seen = new Set();

@@ -26,7 +26,7 @@ const driverName=id=>drivers.find(d=>d.id===id)?.name||'Unassigned';
 const pill=(status,label)=>`<span class="pill ${status}"><i></i>${label||({pending:'Awaiting acceptance',accepted:'Driver accepted',assigned:'Assigned',on_route:'On route',delivered:'Delivered'})[status]||status}</span>`;
 const previewNote=()=>'<div class="previewnote"><i></i>Design only · sample data. No live assignments, bag movements, or history are changed.</div>';
 const stat=(title,n,caption,kind='',ico='box')=>`<article class="stat ${kind}">${icon(ico)}<small>${title}</small><strong>${n}</strong><p>${caption}</p></article>`;
-function navigate(to){if(view==='handover'&&to!=='handover'&&step!==4){/* Keep the in-memory draft for review. */}view=to;location.hash=to;render();window.scrollTo(0,0);}
+function navigate(to){if(view==='handover'&&to!=='handover'&&step!==4){}view=to;location.hash=to;render();window.scrollTo(0,0);}
 function startHandover(){step=1;chosenDriver='';recipientSearch='';chosenBags=new Set();note='';checked=false;flowError='';newRecord=null;navigate('handover');}
 function render(){
  document.getElementById('sideicon').innerHTML=icon('truck');

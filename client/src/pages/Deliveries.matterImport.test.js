@@ -37,13 +37,11 @@ test.each(['completed', 'incomplete', 'failed'])('a %s job refreshes rows once, 
   try {
     await act(async () => root.render(<Deliveries />));
     expect(node.textContent).toContain('Deliveries');
-    expect(rowRequests).toBe(2); // Initial sheet read plus one quiet completion read.
+    expect(rowRequests).toBe(2);
     expect(api.post.mock.calls.filter(([path]) => path === '/matter/standardize-deliveries')).toHaveLength(1);
     for (let i = 0; i < 3; i++) await act(async () => { jest.advanceTimersByTime(3000); });
     expect(rowRequests).toBe(2);
     expect(node.textContent).not.toContain('Loading deliveries...');
-    // The ordinary Refresh button deliberately goes through the page spinner,
-    // remounting the child. Its terminal notification must still be idempotent.
     await act(async () => node.querySelector('button[title="Refresh"]').click());
     expect(rowRequests).toBe(3);
     await act(async () => { jest.advanceTimersByTime(3000); });
@@ -85,10 +83,10 @@ test.each(['success', 'failure'])('an older same-date %s cannot replace imported
   try {
     await act(async () => root.render(<Deliveries />));
     await act(async () => releaseStandardization({ data: { data: { updated: 1 } } }));
-    expect(count).toBe(2); // Older standardization refresh is still pending.
+    expect(count).toBe(2);
     status = 'completed';
     await act(async () => { jest.advanceTimersByTime(3000); });
-    expect(count).toBe(3); // Import refresh wins before the old response.
+    expect(count).toBe(3);
     expect(node.textContent).toContain('Imported synthetic');
     await act(async () => node.querySelector('input[type="checkbox"]').click());
     expect(node.textContent).toContain('Print (2)');

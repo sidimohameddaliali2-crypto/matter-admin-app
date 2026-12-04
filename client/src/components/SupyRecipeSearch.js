@@ -2,11 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import api from '../utils/api';
 import { activityReference, recordActivityChange } from '../utils/activityCapture';
 
-// Typeahead over Supy recipes. Renders a text input the user types a recipe
-// name into; after a short pause it searches Supy and shows matches below
-// the input. Picking one hands the full recipe (name + ingredients) back to
-// the caller via onSelect — the caller decides what to do with the ingredients
-// (a lunch/dinner meal merges per-component, breakfast/snack uses it whole).
 const SupyRecipeSearch = ({ value, onChangeText, onSelect, placeholder, className, activityLabel = 'Recipe', activityScope }) => {
   const [query, setQuery] = useState(value || '');
   const [results, setResults] = useState([]);
@@ -43,11 +38,6 @@ const SupyRecipeSearch = ({ value, onChangeText, onSelect, placeholder, classNam
     }
     setIsLoading(true);
     setError(null);
-    // A cold cache (first search after ~10min idle) fetches ~2500 Supy
-    // recipes and can take several seconds — this timeout is generous on
-    // purpose so a slow-but-working search doesn't look identical to "no
-    // matches" (that ambiguity is exactly what caused a real miss to go
-    // unnoticed before this had visible error/empty states).
     debounceRef.current = setTimeout(async () => {
       try {
         const response = await api.get('/menus/supy-recipes/search', { params: { q: text.trim() }, timeout: 30000 });

@@ -1,6 +1,3 @@
-// Owner-run, read-only Linux diagnostic. Never imports the app, runs PM2, or
-// opens a database/provider connection. Output is an allowlist, not an env dump.
-// Run: node server/scripts/inspectGpsRuntime.mjs [--pid <actual-node-worker-pid>]
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -150,8 +147,6 @@ export function inspectRuntime({ io = fs, run = defaultRun, procRoot = '/proc', 
       const root = path.dirname(serverDir);
       const sha = run('/usr/bin/git', ['-c', 'core.fsmonitor=false', '-C', root, 'rev-parse', 'HEAD']).trim();
       if (/^[a-f0-9]{40}$/.test(sha)) worker.revision.checkoutCommit = sha;
-      // Do not run status/diff: repository fsmonitor or clean filters can execute
-      // programs even for apparently read-only worktree inspection.
       worker.revision.trackedFilesChanged = null;
       worker.revision.trackedFileProvenance = 'not_checked_no_worktree_commands';
     } catch { worker.revision.checkoutStatus = 'unavailable'; }
@@ -164,13 +159,10 @@ export function inspectRuntime({ io = fs, run = defaultRun, procRoot = '/proc', 
       && loader.text.includes("dotenv.config({ path: path.join(__dirname, '.env.local'), override: true })");
     let values = {}, provenance = {}, parserAvailable = false;
     try {
-      // Resolve only dotenv's parser from the verified application's installed
-      // dependencies. A detached /tmp copy needs no own node_modules. Never call
-      // dotenv.config(), loadEnv.js, server.js, or any application module.
       const parser = parseEnv || createRequire(path.join(serverDir, 'package.json'))('dotenv').parse;
       ({ values, provenance } = reconstructConfiguration(env, envFile.text, localFile.text, parser));
       parserAvailable = true;
-    } catch { /* No parser errors or configuration contents enter output. */ }
+    } catch {  }
     const reliable = parserAvailable && loaderKnown && envFile.status !== 'unreadable' && localFile.status !== 'unreadable';
     worker.configuration = { status: reliable ? 'reconstructed_not_live_attested' : 'incomplete',
       loaderRecognized: loaderKnown, parserAvailable, files: { env: envFile.status, envLocal: localFile.status }, provenance };
@@ -184,7 +176,6 @@ export function inspectRuntime({ io = fs, run = defaultRun, procRoot = '/proc', 
       const intervalSource = tryRead(path.join(serverDir, 'jobs', 'recordVehicleLocations.js')).text;
       worker.gpsInterval = main.includes('startRecordVehicleLocationsJob();') ? gpsInterval(values.VEHICLE_LOCATION_RECORD_INTERVAL_MS, intervalSource) : missing('GPS_JOB_CALL_UNRECOGNIZED');
       const explicitMajority = (file, timeoutKey) => new RegExp(`writeConcern:\\s*\\{\\s*w:\\s*'majority',\\s*j:\\s*true,\\s*${timeoutKey}:\\s*10000\\s*\\}`).test(tryRead(path.join(serverDir, 'services', file)).text);
-      // Receipt create/save filters options differently from query/bulk writes.
       worker.gpsWriteConcern = explicitMajority('vehicleLocationCaptureStore.js', 'wtimeoutMS') && explicitMajority('truckoomGpsEvidence.js', 'wtimeout')
         ? { w: 'majority', journal: true, wtimeoutMS: 10000, provenance: 'explicit_current_source_capture_and_receipt_operations', acknowledgedDurability: 'not_checked' }
         : missing('NO_RECOGNIZED_EXPLICIT_GPS_WRITE_CONCERN');

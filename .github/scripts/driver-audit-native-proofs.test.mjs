@@ -219,7 +219,6 @@ test('only fixed proof metadata names can be supplemented, without hidden fields
     'native-settings-plan.private.json', 'native-authority-parity.private.json', 'activation-template-source.private.json', '../closure-proof.private.json']) {
     await t.test(name, async t => {
       const f = await fixture(t); f.files.clear(); f.files.set(name, encoded({ version: 1 }));
-      // The forbidden relative path must never be written even in the input fixture.
       f.template.files = [{ name, sha256: hash(encoded({ version: 1 })), bytes: encoded({ version: 1 }).length }];
       const bytes = encoded(f.template); await f.save(f.source, 'supplement-template.private.json', bytes);
       await assert.rejects(f.run({ templateSha256: hash(bytes) }), /fixed proof metadata names/);

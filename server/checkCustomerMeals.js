@@ -31,7 +31,6 @@ const checkCustomer = async () => {
       console.log('  quantity:', meal.quantity);
     });
 
-    // Calculate total with quantity
     const total = customer.selectedMeals.reduce((sum, meal) => sum + (meal.quantity || 1), 0);
     console.log('\n=== Summary ===');
     console.log('Total unique meal entries:', customer.selectedMeals.length);

@@ -62,8 +62,8 @@ test('one-minute spacing includes the authentication and network response time',
   let calls = 0;
   const cache = createTruckoomLiveCache({ sharedAvailable: () => false, clock: () => now });
   const fetch = async () => { calls++; now += 5000; return [{ vehicleNo: 'V1' }]; };
-  await cache(fetch); // completes at 105000
-  now = 160000; // only 55 seconds since completion
+  await cache(fetch);
+  now = 160000;
   await cache(fetch);
   assert.equal(calls, 1);
   now = 165000;

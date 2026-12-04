@@ -14,6 +14,5 @@ const schema=new mongoose.Schema({
   history:[{_id:false,eventId:String,action:String,note:String,actor:{type:mongoose.Schema.Types.ObjectId,ref:'User'},actorName:String,timestamp:Date}],
 },{timestamps:true});
 schema.index({customerId:1},{unique:true,partialFilterExpression:{active:true}});
-// A return can belong to only one case, including after refund completion.
 schema.index({'bags.returnKey':1},{unique:true});
 export default mongoose.model('BagRefundCase',schema);

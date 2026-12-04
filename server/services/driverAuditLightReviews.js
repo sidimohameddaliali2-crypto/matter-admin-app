@@ -15,8 +15,6 @@ function bounded(value, maximum) {
   if (typeof value !== 'string' || Buffer.byteLength(value) > maximum) throw capacity();
 }
 
-// Filtering is only a response projection. The original complete journal is
-// read and committed by the unchanged hosted review implementation.
 export function createDriverAuditLightReviews({ rpcForResponseLimit, resolveIssue = () => null,
   key = defaultKey, clock } = {}) {
   if (typeof rpcForResponseLimit !== 'function' || typeof resolveIssue !== 'function'
@@ -48,8 +46,6 @@ export function createDriverAuditLightReviews({ rpcForResponseLimit, resolveIssu
 
   async function context(snapshotHash, issueId, recordKey) {
     if (!digest(snapshotHash) || !text(issueId, 2048) || !text(recordKey, 300)) throw invalid();
-    // The caller supplies a hash-verified resolver, including retained older
-    // snapshots. A date filter never substitutes for this original identity.
     const snapshot = await resolveIssue(snapshotHash, issueId, recordKey);
     if (snapshot?.snapshotHash !== snapshotHash || !Array.isArray(snapshot.issues) || !Array.isArray(snapshot.rows)) throw invalid();
     const issues = snapshot.issues.filter(issue => issue?.id === issueId);
@@ -84,8 +80,6 @@ export function createDriverAuditLightReviews({ rpcForResponseLimit, resolveIssu
         ...(archivedHistory.length || historicalOnly ? { archivedHistory } : {}), ...(historicalOnly ? { historicalOnly } : {}) };
     },
     async save(input, actor, { recordKey, beforeWrite } = {}) {
-      // recordKey selects the immutable context only; the unchanged canonical
-      // request/event/CAS must never acquire an additional input field.
       return reviews(async snapshotHash => (await context(snapshotHash, input.issueId, recordKey)).snapshot, beforeWrite).save(input, actor);
     },
   });

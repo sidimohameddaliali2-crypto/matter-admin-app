@@ -6,25 +6,11 @@ import api from '../utils/api';
 import TrackerVisitCard from '../components/deliveries/TrackerVisitCard';
 import { businessComponentsToUtcDate, formatBusinessDateInput, formatBusinessTime } from '../utils/businessTime';
 
-// Live vehicle GPS tracking (owner, 2026-09-24) — real-time positions from
-// the Truckoom "Trace" fleet API (server/services/truckoomApiService.js).
-// Polls every REFRESH_INTERVAL_MS while this page is open, matching
-// Truckoom's own documented ~1-minute request interval for this kind of call.
-//
-// Two pins per driver (owner, 2026-10-13): the TRACKER pin (🚚, Truckoom) and
-// the driver's PHONE pin (📱, the driver app's own reported position), each
-// with a street address (the server looks both up — the app and the tracker
-// send coordinates only). A driver with no tracker shows just the phone pin.
-//
-// Uses Google Maps JS (owner request, 2026-09-30) rather than the 2GIS
-// MapGL display everywhere else in the app (dispatcher route maps) — that's
-// a deliberate one-page exception, not a project-wide switch. Loads through
-// @react-google-maps/api (useLoadScript + REACT_APP_GOOGLE_MAPS_API_KEY).
 
 const GOOGLE_MAPS_API_KEY = process.env.REACT_APP_GOOGLE_MAPS_API_KEY || '';
 const DUBAI_CENTER = { lat: 25.2048, lng: 55.2708 };
 const REFRESH_INTERVAL_MS = 60 * 1000;
-const MIN_LINE_METERS = 25; // closer than this, the two pins are effectively the same spot
+const MIN_LINE_METERS = 25;
 const MAP_CONTAINER_STYLE = { width: '100%', height: '100%' };
 const MAP_OPTIONS = {
   disableDefaultUI: false,
@@ -66,15 +52,8 @@ function formatDistance(m) {
 
 const hasFix = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng);
 
-// Pins show only the first word of the name; lists and the route panel keep the full one.
 const firstWord = (name) => String(name || '').trim().split(/\s+/)[0];
 
-// Same truck-emoji-plus-name-label look the 2GIS HtmlMarker used, rendered
-// here as a plain OverlayView so it survives the switch pixel-for-pixel.
-// Stacking: the overlay containers are separate absolutely-positioned divs, so
-// z-index only takes effect on a positioned element inside them. Order, back to
-// front: phone pin (10) < delivery stops (14-18) < tracker pin (20) < selected
-// driver's big pin (100).
 function VehicleMarker({ vehicle, isActive, onClick }) {
   const color = vehicle.driver?.colorCode || '#9CA3AF';
   const label = firstWord(vehicle.driver ? vehicle.driver.name : `Vehicle ${vehicle.vehicleNo}`);
@@ -111,8 +90,6 @@ function VehicleMarker({ vehicle, isActive, onClick }) {
   );
 }
 
-// The driver's phone pin: same colour as their tracker pin, but a dashed ring
-// and 📱 so the two are never confused. Dimmed when the last report is old.
 function PhoneMarker({ name, colorCode, location, isActive, onClick }) {
   const color = colorCode || '#9CA3AF';
   return (
@@ -170,9 +147,6 @@ const STOP_COLORS = {
 const stopColor = (status) => STOP_COLORS[status] || '#9CA3AF';
 const stopStatusLabel = (status) => String(status || 'pending').replace(/_/g, ' ');
 
-// The big "this is where the selected driver is" pin: a teardrop in the
-// driver's colour with a pulsing ring and his name, drawn above every other
-// marker. Anchored at the tip of the pin so the tip sits on the exact spot.
 function SelectedDriverPin({ name, colorCode, position, source, subtitle }) {
   const color = colorCode || '#2563EB';
   return (
@@ -219,7 +193,6 @@ function SelectedDriverPin({ name, colorCode, position, source, subtitle }) {
   );
 }
 
-// A numbered delivery stop on the selected driver's route.
 function StopMarker({ stop, isActive, onClick }) {
   return (
     <OverlayView
@@ -255,7 +228,6 @@ function StopMarker({ stop, isActive, onClick }) {
   );
 }
 
-// One line of "where" for the list and the map popup.
 function PositionLine({ icon, label, address, lastUpdated, stale }) {
   return (
     <p className={`text-xs mt-0.5 ${stale ? 'text-gray-400' : 'text-gray-600'}`}>
@@ -273,10 +245,8 @@ const LiveTracking = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [trackerWarning, setTrackerWarning] = useState('');
-  const [activeKey, setActiveKey] = useState(null); // `veh:<vehicleNo>` or `drv:<driverId>`
+  const [activeKey, setActiveKey] = useState(null);
   const [infoOpen, setInfoOpen] = useState(false);
-  // Route of the selected driver: every delivery assigned to them for the
-  // chosen day, in visit order (owner, 2026-10-13).
   const [routeDate, setRouteDate] = useState(() => formatBusinessDateInput(new Date()));
   const [routeStops, setRouteStops] = useState([]);
   const [routeLoadedKey, setRouteLoadedKey] = useState('');
@@ -284,8 +254,6 @@ const LiveTracking = () => {
   const [routeError, setRouteError] = useState('');
   const [activeStopId, setActiveStopId] = useState(null);
   const fittedKeyRef = useRef('');
-  // Every driver, for the "reassign tracker" dropdown — not just the ones
-  // already mapped to a vehicle (those come back on `vehicles` already).
   const [allDrivers, setAllDrivers] = useState([]);
   const [reassigningVehicleNo, setReassigningVehicleNo] = useState(null);
 
@@ -303,8 +271,6 @@ const LiveTracking = () => {
       const nextAppDrivers = res.data?.appOnlyDrivers || [];
       setVehicles(nextVehicles);
       setAppOnlyDrivers(nextAppDrivers);
-      // Keep the driver's route selected when an outage moves their entry
-      // from a tracker to phone-only, and when their tracker recovers.
       setActiveKey((current) => {
         const driverId = selectedDriverIdRef.current;
         if (!current || !driverId) return current;
@@ -360,13 +326,10 @@ const LiveTracking = () => {
       const newDriver = res.data?.data?.driver || null;
       if (!res.data?.replayed) setVehicles((prev) => prev.map((v) => {
         if (v.vehicleNo === vehicleNo) return { ...v, driver: newDriver };
-        // Clear the vehicle this driver used to be on, if any — mirrors the
-        // server's own "one vehicle, one driver" rule immediately, without
-        // waiting for the next 60s poll.
         if (newDriver && v.driver?.id === newDriver.id) return { ...v, driver: null };
         return v;
       }));
-      fetchVehicles(); // pick up the newly mapped driver's phone pin and addresses
+      fetchVehicles();
     } catch (err) {
       const status = err.response?.status;
       const rejected = status >= 400 && status < 500 && ![408, 429].includes(status);
@@ -383,7 +346,6 @@ const LiveTracking = () => {
     [vehicles]
   );
 
-  // Everything that gets a phone pin: mapped drivers' phones + drivers with no tracker.
   const phonePins = useMemo(() => {
     const pins = [];
     vehicles.forEach((v) => {
@@ -400,12 +362,9 @@ const LiveTracking = () => {
     return pins;
   }, [vehicles, appOnlyDrivers]);
 
-  // Thin line between a driver's two pins when they're meaningfully apart (recent phone reports only).
   const gapLines = useMemo(() => locatedVehicles
     .map((v) => {
       const loc = v.driver?.appLocation;
-      // An old ("last seen") phone position says nothing about where the
-      // driver is now, so no line to it — only recent phone reports are joined.
       if (!loc || loc.stale || !hasFix(loc.latitude, loc.longitude)) return null;
       const a = { lat: v.latitude, lng: v.longitude };
       const b = { lat: loc.latitude, lng: loc.longitude };
@@ -439,7 +398,6 @@ const LiveTracking = () => {
     panTo(prefer === 'phone' ? phone || tracker : tracker || phone, `veh:${v.vehicleNo}`);
   };
 
-  // The popup for whatever is selected: both addresses and how far apart the pins are.
   const activeInfo = useMemo(() => {
     if (!activeKey) return null;
     if (activeKey.startsWith('veh:')) {
@@ -474,7 +432,6 @@ const LiveTracking = () => {
 
   const phoneCount = phonePins.length;
 
-  // Whoever is selected (a tracker pin, a phone pin, or a list row).
   const selectedDriver = useMemo(() => {
     if (!activeKey) return null;
     if (activeKey.startsWith('veh:')) {
@@ -487,8 +444,6 @@ const LiveTracking = () => {
   const selectedDriverId = selectedDriver?.id || null;
   useEffect(() => { selectedDriverIdRef.current = selectedDriverId; }, [selectedDriverId]);
 
-  // Where the selected driver is: the tracker (live) when he has one with a
-  // fix, otherwise his phone's last report.
   const selectedDriverSpot = useMemo(() => {
     if (!selectedDriverId) return null;
     const v = vehicles.find((x) => x.driver?.id === selectedDriverId);
@@ -506,8 +461,6 @@ const LiveTracking = () => {
     return null;
   }, [selectedDriverId, vehicles, appOnlyDrivers]);
 
-  // Load that driver's deliveries for the day. Re-fetched on every page poll
-  // (fetchedAt) so statuses stay current while the driver is selected.
   useEffect(() => {
     if (!selectedDriverId) {
       setRouteStops([]);
@@ -542,8 +495,6 @@ const LiveTracking = () => {
     return () => { cancelled = true; };
   }, [selectedDriverId, routeDate, fetchedAt]);
 
-  // Visit order: the optimizer's routeOrder; stops it has not ordered yet go
-  // last, by scheduled time. (Tasks are not delivery stops.)
   const route = useMemo(() => {
     const list = routeLoadedKey === `${selectedDriverId}|${routeDate}`
       ? routeStops.filter((d) => d.type !== 'Task').slice()
@@ -563,12 +514,10 @@ const LiveTracking = () => {
     return { stops, optimized, pinned: stops.filter((s) => s.pin) };
   }, [routeStops, routeLoadedKey, selectedDriverId, routeDate]);
 
-  // Frame the driver and their stops once per driver/day, not on every poll.
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!mapReady || !map || !selectedDriverId || routeLoading || !window.google?.maps) return;
     const key = `${selectedDriverId}|${routeDate}`;
-    // Wait for this driver's day's response, not stops from the previous selection.
     if (routeLoadedKey !== key) return;
     if (fittedKeyRef.current === key) return;
     const points = route.pinned.map((s) => s.pin);

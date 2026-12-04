@@ -1,7 +1,3 @@
-/**
- * Slack notification service for Events
- * Uses the incoming webhook configured in SLACK_EVENTS_WEBHOOK_URL
- */
 
 import axios from 'axios';
 
@@ -27,9 +23,6 @@ const post = async (payload) => {
   }
 };
 
-// ─────────────────────────────────────────────
-// New event created
-// ─────────────────────────────────────────────
 export const notifyEventCreated = async (event) => {
   const equipment = event.logistics?.equipment?.length > 0
     ? event.logistics.equipment.map((e) => `• ${e.name}${e.quantity > 1 ? ` ×${e.quantity}` : ''}`).join('\n')
@@ -101,9 +94,6 @@ export const notifyEventCreated = async (event) => {
   console.log('✅ Slack: event creation notification sent');
 };
 
-// ─────────────────────────────────────────────
-// Status changed
-// ─────────────────────────────────────────────
 export const notifyEventStatusChange = async (event, oldStatus, newStatus) => {
   const statusEmoji = {
     pending: '🕐',

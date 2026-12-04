@@ -9,7 +9,7 @@ test('401 inputs are indexed once instead of scanning 401 inputs for each custom
   const before=JSON.stringify(rows),api={get:jest.fn()},onEach=jest.fn();
   const output=await enrichSelectionsWithNutrition(api,rows,{current:new Map()},{matterInputs:inputs,onEach});
   expect(api.get).not.toHaveBeenCalled();expect(onEach).toHaveBeenCalledTimes(401);
-  expect(identityReads).toBeLessThan(401*10); // Original scan: at least 401*401 reads.
+  expect(identityReads).toBeLessThan(401*10);
   expect(output).toHaveLength(401);
   output.forEach((row,i)=>{expect(row.selectedMeals).toBe(rows[i].selectedMeals);expect(row.targetMacros).toEqual({C:140,P:120,F:50});expect(row.dietaryRestrictions).toEqual(['Soy']);});
   expect(JSON.stringify(rows)).toBe(before);

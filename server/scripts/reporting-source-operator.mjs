@@ -129,8 +129,6 @@ async function put(file, expected, bytes, mode = 0o600) {
 export async function confirmWebhookSecret(secret, { fetchImpl = fetch, now = Date.now } = {}) {
   requireState(allowedSecret.test(secret ?? ''), 'missing-or-invalid-signing-value');
   const timestamp = String(Math.floor(now() / 1000));
-  // A valid signature on a deliberately invalid event reaches the parser only.
-  // The receiver never queues an event from this request.
   const body = '{}';
   const digest = createHmac('sha256', secret).update(timestamp + '.' + body).digest('hex');
   const res = await fetchImpl(webhookUrl, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(6000), body,
@@ -155,7 +153,7 @@ async function databaseProbe(uri, testTransaction) {
   try {
     await mongoose.connect(uri, { autoCreate: false, autoIndex: false, serverSelectionTimeoutMS: 5000,
       maxPoolSize: 2, connectTimeoutMS: 5000, socketTimeoutMS: 12000, ssl: true,
-      tlsAllowInvalidCertificates: true, tlsAllowInvalidHostnames: true }); // Matches the running driver's Mongo connection.
+      tlsAllowInvalidCertificates: true, tlsAllowInvalidHostnames: true });
     const topology = await inspectReportingMongoTopology();
     if (!testTransaction) return topology;
     requireState(topology.writable, 'mongo-transactions-unavailable');
@@ -163,7 +161,7 @@ async function databaseProbe(uri, testTransaction) {
     const abort = new Error('aborted-qualification');
     const subject = 'preview-rollback-probe-' + randomUUID();
     const before = await readReportingWatermark();
-    process.env[capture] = '1'; // Only this diagnostic process. The driver API's capture is still off.
+    process.env[capture] = '1';
     try {
       await withReportingEvents(async (_session, enqueue) => {
         const events = await enqueue('delivery.changed', [subject]);

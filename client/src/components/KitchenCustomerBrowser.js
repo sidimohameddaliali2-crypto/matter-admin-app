@@ -3,7 +3,6 @@ import { ArrowLeft, ChevronRight } from 'lucide-react';
 
 const identity = entry => String(entry.matterCustomerId || entry.email || entry.customerId);
 
-// View selection only: choosing a row never changes the customer's saved meals.
 export default function KitchenCustomerBrowser({ entries, controls, visibleCount, onShowMore, scope, renderCustomer }) {
   const [selectedId, setSelectedId] = useState(null);
   const [mobileDetail, setMobileDetail] = useState(false);

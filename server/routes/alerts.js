@@ -7,12 +7,10 @@ import Bag from '../models/Bag.js';
 
 const router = express.Router();
 
-// Send flagged customer info to Slack via incoming webhook
 router.post('/flagged-customer', protect, async (req, res) => {
   try {
     console.log('📩 Flagged customer Slack request received:', req.body);
     
-    // Check if Slack notifications are enabled
     if (process.env.ENABLE_SLACK_NOTIFICATIONS === '0') {
       console.log('Slack notifications disabled; skipping flagged customer notification');
       return res.status(200).json({ success: true, message: 'Slack notifications are disabled' });
@@ -34,7 +32,6 @@ router.post('/flagged-customer', protect, async (req, res) => {
     if (customerId) textLines.push(`*Customer ID:* ${customerId}`);
     textLines.push(`*Bags:* ${bagCount || (Array.isArray(bagIds) ? bagIds.length : 0)}`);
     if (Array.isArray(bagIds) && bagIds.length > 0) {
-      // Limit the bag id list length to avoid huge messages
       const list = bagIds.slice(0, 20).join(', ');
       textLines.push(`*Bag IDs:* ${list}${bagIds.length > 20 ? ' (and more...)' : ''}`);
     }
@@ -64,7 +61,6 @@ router.post('/flagged-customer', protect, async (req, res) => {
 });
 
 
-// Get flagged customer details: bags, last alert, and related Bag Collection deliveries
 router.get('/flagged/:key', protect, async (req, res) => {
   try {
     const { key } = req.params;
@@ -72,15 +68,12 @@ router.get('/flagged/:key', protect, async (req, res) => {
 
     const normalized = String(key).trim();
 
-    // find flagged alert record (if any)
     const alert = await FlaggedAlert.findOne({ key: normalized }).lean().exec();
 
-    // find bags assigned to this customer (match by customerId exact or customerName case-insensitive)
     const byId = { 'assignedTo.customer.customerId': normalized };
     const byName = { 'assignedTo.customer.customerName': { $regex: new RegExp(`^${normalized}$`, 'i') } };
     const bags = await Bag.find({ $or: [byId, byName] }).lean().exec();
 
-    // find Bag Collection deliveries for this customer
     const deliveries = await Delivery.find({
       taskType: 'Bag Collection',
       $or: [ { customerId: normalized }, { customerName: { $regex: new RegExp(`^${normalized}$`, 'i') } } ]

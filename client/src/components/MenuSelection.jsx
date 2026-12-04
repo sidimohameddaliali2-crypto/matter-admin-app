@@ -4,10 +4,6 @@ import api from '../utils/api';
 import { calculateCalories, distributeMacros, lookupProteinWeight, lookupCarbWeight } from '../utils/nutrition';
 import { groupExclusions, exclusionMatchesTerm } from '../constants/exclusionList';
 
-// portion/carb/vegIngredients are tagged [{name, visible}] lists set in the
-// meal editor — only ingredients marked visible are ever shown here; hidden
-// ones still feed allergen/exclusion matching (see allergenBlockedIds) but
-// never reach this display.
 const visibleIngredientNames = (list) =>
   (Array.isArray(list) ? list : [])
     .filter((t) => t?.visible !== false)
@@ -16,7 +12,7 @@ const visibleIngredientNames = (list) =>
     .join(', ');
 
 const MenuSelection = ({ token }) => {
-  const [step, setStep] = useState('email'); // email, loading, meals, complete
+  const [step, setStep] = useState('email');
   const [email, setEmail] = useState('');
   const [customerProfile, setCustomerProfile] = useState(null);
   const [weeklyMenu, setWeeklyMenu] = useState(null);
@@ -33,7 +29,6 @@ const MenuSelection = ({ token }) => {
   const [showBreakfastModal, setShowBreakfastModal] = useState(false);
   const [pendingBreakfastSelection, setPendingBreakfastSelection] = useState(null);
   const [acknowledgeBreakfast, setAcknowledgeBreakfast] = useState(false);
-  // remember if user has seen/accepted the breakfast disclaimer this session
   const [breakfastDisclaimerShown, setBreakfastDisclaimerShown] = useState(false);
   const [showRemainingModal, setShowRemainingModal] = useState(false);
   const [remainingCount, setRemainingCount] = useState(0);
@@ -143,16 +138,11 @@ const MenuSelection = ({ token }) => {
     };
   }, [weeklyMenu, customerProfile?.weekend]);
 
-  /**
-   * Returns true if the given delivery date is past its selection deadline.
-   * The deadline is computed as: deliveryDate - daysBefore days at deadlineTime.
-   */
   const isDayLocked = (deliveryDateValue) => {
     const deadlines = weeklyMenu?.selectionDeadlines;
     const deliveryDate = parseLocalDate(deliveryDateValue);
     if (!deliveryDate) return false;
 
-    // When no deadlines are configured, fall back to whether the date is in the past.
     if (!Array.isArray(deadlines) || deadlines.length === 0) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -164,13 +154,11 @@ const MenuSelection = ({ token }) => {
 
     const rule = deadlines.find(d => d.deliveryDay === deliveryDayName);
     if (!rule) {
-      // No rule for this day — fall back to past-date check
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       return deliveryDate < today;
     }
 
-    // Compute absolute deadline moment
     const deadlineDateLocal = new Date(
       deliveryDate.getFullYear(),
       deliveryDate.getMonth(),
@@ -183,7 +171,6 @@ const MenuSelection = ({ token }) => {
   };
 
   useEffect(() => {
-    // Fetch weekly menu by share token
     const fetchMenu = async () => {
       try {
         const response = await api.get(`/menus/share/${token}`);
@@ -202,7 +189,6 @@ const MenuSelection = ({ token }) => {
     fetchMenu();
   }, [token]);
 
-  // Load customer profile by email (used by form submit and URL prefill)
   const fetchProfileByEmail = async (emailToLoad) => {
     if (!emailToLoad) return null;
     const trimmed = String(emailToLoad).trim();
@@ -265,7 +251,6 @@ const MenuSelection = ({ token }) => {
   };
 
   useEffect(() => {
-    // If URL contains ?email=..., auto-load that customer after menu is fetched
     if (!weeklyMenu) return;
     try {
       const params = new URLSearchParams(window.location.search);
@@ -275,7 +260,6 @@ const MenuSelection = ({ token }) => {
         fetchProfileByEmail(prefillEmail);
       }
     } catch (e) {
-      // ignore URL parsing issues
     }
 
     const link = document.querySelector("link[rel~='icon']");
@@ -292,7 +276,6 @@ const MenuSelection = ({ token }) => {
 
   useEffect(() => {
     if (!inlineLimitError) return;
-    // Menu-selection Partner members (Customer.unlimitedMeals) have no daily cap.
     const maxPerDay = customerProfile?.unlimitedMeals ? Infinity : (Number(customerProfile?.mealPerDay) || 1);
     const errorDate = inlineLimitError.dateKey;
     if (!errorDate) return;
@@ -327,9 +310,6 @@ const MenuSelection = ({ token }) => {
     setError(null);
 
     try {
-      // Fetch customer profile from email.
-      // Pass menuId so the server returns this specific menu's historical selections
-      // (from MenuSelectionRecord) rather than the customer's latest selections.
       const menuIdParam = weeklyMenu?._id ? `&menuId=${encodeURIComponent(weeklyMenu._id)}` : '';
       const response = await api.get(
         `/menus/customers/${encodeURIComponent(trimmed)}/subscription-profile?email=${encodeURIComponent(trimmed)}${menuIdParam}`
@@ -340,25 +320,20 @@ const MenuSelection = ({ token }) => {
         setCustomerProfile(profile);
         let loadedMeals = [];
         
-        // Load existing selections if they exist
         if (profile.selectedMeals && Array.isArray(profile.selectedMeals)) {
-          // Consolidate duplicate selections (for backward compatibility with old data)
           const consolidatedMap = new Map();
           
           profile.selectedMeals.forEach(meal => {
             const dateKey = getDateKey(meal.date) || '';
-            // Safe conversion of menuItemId to string for comparing
             const itemIdStr = meal.menuItemId 
               ? String(meal.menuItemId._id || meal.menuItemId) 
               : '';
             const key = `${dateKey}||${itemIdStr}`;
             
             if (consolidatedMap.has(key)) {
-              // Add to existing entry's quantity
               const existing = consolidatedMap.get(key);
               existing.quantity = (existing.quantity || 1) + (meal.quantity || 1);
             } else {
-              // Create new entry
               consolidatedMap.set(key, {
                 date: dateKey,
                 mealType: meal.mealType,
@@ -380,15 +355,10 @@ const MenuSelection = ({ token }) => {
           setSelectedMeals([]);
         }
 
-        // Go to "All Set" only when the server confirmed a real submission record
-        // exists for THIS specific menu. Never auto-complete based on selections
-        // that may belong to a different menu (the fallback path).
         if (profile.hasSubmittedForRequestedMenu === true && loadedMeals.length > 0) {
           setStep('complete');
         } else {
           const hasSelections = loadedMeals.length > 0;
-          // isSameMenu must be strict: only true when currentWeekMenu is explicitly
-          // set to this menu. A missing currentWeekMenu means new/unsubmitted customer.
           const isSameMenu = profile.currentWeekMenu && weeklyMenu?._id
             ? String(profile.currentWeekMenu) === String(weeklyMenu._id)
             : false;
@@ -396,8 +366,6 @@ const MenuSelection = ({ token }) => {
           if (hasSelections && isSameMenu) {
             setStep('complete');
           } else {
-            // Not the same menu — discard any pre-loaded selections so the
-            // customer starts fresh and doesn't hit a false per-day limit.
             setSelectedMeals([]);
             setStep('meals');
           }
@@ -415,30 +383,21 @@ const MenuSelection = ({ token }) => {
   };
 
   const handleMealSelect = (mealItemId, mealEntry) => {
-    // Allergen hard-block (customer's real allergy list) is separate from all
-    // of this, checked first, and unaffected by any of the exclusion routing
-    // below — see allergenBlockedIds.
     const _blockCheck = String(mealItemId || '');
     if (allergenBlockedIds.has(_blockCheck)) return;
     if (showExclusionModal || showRemainingModal || showBreakfastModal || showCarbVegModal || showKeepOrReplaceModal) return;
     setInlineLimitError(null);
     const currentMeal = mealEntry || filteredMeals[mealIndex];
     if (!currentMeal?.date) return;
-    if (isDayLocked(currentMeal.date)) return; // deadline passed
+    if (isDayLocked(currentMeal.date)) return;
 
     const getTokens = (value) => String(value || '')
       .split(/[,;|\n\r]/)
       .map((item) => item.trim())
       .filter(Boolean);
-    // portion/carb/vegIngredients are tagged [{name, visible}] lists — every
-    // ingredient is checked here regardless of its visible flag.
     const getTagNames = (list) => (Array.isArray(list) ? list : []).map((t) => t?.name).filter(Boolean);
 
     const normalizeToken = (value) => String(value || '').trim().toLowerCase();
-    // exclusionMatchesTerm covers both an exact match and umbrella groups
-    // like "All Nuts"/"All Fish" (see constants/exclusionList.js) — a
-    // customer excluding "All Nuts" is caught by an ingredient named
-    // "almond", not just one literally named "nuts".
     const matchAgainstExclusions = (rawTerms, exclusions) => rawTerms.filter((term) =>
       exclusions.some((ex) => exclusionMatchesTerm(ex, term))
     );
@@ -452,11 +411,6 @@ const MenuSelection = ({ token }) => {
       (m) => m.date === selectionKeyDate && m.menuItemId === mealItemId
     );
 
-    // Component-specific exclusion routing:
-    //  - portion match  -> full "Exclusion Alert" modal (customer sees it)
-    //  - carb/veg match -> "change carb"/"change veg" modal (customer sees it)
-    //  - sauce/garnish match -> no customer-facing message at all; just a
-    //    backend flag (needsSauceChange/needsGarnishChange) for Kitchen List.
     let matchedPortion = [];
     let hasConflict = false;
     let matchedCarbItems = [];
@@ -546,7 +500,7 @@ const MenuSelection = ({ token }) => {
     if (allergenBlockedIds.has(_blockCheck)) return;
     const currentMeal = mealEntry || filteredMeals[mealIndex];
     if (!currentMeal?.date) return;
-    if (isDayLocked(currentMeal.date)) return; // deadline passed
+    if (isDayLocked(currentMeal.date)) return;
 
     const selectionKeyDate = getDateKey(currentMeal.date);
     const itemIdStr = String(mealItemId || '');
@@ -600,7 +554,6 @@ const MenuSelection = ({ token }) => {
     const mealItemId = payload?.mealItemId;
     if (!currentMeal?.date || !mealItemId) return;
 
-    // Menu-selection Partner members (Customer.unlimitedMeals) have no daily cap.
     const maxPerDay = customerProfile?.unlimitedMeals ? Infinity : (Number(customerProfile?.mealPerDay) || 1);
     const selectionKeyDate = getDateKey(currentMeal.date);
     const isBreakfast = String(currentMeal.mealType || '').toLowerCase() === 'breakfast';
@@ -615,7 +568,6 @@ const MenuSelection = ({ token }) => {
       const countedMeals = selectedForDate
         .reduce((sum, m) => sum + (m.quantity || 1), 0);
 
-      // total of all meals+breakfasts counts toward the limit
       if (countedMeals >= maxPerDay) {
         setInlineLimitError({
           mealItemId,
@@ -625,7 +577,6 @@ const MenuSelection = ({ token }) => {
         });
         return prev;
       }
-      // no separate breakfast limit any more
 
       setInlineLimitError(null);
 
@@ -650,9 +601,6 @@ const MenuSelection = ({ token }) => {
             carbConflict: payload.matchedCarbItems || [],
             vegConflict: payload.matchedVegItems || []
           } : {}),
-          // Sauce/garnish exclusion matches never block or prompt the
-          // customer — the meal is added normally either way, this just
-          // carries the flag through to Kitchen List for staff.
           ...(payload.needsSauceChange || payload.needsGarnishChange ? {
             needsSauceChange: !!payload.needsSauceChange,
             needsGarnishChange: !!payload.needsGarnishChange,
@@ -667,7 +615,6 @@ const MenuSelection = ({ token }) => {
   };
 
   const getRemainingForDate = (dateValue) => {
-    // Unlimited customers never get nagged to "pick N more" — there's no quota to hit.
     if (customerProfile?.unlimitedMeals) return 0;
     const maxPerDay = Number(customerProfile?.mealPerDay) || 1;
     const selectedForDate = selectedMeals.filter((m) => m.date === getDateKey(dateValue));
@@ -713,14 +660,10 @@ const MenuSelection = ({ token }) => {
     if (currentDateKey) {
       setSkippedDateKeys((prev) => (prev.includes(currentDateKey) ? prev : [...prev, currentDateKey]));
     }
-    // Skip to next day
     if (mealIndex < dateGroups.length - 1) {
       setMealIndex(mealIndex + 1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      // Last day — auto-submit if they have meals on other days, otherwise scroll to submit button.
-      // Pass the just-skipped key explicitly: the setSkippedDateKeys above hasn't
-      // flushed yet when submitSelections reads state in this same tick.
       if (selectedMeals.length > 0) {
         submitSelections(currentDateKey ? [currentDateKey] : []);
       } else {
@@ -760,7 +703,6 @@ const MenuSelection = ({ token }) => {
     console.log('Total meals (with quantity):', totalWithQty);
 
     try {
-      // include macros if set
       const mealCount = totalWithQty;
       let macrosPayload = null;
       if (macrosPreview) {
@@ -776,8 +718,6 @@ const MenuSelection = ({ token }) => {
 
       const body = { weeklyMenuId: weeklyMenu._id, selections: selectedMeals };
       if (macrosPayload) body.macros = macrosPayload;
-      // Days the customer chose to skip — the server pauses each on their Matter
-      // subscription and reschedules it after the cycle end. Not surfaced here.
       const allSkipped = Array.from(new Set([...skippedDateKeys, ...extraSkippedKeys])).filter(Boolean);
       if (allSkipped.length > 0) body.skippedDates = allSkipped;
 
@@ -794,7 +734,6 @@ const MenuSelection = ({ token }) => {
     }
   };
 
-  // Macros helpers
   const computeMacrosPreview = () => {
     const c = Number(macrosInput.C) || 0;
     const p = Number(macrosInput.P) || 0;
@@ -837,7 +776,6 @@ const MenuSelection = ({ token }) => {
     return weeklyMenu.meals.filter((meal) => {
       const mealType = (meal?.mealType || '').toLowerCase();
       if (mealType === 'snack') return false;
-      // Exclude weekend days (Saturday=6, Sunday=0) unless customer's profile enables weekend
       const weekendEnabled = !!customerProfile?.weekend;
       const date = parseLocalDate(meal?.date);
       if (date && !weekendEnabled) {
@@ -856,11 +794,8 @@ const MenuSelection = ({ token }) => {
     return customerPlan === 'bodybuilder' || menuPlans.includes('bodybuilder');
   }, [customerProfile?.mealPlan, weeklyMenu?.mealPlans]);
 
-  // Compute which meal item IDs are hard-blocked for this customer based on allergens.
-  // Checks item.allergens, item.carbs, and item.veg against customer's allergies list —
-  // same breadth as the exclusion system but results in a hard block, not a soft warning.
   const allergenBlockedIds = useMemo(() => {
-    const blocked = new Map(); // itemId -> matchedTokens[]
+    const blocked = new Map();
     const customerAllergies = Array.isArray(customerProfile?.allergies)
       ? customerProfile.allergies.map((a) => String(a || '').trim().toLowerCase()).filter(Boolean)
       : [];
@@ -871,10 +806,6 @@ const MenuSelection = ({ token }) => {
         .split(/[,;|\n\r]/)
         .map((t) => t.trim().toLowerCase())
         .filter(Boolean);
-    // portion/carb/vegIngredients are tagged [{name, visible}] lists — every
-    // ingredient is checked here regardless of its visible flag, since
-    // hiding an ingredient from the customer must never hide it from an
-    // allergy check.
     const tagTokens = (list) =>
       (Array.isArray(list) ? list : []).map((t) => String(t?.name || '').trim().toLowerCase()).filter(Boolean);
 
@@ -885,13 +816,7 @@ const MenuSelection = ({ token }) => {
         const allergenTokens = splitTokens(
           Array.isArray(item.allergens) ? item.allergens.join(',') : item.allergens
         );
-        // Also scan intolerances so allergen hard-block wins even when
-        // content was entered in the intolerances (soft-warning) field.
         const intoleranceTokens = splitTokens(item.intolerances);
-        // proteinSource/carbs/veg/sauce hold the searched recipe's own name
-        // (what the customer sees) — the portion/carb/veg/sauceIngredients
-        // fields hold that recipe's actual ingredient names, which is what
-        // actually needs checking against a customer's allergies.
         const proteinTokens = [...splitTokens(item.proteinSource), ...tagTokens(item.portionIngredients)];
         const carbTokens = [...splitTokens(item.carbs), ...tagTokens(item.carbIngredients)];
         const vegTokens = [...splitTokens(item.veg), ...tagTokens(item.vegIngredients)];
@@ -964,7 +889,6 @@ const MenuSelection = ({ token }) => {
     }
   }, [dateGroups.length, mealIndex]);
 
-  // When the customer first reaches the meals step, jump to the first available (non-locked) day.
   useEffect(() => {
     if (step !== 'meals' || dateGroups.length === 0) return;
     const firstAvailableIndex = dateGroups.findIndex((group) => !isDayLocked(group.date));
@@ -1098,7 +1022,6 @@ const MenuSelection = ({ token }) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Email Entry Step
   if (step === 'email') {
     return (
       <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-white flex items-center justify-center p-4">
@@ -1174,7 +1097,6 @@ const MenuSelection = ({ token }) => {
     );
   }
 
-  // Meals Selection Step
   if (step === 'meals' && weeklyMenu && customerProfile) {
     const isLocked = isDayLocked(currentDateGroup?.date);
     return (
@@ -1255,7 +1177,6 @@ const MenuSelection = ({ token }) => {
               </div>
             )}
 
-            {/* Deadline passed — locked banner */}
             {isLocked && (
               <div className="mb-4 flex items-center gap-3 rounded-xl bg-red-50 border border-red-300 px-4 py-3">
                 <span className="text-2xl">🔒</span>
@@ -1366,9 +1287,6 @@ const MenuSelection = ({ token }) => {
                   {isBodybuilderFlow ? (
                     <div className="space-y-4">
                       <p className="text-sm text-gray-600">Tap a meal box to select Protein, Vegetables, and Carbs.</p>
-                      {/* Unlimited (menu-selection Partner) customers aren't capped at
-                          mealPerDay — give the fixed-slot Bodybuilder grid some headroom
-                          instead of the usual 1-5 slots. */}
                       {Array.from({ length: customerProfile?.unlimitedMeals ? 12 : (Number(customerProfile?.mealPerDay) || 1) }, (_, idx) => idx + 1).map((slotNumber) => {
                         const selectedSlot = selectedMeals.find(
                           (m) => m.date === getDateKey(currentDateGroup?.date) && Number(m.slotNumber) === slotNumber
@@ -2465,9 +2383,7 @@ const MenuSelection = ({ token }) => {
     );
   }
 
-  // Completion Step
   if (step === 'complete') {
-    // Group selected meals by date for display
     const mealsByDate = selectedMeals.reduce((acc, meal) => {
       const dateKey = meal.date || '';
       if (!acc[dateKey]) {
@@ -2658,7 +2574,6 @@ const MenuSelection = ({ token }) => {
               Select Meals Again
             </button>
           </div>
-          {/* Macros Modal (duplicate for completion view) */}
           {showMacrosModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50" onClick={() => setShowMacrosModal(false)}>
               <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-lg" onClick={(e) => e.stopPropagation()}>

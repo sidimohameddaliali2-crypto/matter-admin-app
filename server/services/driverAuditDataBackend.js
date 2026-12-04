@@ -9,8 +9,6 @@ import { createDriverAuditNativeObjectStore } from './driverAuditNativeObjectSto
 
 export const driverAuditNativeBackendSymbol = Symbol.for('matter.driver-audit.native-backend');
 
-// Same-database reads have no Supabase transfer. Keep the bounded readers but
-// avoid creating financial ledger writes for these local reads.
 export const driverAuditLocalReaderBudget = Object.freeze({
   reserve: async () => ({ allowed: true }),
   settle: async () => ({ settled: true }),
@@ -19,8 +17,6 @@ export const driverAuditLocalReaderBudget = Object.freeze({
 export async function createDriverAuditDataBackend({ db, env = process.env, staging = false }) {
   if (env.DRIVER_AUDIT_EXECUTION_HOST !== undefined) {
     if (!['sidi', 'off-host'].includes(env.DRIVER_AUDIT_EXECUTION_HOST)) throw Error('Unknown Driver Reports execution host');
-    // Sidi-hosted reporting explicitly keeps the existing Supabase data. An
-    // inherited setting from the parked migration must not open MongoDB.
     const selected = { ...env, DRIVER_AUDIT_DATA_STORE: 'supabase' };
     delete selected.MONGODB_URI;
     delete selected.DRIVER_AUDIT_NATIVE_CAPACITY_BYTES;
@@ -65,8 +61,6 @@ export async function createDriverAuditDataBackend({ db, env = process.env, stag
     createExecutionBudget: createDriverAuditFixedHostBudgetFactory() };
 }
 
-// CLI workers use the same MongoDB setting as the app. It stays out of the
-// recovered source environment and private runtime bundle.
 export async function openDriverAuditDataBackend({ env = process.env, staging = false } = {}) {
   if (env.DRIVER_AUDIT_EXECUTION_HOST !== undefined || (env.DRIVER_AUDIT_DATA_STORE || 'supabase') === 'supabase') {
     return { ...await createDriverAuditDataBackend({ env }), close: async () => {} };

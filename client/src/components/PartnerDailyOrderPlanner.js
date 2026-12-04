@@ -28,14 +28,12 @@ function restore(key, earliest) {
       if (Array.isArray(saved.selectedDates) && saved.selectedDates.every(validDeliveryDate)) {
         selectedDates = saved.selectedDates;
       } else {
-        // Older drafts can contain an unfinished date-range edit. Recover the
-        // saved carts when that range is invalid, without evaluating it in JSX.
         try { selectedDates = deliveryDays(saved.from, saved.to); }
         catch { selectedDates = saved.days.map(day => day.date); }
       }
       return { ...saved, selectedDates: [...new Set(selectedDates)].sort() };
     }
-  } catch { /* A missing or corrupt local draft starts a new plan. */ }
+  } catch {  }
   return initial(earliest);
 }
 
@@ -62,7 +60,7 @@ export default function PartnerDailyOrderPlanner({ partner, earliestDate, orders
     try {
       if ((plan.phase === 'dates' && !plan.days.length) || plan.phase === 'complete') localStorage.removeItem(storageKey);
       else localStorage.setItem(storageKey, JSON.stringify(plan));
-    } catch { /* Ordering remains usable when browser storage is unavailable. */ }
+    } catch {  }
   }, [plan, storageKey]);
 
   useEffect(() => {
@@ -107,8 +105,6 @@ export default function PartnerDailyOrderPlanner({ partner, earliestDate, orders
       day = { ...day, reviewed: true, error: '' };
       const days = plan.days.map((d, i) => i === plan.index ? day : d);
       const next = days.findIndex(d => !d.reviewed);
-      // Each next day starts with a fresh selection, even after returning to
-      // a previous day. Confirmed orders remain in the final checkout.
       if (next >= 0 && !days[next].placed) days[next] = { ...days[next], items: {}, skipped: false, error: '' };
       setPlan(p => ({ ...p, days, index: next < 0 ? p.index : next, phase: next < 0 ? 'review' : 'days' }));
       setError('');
@@ -148,8 +144,6 @@ export default function PartnerDailyOrderPlanner({ partner, earliestDate, orders
       setPlan(p => {
         const current = p.days.find(day => day.date === date);
         if (!current || current.placed || current.orderId !== target.orderId) return p;
-        // A lost submit response may hide an accepted order locally. Retain it
-        // in totals; only remove a verified draft/cancelled order or unsaved day.
         const days = accepted
           ? p.days.map(day => day.date === date ? { ...day, placed: true, reviewed: true, skipped: false, error: '' } : day)
           : p.days.filter(day => day.date !== date);
@@ -174,8 +168,6 @@ export default function PartnerDailyOrderPlanner({ partner, earliestDate, orders
     submitting.current = true; setPlacing(true); setError('');
     let days = plan.days.map(d => ({ ...d, error: '' }));
     try {
-      // Verify all remaining days before the first write. Checkout sends one
-      // order per delivery day; accepted days are retained on a partial failure.
       const existingResponse = await partnerApi.get('/partner/orders');
       if (!existingResponse.data?.success || !Array.isArray(existingResponse.data.data)) throw new Error('Could not verify existing orders. Please retry.');
       const pending = days.filter(d => !d.skipped && !d.placed);

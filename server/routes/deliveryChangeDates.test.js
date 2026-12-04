@@ -1,6 +1,3 @@
-// Issue #12: creating a delivery change for a date must use the same Dubai
-// business day as applying one. UTC-midnight bounds missed 03:00 Dubai and
-// selected the next morning instead.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
@@ -10,8 +7,8 @@ import { createChangesForDateRange } from './deliveryChanges.js';
 
 process.env.LOCAL_TIMEZONE_OFFSET_MINUTES = '240';
 
-const TUE_EARLY = new Date('2026-10-12T23:00:00.000Z'); // Tue Oct 13 03:00 Dubai
-const WED_EARLY = new Date('2026-10-13T23:00:00.000Z'); // Wed Oct 14 03:00 Dubai
+const TUE_EARLY = new Date('2026-10-12T23:00:00.000Z');
+const WED_EARLY = new Date('2026-10-13T23:00:00.000Z');
 
 async function withDeliveryStubs(find, fn) {
   const orig = {

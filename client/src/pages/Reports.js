@@ -43,25 +43,24 @@ const Reports = () => {
   
   const [dateRange, setDateRange] = useState(() => {
     const end = new Date();
-    end.setHours(23, 59, 59, 999); // End of day
+    end.setHours(23, 59, 59, 999);
     const start = new Date();
-    start.setDate(start.getDate() - 30); // 30 days ago
-    start.setHours(0, 0, 0, 0); // Start of day
+    start.setDate(start.getDate() - 30);
+    start.setHours(0, 0, 0, 0);
     return { startDate: start, endDate: end };
   });
 
-  const [viewMode, setViewMode] = useState('summary'); // 'summary' or 'daily-list'
+  const [viewMode, setViewMode] = useState('summary');
   const [selectedDate, setSelectedDate] = useState(formatDateKeyLocal(new Date()));
   const [selectedDriver, setSelectedDriver] = useState('all');
   const [selectedArea, setSelectedArea] = useState('all');
-  const [selectedTime, setSelectedTime] = useState('all'); // 'morning', 'afternoon', 'evening', 'all'
+  const [selectedTime, setSelectedTime] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [excludedArea, setExcludedArea] = useState('none');
   const [filteredDeliveries, setFilteredDeliveries] = useState([]);
   const [dailyDateRange, setDailyDateRange] = useState(null);
   const logoDataUrlRef = useRef(null);
 
-  // Monthly Sales Report state
   const [monthlyRange, setMonthlyRange] = useState(() => {
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -76,10 +75,9 @@ const Reports = () => {
   const [monthlyLoading, setMonthlyLoading] = useState(false);
   const [monthlyGenerated, setMonthlyGenerated] = useState(false);
 
-  // Multi-Month Excel Export state (one worksheet per day)
   const [multiExportRange, setMultiExportRange] = useState(() => {
     const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth() - 2, 1); // 3 months back, incl. current
+    const start = new Date(now.getFullYear(), now.getMonth() - 2, 1);
     return {
       startDate: formatDateKeyLocal(start),
       endDate: formatDateKeyLocal(now),
@@ -119,13 +117,11 @@ const Reports = () => {
   const areaOptions = useMemo(() => {
     const map = new Map();
 
-    // Seed with backend-provided areas
     (reportData?.areas || []).forEach((area) => {
       const norm = normalizeArea(area);
       if (norm && !map.has(norm)) map.set(norm, area);
     });
 
-    // Derive from deliveries as fallback (area, assignedTo.area, zone)
     (reportData?.allDeliveries || []).forEach((delivery) => {
       const candidates = [delivery.area, delivery.assignedTo?.area, delivery.zone];
       candidates.forEach((raw) => {
@@ -138,7 +134,6 @@ const Reports = () => {
   }, [reportData]);
 
   useEffect(() => {
-    // When viewing daily list, fetch data for just that day
     if (viewMode === 'daily-list') {
       const selectedDateObj = parseDateInput(selectedDate);
       const start = new Date(selectedDateObj);
@@ -149,13 +144,11 @@ const Reports = () => {
       console.log('📅 Fetching daily data for:', selectedDate);
       dispatch(fetchReportData({ startDate: start, endDate: end }));
     } else {
-      // For summary view, use the date range selector
       console.log('🔄 Fetching report data for:', dateRange);
       dispatch(fetchReportData(dateRange));
     }
   }, [dispatch, viewMode, selectedDate, dateRange.startDate, dateRange.endDate]);
 
-  // Filter deliveries based on selected criteria
   useEffect(() => {
     if (viewMode === 'daily-list' && reportData?.allDeliveries) {
       console.log('📊 Filtering deliveries:', {
@@ -168,10 +161,8 @@ const Reports = () => {
       let filtered = reportData.allDeliveries.filter(delivery => {
         const deliveryDate = formatDateKeyLocal(new Date(delivery.scheduledTime));
         
-        // Date filter
         if (deliveryDate !== selectedDate) return false;
         
-        // Driver filter (supports Unassigned and case-insensitive match)
         const driverNameRaw = delivery.driverName || delivery.driver?.profile?.name || '';
         const driverNameTrim = driverNameRaw.trim();
         const driverNameNorm = driverNameTrim.toLowerCase();
@@ -184,7 +175,6 @@ const Reports = () => {
           return false;
         }
         
-        // Area filter (case-insensitive)
         const areaCandidates = [delivery.area, delivery.assignedTo?.area, delivery.zone];
         const selectedAreaNorm = normalizeArea(selectedArea);
         if (selectedArea !== 'all') {
@@ -196,17 +186,15 @@ const Reports = () => {
           if (isExcluded) return false;
         }
         
-        // Status filter (includes Unassigned & Assigned)
         const status = normalizeStatus(delivery);
         if (selectedStatus !== 'all') {
           if (selectedStatus === 'pending') {
-            if (status !== 'pending' && status !== 'assigned') return false; // treat assigned as pending-equivalent
+            if (status !== 'pending' && status !== 'assigned') return false;
           } else if (status !== selectedStatus) {
             return false;
           }
         }
 
-        // Time filter
         if (selectedTime !== 'all') {
           const hour = new Date(delivery.scheduledTime).getHours();
           switch (selectedTime) {
@@ -234,8 +222,6 @@ const Reports = () => {
     setMonthlyLoading(true);
     setMonthlyGenerated(false);
     try {
-      // monthlyRange holds "YYYY-MM-DD" keys — the report API reads them as
-      // Dubai business dates (whole end day included).
       const [custRes, reportRes] = await Promise.all([
         api.get('/customers', { params: { limit: 2000 } }),
         api.get('/reports', {
@@ -249,7 +235,6 @@ const Reports = () => {
       const customers = Array.isArray(custRes.data?.data) ? custRes.data.data : [];
       const deliveries = reportRes.data?.data?.allDeliveries || [];
 
-      // Group deliveries by customerId — skip cancelled deliveries
       const countMap = {};
       deliveries.forEach(d => {
         if (d.status === 'cancelled') return;
@@ -267,13 +252,12 @@ const Reports = () => {
     }
   };
 
-  // Handle date range changes
   const handleDateChange = (field, value) => {
     const newDate = parseDateInput(value);
     if (field === 'startDate') {
-      newDate.setHours(0, 0, 0, 0); // Start of day
+      newDate.setHours(0, 0, 0, 0);
     } else {
-      newDate.setHours(23, 59, 59, 999); // End of day
+      newDate.setHours(23, 59, 59, 999);
     }
     const newDateRange = {
       ...dateRange,
@@ -282,7 +266,6 @@ const Reports = () => {
     setDateRange(newDateRange);
   };
 
-  // Apply filter with new date range
   const handleApplyFilter = () => {
     console.log('🔍 Applying filter with:', dateRange);
     dispatch(fetchReportData(dateRange));
@@ -296,7 +279,6 @@ const handleExport = async (format) => {
       const csvData = generateCSV(reportData);
       downloadFile(csvData, 'delivery-report.csv', 'text/csv');
     } else if (format === 'pdf') {
-      // For PDF, we'll create a simple HTML table and print it
       generatePDF(reportData);
     }
     
@@ -306,13 +288,11 @@ const handleExport = async (format) => {
   }
 };
 
-// CSV Generator
 const generateCSV = (data) => {
   if (!data) return '';
   
   let csv = 'Delivery Report\n\n';
   
-  // Summary section
   csv += 'SUMMARY\n';
   csv += 'Total Deliveries,' + (data.summary?.totalDeliveries || 0) + '\n';
   csv += 'Completed Deliveries,' + (data.summary?.deliveredCount || 0) + '\n';
@@ -352,9 +332,7 @@ const downloadFile = (content, fileName, contentType) => {
   window.URL.revokeObjectURL(url);
 };
 
-// PDF Generator (Simple version using window.print)
 const generatePDF = (data) => {
-  // Create a printable version of the report
   const printWindow = window.open('', '_blank');
   printWindow.document.write(`
     <html>
@@ -478,10 +456,6 @@ const generatePDF = (data) => {
       return;
     }
 
-    // Meals/day and snacks/day live on the Customer record, not on Delivery
-    // (the /reports endpoint this page's data comes from never populates
-    // customer) — fetched once here, same endpoint/pattern already used by
-    // generateMonthlySalesReport above, and looked up per row by customerId.
     let mealsByCustomerId = {};
     try {
       const { data } = await api.get('/customers', { params: { limit: 2000 } });
@@ -631,7 +605,6 @@ const generatePDF = (data) => {
 
   
 
-  // Format date for display
   const generateMultiMonthExcel = async () => {
     setMultiExportLoading(true);
     try {
@@ -661,9 +634,6 @@ const generatePDF = (data) => {
         return `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`;
       };
 
-      // One worksheet per Dubai business day — keyed with the same offset as
-      // formatTime (not the browser's own timezone), so a 03:00 delivery lands
-      // on its real day and matches the server's report grouping.
       const byDay = new Map();
       deliveries.forEach((delivery) => {
         if (!delivery.scheduledTime) return;
@@ -718,7 +688,6 @@ const generatePDF = (data) => {
 
         const worksheet = XLSX.utils.aoa_to_sheet(sheetData);
         worksheet['!cols'] = [16, 24, 32, 16, 14, 14, 16, 20].map((w) => ({ wch: w }));
-        // Sheet names can't exceed 31 chars or contain : \ / ? * [ ] — "YYYY-MM-DD" is safe
         XLSX.utils.book_append_sheet(workbook, worksheet, dayKey);
       });
 
@@ -744,8 +713,6 @@ const generatePDF = (data) => {
   console.log('⏳ Is Loading:', isLoading);
   console.log('📋 View Mode:', viewMode);
 
-  // Show page even if loading, just show loading indicator
-  // This prevents the page from being stuck on loading screen
 
   return (
     <div className="p-6 space-y-6">
@@ -1522,7 +1489,6 @@ const generatePDF = (data) => {
         </div>
       )}
 
-      {/* Export Options - Only in Summary Mode */}
       {viewMode === 'summary' && (
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Export Reports</h2>

@@ -12,7 +12,6 @@ const withReceipt = (storedVehicles, receipt, status) => {
 };
 
 export function parseTruckoomGpsTime(value) {
-  // Same dd-MM-yyyy format as alerts, but GPS values are UAE wall-clock time.
   const wallClock = parseTruckoomAlertTime(value);
   return wallClock ? new Date(+wallClock - 4 * 60 * 60000).toISOString() : null;
 }
@@ -53,8 +52,6 @@ export function normalizeTruckoomLiveData(payload, companyName) {
   }).filter(row => row.vehicleNo);
 }
 
-// Constructed once per Truckoom service. Single-flight and local throttling
-// also protect standalone scripts without a Mongo connection.
 export function createTruckoomLiveCache({ store = TruckoomLiveSnapshot,
   sharedAvailable = () => mongoose.connection.readyState === 1, clock = Date.now } = {}) {
   let cached = null;
@@ -106,8 +103,6 @@ export function createTruckoomLiveCache({ store = TruckoomLiveSnapshot,
         await beforeDispatch();
         const vehicles = await fetchLive(beforeDispatch);
         const completedAt = clock();
-        // Count the cooldown after completion. Starting it before token/network
-        // latency can put consecutive upstream calls less than 60 seconds apart.
         nextRequestAt = completedAt + INTERVAL;
         if (shared) {
           const published = await store.updateOne({ _id: 'fleet', requestId }, { $set: {
@@ -121,7 +116,7 @@ export function createTruckoomLiveCache({ store = TruckoomLiveSnapshot,
         nextRequestAt = clock() + INTERVAL;
         if (shared) {
           try { await store.updateOne({ _id: 'fleet', requestId }, { $set: { nextRequestAt: new Date(nextRequestAt) } }); }
-          catch { /* The original claim still prevents an immediate retry storm. */ }
+          catch {  }
         }
         throw error;
       }

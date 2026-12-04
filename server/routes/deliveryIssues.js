@@ -4,8 +4,6 @@ import { protect } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// GET /api/delivery-issues
-// Supports ?status=open|resolved, ?customerId=xxx
 router.get('/', protect, async (req, res) => {
   try {
     const { status, customerId } = req.query;
@@ -29,7 +27,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// POST /api/delivery-issues
 router.post('/', protect, async (req, res) => {
   try {
     const { customerId, customerName, issueType, description, photoUrl, priority } = req.body;
@@ -62,8 +59,6 @@ router.post('/', protect, async (req, res) => {
   }
 });
 
-// PATCH /api/delivery-issues/:id
-// Used by dispatcher/admin to resolve or update an issue
 router.patch('/:id', protect, async (req, res) => {
   try {
     const issue = await DeliveryIssue.findById(req.params.id);
@@ -82,7 +77,6 @@ router.patch('/:id', protect, async (req, res) => {
           ? `${req.user.profile.firstName} ${req.user.profile.lastName || ''}`.trim()
           : req.user?.name || req.user?.email || 'Unknown';
       } else {
-        // Re-opening
         issue.resolvedAt = undefined;
         issue.resolvedBy = undefined;
         issue.resolvedByName = undefined;

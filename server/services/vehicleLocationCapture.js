@@ -1,6 +1,5 @@
 import { trackerAlias } from './fleetDispatch.js';
 
-// Pure capture classification. Repeat observations remain in raw history.
 const date = value => {
   if (!(value instanceof Date) && (typeof value !== 'string' || !/(Z|[+-]\d\d:\d\d)$/.test(value))) return null;
   const parsed = new Date(value);
@@ -59,8 +58,8 @@ export function createVehicleLocationRecorder({ isConfigured, getFleet, getDrive
   store, intervalMs = 60000, clock = () => new Date(), onResult = () => {}, onError = () => {} }) {
   if (!Number.isSafeInteger(intervalMs) || intervalMs < 60000) throw new Error('Capture interval must be at least one minute');
   let running = false;
-  const report = result => { try { onResult(result); } catch { /* Evidence is already acknowledged. */ } return result; };
-  const failed = error => { try { onError(error); } catch { /* Keep the original storage outcome. */ } };
+  const report = result => { try { onResult(result); } catch {  } return result; };
+  const failed = error => { try { onError(error); } catch {  } };
   return async function recordOnce() {
     if (!isConfigured()) return { status: 'not-configured' };
     if (running) return { status: 'already-running' };
@@ -96,7 +95,7 @@ export function createVehicleLocationRecorder({ isConfigured, getFleet, getDrive
       if (rows.length) await insertRows(rows);
       return report({ status: 'complete', ...summary });
     } catch (error) {
-      if (lease) { try { await store.release(lease, error.code); } catch { /* Lease expiry enables recovery. */ } }
+      if (lease) { try { await store.release(lease, error.code); } catch {  } }
       failed(error);
       return { status: 'failed' };
     } finally { running = false; }

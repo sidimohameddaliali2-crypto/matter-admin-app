@@ -26,8 +26,6 @@ export function matchServiceContact(contact,customersOrIndex){
  else{candidates=email.length?email:phone;matchedBy=email.length?'exact_email':'exact_phone';}
  return candidates.length===1?{state:'matched',customerId:candidates[0],matchedBy,candidates}: {state:candidates.length?'ambiguous':'unmatched',customerId:'',candidates};
 }
-// A reviewed declaration is evidence only while its exact native source and
-// current directory identity still validate. It never rewrites the source phone.
 export function reviewedPhoneMessageHash(message){
  const sentAt=new Date(message?.sentAt);if(!Number.isFinite(+sentAt))return '';
  return createHash('sha256').update(JSON.stringify({messageId:String(message._id),source:message.source,scope:message.scope,externalMessageId:message.externalMessageId,conversationId:String(message.conversationId),externalAuthorId:message.externalAuthorId,authorType:message.authorType,internalNote:Boolean(message.internalNote),type:message.type,text:message.text,sentAt:sentAt.toISOString(),externalContactId:message.sourceMetadata?.externalContactId,sourceRow:message.sourceRow??null})).digest('hex');
@@ -48,8 +46,6 @@ export function validateReviewedPhoneProof({contact,message,conversation,custome
  const native=matchServiceContact(contact,index);if(native.candidates.some(id=>id!==proof.customerId))return null;
  return{state:'matched',customerId:proof.customerId,matchedBy:'reviewed_customer_self_phone',candidates};
 }
-// Reviewed sender evidence is conversation-scoped. A complete digest deliberately
-// invalidates on any new or edited message; it never grants future contact ownership.
 export function nativeSenderConversationHash(messages){
  return createHash('sha256').update(JSON.stringify(messages.map(m=>({id:String(m._id),hash:reviewedPhoneMessageHash(m),senderPhone:m.sourceMetadata?.verifiedCustomerEndpoint??null,...(m.sourceMetadata?.reviewedAccountSource?{accountSource:m.sourceMetadata.reviewedAccountSource,media:m.sourceMetadata.media??null}:{})})).sort((a,b)=>a.id.localeCompare(b.id)))).digest('hex');
 }
@@ -78,9 +74,6 @@ export function validateReviewedNativeSenderProof({contact,messages=[],conversat
     const to=normalizeContactPhone(e.to);
     if(m.internalNote||m.authorType==='customer'||!e.sender||e.sender===contact.externalContactId||m.externalAuthorId!==e.sender||!to||normalizeContactPhone(e.phone)!==to)return null;
     if(to!==phone){
-     // This is an exact provider recipient-ID join, never a suffix/country guess.
-     // Preserve the raw local endpoint and require its canonical counterpart in
-     // the same digest-bound reviewed set. Any current competing owner vetoes it.
      if(!/^[1-9]\d{8}$/.test(to)||typeof e.recipient!=='string'||!e.recipient||[...(index.phone.get(to)||[])].some(id=>id!==p.customerId))return null;
      const sameRecipient=messages.map(n=>n.sourceMetadata?.verifiedCustomerEndpoint).filter(n=>n?.direction==='outbound'&&n.recipient===e.recipient);
      if(!sameRecipient.some(n=>normalizeContactPhone(n.to)===phone)||sameRecipient.some(n=>normalizeContactPhone(n.to)!==phone&&!/^[1-9]\d{8}$/.test(normalizeContactPhone(n.to))))return null;
@@ -96,8 +89,6 @@ export function validateReviewedNativeSenderProof({contact,messages=[],conversat
  }
  return{state:'reviewed_scoped',customerId:p.customerId,matchedBy:'reviewed_native_customer_phone_endpoint',candidates,conversationIds:ids};
 }
-// Explicit manual review of a successful account-selection screenshot. The email
-// is not inferred by OCR, and ownership never extends beyond the reviewed digest.
 function validateReviewedAccountScreenshot({contact,messages,conversations,customers,index}){
  const p=contact.reviewedNativeSenderProof,sha=v=>/^[a-f0-9]{64}$/.test(v||'');
  if(p.state!=='reviewed'||p.revokedAt||!Number.isFinite(Date.parse(p.reviewedAt))||typeof p.reviewedBy!=='string'||!p.reviewedBy.trim())return null;
@@ -178,7 +169,6 @@ export async function reconcileServiceCustomerLinks(){
   const nativeProofMatch=validateReviewedNativeSenderProof({contact,...nativeProofSource,customers,index});
   const proofMatch=validateReviewedPhoneProof({contact,...proofSource,customers,index});
   const match=nativeProofMatch||proofMatch||matchServiceContact(contact,index);
-  // Changing a previous identity requires explicit reconciliation, not a silent move.
   if(contact.customerId&&match.customerId!==contact.customerId&&match.state!=='ambiguous'){match.state='conflict';match.customerId='';}
   let applied=false,linkedCount=0;
   const session=await mongoose.startSession();try{await session.withTransaction(async()=>{
@@ -211,8 +201,6 @@ export async function reconcileServiceCustomerLinks(){
  }
  return result;
 }
-// Upgrade earlier native captures with their verified source contact reference.
-// A customer author ID is a native contact ID; staff author IDs are never used.
 export async function backfillServiceContactReferences({scope,conversationContacts=[]}){
  const known=new Set(await Contact.distinct('externalContactId',{scope}));const mapping=new Map();
  for(const x of conversationContacts){if(!known.has(x.contactId))continue;const old=mapping.get(x.conversationId);if(old===null)continue;mapping.set(x.conversationId,old&&old!==x.contactId?null:x.contactId);}
@@ -228,10 +216,6 @@ export function startServiceIdentityReconciliation({enabled=false,intervalMs=600
  if(!enabled)return null;let current=null,stopped=false;const run=()=>{if(current||stopped)return current;current=reconcileServiceCustomerLinks().then(()=>reconcileHistoricalCustomerLinks()).catch(()=>{console.error('Customer-service identity refresh failed; saved links retained.');}).finally(()=>{current=null;});return current;};const timer=setInterval(run,intervalMs);timer.unref();void run();return {run,async stop(){stopped=true;clearInterval(timer);await current;}};
 }
 
-// Original export filenames retain account identity. Match exact native IDs
-// within that account, keeping the curated representation untouched. Group
-// ownership additionally requires every message to resolve to verified contacts
-// belonging to one currently verified customer; missing/mixed evidence stays unresolved.
 export async function reconcileHistoricalCustomerLinks(){
  const revisions=new Map((await Conversation.find({source:'gallabox_history'}).select('_id sourceRevision').lean()).map(c=>[String(c._id),c.sourceRevision]));
  const history=await Message.find({source:'gallabox_history'}).limit(50001).lean();
@@ -294,7 +278,6 @@ export async function reconcileHistoricalCustomerLinks(){
    const committed=await DirectoryState.findOne({key:'matter_customer_directory'}).session(session).lean();
    if(committed?.activeGeneration!==state?.activeGeneration)return;
    const directoryFence=await DirectoryState.updateOne({_id:committed._id,activeGeneration:state.activeGeneration},{$inc:{__v:1}},{session,timestamps:false});if(!directoryFence.matchedCount)return;
-   // Fence current identity observations before propagating their saved links.
    for(const contact of requiredContacts.values()){
     if(contact.matchState==='reviewed_scoped'&&!await readValidatedNativeSenderProof(contact,{session}))return;
     const locked=await Contact.updateOne({_id:contact._id,updatedAt:contact.updatedAt,customerId:contact.customerId,matchState:contact.matchState},{$inc:{__v:1}},{session,timestamps:false});

@@ -1,7 +1,5 @@
 import mongoose from 'mongoose';
 
-// Per-space sell price for a menu item. Each write creates a new record;
-// the current price is the most recent effectiveFrom ≤ now.
 const spacePriceSchema = new mongoose.Schema({
   space: { type: mongoose.Schema.Types.ObjectId, ref: 'Partner', required: true },
   menuItem: { type: mongoose.Schema.Types.ObjectId, ref: 'PartnerMenuItem', required: true },

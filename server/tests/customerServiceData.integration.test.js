@@ -21,7 +21,6 @@ import matterApi from '../services/matterApiService.js';
 import { ingestServiceBatch } from '../services/customerServiceCapture.js';
 import { getServiceSnapshot, summarizeServiceSnapshot, buildServiceWorkbook } from '../services/customerServiceReports.js';
 
-// Remote CI only: never fall back to MONGODB_URI, real staff or a shared database.
 const uri = process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI;
 const enabled = Boolean(uri && process.env.CUSTOMER_SERVICE_TEST_ISOLATED === 'true');
 const dbName = `matter_service_test_${randomUUID().replaceAll('-', '')}`;
@@ -40,8 +39,6 @@ before(async () => {
   databaseVerified = true;
 
   await Promise.all([User, Customer, Staff, Conversation, Message, Issue, Review, Action, CaptureBatch].map(model => model.init()));
-  // The existing Customer schema declares conflicting legacy email indexes.
-  // Exercise the new unique indexes without altering that unrelated schema.
   await Promise.all([User, Staff, Conversation, Message, Issue, Review, Action, CaptureBatch].map(model => model.createIndexes()));
   [supervisor, reviewer, other, ungranted] = await User.create(['supervisor', 'reviewer', 'other', 'ungranted'].map(name => ({
     email: `${name}@fixture.invalid`, password: randomUUID(), role: 'admin', isActive: true,
@@ -52,7 +49,6 @@ before(async () => {
     displayName: `Fixture staff ${index}`, availableMinutes: 60,
   })));
 
-  // All provider access is a boundary fixture. No test can reach a live Matter API.
   originalGetSubscription = matterApi.getSubscription;
   matterApi.getSubscription = async () => { throw new Error('Fixture provider unavailable'); };
   process.env.JWT_SECRET = randomUUID();
@@ -74,7 +70,6 @@ after(async () => {
   if (originalGetSubscription) matterApi.getSubscription = originalGetSubscription;
   if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
   else process.env.JWT_SECRET = originalJwtSecret;
-  // Only this invocation's verified, randomly named database may be removed.
   if (databaseVerified && mongoose.connection.name === dbName) {
     for (const collection of await mongoose.connection.db.listCollections().toArray()) {
       await mongoose.connection.db.collection(collection.name).drop();

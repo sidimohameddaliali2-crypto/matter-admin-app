@@ -66,8 +66,6 @@ test.each(['breakfast', 'snack'])('export flags surplus automatic Core %s portio
   expect(() => assertKitchenRosterCovered([entry], [sub], date)).not.toThrow();
 });
 
-// Anonymous fixtures reproduce the actual Matter Core API shapes: upstream
-// fat is null because carbohydrate/protein values are daily food weights.
 test.each([
   [300, 300, 2, 150, 150, 15],
   [300, 400, 2, 150, 200, 18],

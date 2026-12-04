@@ -1,5 +1,3 @@
-// Read only a server-generated opaque reference. No URL, body, session or identity
-// is sent to a telemetry service or persisted in browser storage.
 export function attachRequestReference(client) {
   const reference = (response) => {
     const value = response?.headers?.['x-request-id'];

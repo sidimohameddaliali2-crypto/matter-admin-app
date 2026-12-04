@@ -14,7 +14,6 @@ const httpsAgent = new https.Agent({ rejectUnauthorized: false });
 async function testCustomerQueries() {
   console.log('=== TESTING CUSTOMER QUERY FIELDS ===\n');
 
-  // First get a sample record to know what to query
   try {
     const sampleResp = await axios.get(
       `${FILEMAKER_CONFIG.baseURL}/records?_limit=1`,
@@ -34,7 +33,6 @@ async function testCustomerQueries() {
     console.log(`- nameFull: ${sampleRecord.nameFull}`);
     console.log(`- nameFirst: ${sampleRecord.nameFirst}\n`);
 
-    // Test different fields
     const fieldsToTest = [
       { name: 'uuid', value: sampleRecord.uuid },
       { name: 'id', value: sampleRecord.id },

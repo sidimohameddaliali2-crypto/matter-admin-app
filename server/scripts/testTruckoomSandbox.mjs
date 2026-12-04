@@ -1,6 +1,3 @@
-// Local HTTP simulation of the supplied Truckoom contract, not a vendor test
-// account. No database, real credentials, production fences or vehicle changes.
-// Run from server/: node scripts/testTruckoomSandbox.mjs
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import axios from 'axios';
@@ -83,7 +80,6 @@ try{
   const start=new Date('2026-10-26T20:00:00Z'),end=new Date('2026-10-27T20:00:00Z');
   assert.deepEqual(await service.getAlertData(+start,+end-1),[]);
   pass('created circle alone does not imply alerts in the unlinked fixture');
-  // Fixture setup only, not a Truckoom vehicle-linking API.
   state.linked=true;
   const events=normalizeAlertData(await service.getAlertData(+start,+end-1),{companyName:company,start,end});
   assert.equal(events.length,2);assert.equal(events[0].at.toISOString(),'2026-10-26T21:26:14.000Z');

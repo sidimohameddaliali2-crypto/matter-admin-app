@@ -18,7 +18,7 @@ export default function SatoStickerPrintModal({ deliveries = [], onClose }) {
   }, [preview]);
 
   useEffect(() => {
-    try { localStorage.setItem(SATO_ALIGNMENT_KEY, JSON.stringify(alignment)); } catch { /* Preview still works without storage. */ }
+    try { localStorage.setItem(SATO_ALIGNMENT_KEY, JSON.stringify(alignment)); } catch {  }
   }, [alignment]);
 
   useEffect(() => {

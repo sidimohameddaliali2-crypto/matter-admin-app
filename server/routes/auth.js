@@ -8,11 +8,6 @@ import { activityActor } from '../observability/activityPolicy.js';
 
 const router = express.Router();
 
-// Generate JWT Token
-// No `expiresIn` — sessions never expire (drivers and dispatchers stay
-// logged in indefinitely; a token is only invalidated by explicit logout
-// or by the account being deactivated, checked on every request in
-// middleware/auth.js's `protect`).
 const generateToken = (id) => {
   return jwt.sign({ id }, process.env.JWT_SECRET);
 };
@@ -43,7 +38,6 @@ router.post('/register', authenticate, admin, [
       return res.status(403).json({ success: false, message: 'Only super admin can create super admin users' });
     }
 
-    // Check if user exists
     const existingUser = await User.findOne({ email });
     if (existingUser) {
       return res.status(400).json({
@@ -52,7 +46,6 @@ router.post('/register', authenticate, admin, [
       });
     }
 
-    // Create user
     const user = await User.create({
       email,
       password,
@@ -64,7 +57,6 @@ router.post('/register', authenticate, admin, [
       }
     });
 
-    // Generate token
     const token = generateToken(user._id);
 
     res.status(201).json({
@@ -112,7 +104,6 @@ router.post('/login', [
     const { email, password } = req.body;
     console.log('📧 Looking for user with email:', email);
 
-    // Check if user exists and password is correct
     const user = await User.findOne({ email }).select('+password');
     console.log('👤 User found:', user ? 'Yes' : 'No');
     
@@ -144,13 +135,11 @@ router.post('/login', [
       });
     }
 
-    // Update last login
     req.activityVerifiedLogin = user;
     req.activityActor = Object.freeze(activityActor(req));
     user.lastLogin = new Date();
     await user.save();
 
-    // Generate token
     const token = generateToken(user._id);
     console.log('✅ Login successful for user:', email);
 
@@ -266,7 +255,6 @@ router.put('/change-password', authenticate, [
 
     const user = await User.findById(req.user._id).select('+password');
 
-    // Check current password
     if (!(await user.correctPassword(currentPassword, user.password))) {
       return res.status(401).json({
         success: false,
@@ -274,7 +262,6 @@ router.put('/change-password', authenticate, [
       });
     }
 
-    // Update password
     user.password = newPassword;
     await user.save();
 
@@ -309,8 +296,6 @@ router.post('/push-token', authenticate, [
 
     const { token, platform } = req.body;
 
-    // Idempotent: drop any existing entry for this token first, then add it
-    // fresh, so repeated calls (every login/session-restore) never duplicate.
     await User.findByIdAndUpdate(req.user._id, {
       $pull: { pushTokens: { token } }
     });

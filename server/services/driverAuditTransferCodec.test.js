@@ -48,7 +48,7 @@ test('tampered, truncated and wrong-context frames release no evidence', async t
 test('source hash mismatch refuses encryption and unsafe inventories refuse planning', async () => {
   const f = await fixture();
   await assert.rejects(async () => {
-    for await (const _ of encryptTransfer({ ...f, readObject: async () => Buffer.from('wrong evidence') })) { /* consume */ }
+    for await (const _ of encryptTransfer({ ...f, readObject: async () => Buffer.from('wrong evidence') })) {  }
   }, /Original transfer bytes differ/);
   for (const rows of [[f.rows[0], f.rows[0]], [{ ...f.rows[0], bytes: 16 * 1024 * 1024 + 1 }],
     [{ ...f.rows[2], name: '../../outside.private.json' }], [{ ...f.rows[0], key: '../outside.gz' }],

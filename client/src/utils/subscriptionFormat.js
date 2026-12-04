@@ -9,8 +9,6 @@ export const formatMoney = (amount, currency) => {
   return `${currency || ''} ${Number(amount).toFixed(2)}`.trim();
 };
 
-// API dates are plain "YYYY-MM-DD" strings — parse the parts directly instead
-// of `new Date()` so a user's local timezone can't shift the day.
 export const formatDateMDY = (isoDate) => {
   if (!isoDate) return '';
   const [year, month, day] = String(isoDate).slice(0, 10).split('-');
@@ -25,9 +23,6 @@ export const isCycleEnded = (isoDate) => {
   return String(isoDate).slice(0, 10) < todayStr;
 };
 
-// Whole-day difference between an API "YYYY-MM-DD" date and today, parsed as
-// UTC date-only values (not `new Date()`) so a user's local timezone can't
-// shift which calendar day it lands on. Negative means the date has passed.
 export const daysUntil = (isoDate) => {
   if (!isoDate) return null;
   const [year, month, day] = String(isoDate).slice(0, 10).split('-').map(Number);

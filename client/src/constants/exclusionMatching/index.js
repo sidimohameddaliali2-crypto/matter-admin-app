@@ -6,17 +6,11 @@ export const EXCLUSION_GROUPS = {
 
 const escapeRegexChars = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// Whole-word/whole-phrase substring check — `\b` either side, so "Potato"
-// matches inside "Sweet Potato Mash" but "Egg" does NOT match inside
-// "Eggplant" (no word boundary right after "Egg" there) and "Pea" does not
-// match inside "Peanut" for the same reason.
 const containsWholePhrase = (haystack, needle) => {
   if (!haystack || !needle) return false;
   return new RegExp(`\\b${escapeRegexChars(needle)}\\b`, 'i').test(haystack);
 };
 
-// Normalize simple plurals without broad substring matching (Egg must never
-// match Eggplant, and Pea must never match Peanut).
 const normalizeTerm = (value) => String(value || '').trim().toLowerCase()
   .replace(/\b(eggs|almonds|peanuts|cashews|walnuts|pistachios|hazelnuts|pecans|prawns|mussels|scallops)\b/g, (word) => word.slice(0, -1));
 
@@ -28,34 +22,16 @@ const matchesTerm = (ex, t) => {
   return containsWholePhrase(t, ex) || containsWholePhrase(ex, t);
 };
 
-/**
- * True if `term` (a meal ingredient name) should be treated as excluded by
- * `exclusionPhrase` (one of the customer's canonical exclusion phrases).
- * Owner (2026-10-13): a real conflict was sometimes missed when the
- * ingredient name was more specific than the customer's plain exclusion
- * phrase — e.g. exclusion "Potato" against a carb named "Sweet Potato Mash"
- * used to require an exact string match and silently passed. Matches now on:
- * an exact match, `term` belonging to an umbrella group (EXCLUSION_GROUPS,
- * e.g. "All Nuts"), or either string containing the other as a whole
- * word/phrase (so "Potato" <-> "Sweet Potato Mash" matches both ways, while
- * "Egg" / "Eggplant" and "Pea" / "Peanut" correctly do not).
- */
 export const exclusionMatchesTerm = (exclusionPhrase, term) => {
   const raw = normalizeTerm(exclusionPhrase);
   const ex = ({ 'dairy-free': 'dairy', 'dairy free': 'dairy', 'gluten-free': 'gluten', 'gluten free': 'gluten', 'egg-free': 'egg', 'egg free': 'egg', 'all seafood': 'all sea food' })[raw] || raw;
   const t = normalizeTerm(term);
-  // Owner: Raw Onion excludes only explicitly raw onion, not generic/cooked onion.
-  // Keep this dietary rule separate from the more conservative allergy matcher.
   if (ex === 'raw onion') return containsWholePhrase(t, ex);
-  // A dietary preference should not warn on the explicit ingredient label
-  // "Gluten Free Flour" solely because the word "Gluten" occurs in it.
   if (['gluten', 'dairy', 'milk', 'egg'].includes(ex)
       && new RegExp(`\\b${escapeRegexChars(ex)}[ -]+free\\b`, 'i').test(t)) return false;
   return matchesTerm(ex, t);
 };
 
-// Known catalogue ingredients can have their own interpretation. A generic
-// "free" claim must never override a separate declared allergen.
 const DAIRY_ALLERGEN_TERMS = ['milk', 'dairy', 'butter', 'buttermilk', 'ghee', 'whey', 'casein', 'cheese', 'yogurt', 'yoghurt',
   'cream', 'labneh', 'custard', 'creme fraiche', 'crème fraîche', 'paneer', 'halloumi', 'mozzarella', 'ricotta',
   'feta', 'parmesan', 'cheddar', 'mascarpone', 'kefir'];
@@ -119,6 +95,5 @@ export const allergenMatchesAny = (allergy, terms) => {
   });
 };
 
-/** True if `exclusionPhrase` matches any term in `terms` — see exclusionMatchesTerm. */
 export const exclusionMatchesAny = (exclusionPhrase, terms) =>
   (terms || []).some((t) => exclusionMatchesTerm(exclusionPhrase, t));

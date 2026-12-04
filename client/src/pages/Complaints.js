@@ -13,8 +13,6 @@ const Complaints = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [complaintTypeFilter, setComplaintTypeFilter] = useState('all');
   const [resolvedFilter, setResolvedFilter] = useState('all');
-  // Empty = "All Dates" (every complaint, not just today's) — the default,
-  // since that's the view people actually land on this page looking for.
   const [selectedDate, setSelectedDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -22,7 +20,6 @@ const Complaints = () => {
   const [sortOrder, setSortOrder] = useState(-1);
   const [selectedComplaints, setSelectedComplaints] = useState([]);
 
-  // Manual complaint modal state
   const [isManualOpen, setIsManualOpen] = useState(false);
   const [manualCustomerName, setManualCustomerName] = useState('');
   const [manualComplaintType, setManualComplaintType] = useState('');
@@ -84,7 +81,6 @@ const Complaints = () => {
 
     try {
       setIsSubmittingManual(true);
-      // Find a delivery for this customer name (most recent within 7 days)
       const now = new Date();
       const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       const searchResp = await api.get('/deliveries', {
@@ -121,7 +117,6 @@ const Complaints = () => {
       await api.post(`/deliveries/${targetDeliveryId}/report-issue`, payload);
       setIsManualOpen(false);
       resetManualForm();
-      // Refresh list
       fetchComplaints();
     } catch (err) {
       console.error('Manual complaint submit error:', err);
@@ -145,7 +140,6 @@ const Complaints = () => {
         sortOrder
       };
 
-      // Only add date filter if a specific date is selected
       if (selectedDate) {
         const dateStart = new Date(selectedDate);
         const dateEnd = new Date(selectedDate);
@@ -188,7 +182,6 @@ const Complaints = () => {
     fetchComplaints();
   }, [fetchComplaints]);
 
-  // Clear selections when filters change (not when "Load More" appends to the list)
   useEffect(() => {
     setSelectedComplaints([]);
   }, [complaintTypeFilter, resolvedFilter, searchTerm, sortBy, sortOrder, selectedDate]);
@@ -396,7 +389,6 @@ const Complaints = () => {
 
   const exportToPDF = () => {
     try {
-      // Use selected complaints if any are selected, otherwise use all
       const complaintsToExport = selectedComplaints.length > 0
         ? complaints.filter(c => selectedComplaints.includes(c._id))
         : complaints;
@@ -406,10 +398,8 @@ const Complaints = () => {
         return;
       }
 
-      // Get logo URL - try to use absolute path
       const logoUrl = `${window.location.origin}/logo.svg`;
       
-      // Create a simple table layout for printing
       const printWindow = window.open('', '_blank');
       const html = `
         <!DOCTYPE html>

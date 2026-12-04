@@ -21,7 +21,6 @@ function readDrafts(meals, saved = {}) {
   try {
     const ids = new Set(meals.map(meal => meal.id));
     const boards = {};
-    // Fold older separate Core boards into the weekly menu without losing picks.
     Object.entries(saved).filter(([key]) => key.startsWith('Main menu:')).forEach(([key, days]) => {
       boards[key] = days.map(groups => groups.map(entries => entries.filter(entry => ids.has(entry.mealId)).map(({ isNew, ...entry }) => ({ ...entry, isMatterCore: Boolean(entry.isMatterCore) }))));
     });

@@ -1,6 +1,5 @@
 import { parseMealWorkbook, dietaryFlags, componentName, mealFormat, cycleSlots } from './workbookMeals';
 
-// Small synthetic parser fixtures; never bundled into the application.
 function sheets() {
   return {
     Meals: [

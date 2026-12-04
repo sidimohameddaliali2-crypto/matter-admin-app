@@ -153,7 +153,6 @@ test('an incomplete set of resume dates is rejected before saving meals or writi
   assert.match(response.message, /2026-10-31/);
   assert.equal(save.mock.callCount(), 0);
   assert.equal(pause.mock.callCount(), 0);
-  // An older client cannot submit Saturday without a replacement for Sunday.
   await handler({ params: { email: 'customer@example.com' }, body: {
     weeklyMenuId: menuId, selections: [], skippedDates: ['2026-10-31'],
     pauseDecisions: [{ date: '2026-10-31', action: 'pause', resumeDate: '2026-11-12' }],
@@ -179,7 +178,6 @@ for (const [restored, activated] of [[false, false], [true, false], [false, true
       throw Object.assign(new Error('Scheduled renewal has no standalone detail'), { response: { status: 404 } });
     }
     assert.equal(id, 'current');
-    // After activation this copy may still advertise the wrong active state.
     return { data: { ...raw, upcoming_plan: activated ? raw.upcoming_plan : updated } };
   });
   t.mock.method(MenuSelectionRecord, 'findOne', () => ({ lean: async () => ({ _id: 'record', selectedMeals: [], skippedDays, weeklyMenuId: 'menu' }) }));

@@ -237,8 +237,6 @@ function Conversation({ id, sourceMessageId, caps, definitions, owners, fictiona
     cursor ? { cursor } : {}, 0, inboxRefresh
   );
   const c = detail.data?.conversation;
-  // Resolve through the server first. A grouped chat's display anchor may not
-  // carry the verified link that is present on its current source contact.
   const confirmed = useServiceResource(
     c
       ? '/workspace/conversations/' + encodeURIComponent(id) + '/account'
@@ -643,7 +641,6 @@ export default function Inbox(props) {
     if (value && !(key === 'view' && value === 'open')) next.set(key, value);
     else next.delete(key);
     setCursor('');
-    // File previews can use hash navigation when the History API rejects file URLs.
     setParams(next, {
       replace: key === 'q' && !requested && window.location.protocol !== 'file:'
     });

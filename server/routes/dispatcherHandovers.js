@@ -50,8 +50,6 @@ router.get('/scan', async (req, res) => {
 });
 router.get('/', async (req, res) => {
   try {
-    // Limit complete receipts, never individual events: every included offer
-    // needs all its preparation and settlement evidence for exact bag counts.
     const groups = await Bag.aggregate([{
       $match: { 'history.eventId': /^handover:/ }
     }, {

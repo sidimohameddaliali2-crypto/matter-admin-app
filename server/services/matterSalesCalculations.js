@@ -41,7 +41,6 @@ export function captureSalesAllocation(profile, observedAt) {
   };
 }
 
-// A previously captured rate is never replaced by today's customer/subscription.
 export function salesPricingForDelivery(delivery, snapshots) {
   const allocation = delivery.matterRevenue;
   if (!allocation || !['captured', 'verified-history'].includes(allocation.state) || allocation.currency !== 'AED'
@@ -69,8 +68,6 @@ export function salesPricingForDelivery(delivery, snapshots) {
   return { amount: allocation.unitAmount, reason: null };
 }
 
-// Entitlement is shared across reports/months and pricing hashes. Changing a
-// price hash must never reset the number of paid deliveries already consumed.
 export function classifySalesEntitlements(deliveries, snapshots = []) {
   const keyFor = (customerId, subscriptionId) => customerId && subscriptionId ? `${customerId}:${subscriptionId}` : null;
   const groups = new Map();
@@ -86,7 +83,6 @@ export function classifySalesEntitlements(deliveries, snapshots = []) {
     const end = allocation.cycleEnd || profile?.end;
     const group = groups.get(key) || { entitlement: allocation.paidDeliveries, start, end, inconsistent: false, count: 0 };
     if (group.entitlement !== allocation.paidDeliveries || (group.start && start && group.start !== start)) group.inconsistent = true;
-    // A pause can extend the service period without adding paid deliveries.
     if (end && (!group.end || end > group.end)) group.end = end;
     groups.set(key, group);
   }
@@ -133,8 +129,6 @@ export function buildMatterSalesReport({ snapshots, deliveries, entitlementHisto
   const captureStartedOn = ordered.length ? toBusinessDateKey(ordered[0].observedAt) : null;
   const days = new Map();
   for (let day = from; day <= to; day = addSalesDays(day, 1)) days.set(day, { day, paymentsReceived: 0, knownDeliveryRevenue: 0, orders: 0, completed: 0, additional: 0, unpriced: 0, pricingReasons: {}, unknownPayments: 0 });
-  // The same payment can be exposed on more than one subscription. Identity
-  // is customer + Matter payment ID, never subscription + payment ID.
   const payments = new Map();
   let unidentifiedPayments = current.filter((profile) => !Array.isArray(profile.payments)).length;
   for (const snapshot of ordered) {

@@ -53,7 +53,6 @@ export async function runDriverAuditSyncTick({readSource,readHead,getCandidate,b
    catch(error){
     if(error.code!=='AUDIT_CAPACITY'||error.capacity?.kind!=='import-transfer'||
        prior.collectorRevision>=latest.revision||prior.sourceBasis===latest.basis)throw error;
-    // New evidence may fit even when the pinned candidate cannot be imported.
    }
   }
   if(!candidate)candidate=await applyCandidate(await build(latest));

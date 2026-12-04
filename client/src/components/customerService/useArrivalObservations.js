@@ -1,6 +1,5 @@
 import {useEffect,useRef} from 'react';
 import api from '../../utils/api';
-// Observations stay account-local and retain the original visibility time on retry.
 export default function useArrivalObservations(messages,container,accountId){
  const state=useRef({accountId,started:Date.now(),samples:new Map()});
  if(state.current.accountId!==accountId)state.current={accountId,started:Date.now(),samples:new Map()};

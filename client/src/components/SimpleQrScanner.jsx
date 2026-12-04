@@ -27,7 +27,6 @@ const SimpleQrScanner = ({
       setIsScanning(true);
       console.log('[QR Scanner] Starting scan...');
 
-      // Scan at the specified interval
       scanIntervalRef.current = setInterval(() => {
         if (!active || !webcamRef.current) return;
 
@@ -38,16 +37,13 @@ const SimpleQrScanner = ({
           const canvas = canvasRef.current;
           const ctx = canvas.getContext('2d');
 
-          // Set canvas dimensions to match video
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
 
           if (canvas.width === 0 || canvas.height === 0) return;
 
-          // Draw video frame to canvas
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-          // Get image data and scan
           const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const code = jsQR(imageData.data, canvas.width, canvas.height, {
             inversionAttempts: 'dontInvert'
@@ -55,7 +51,6 @@ const SimpleQrScanner = ({
 
           if (code) {
             const now = Date.now();
-            // Rate-limit to prevent duplicate rapid captures
             if (now - lastScanRef.current >= scanDelay) {
               lastScanRef.current = now;
               console.log('[QR Scanner] Detected:', code.data);
@@ -63,10 +58,9 @@ const SimpleQrScanner = ({
             }
           }
         } catch (err) {
-          // Silently skip errors - they're expected when no QR code is visible
           console.debug('[QR Scanner] Scan attempt:', err?.message);
         }
-      }, 100); // Check every 100ms, but only process if scanDelay has passed
+      }, 100);
     };
 
     startScanning();

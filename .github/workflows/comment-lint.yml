@@ -25,6 +25,11 @@ jobs:
       - run: python scripts/comment_lint.py --base "$BASE"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+      - name: Compare non-JavaScript syntax on cleanup branches
+        if: startsWith(github.head_ref, 'codex/comment-ratchet-')
+        run: python scripts/verify_comment_syntax.py "$BASE"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
       - name: Inventory the original comments for a cleanup
         if: startsWith(github.head_ref, 'codex/comment-ratchet-')
         run: python scripts/comment_lint.py --inventory --ref "$BASE" --output "$RUNNER_TEMP/base-comments.jsonl"
@@ -52,3 +57,29 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
       - run: node --test server/services/apiRuntimeEnv.test.js
       - run: npm --prefix server run traceability:check
+      - name: Generate the canonical route map for a stale cleanup branch
+        if: failure()
+        run: npm --prefix server run traceability:map
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: failure()
+        with:
+          name: cleanup-route-map
+          path: docs/traceability
+          retention-days: 2
+      - run: node --test .github/scripts/deployment-workflow.test.mjs .github/scripts/api-source.test.mjs
+  verify-client:
+    if: startsWith(github.head_ref, 'codex/comment-ratchet-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci --prefix client --no-audit --no-fund
+      - run: npm --prefix client run build
+        env:
+          CI: 'false'

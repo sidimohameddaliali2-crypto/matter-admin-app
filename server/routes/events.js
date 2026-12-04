@@ -131,7 +131,6 @@ const restoreAssetUsage = async (assetsUsed = []) => {
   }
 };
 
-// Default options seeded when a company has no saved options yet
 const DEFAULT_OPTIONS = {
   Matter: {
     equipment: [
@@ -154,18 +153,12 @@ const DEFAULT_OPTIONS = {
   }
 };
 
-/**
- * GET /api/events/options/:company
- * Get equipment and food options for a company.
- * Seeds from DEFAULT_OPTIONS if company has no saved options.
- */
 router.get('/options/:company', auth, async (req, res) => {
   try {
     const company = req.params.company.trim();
     let doc = await EventOptions.findOne({ company });
 
     if (!doc && DEFAULT_OPTIONS[company]) {
-      // Auto-seed defaults into DB on first request
       doc = await EventOptions.create({ company, ...DEFAULT_OPTIONS[company] });
     }
 
@@ -180,10 +173,6 @@ router.get('/options/:company', auth, async (req, res) => {
   }
 });
 
-/**
- * PUT /api/events/options/:company
- * Save equipment and food options for a company.
- */
 router.put('/options/:company', auth, async (req, res) => {
   try {
     const company = req.params.company.trim();
@@ -202,10 +191,6 @@ router.put('/options/:company', auth, async (req, res) => {
   }
 });
 
-/**
- * GET /api/events
- * Get all events (optionally filtered by company)
- */
 router.get('/', auth, async (req, res) => {
   try {
     const { company, status, emirate, searchTerm } = req.query;
@@ -237,7 +222,6 @@ router.get('/', auth, async (req, res) => {
       .sort({ eventDate: -1 })
       .lean();
 
-    // Normalize logistics.food to [] for events created before the food field was added
     events.forEach(e => {
       if (e.logistics && !Array.isArray(e.logistics.food)) e.logistics.food = [];
       if (e.logistics && !Array.isArray(e.logistics.assetsUsed)) e.logistics.assetsUsed = [];
@@ -255,10 +239,6 @@ router.get('/', auth, async (req, res) => {
   }
 });
 
-/**
- * GET /api/events/:id
- * Get single event by ID
- */
 router.get('/:id', auth, async (req, res) => {
   try {
     const event = await Event.findById(req.params.id)
@@ -269,7 +249,6 @@ router.get('/:id', auth, async (req, res) => {
       return res.status(404).json({ error: 'Event not found' });
     }
 
-    // Normalize logistics.food to [] for events created before the food field was added
     const eventObj = event.toObject();
     if (eventObj.logistics && !Array.isArray(eventObj.logistics.food)) eventObj.logistics.food = [];
     if (eventObj.logistics && !Array.isArray(eventObj.logistics.assetsUsed)) eventObj.logistics.assetsUsed = [];
@@ -285,21 +264,15 @@ router.get('/:id', auth, async (req, res) => {
   }
 });
 
-/**
- * POST /api/events
- * Create new event
- */
 router.post('/', auth, async (req, res) => {
   try {
     const { eventName, companyId, companyName, companyLogo, eventDate, emirate, venue, arrivalTime, pointOfContact, flowerCollection, logistics, disassembly, isPaid, notes, driverProvider } = req.body;
 
-    // predefined logos for known companies
     const logoMap = {
       Matter: '/images/matter-logo24-dark.png',
       'Yellow Block': '/images/yellow-block-logo.png'
     };
 
-    // Validate required fields (companyName will be inferred from company record if not sent)
     if (!eventName || !eventDate || !emirate || !venue || !arrivalTime) {
       return res.status(400).json({
         error: 'Missing required fields: eventName, eventDate, emirate, venue, arrivalTime'
@@ -315,7 +288,6 @@ router.post('/', auth, async (req, res) => {
 
     const normalizedDisassemblyDate = parseDateInput(disassembly?.date);
 
-    // Get company info if provided
     let company = null;
     if (companyId) {
       try {
@@ -325,8 +297,6 @@ router.post('/', auth, async (req, res) => {
       }
     }
 
-    // if request didn't supply a companyName but we found the company document,
-    // use the profile names to keep things consistent.
     const finalCompanyName =
       companyName ||
       (company ? `${company.profile.firstName || ''} ${company.profile.lastName || ''}`.trim() : '');
@@ -415,7 +385,6 @@ router.post('/', auth, async (req, res) => {
 
     await event.save();
 
-    // Send Slack notification (non-blocking)
     notifyEventCreated(event).catch(() => {});
 
     res.status(201).json({
@@ -439,10 +408,6 @@ router.post('/', auth, async (req, res) => {
   }
 });
 
-/**
- * PATCH /api/events/:id
- * Update event
- */
 router.patch('/:id', auth, async (req, res) => {
   try {
     const { eventName, eventDate, emirate, venue, arrivalTime, pointOfContact, flowerCollection, logistics, disassembly, status, notes, assignedDriver, driverProvider } = req.body;
@@ -456,12 +421,10 @@ router.patch('/:id', auth, async (req, res) => {
       event.driverProvider = driverProvider;
     }
 
-    // Track old status before any changes (for WhatsApp notification)
     const oldStatus = event.status;
     const previousAssetsUsed = Array.isArray(event.logistics?.assetsUsed) ? event.logistics.assetsUsed : [];
     const wasAssetsCheckedOut = !!event.logistics?.assetsCheckedOut;
 
-    // Update fields
     if (eventName) event.eventName = eventName;
     if (eventDate) event.eventDate = eventDate;
     if (emirate) event.emirate = emirate;
@@ -534,7 +497,6 @@ router.patch('/:id', auth, async (req, res) => {
           event.logistics.assetsCheckedOut = false;
         }
       } catch (assetError) {
-        // Best-effort rollback to preserve previous allocation if the new one fails.
         if (wasAssetsCheckedOut) {
           await applyAssetUsage({
             assetsUsed: previousAssetsUsed,
@@ -571,13 +533,11 @@ router.patch('/:id', auth, async (req, res) => {
     if (event.companyName === 'Yellow Block') {
       const currentAssetsUsed = Array.isArray(event.logistics?.assetsUsed) ? event.logistics.assetsUsed : [];
 
-      // When event is completed, assets are returned to stock.
       if (oldStatus !== 'completed' && event.status === 'completed' && event.logistics.assetsCheckedOut) {
         await restoreAssetUsage(currentAssetsUsed);
         event.logistics.assetsCheckedOut = false;
       }
 
-      // If a completed event is reopened, check out assets again.
       if (oldStatus === 'completed' && event.status !== 'completed' && !event.logistics.assetsCheckedOut && currentAssetsUsed.length > 0) {
         const enrichedAssetsUsed = await applyAssetUsage({
           assetsUsed: currentAssetsUsed,
@@ -592,7 +552,6 @@ router.patch('/:id', auth, async (req, res) => {
 
     await event.save();
 
-    // Send Slack notification if status changed (non-blocking)
     const newStatus = event.status;
     if (newStatus !== oldStatus) {
       notifyEventStatusChange(event, oldStatus, newStatus).catch(() => {});
@@ -609,10 +568,6 @@ router.patch('/:id', auth, async (req, res) => {
   }
 });
 
-/**
- * DELETE /api/events/:id
- * Delete event
- */
 router.delete('/:id', auth, async (req, res) => {
   try {
     const event = await Event.findById(req.params.id);
@@ -638,10 +593,6 @@ router.delete('/:id', auth, async (req, res) => {
   }
 });
 
-/**
- * POST /api/events/:id/assign-driver
- * Assign driver to event
- */
 router.post('/:id/assign-driver', auth, async (req, res) => {
   try {
     const { driverId } = req.body;

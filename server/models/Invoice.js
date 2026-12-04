@@ -6,9 +6,9 @@ const invoiceSchema = new mongoose.Schema({
   type: { type: String, enum: ['partner', 'matter'], required: true },
   status: { type: String, enum: ['draft', 'locked'], default: 'draft' },
   invoiceNumber: { type: String, unique: true },
-  totalRevenue: { type: Number, default: 0 }, // partner price total
-  totalCost: { type: Number, default: 0 },    // COGS total (matter only)
-  totalMargin: { type: Number, default: 0 },  // revenue - cost (matter only)
+  totalRevenue: { type: Number, default: 0 },
+  totalCost: { type: Number, default: 0 },
+  totalMargin: { type: Number, default: 0 },
   lockedAt: Date
 }, { timestamps: true });
 

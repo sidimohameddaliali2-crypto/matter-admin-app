@@ -5,8 +5,6 @@ import { toTitleCase } from './textFormat.js';
 
 const clean = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const dateKey = value => {
-  // Date-picker values are local calendar dates, not UTC instants. Converting
-  // Dubai midnight to ISO would incorrectly print the previous delivery day.
   const text = value instanceof Date && !Number.isNaN(value.getTime())
     ? `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}` : clean(value).slice(0, 10);
   const parsed = new Date(`${text}T00:00:00Z`);
@@ -32,8 +30,6 @@ const describe = (item, selected = {}) => join([
   selected.vegChoice || item.veg,
   selected.sauceChoice || item.sauce,
   item.garnish,
-  // Keep declared public allergens in the small description line when present.
-  // Styling must not discard the food information in the existing export.
   clean(Array.isArray(item.allergens) ? item.allergens.join(', ') : item.allergens)
     ? `Allergens: ${clean(Array.isArray(item.allergens) ? item.allergens.join(', ') : item.allergens)}` : '',
 ]);
@@ -47,7 +43,6 @@ export function menuPdfSections(menu) {
     for (const item of row.items || []) {
       if (!item || typeof item !== 'object') continue;
       const type = typeOf(row.mealType || item.mealType);
-      // Snacks on dated menus are kitchen-only, as in the existing menu export.
       if (type === 'snack') continue;
       days.get(date).meals.push({ name: nameOf(item.mealName), description: describe(item), type });
     }
@@ -88,8 +83,6 @@ export function selectionPdfSections(customer, menu, dates = []) {
 const colors = { paper: [239, 233, 227], navy: [5, 23, 71], ink: [48, 48, 48], muted: [99, 99, 99], light: [138, 138, 138] };
 const W = 210, H = 297, CENTER = W / 2, WIDTH = 170, BOTTOM = 267;
 
-// Both downloads use the sample's warm paper, centered typography and navy
-// headings. Measure all content and fit the complete menu onto one A4 page.
 export function drawMenuPdf(pdf, { title = 'Weekly menu', titleBold = false, customerName = '', subtitle = '', sections = [], mergeWeekends = false }) {
   let center = CENTER;
   const style = (size, color = colors.ink, bold = false, spacing = 0) => {
@@ -99,8 +92,6 @@ export function drawMenuPdf(pdf, { title = 'Weekly menu', titleBold = false, cus
   const centered = (text, y) => {
     const spacing = pdf.getCharSpace();
     if (!spacing) return pdf.text(text, center, y, { align: 'center', lineHeightFactor: 1.12 });
-    // jsPDF's centered alignment omits character spacing from its width.
-    // Include it explicitly so tracked headings share the logo's center.
     const lines = Array.isArray(text) ? text : [text];
     lines.forEach((line, index) => {
       const width = pdf.getTextWidth(line) + Math.max(0, line.length - 1) * spacing;
@@ -128,7 +119,6 @@ export function drawMenuPdf(pdf, { title = 'Weekly menu', titleBold = false, cus
     const [left, top, right, bottom] = footerLogo.bounds;
     const iconSize = 6.5;
     const scale = iconSize / Math.max(right - left + 1, bottom - top + 1);
-    // Embed the supplied bytes unchanged and clip only the screenshot margin.
     pdf.saveGraphicsState();
     pdf.rect(CENTER - iconSize / 2, 278.5 - iconSize / 2, iconSize, iconSize);
     pdf.clip(); pdf.discardPath();
@@ -179,8 +169,6 @@ export function drawMenuPdf(pdf, { title = 'Weekly menu', titleBold = false, cus
     const blocks = meals.map(meal => {
       const names = wrap(`${meal.name || 'Meal'}${meal.quantity > 1 ? ` ×${meal.quantity}` : ''}`, 12.4 * scale, width);
       const description = meal.description ? wrap(meal.description, 7.8 * scale, width) : [];
-      // The customer-selection heading already identifies ordinary selections.
-      // Keep all non-default assignment, plan and acknowledgement details.
       const notes = meal.notes && meal.notes !== 'Selected' ? wrap(meal.notes, 6.6 * scale, width) : [];
       return { ...meal, names, description, notes,
         height: scale * ((meal.label ? 3.3 : 0) + names.length * 4.6

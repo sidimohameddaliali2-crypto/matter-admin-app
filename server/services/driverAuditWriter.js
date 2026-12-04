@@ -42,8 +42,6 @@ export async function assertDriverAuditWriter(db,token,options){
   if(typeof token!=='string'||!token||existing?.token!==token)throw writerBusy();
 }
 
-// No timeout can make a concurrent writer safe. Recovery is limited to an
-// exact lock on this boot and PID namespace after its process demonstrably exited.
 export async function withDriverAuditWriter(db,operation,{identify=processIdentity,hasExited=exited}={}){
   const control=db.collection('driverAuditControl');
   const identity=await identify();

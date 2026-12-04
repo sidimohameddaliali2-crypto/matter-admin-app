@@ -74,8 +74,6 @@ test('delivery history through authorized routes on a disposable replica databas
   app.use('/api/deliveries', deliveryRoutes);
   app.use('/api/delivery-changes', deliveryChangeRoutes);
 
-  // Allow only the loopback API traffic in this fixture. Provider calls fail
-  // the request before transport, including a regressively coupled GET.
   const existingFetch = globalThis.fetch;
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise(resolve => server.close(resolve)));

@@ -31,8 +31,6 @@ test('a paused original insert loses safely when a recovery worker inserts the s
   const stored = new Map();
   t.mock.method(Delivery, 'create', async row => {
     if (row.customerName === 'original-worker') { arrived(); await held; }
-    // Emulate the unique index at MongoDB's insert boundary, not the earlier
-    // eligibility lookup/lease check (both workers have already passed those).
     if (stored.has(row.matterImportKey)) throw Object.assign(new Error('duplicate obligation'), {
       code: 11000, keyPattern: { matterImportKey: 1 }, keyValue: { matterImportKey: row.matterImportKey }
     });

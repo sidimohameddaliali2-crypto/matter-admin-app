@@ -16,7 +16,7 @@ function storeOperation(key, operation) {
   try {
     if (operation) sessionStorage.setItem(key, JSON.stringify(operation));
     else sessionStorage.removeItem(key);
-  } catch { /* The workspace still retains the operation for retry. */ }
+  } catch {  }
 }
 
 export function usePendingFleetOperation(actor) {

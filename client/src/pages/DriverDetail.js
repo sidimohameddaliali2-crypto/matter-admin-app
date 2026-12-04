@@ -62,7 +62,6 @@ const buildChartWindow = (range) => {
     return { start: rangeStart, end: now, buckets };
   }
 
-  // 1y — 12 monthly buckets
   const months = 12;
   const startMonth = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1);
   const buckets = [];
@@ -75,7 +74,7 @@ const buildChartWindow = (range) => {
 };
 
 const fetchAllDeliveriesInRange = async (driverId, start, end) => {
-  const MAX_PAGES = 6; // safety cap: 6 * 500 = 3000 records
+  const MAX_PAGES = 6;
   let page = 1;
   let all = [];
   while (page <= MAX_PAGES) {
@@ -123,8 +122,6 @@ const DriverDetail = () => {
     if (id) dispatch(fetchDriverById(id));
   }, [dispatch, id]);
 
-  // Where the driver's phone last reported being, with its street address
-  // (the app sends coordinates only; the server looks the address up).
   useEffect(() => {
     if (!id) return undefined;
     let cancelled = false;

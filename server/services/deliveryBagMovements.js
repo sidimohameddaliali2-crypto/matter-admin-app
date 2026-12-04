@@ -4,8 +4,6 @@ import {moveBag} from './bagMovementStore.js';
 import {normalizeBagId} from './bagInventoryAudit.js';
 import {findRegisteredBag} from './bagRecordLookup.js';
 
-// Physical movements own the normalized stock references. Photo-only updates
-// can replace the photographed evidence without erasing earlier bag receipts.
 const custodyFields = ['bagId', 'bagIds', 'bagScanCodes', 'returnedBags', 'scannedBags', 'bagAcquisitions'];
 export function submittedProofFields(proof) {
   const fields = Object.fromEntries(Object.entries(proof || {}).filter(([field]) => field !== 'receivedAt' && !custodyFields.includes(field)));

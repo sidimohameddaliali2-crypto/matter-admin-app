@@ -1,7 +1,5 @@
 import { captureFleetProofReceipt } from './fleetProofReceipt.js';
 
-// Owner (2026-10-23): compare the photo shutter time with the tracker visit,
-// using a 60 m circle around the customer's saved pin. Never use upload time.
 export const CUSTOMER_RADIUS_METRES = 60;
 
 export function parseTruckoomAlertTime(value) {
@@ -70,8 +68,6 @@ export function evaluateTrackerVisit({ events, photoCapturedAt, photoSource, sta
   if (photoSource === 'upload') return { ...result, status: 'uploaded_photo', needsReview: true };
   if (!validPhoto || photoSource !== 'camera') return { ...result, status: 'missing_photo_time' };
   if (incomplete || inside?.length > 1) return { ...result, status: 'incomplete_events' };
-  // An open later visit could still contain the photo: do not judge it against
-  // an earlier closed visit, or mark it valid until its exit is received.
   if (arrival && +photo >= +arrival) return { ...result, arrivedAt: arrival, departedAt: null, status: 'pending_exit' };
   if (inside?.length === 1) return { ...result, status: 'inside_window' };
   if (!windows.length || +photo < +start || +photo >= +end) return { ...result, status: 'awaiting_events' };
@@ -86,8 +82,6 @@ export function recordProofReceipt(delivery, incoming, now = new Date(), complet
   const firstReceipt = !delivery.proof.receivedAt;
   delivery.proof.receivedAt = now;
   const value = incoming.photoCapturedAt;
-  // Require an explicit timezone. Browser/device time is reported evidence,
-  // not a server-attested shutter timestamp. Old clients stay unverified.
   const valid = typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value)
     && Number.isFinite(Date.parse(value)) && Date.parse(value) <= +now + 60000;
   delivery.proof.photoCapturedAt = valid ? new Date(value) : undefined;
@@ -100,7 +94,6 @@ export function recordProofReceipt(delivery, incoming, now = new Date(), complet
     (Number.isFinite(delivery.gpsLocation?.lat) && Number.isFinite(delivery.gpsLocation?.lng) &&
       (snapshot.lat !== delivery.gpsLocation.lat || snapshot.lng !== delivery.gpsLocation.lng))
   )) delivery.trackerVisit = undefined;
-  // Keep the destination/vehicle snapshot, but invalidate the previous verdict.
   if (delivery.trackerVisit) {
     if (delivery.trackerVisit.status === 'no_tracker' && !delivery.trackerVisit.vehicleNo) {
       delivery.trackerVisit.vehicleNo = null;

@@ -3,9 +3,6 @@
 const CACHE_NAME = 'delivery-tracker-v5-bag-reminders';
 const OFFLINE_URL = '/driver-mobile';
 
-// Audit responses require current staff authorization and generation checks.
-// Leave them to the network and their private HTTP headers, never the driver
-// app's persistent offline cache or navigation fallback.
 const isDriverAuditPath = pathname => pathname === '/driver-audit-view'
   || pathname === '/api/driver-audits/session'
   || pathname === '/api/session' || pathname === '/api/session/refresh'
@@ -16,9 +13,7 @@ const isDeliveryHistoryPath = pathname => /\/api\/deliveries\/[^/]+\/history\/?$
 const isDispatcherFleetPath = pathname => /^\/api\/dispatcher-fleet(?:\/|$)/i.test(pathname);
 const isKitchenComponentsPath = pathname => /^\/api\/menus\/[^/]+\/kitchen-components\/?$/.test(pathname);
 
-// Assets to cache on install
 const STATIC_ASSETS = [
-  // Intentionally exclude '/' (index.html) to avoid sticky old shell
   '/driver-mobile',
   '/static/css/main.css',
   '/manifest.json',
@@ -26,7 +21,6 @@ const STATIC_ASSETS = [
   '/images/location-icon.png'
 ];
 
-// Install event - cache static assets
 self.addEventListener('install', (event) => {
   console.log('[Service Worker] Installing...');
   event.waitUntil(
@@ -42,7 +36,6 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Activate event - clean up old caches
 self.addEventListener('activate', (event) => {
   console.log('[Service Worker] Activating...');
   event.waitUntil(
@@ -56,8 +49,6 @@ self.addEventListener('activate', (event) => {
         })
       );
     }).then(async () => {
-      // Remove live-only entries left by an earlier worker; retain operational
-      // offline assets and queued delivery requests in the current cache.
       const cache = await caches.open(CACHE_NAME);
       const requests = await cache.keys();
       await Promise.all(requests.filter(request => {
@@ -71,19 +62,16 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch event - Prefer network for navigations; cache-first for static
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Skip cross-origin requests
   if (url.origin !== location.origin) {
     return;
   }
 
   if (isDriverAuditPath(url.pathname)) return;
   if (isCustomerServiceApi(url.pathname)) {
-    // Staff permissions and case data must be checked on each request.
     event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => new Response(
       JSON.stringify({ success: false, offline: true, message: 'Connect to access Customer Service.' }),
       { status: 503, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } }
@@ -95,8 +83,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Production kitchen inputs and reconciliation must fail when offline.
-  // A previously cached successful response cannot establish current Matter data.
   if (url.pathname === '/api/matter/subscriptions/kitchen-inputs'
     || url.pathname === '/api/matter/subscriptions/delivery-on-date'
     || isKitchenComponentsPath(url.pathname)
@@ -111,12 +97,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Handle API requests - Network first with offline queue
   if (url.pathname.startsWith('/api/')) {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          // Clone response and cache successful GET API responses only (Cache API limitation)
           if (response.ok && request.method === 'GET') {
             const responseClone = response.clone();
             caches.open(CACHE_NAME).then((cache) => {
@@ -126,7 +110,6 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
-          // If offline, try to return cached API response (only for GET requests)
           if (request.method === 'GET') {
             const cachedResponse = await caches.match(request);
             if (cachedResponse) {
@@ -135,7 +118,6 @@ self.addEventListener('fetch', (event) => {
             }
           }
           
-          // Return offline response
           return new Response(
             JSON.stringify({ 
               success: false, 
@@ -152,7 +134,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Handle page navigation - Network first (prevents stale index.html)
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
@@ -172,7 +153,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Handle static assets - Cache first
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) {
@@ -180,7 +160,6 @@ self.addEventListener('fetch', (event) => {
       }
 
       return fetch(request).then((response) => {
-        // Cache successful responses
         if (response.ok) {
           const responseClone = response.clone();
           caches.open(CACHE_NAME).then((cache) => {
@@ -193,7 +172,6 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Background sync event - sync offline data when online
 self.addEventListener('sync', (event) => {
   console.log('[Service Worker] Background sync:', event.tag);
   
@@ -202,13 +180,11 @@ self.addEventListener('sync', (event) => {
   }
 });
 
-// Sync offline data
 async function syncOfflineData() {
   try {
     const cache = await caches.open(CACHE_NAME);
     const requests = await cache.keys();
     
-    // Find POST/PUT/PATCH requests that were queued
     const offlineRequests = requests.filter(req => 
       ['POST', 'PUT', 'PATCH'].includes(req.method)
     );
@@ -225,7 +201,6 @@ async function syncOfflineData() {
       }
     }
 
-    // Notify clients that sync is complete
     const clients = await self.clients.matchAll();
     clients.forEach(client => {
       client.postMessage({ type: 'SYNC_COMPLETE' });
@@ -235,7 +210,6 @@ async function syncOfflineData() {
   }
 }
 
-// Message event - handle messages from clients
 self.addEventListener('message', (event) => {
   console.log('[Service Worker] Message received:', event.data);
 

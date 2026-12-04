@@ -32,7 +32,6 @@ export function fullEvidenceTime(value) {
 export function resolveDeliveryPhotoUrl(url) {
   if (typeof url !== 'string' || !url.trim()) return null;
   if (/^data:image\//i.test(url)) return url;
-  // Legacy multipart completion persists a filename under the uploads mount.
   if (!/[\/:?#\\]/.test(url)) return proofImageUrl(url, api.defaults?.baseURL);
   try {
     const apiRoot = new URL(api.defaults?.baseURL || '/', window.location.href);

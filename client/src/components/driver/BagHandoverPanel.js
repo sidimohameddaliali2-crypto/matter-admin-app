@@ -1,7 +1,6 @@
 import React,{useCallback,useEffect,useState} from 'react';
 import api from '../../utils/api';
 
-// Adds receipt confirmation to the existing driver screen; no separate role UI.
 export default function BagHandoverPanel(){
   const [bags,setBags]=useState([]),[selected,setSelected]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const load=useCallback(async()=>{if(!navigator.onLine)return;try{const r=await api.get('/bag-operations/pending');setBags(r.data.data||[]);setError('');}catch(e){setError(e.response?.data?.message||'Unable to check bag handovers.');}},[]);

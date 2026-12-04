@@ -44,7 +44,6 @@ export async function publishDirectory({store, mysql, api, apply = false, clock 
     for (let offset = 0; offset < rows.length; offset += 75) await store.stage(run, rows.slice(offset, offset + 75));
     for (const snapshot of [mysql,api]) {
       const payload = JSON.stringify(snapshot);
-      // Splitting by code point keeps Unicode intact across SQL and JSON boundaries.
       const parts = payload.match(/[\s\S]{1,100000}/gu);
       for (let offset = 0; offset < parts.length; offset += 5) {
         const batch = parts.slice(offset,offset+5).map((part,index) => ({kind:'directory_source_part',
@@ -55,8 +54,6 @@ export async function publishDirectory({store, mysql, api, apply = false, clock 
     }
     await store.query(directoryCommitSql({run,manifest,result,rows:rows.length,receipt,now}));
   } catch (error) {
-    // A lost acknowledgment may follow a successful commit. Settle under the
-    // same lock before cleaning up or reporting a failure.
     const settled = await store.query(`WITH locked AS MATERIALIZED (SELECT pg_advisory_xact_lock(hashtext('gallabox_private.inbox')))
       SELECT EXISTS(SELECT 1 FROM gallabox_private.inbox_commit WHERE run_id=${lit(run)}) FROM locked`);
     if (!settled) {

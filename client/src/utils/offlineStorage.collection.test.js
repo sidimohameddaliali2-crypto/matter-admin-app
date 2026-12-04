@@ -1,7 +1,5 @@
 import { queueCollectionAttemptOffline } from './offlineStorage';
 
-// Exercise the IDB request/transaction ordering explicitly. Request success may
-// precede transaction abort; it must never be treated as committed evidence.
 let transaction, additions, openRequest, db;
 beforeEach(() => {
   additions = [];

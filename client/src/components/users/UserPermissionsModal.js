@@ -18,7 +18,6 @@ import { clearError, clearSuccess } from '../../store/slices/userSlice';
 import { PERMISSION_GROUPS, PERMISSION_KEYS, getDefaultPermissions } from '../../constants/permissions';
 import { recordActivityChange } from '../../utils/activityCapture';
 
-// Build a clean permissions object containing only the canonical page keys.
 const pickPageKeys = (source = {}) => {
   const out = {};
   PERMISSION_KEYS.forEach((key) => { out[key] = source[key] === true; });
@@ -37,8 +36,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
 
   useEffect(() => {
     if (user) {
-      // The server already returns the effective permission set (role defaults
-      // for unconfigured users, stored choices once configured), so trust it.
       const base = getDefaultPermissions(user.role);
       setPermissions(pickPageKeys({ ...base, ...(user.permissions || {}) }));
       setRole(user.role);
@@ -59,7 +56,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
     recordActivityChange({ field: 'User role', form: 'User permissions', before: role, after: newRole });
     recordActivityChange({ field: 'Page permissions', form: 'User permissions', before: labels(permissions), after: labels(nextPermissions) });
     setRole(newRole);
-    // Reset the toggles to the new role's defaults.
     setPermissions(nextPermissions);
   };
 
@@ -76,7 +72,6 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
       await onSubmit(userData);
 
     } catch (error) {
-      // Error handled by Redux
     }
   };
 
@@ -107,7 +102,7 @@ const UserPermissionsModal = ({ isOpen, onClose, user, onSubmit, currentUser }) 
     if (!effectiveCurrentUser) return false;
     if (effectiveCurrentUser.role === 'super_admin') return true;
     if (effectiveCurrentUser.role === 'admin' && user?.role !== 'super_admin') return true;
-    if (user?._id === effectiveCurrentUser._id) return false; // Users can't change their own role
+    if (user?._id === effectiveCurrentUser._id) return false;
     return false;
   };
 

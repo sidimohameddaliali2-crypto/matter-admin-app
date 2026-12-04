@@ -17,9 +17,6 @@ function originalRows(rows) {
   return result;
 }
 
-// Build-time only: the existing preview wrappers evaluate the full frozen
-// population together, including same-day peers and owner arrangements. Staff
-// reads receive the per-case result, never the complete GPS or policy index.
 export async function buildDriverAuditLightPolicy({ view, gps, corrections, availability,
   decisions, reviewSnapshot, householdArrangements } = {}) {
   check(view?.version === 1 && digest(view.generation) && digest(view.reportHash)
@@ -65,14 +62,9 @@ export async function buildDriverAuditLightPolicy({ view, gps, corrections, avai
   for (const [key, original] of reviews) {
     const row = decorated.get(key), entry = entries.get(key);
     check(row);
-    // GPS has its separately verified per-case representation. All other
-    // original policy fields, including availability and accepted decisions,
-    // remain intact in this compact overlay.
     const compact = entry ? Object.fromEntries(Object.entries(entry).filter(([name]) => name !== 'gpsEvidence')) : null;
     const value = { overlay: compact, sharedHouseholdStop: householdKeys.has(key)
       ? await service.householdStopFor(key) : null,
-    // Flat union matches the original finding validator; these are evaluated
-    // finding identities, not replacements for the saved review issue ID.
     reviewFindingIds: [...new Set([...(row.findings ?? []), ...(row.photoFindings ?? [])].map(finding => finding.issue_id))] };
     if (!equal(row.findings, original.findings)) value.findings = row.findings;
     if (!equal(row.tier, original.tier)) value.tier = row.tier;

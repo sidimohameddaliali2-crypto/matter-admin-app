@@ -5,7 +5,6 @@ import matterApiService from '../services/matterApiService.js';
 
 const router = express.Router();
 
-// One-time admin setup: open this URL directly in a browser to authorise the app with Xero.
 router.get('/connect', (req, res) => {
   try {
     res.redirect(xeroApiService.getAuthUrl());
@@ -14,7 +13,6 @@ router.get('/connect', (req, res) => {
   }
 });
 
-// Xero redirects the browser back here with a code after consent.
 router.get('/callback', async (req, res) => {
   try {
     const { code, error } = req.query;
@@ -38,7 +36,6 @@ router.get('/status', protect, async (req, res) => {
   }
 });
 
-// Create a Xero invoice for the customer behind a Matter subscription.
 router.post('/invoices/from-subscription/:subscriptionId', protect, async (req, res) => {
   try {
     const raw = await matterApiService.getSubscription(req.params.subscriptionId);

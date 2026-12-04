@@ -17,8 +17,6 @@ export function proofBagIds(delivery) {
     .filter(value => typeof value === 'string' && value.trim()).map(normalizeBagId))].sort();
 }
 
-// The old physicalScan flag was also set by driver manual entry. Only the new
-// acquisition receipt records how the delivery app actually obtained this tag.
 export function acquisitionForProof(proof, scanCode, orderId, now = new Date()) {
   if (proof.qrSkipped || !Array.isArray(proof.bagAcquisitions)) return null;
   const matches = proof.bagAcquisitions.filter(record => record?.orderId === String(orderId)
@@ -48,8 +46,6 @@ function allocation(bagId, event) {
 }
 
 function near(first, second) {
-  // Clocks can diverge during offline delivery. Either acquisition, occurrence
-  // or server receipt can establish competing use, never a second arrival.
   const close = (left,right) => left && right && Math.abs(Date.parse(left) - Date.parse(right)) <= rapidReuseMs;
   const deviceClocks = event => [event.scannedAt,event.occurredAt].filter(Boolean);
   return close(first.recordedAt,second.recordedAt)

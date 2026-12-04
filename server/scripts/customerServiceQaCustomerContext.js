@@ -3,8 +3,6 @@ import {randomUUID} from 'node:crypto';
 import {ACTION_VERSION} from '../config/customerServiceActions.js';
 import {encodeCloudRecord} from '../services/customerServiceCloudStore.js';
 
-// Additive fixtures in the sandbox's own database. These profiles are explicitly
-// fictional; they never create a real Matter account or infer a customer match.
 export async function ensureQaCustomerContext({pool,caseId,staffId}){
  const client=await pool.connect();
  try{

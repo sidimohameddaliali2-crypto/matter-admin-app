@@ -1,34 +1,3 @@
-// Merges a throwaway auto-created Customer (customerId === email local-part,
-// no name — see findUnnamedEmailPrefixCustomers.js) into the real internal
-// Customer record it actually belongs to, then deletes the throwaway one.
-//
-// Reads scripts/output/merge-candidates.csv (from
-// findMergeCandidatesForUnnamedCustomers.js) and acts ONLY on rows where the
-// `confirmed` column is exactly "yes" — fill that in by hand after reviewing
-// the candidates yourself. Nothing here re-guesses a match.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply. Dry run prints exactly
-// what would move and what would be skipped — no writes, ever, without
-// --apply.
-//
-// What it does per confirmed pair (throwawayCustomerId -> candidateCustomerId):
-//   1. Reassigns every MenuSelectionRecord.customer from the throwaway to the
-//      real customer's _id (and refreshes the denormalized customerId/
-//      firstName/lastName snapshot fields to the real customer's).
-//   2. Skips (does not move, does not delete anything for that pair) any
-//      MenuSelectionRecord that would collide with the real customer's
-//      existing unique (weeklyMenuId, customer) — i.e. the real customer
-//      already has their own selection for that same week. These need a
-//      human to decide which selection is correct; reported, not resolved.
-//   3. Deletes the throwaway Customer only if EVERY one of its selections
-//      moved cleanly (zero remaining MenuSelectionRecord docs pointing at
-//      it). If any were skipped for a conflict, the throwaway record is left
-//      in place (with only the conflicting selection still attached) so
-//      nothing is lost.
-//
-// Usage:
-//   node scripts/mergeUnnamedCustomerIntoRealRecord.js            (dry run)
-//   node scripts/mergeUnnamedCustomerIntoRealRecord.js --apply    (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';

@@ -63,8 +63,8 @@ const MAX_PHOTO_DIMENSION = 800;
 const PHOTO_QUALITY = 0.6;
 const MIN_LOCATION_UPDATE_INTERVAL = 10000;
 const SCAN_STABILIZE_COUNT = 1;
-const SCAN_STABILIZE_WINDOW = 400; // ms - reduced for faster stabilization
-const SCAN_COOLDOWN_MS = 150; // ms - reduced for instant capture
+const SCAN_STABILIZE_WINDOW = 400;
+const SCAN_COOLDOWN_MS = 150;
 
 const ScannerFallback = () => (
   <div className="flex h-64 items-center justify-center rounded-lg bg-gray-50 text-gray-500">
@@ -123,14 +123,12 @@ const DriverMobile = () => {
   const [simulationStartTimeInput, setSimulationStartTimeInput] = useState('');
   const [simulationStartDateInput, setSimulationStartDateInput] = useState('');
   
-  // History state group
   const [historyState, setHistoryState] = useState({
     period: 'today',
     deliveries: [],
     loading: false
   });
   
-  // Flow state group
   const [flowState, setFlowState] = useState({
     showReturnFlow: false,
     showBagReturnFlow: false,
@@ -139,7 +137,6 @@ const DriverMobile = () => {
     isReturningBags: false
   });
   
-  // Bag scanning state group
   const [bagState, setBagState] = useState({
     scannedBagId: '',
     scannedBags: [],
@@ -150,13 +147,11 @@ const DriverMobile = () => {
     qrSkipped: false
   });
   
-  // Return state group
   const [returnState, setReturnState] = useState({
     reason: '',
     notes: ''
   });
   
-  // Camera state group
   const [cameraState, setCameraState] = useState({
     facingMode: 'environment',
     flashSupported: false,
@@ -167,7 +162,6 @@ const DriverMobile = () => {
     noBagsPhoto: null
   });
   
-  // UI feedback state group
   const [feedback, setFeedback] = useState({
     scanError: '',
     scanSuccess: '',
@@ -176,7 +170,6 @@ const DriverMobile = () => {
   const [scannerKey, setScannerKey] = useState(0);
   const [showScannerRetry, setShowScannerRetry] = useState(false);
   
-  // Filter state group
   const [filterState, setFilterState] = useState({
     searchTerm: '',
     selectedLetter: '',
@@ -184,7 +177,6 @@ const DriverMobile = () => {
     showAlphabetFilter: false
   });
   
-  // Offline state group
   const [offlineState, setOfflineState] = useState({
     isOnline: navigator.onLine,
     queue: [],
@@ -194,7 +186,6 @@ const DriverMobile = () => {
   const [geolocationStatus, setGeolocationStatus] = useState({ state: 'idle', message: '' });
   const [completedDeliveries, setCompletedDeliveries] = useState(new Set());
   
-  // Track sync status of pending deliveries
   const { syncStatus: deliverySyncStatus, isSyncing } = useSyncStatus();
 
   const normalizePosition = useCallback((pos) => {
@@ -235,7 +226,6 @@ const DriverMobile = () => {
     return null;
   }, []);
   
-  // Debounce search to 300ms to reduce unnecessary filter recalculations
   const debouncedSearchTerm = useDebouncedValue(filterState.searchTerm, 300);
   
   const videoRef = useRef(null);
@@ -255,8 +245,6 @@ const DriverMobile = () => {
   const { deliveries, handoffs = [], currentDelivery, isLoading, error } = useSelector(state => state.driverMobile);
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  // Only gesture and scanner handlers use these helpers; GPS, hydration, sync
-  // responses and device capability updates retain the ordinary setters.
   const activityDraft = useRef({});
   activityDraft.current = { bagState, cameraState, filterState, historyState, activeTab, deliveryId: currentDelivery?._id, actorId: user?._id || user?.id };
   const safeBagTags = values => values.map(value => /^BAG[-_](?:[A-Z])?\d{4,}$/i.test(String(value)) ? String(value).replace('_', '-').toUpperCase() : 'Unrecognized bag tag');
@@ -331,33 +319,27 @@ const DriverMobile = () => {
     return 'On time';
   }, []);
 
-  // Consolidated initialization effect
   useEffect(() => {
     dispatch(fetchDriverDeliveries());
     
-    // Setup auto-sync for offline data
     setupAutoSync();
     setupAutoRetry();
     
-    // Subscribe to sync status updates
     const unsubscribe = onSyncStatusChange((status) => {
       setOfflineState(prev => ({ ...prev, syncStatus: status }));
     });
     
-    // Load pending queue count
     const loadPendingCount = async () => {
       const count = await getPendingCount();
       setOfflineState(prev => ({ ...prev, queue: Array(count.total).fill(null) }));
     };
     loadPendingCount();
 
-    // Online/Offline detection handlers
     const handleOnline = async () => {
       setOfflineState(prev => ({ ...prev, isOnline: true }));
       setFeedback({ scanError: '', scanSuccess: '🟢 Back online! Syncing data...', isUploading: false });
       setTimeout(() => setFeedback(prev => ({ ...prev, scanSuccess: '' })), 3000);
       
-      // Trigger sync when connection is restored
       setTimeout(async () => {
         const result = await syncOfflineData();
         const count = await getPendingCount();
@@ -376,7 +358,6 @@ const DriverMobile = () => {
       setTimeout(() => setFeedback(prev => ({ ...prev, scanError: '' })), 5000);
     };
 
-    // Initial connection check
     const checkConnection = async () => {
       try {
         await fetch('/api/health', { method: 'HEAD', cache: 'no-cache' });
@@ -554,7 +535,6 @@ const DriverMobile = () => {
     }
   }, []);
 
-  // Check camera support on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
@@ -590,17 +570,14 @@ const DriverMobile = () => {
     });
   }, []);
 
-  // Optimized delivery filtering with multiple memoization stages
   const normalizedSearch = useMemo(
     () => (debouncedSearchTerm || '').trim().toLowerCase(),
     [debouncedSearchTerm]
   );
 
-  // Stage 1: Filter today's deliveries (base filter)
   const todayDeliveries = useMemo(() => {
     return deliveries.filter(delivery => {
       if (!delivery) return false;
-      // Offline stops remain visible until the server acknowledges completion.
       if (deliverySyncStatus[delivery._id]) return isDeliveryForToday(delivery, true);
       if (completedDeliveries.has(delivery._id)) return false;
       const isTerminalStatus = isDriverStopTerminal(delivery?.status);
@@ -608,7 +585,6 @@ const DriverMobile = () => {
     });
   }, [deliveries, completedDeliveries, isDeliveryForToday, deliverySyncStatus]);
 
-  // Stage 2: Apply search filter (if active)
   const searchFilteredDeliveries = useMemo(() => {
     if (!normalizedSearch) return todayDeliveries;
     
@@ -623,7 +599,6 @@ const DriverMobile = () => {
     });
   }, [todayDeliveries, normalizedSearch]);
 
-  // Stage 3: Apply alphabet filter (if active)
   const alphabetFilteredDeliveries = useMemo(() => {
     if (!filterState.selectedLetter) return searchFilteredDeliveries;
     
@@ -632,7 +607,6 @@ const DriverMobile = () => {
     );
   }, [searchFilteredDeliveries, filterState.selectedLetter]);
 
-  // Stage 4: Apply sorting (if active)
   const pendingDeliveries = useMemo(() => {
     if (!filterState.sortAlphabetical) return alphabetFilteredDeliveries;
     
@@ -641,7 +615,6 @@ const DriverMobile = () => {
     );
   }, [alphabetFilteredDeliveries, filterState.sortAlphabetical]);
 
-  // Start camera when photo step is active
   useEffect(() => {
     const wantsCamera =
       (!flowState.showReturnFlow && currentStep === 'photo') ||
@@ -671,7 +644,7 @@ const DriverMobile = () => {
     }
 
     try {
-      stopCamera(); // Stop any existing stream
+      stopCamera();
 
       const constraints = {
         video: { 
@@ -704,7 +677,6 @@ const DriverMobile = () => {
       if (videoRef.current) {
         console.log('📹 Attaching stream to video element');
         videoRef.current.srcObject = stream;
-        // Ensure video plays after metadata is loaded
         videoRef.current.onloadedmetadata = () => {
           console.log('📹 Video metadata loaded, playing...');
           videoRef.current?.play().catch(err => console.warn('Video play error:', err));
@@ -783,7 +755,6 @@ const DriverMobile = () => {
         handsetReading: requestCameraHandsetFix(navigator.geolocation,capturedAt) }));
       setFeedback(prev => ({ ...prev, scanSuccess: 'Photo captured successfully!' }));
       
-      // Stop camera after capture
       stopCamera();
     }
   };
@@ -837,7 +808,6 @@ const DriverMobile = () => {
     image.src = imageUrl;
   };
 
-  // Calculate stats based on pending deliveries
   const stats = React.useMemo(() => {
     const totalCompletedToday = deliveries.filter(d => 
       d.status === 'delivered' && isDeliveryForToday(d)
@@ -866,7 +836,6 @@ const DriverMobile = () => {
     };
   }, [pendingDeliveries, deliveries, isDeliveryForToday, driverAccuracyRate]);
 
-  // Handle photo complete step - finalize delivery with or without returned bags
   useEffect(() => {
     if (currentStep === 'photo_complete' && currentDelivery && !feedback.isUploading) {
       handleFinalizeDelivery();
@@ -903,7 +872,7 @@ const DriverMobile = () => {
     setFlowState(prev => ({ ...prev, showReturnFlow: false }));
     changeBagDraft(prev => ({ ...prev, scannedBagId: '', scannedBags: [], bagAcquisitions: [] }));
     if (!skipQr) {
-      changeCameraDraft(prev => ({ ...prev, capturedPhoto: null }));  // Only reset photo if NOT skipping QR
+      changeCameraDraft(prev => ({ ...prev, capturedPhoto: null }));
     }
     lastScannedValueRef.current = '';
 
@@ -912,7 +881,6 @@ const DriverMobile = () => {
       setCurrentStep('photo');
       setFeedback({ scanError: '', scanSuccess: 'Skipping QR scan. Please capture a delivery photo.', isUploading: false });
       setTimeout(() => setFeedback(prev => ({ ...prev, scanSuccess: '' })), 5000);
-      // Let the useEffect handle camera start when currentStep changes to 'photo'
     } else {
       changeBagDraft(prev => ({ ...prev, qrSkipped: false }));
       setFeedback(prev => ({ ...prev, scanSuccess: '' }));
@@ -922,10 +890,8 @@ const DriverMobile = () => {
 
   const handleBagReturnFlow = () => {
     if (currentDelivery?.taskType === 'Bag Collection') {
-      // For bag collection tasks, open QR scanner
       setCurrentStep('bag_collection_qr');
     } else {
-      // For other tasks, open photo capture
       setFlowState(prev => ({...prev, showBagReturnFlow: true}));
       setCurrentStep('photo');
       startCamera();
@@ -968,7 +934,6 @@ const DriverMobile = () => {
         photoUrl = await uploadPhoto(bagReturnPhoto);
       }
 
-      // Add bag to returned bags list
       const newBag = {
         photoUrl,
         timestamp: new Date().toISOString(),
@@ -978,7 +943,6 @@ const DriverMobile = () => {
       setReturnedBags(prev => [...prev, newBag]);
       alert(`Bag ${returnedBags.length + 1} returned successfully!`);
       
-      // Reset photo capture state
       setFlowState(prev => ({...prev, showBagReturnFlow: false}));
       setCameraState(prev => ({...prev, bagReturnPhoto: null}));
       setCurrentStep('delivery');
@@ -998,7 +962,6 @@ const DriverMobile = () => {
 
     setFeedback(prev => ({ ...prev, isUploading: true }));
     try {
-      // Submit all returned bags to the server
       await dispatch(
         returnBag({
           deliveryId: currentDelivery._id,
@@ -1104,7 +1067,6 @@ const DriverMobile = () => {
         return;
       }
 
-      // The status endpoint commits typed collection movements; failed bags remain retryable.
       await dispatch(
         updateDeliveryStatus({
           deliveryId: currentDelivery._id,
@@ -1183,7 +1145,6 @@ const DriverMobile = () => {
       changeCameraDraft(prev => ({ ...prev, noBagsPhoto: imageData }));
       setFeedback(prev => ({ ...prev, scanSuccess: 'Photo captured successfully!' }));
       
-      // Stop camera after capture
       stopCamera();
     } catch (error) {
       console.error('❌ Error capturing photo:', error);
@@ -1207,7 +1168,6 @@ const DriverMobile = () => {
     try {
       const photoUrl = await uploadPhoto(cameraState.noBagsPhoto);
 
-      // Check if offline
       if (!offlineState.isOnline) {
         await saveOfflineData({
           type: 'delivery',
@@ -1236,7 +1196,6 @@ const DriverMobile = () => {
         return;
       }
 
-      // Complete the task online
       await dispatch(
         updateDeliveryStatus({
           deliveryId: currentDelivery._id,
@@ -1330,7 +1289,6 @@ const DriverMobile = () => {
 
   const handlePhotoComplete = () => {
     returnChoice.current = 'Not answered';
-    // After photo is captured, ask about returning bags
     setFlowState(prev => ({...prev, showReturnBagsQuestion: true}));
   };
 
@@ -1368,13 +1326,11 @@ const DriverMobile = () => {
   };
 
   const handleCompleteBagsReturn = async () => {
-    // Mark bags as returned and complete delivery
     if (bagState.toReturn.length === 0) {
       setFeedback(prev => ({ ...prev, scanError: 'Please scan at least one bag to return' }));
       return;
     }
     
-    // Check if this is a standalone return (no active delivery)
     if (!currentDelivery) {
       setFeedback(prev => ({ ...prev, isUploading: true }));
       try {
@@ -1400,7 +1356,6 @@ const DriverMobile = () => {
       return;
     }
     
-    // If part of a delivery flow, proceed to complete the delivery
     setCurrentStep('photo_complete');
   };
 
@@ -1431,11 +1386,9 @@ const DriverMobile = () => {
         isBagCollection: flowState.isBagCollectionFlow 
       });
 
-      // Handle return bags scanning with stabilization and validation
       if (flowState.isReturningBags && currentStep === 'return_bags_scan') {
         const now = Date.now();
 
-        // Stabilize scan: require same value multiple times within a short window
         if (scanStateRef.current.value === value && (now - scanStateRef.current.timestamp) <= SCAN_STABILIZE_WINDOW) {
           scanStateRef.current = {
             value,
@@ -1450,17 +1403,15 @@ const DriverMobile = () => {
 
         if (scanStateRef.current.count < SCAN_STABILIZE_COUNT) {
           console.log('[QR Scan][Return] Waiting for stabilization:', scanStateRef.current.count, '/', SCAN_STABILIZE_COUNT);
-          return; // wait for stabilization
+          return;
         }
 
-        // Cooldown to avoid rapid duplicate captures from the same frame burst
         if (now - lastScanTimestampRef.current < SCAN_COOLDOWN_MS) {
           console.log('[QR Scan][Return] Cooldown active, skipping');
           return;
         }
         lastScanTimestampRef.current = now;
 
-        // Basic validation similar to normal flow
         if (value.length < 3) {
           console.warn('[QR Scan][Return] Code too short, likely noise:', value);
           return;
@@ -1474,7 +1425,6 @@ const DriverMobile = () => {
           return;
         }
 
-        // Prevent duplicates
         if (lastScannedValueRef.current === value) {
           console.log('[QR Scan][Return] Duplicate value ignored (lastScanned):', value);
           return;
@@ -1489,14 +1439,12 @@ const DriverMobile = () => {
         lastScannedValueRef.current = value;
         handleBagScanned(value);
 
-        // Clear the ref after 2 seconds to allow scanning a different bag
         setTimeout(() => {
           lastScannedValueRef.current = '';
         }, 2000);
         return;
       }
 
-      // Stabilize scan: require the same value multiple times within a short window
       const now = Date.now();
       if (scanStateRef.current.value === value && (now - scanStateRef.current.timestamp) <= SCAN_STABILIZE_WINDOW) {
         scanStateRef.current = {
@@ -1512,31 +1460,26 @@ const DriverMobile = () => {
 
       if (scanStateRef.current.count < SCAN_STABILIZE_COUNT) {
         console.log('[QR Scan] Waiting for stabilization:', scanStateRef.current.count, '/', SCAN_STABILIZE_COUNT);
-        return; // wait for stabilization
+        return;
       }
 
       console.log('[QR Scan] Stabilized! Processing scan:', value);
 
-      // Cooldown to avoid rapid duplicate captures from the same frame burst
       if (now - lastScanTimestampRef.current < SCAN_COOLDOWN_MS) {
         console.log('[QR Scan] Cooldown active, skipping');
         return;
       }
       lastScanTimestampRef.current = now;
 
-      // Validate QR code format - must be at least 3 characters
       if (value.length < 3) {
         console.warn('QR code too short, likely noise:', value);
         return;
       }
 
-      // Reject values that are purely numeric and very short (likely stray captures)
       if (/^\d+$/.test(value) && value.length < 8) {
         return;
       }
 
-      // Validate that QR contains at least one alphanumeric character and is not just random noise
-      // Bag IDs typically start with letters (like BAG, DELIVERY, etc.)
       if (!/[A-Za-z]/.test(value)) {
         console.warn('QR code appears to be random noise (no letters):', value);
         return;
@@ -1551,7 +1494,6 @@ const DriverMobile = () => {
 
       console.log('[QR Scan] Processing delivery scan for:', value);
 
-      // Normal delivery scan path
       changeBagDraft(prev => ({...prev, qrSkipped: false}));
       
       if (flowState.isBagCollectionFlow) {
@@ -1564,14 +1506,12 @@ const DriverMobile = () => {
         }));
         setFeedback(prev => ({...prev, scanSuccess: `Bag ${value} recorded for collection.`, scanError: ''}));
         
-        // Clear the ref after 1 second to allow scanning a different bag
         setTimeout(() => {
           lastScannedValueRef.current = '';
         }, 1000);
         return;
       }
 
-      // Handle multiple bag scanning
       if (bagState.scannedBags.includes(value)) {
         console.log('[QR Scan] Duplicate bag for this delivery');
         setFeedback(prev => ({...prev, scanError: `Bag ${value} has already been scanned for this delivery`}));
@@ -1586,7 +1526,6 @@ const DriverMobile = () => {
       
       setFeedback(prev => ({...prev, scanSuccess: `Bag ${value} scanned! (${updatedBags.length} total)`, scanError: ''}));
       
-      // Clear the ref after 1 second to allow scanning a different bag
       setTimeout(() => {
         lastScannedValueRef.current = '';
       }, 1000);
@@ -1599,7 +1538,6 @@ const DriverMobile = () => {
   const handleQRScanError = (error) => {
     console.error('QR Scan error:', error);
     
-    // Provide helpful error messages based on error type
     let errorMessage = 'Failed to scan QR code. Please try again.';
     
     if (error?.name === 'NotAllowedError') {
@@ -1621,7 +1559,6 @@ const DriverMobile = () => {
       setShowScannerRetry(true);
     }
     
-    // Auto-clear error after 4 seconds to reduce user frustration
     setTimeout(() => {
       setFeedback(prev => ({ ...prev, scanError: '' }));
     }, 4000);
@@ -1638,7 +1575,6 @@ const DriverMobile = () => {
     if (bagId && bagId.trim()) {
       const enteredBagId = bagId.trim();
       
-      // Validate bag ID format - must be at least 3 characters with at least one letter
       if (enteredBagId.length < 3) {
         setFeedback(prev => ({ ...prev, scanError: 'Bag ID must be at least 3 characters long' }));
         setTimeout(() => setFeedback(prev => ({ ...prev, scanError: '' })), 3000);
@@ -1663,13 +1599,11 @@ const DriverMobile = () => {
       
       changeBagDraft(prev => ({ ...prev, qrSkipped: false }));
       
-      // Check for duplicate bags
       if (bagState.scannedBags.includes(enteredBagId)) {
         setFeedback(prev => ({ ...prev, scanError: `Bag ${enteredBagId} has already been scanned for this delivery` }));
         return;
       }
       
-      // Add bag to scannedBags array
       changeBagDraft(prev => ({
         ...prev,
         scannedBags: [...prev.scannedBags, enteredBagId],
@@ -1690,10 +1624,8 @@ const DriverMobile = () => {
       setFeedback({ scanError: '', scanSuccess: `Bag ${enteredBagId} entered successfully! (${bagState.scannedBags.length + 1} total)`, isUploading: false });
       lastScannedValueRef.current = enteredBagId;
       
-      // Auto-proceed to next step
       setTimeout(() => {
         if (flowState.showReturnFlow) {
-          // Skip reason and photo steps, go directly to completion
           processReturnBag(enteredBagId);
         } else {
           setCurrentStep('photo');
@@ -1739,9 +1671,9 @@ const DriverMobile = () => {
           verified: !bagState.qrSkipped,
           bagIds: bagIdsToUse,
           bagAcquisitions: (bagState.bagAcquisitions ?? []).filter(record => record.orderId === currentDelivery._id && bagIdsToUse.includes(record.bagId)),
-          images: [], // Will be populated with photo URL
+          images: [],
           deliveryMethod: bagState.qrSkipped ? 'photo_only' : 'qr_verified',
-          photoUrl: '', // Will be populated with photo URL
+          photoUrl: '',
           qrSkipped: bagState.qrSkipped,
           returnedBags: bagState.toReturn.length > 0 ? bagState.toReturn : undefined
         };
@@ -1754,14 +1686,12 @@ const DriverMobile = () => {
           proofData.notes = (proofData.notes || '') + ` | ${bagState.toReturn.length} bag(s) returned: ${bagState.toReturn.join(', ')}`;
         }
 
-        // Check if online - handle differently for offline mode
         const isCurrentlyOnline = navigator.onLine;
         
         if (!isCurrentlyOnline) {
           setFeedback(prev => ({ ...prev, scanSuccess: 'Saving offline...' }));
           
           try {
-            // The queued submission owns one original, including for multi-bag deliveries.
             const photoId = await storePhotoOffline(currentDelivery._id, cameraState.capturedPhoto, bagIdsToUse[0] ?? null);
             await queueDeliveryUpdate({
               deliveryId: currentDelivery._id,
@@ -1774,16 +1704,13 @@ const DriverMobile = () => {
               bagsToReturn: bagState.toReturn
             });
             
-            // Update offline queue count
             const count = await getPendingCount();
             setOfflineState(prev => ({ ...prev, queue: Array(count.total).fill(null) }));
             
             setFeedback(prev => ({ ...prev, scanSuccess: '✅ Delivery saved offline! Will sync when online.' }));
             
-            // Add to completed deliveries locally
             setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
             
-            // Reset after delay
             setTimeout(() => {
               setFeedback(prev => ({ ...prev, isUploading: false }));
               setCurrentStep('delivery');
@@ -1824,7 +1751,6 @@ const DriverMobile = () => {
 
         setFeedback(prev => ({...prev, scanSuccess: 'Completing delivery...'}));
         
-        // One server request handles all outgoing and collected bag movements.
         await dispatch(updateDeliveryStatus({
           deliveryId: currentDelivery._id,
           status: 'delivered',
@@ -1834,14 +1760,12 @@ const DriverMobile = () => {
         
         setFeedback(prev => ({...prev, scanSuccess: 'Delivery completed successfully!'}));
         
-        // Add to completed deliveries and fade out
         setCompletedDeliveries(prev => new Set(prev).add(currentDelivery._id));
         
         setTimeout(() => {
           dispatch(fetchDriverDeliveries());
         }, 500);
         
-        // Reset everything after a delay to show success message
         setTimeout(() => {
           setFeedback({ scanError: '', scanSuccess: '', isUploading: false });
           setCurrentStep('delivery');
@@ -1887,7 +1811,6 @@ const DriverMobile = () => {
     try {
       await dispatch(returnBag(returnData)).unwrap();
 
-      // Reset return flow
       setFlowState(prev => ({ ...prev, showReturnFlow: false }));
       setCurrentStep('delivery');
       setBagState(prev => ({ ...prev, scannedBagId: '', scannedBags: [], bagAcquisitions: [], qrSkipped: false }));
@@ -2015,7 +1938,7 @@ const DriverMobile = () => {
               setFilterState(prev => ({
                 ...prev,
                 selectedLetter: prev.selectedLetter === letter ? '' : letter,
-                searchTerm: '' // Clear search when using alphabet filter
+                searchTerm: ''
               }));
             }}
             className={`w-8 h-8 rounded-full text-xs font-semibold transition-colors ${
@@ -2051,7 +1974,7 @@ const DriverMobile = () => {
                     setFilterState(prev => ({
                       ...prev,
                       searchTerm: e.target.value,
-                      selectedLetter: '' // Clear alphabet filter when searching
+                      selectedLetter: ''
                     }));
                   }}
                   className="w-full pl-10 pr-8 py-2 border border-gray-300 rounded-full bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
@@ -2122,21 +2045,14 @@ const DriverMobile = () => {
             <p className="text-gray-500">Loading deliveries...</p>
           </div>
         ) : searchTerm ? (
-          // When searching, show results only in the dropdown (sticky search handles it)
           <div className="p-8 text-center">
             <p className="text-gray-500">Results shown in search dropdown above ↑</p>
           </div>
         ) : pendingDeliveries.length > 0 ? (
           <div className="space-y-2 px-4 pb-24">
-            {/* Van↔bike handoffs sit at the top of the route list. Only shown in
-                the natural route order — with a search, letter filter or
-                alphabetical sort active the order is meaningless, so the
-                card is hidden rather than misplaced. */}
             {!filterState.searchTerm && !filterState.selectedLetter && !filterState.sortAlphabetical
               && handoffs.filter((h) => h.status !== 'cancelled').map((h) => {
                 const isBike = String(h.bike?._id ?? h.bike) === String(user?._id);
-                // Bike: due once every trip-1 stop (the ones WITHOUT a handoff
-                // link) is done. Van: due once the stop it detours after is done.
                 const due = isBike
                   ? !pendingDeliveries.some((d) => !d.handoff)
                   : !pendingDeliveries.some((d) => (d.routeOrder ?? 0) <= (h.vanAfterRouteOrder ?? 0));
@@ -2209,7 +2125,6 @@ const DriverMobile = () => {
     );
   };
 
-  // Bag Collection QR Scanner Step
   if (flowState.isBagCollectionFlow && currentStep === 'bag_collection_qr' && currentDelivery) {
     return (
       <div className="min-h-screen bg-black">
@@ -2376,7 +2291,6 @@ const DriverMobile = () => {
     );
   }
 
-  // No Bags Available - Photo Capture Step
   if (currentStep === 'bag_collection_no_bags_photo' && currentDelivery) {
     return (
       <div className="min-h-screen bg-black">
@@ -2480,7 +2394,6 @@ const DriverMobile = () => {
                 </button>
               </div>
               
-              {/* Hidden canvas for photo capture */}
               <canvas ref={canvasRef} style={{ display: 'none' }} />
             </div>
           ) : (
@@ -2618,7 +2531,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Collection photo proof step
   if (currentStep === 'collection_photo' && currentDelivery) {
     return (
       <div className="min-h-screen bg-black">
@@ -2785,7 +2697,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Return QR Scanner Step
   if (flowState.showReturnFlow && currentStep === 'return_qr') {
     return (
       <div className="min-h-screen bg-black">
@@ -3132,7 +3043,6 @@ const DriverMobile = () => {
                   >
                     <RotateCcw className="w-5 h-5" />
                   </button>
-                  {/* Hidden canvas for capturing photos */}
                   <canvas ref={canvasRef} style={{ display: 'none' }} />
                 </>
               ) : (
@@ -3243,7 +3153,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Bag Return Photo Capture Flow
   if (flowState.showBagReturnFlow) {
     return (
       <div className="min-h-screen bg-black">
@@ -3359,7 +3268,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Delivery QR Scanner Step
   if (currentStep === 'qr' && !flowState.showReturnFlow) {
     return (
       <div className="min-h-screen bg-black">
@@ -3464,7 +3372,6 @@ const DriverMobile = () => {
             )}
           </div>
 
-          {/* Bags Counter - Always Visible */}
           <div className={`p-4 rounded-lg mb-4 text-center ${
             bagState.scannedBags.length > 0 
               ? 'bg-green-500 text-white' 
@@ -3545,7 +3452,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Return bags question modal - check BEFORE photo step
   if (flowState.showReturnBagsQuestion) {
     return (
       <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4">
@@ -3567,7 +3473,6 @@ const DriverMobile = () => {
                     <button
                       key={index}
                       onClick={() => {
-                        // Set this bag as the one to return and go to return bags scan
                         chooseReturn('Returning bags');
                         changeBagDraft(prev => ({ ...prev, toReturn: [bagId] }));
                         setFlowState(prev => ({ ...prev, showReturnBagsQuestion: false }));
@@ -3607,7 +3512,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Delivery Photo Capture Step
   if (currentStep === 'photo' && !flowState.showReturnFlow) {
     const photoStepTitle = bagState.qrSkipped ? 'Step 1: Take Delivery Photo' : 'Step 2: Take Delivery Photo';
     const photoStepBackLabel = bagState.qrSkipped ? 'Back to Delivery' : 'Back to QR Scan';
@@ -3749,7 +3653,6 @@ const DriverMobile = () => {
                       <RotateCcw className="w-5 h-5" />
                     </button>
                   </div>
-                  {/* Hidden canvas for capturing photos */}
                   <canvas ref={canvasRef} style={{ display: 'none' }} />
                 </>
               ) : (
@@ -3860,7 +3763,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Return bags scanning step
   if (flowState.isReturningBags && currentStep === 'return_bags_scan') {
     return (
       <div className="min-h-screen bg-black flex flex-col">
@@ -4005,7 +3907,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Delivery in progress view
   if (currentDelivery && currentStep === 'delivery' && !flowState.showReturnFlow) {
     return (
       <div className="min-h-screen bg-gray-50">
@@ -4231,7 +4132,6 @@ const DriverMobile = () => {
             )}
 
             {currentDelivery.type === 'Task' ? (
-              // Task type: Bag Collection
               currentDelivery.taskType === 'Bag Collection' ? (
                 <div className="space-y-3">
                   {bagState.collectionScans.length > 0 && (
@@ -4267,7 +4167,6 @@ const DriverMobile = () => {
                   </p>
                 </div>
               ) : (
-                // Other task types (Purchase, etc.)
                 <button
                   onClick={handleCompletePurchaseTask}
                   disabled={feedback.isUploading}
@@ -4294,7 +4193,6 @@ const DriverMobile = () => {
                 </button>
               )
             ) : (
-              // Regular delivery buttons
               <>
                 <button
                   onClick={() => handleCompleteDeliveryFlow(false)}
@@ -4344,7 +4242,6 @@ const DriverMobile = () => {
 
   const geolocationStatusClass = GEO_STATUS_STYLES[geolocationStatus.state] || GEO_STATUS_STYLES.idle;
 
-  // Map View - Completely Separate Page
   if (activeTab === 'map') {
     return (
       <div className="fixed inset-0 z-50 bg-white">
@@ -4362,7 +4259,6 @@ const DriverMobile = () => {
             <button
               onClick={() => {
                 if (showSimulation) {
-                  // Close simulation
                   setShowSimulation(false);
                   setShowSimulationConfig(false);
                   setSimulatedTimes([]);
@@ -4372,7 +4268,6 @@ const DriverMobile = () => {
                   setSimulationStartTimeInput('');
                   setSimulationStartDateInput('');
                 } else {
-                  // Open simulation config
                   setShowSimulationConfig(true);
                 }
               }}
@@ -4427,7 +4322,6 @@ const DriverMobile = () => {
                     .filter(d => d.gpsLocation?.lat && d.gpsLocation?.lng)
                     .sort((a, b) => new Date(a.scheduledTime) - new Date(b.scheduledTime))
                     .map((delivery, index) => {
-                      // Only show deliveries after start point
                       if (simulationStartIndex !== null && index <= simulationStartIndex) return null;
                       return (
                         <option key={delivery._id} value={index}>
@@ -4463,7 +4357,6 @@ const DriverMobile = () => {
               <div className="flex gap-2 pt-2 border-t">
                 <button
                   onClick={() => {
-                    // Calculate simulation times
                     const now = new Date();
                     let startClock = new Date(now);
                     if (simulationStartDateInput) {
@@ -4483,12 +4376,10 @@ const DriverMobile = () => {
                     const driverLoc = lastKnownLocationRef.current;
                     setSimulationStartTime(startClock);
                     
-                    // Sort deliveries by scheduled time
                     const sortedDeliveries = [...pendingDeliveries]
                       .filter(d => d.gpsLocation?.lat && d.gpsLocation?.lng)
                       .sort((a, b) => new Date(a.scheduledTime) - new Date(b.scheduledTime));
 
-                    // Determine start and end indices
                     const startIdx = simulationStartIndex ?? 0;
                     const endIdx = simulationEndIndex !== null ? simulationEndIndex + 1 : sortedDeliveries.length;
                     
@@ -4499,10 +4390,8 @@ const DriverMobile = () => {
                       return;
                     }
 
-                    // Starting position
                     let currentLat, currentLng;
                     if (simulationStartIndex === null) {
-                      // Start from driver's location
                       if (!driverLoc || !driverLoc.lat || !driverLoc.lng) {
                         alert('Cannot get your current location');
                         return;
@@ -4510,7 +4399,6 @@ const DriverMobile = () => {
                       currentLat = driverLoc.lat;
                       currentLng = driverLoc.lng;
                     } else {
-                      // Start from selected delivery
                       const startDelivery = sortedDeliveries[simulationStartIndex];
                       currentLat = startDelivery.gpsLocation.lat;
                       currentLng = startDelivery.gpsLocation.lng;
@@ -4522,7 +4410,6 @@ const DriverMobile = () => {
                       const destLat = delivery.gpsLocation.lat;
                       const destLng = delivery.gpsLocation.lng;
                       
-                      // Calculate distance using Haversine formula (in km)
                       const R = 6371;
                       const dLat = (destLat - currentLat) * Math.PI / 180;
                       const dLng = (destLng - currentLng) * Math.PI / 180;
@@ -4532,7 +4419,6 @@ const DriverMobile = () => {
                       const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
                       const distance = R * c;
                       
-                      // Estimate travel time (avg speed 40 km/h in city) + 5 min stop time
                       const travelTimeMinutes = (distance / 40) * 60;
                       const stopTimeMinutes = 5;
                       const totalMinutes = travelTimeMinutes + stopTimeMinutes;
@@ -4640,7 +4526,6 @@ const DriverMobile = () => {
     );
   }
 
-  // Main Dashboard View with Quick Actions
   return (
     <div className="min-h-screen bg-gray-50 safe-area-padding">
       <div className="bg-blue-500 text-white p-4 safe-area-top">
@@ -5138,7 +5023,6 @@ const DriverMobile = () => {
             ) : (
               <div className="space-y-3">
                 {(() => {
-                  // Group deliveries by date
                   const grouped = {};
                   historyState.deliveries.forEach(delivery => {
                     const dateKey = formatDateOnly(driverHistoryInstant(delivery));
@@ -5246,7 +5130,6 @@ const DriverMobile = () => {
       )}
 
       {!currentDelivery && currentStep === 'delivery' && <BagHandoverPanel />}
-      {/* Fixed Return Bag Button - Only show when not in a delivery flow */}
       {!currentDelivery && currentStep === 'delivery' && (
         <button
           onClick={() => {
@@ -5333,7 +5216,6 @@ const DriverMobile = () => {
         )}
       
 
-      {/* Add CSS for safe areas */}
       <style jsx>{`
         .safe-area-padding {
           padding-left: env(safe-area-inset-left);

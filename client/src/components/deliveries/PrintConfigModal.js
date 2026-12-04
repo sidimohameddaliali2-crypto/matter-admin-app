@@ -25,9 +25,6 @@ const DEFAULT_CONTENT_FLAGS = {
   showNotes: false,
 };
 
-// Sticker parameters not exposed in this UI — fixed presets rather than user-editable
-// fields per the agreed defaults: A4 sheet, 2-per-row / 4-per-page, square borders,
-// no color band, no header/footer text.
 const STICKER_FIXED_DEFAULTS = {
   paperSize: 'A4',
   columns: 2,
@@ -232,9 +229,6 @@ function PrintConfigModal({ deliveries, onClose, selectedDate }) {
         </div>
       </div>
 
-      {/* Hidden print engines — never show their own UI (isOpen=false); remounted via
-          key whenever the relevant fields change so their seeded config stays current,
-          then triggered synchronously via ref on "Print Design" to avoid popup blockers. */}
       <StickerDesignerModal
         key={`sticker-${stickerWidth}-${stickerHeight}-${Array.from(excludedZones).sort().join(',')}-${CONTENT_FIELDS.map(({ key }) => (contentFlags[key] ? 1 : 0)).join('')}`}
         ref={stickerRef}

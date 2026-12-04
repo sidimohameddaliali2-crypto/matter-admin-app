@@ -10,8 +10,6 @@ import { createDriverAuditReceiptSelection, readDriverAuditImportRows } from '..
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
-// Run beside the recovery backup. Only the small compressed selected output
-// and its pinned proof need to be transferred to the app host.
 async function main() {
   const [file, expected, ...extra] = process.argv.slice(2);
   const bytes = await readPrivateDriverAuditSource(file, 1024 * 1024);
@@ -49,7 +47,6 @@ async function main() {
     const digest = createHash('sha256');
     for await (const part of createReadStream(temporary)) digest.update(part);
     const liveReceiptSha256 = digest.digest('hex');
-    // Link is exclusive and atomic. Existing evidence is never overwritten.
     try { await fs.link(temporary, destination); }
     catch (error) {
       if (error.code !== 'EEXIST') throw error;

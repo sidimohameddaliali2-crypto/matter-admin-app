@@ -16,8 +16,6 @@ const dateKey = value => {
   return key;
 };
 
-// Selection overrides are not a replacement catalogue. Only names from this
-// already-checked stored item may be carried into kitchen calculations.
 const proteinType = value => {
   if (typeof value !== 'string') throw failure();
   const normalized = value.trim().toLowerCase();
@@ -43,8 +41,6 @@ const validateComponentChoices = (item, selection, staffOverride) => {
     if (item.cycleMeal?.isFixedMeal === true && ['proteinChoice', 'carbChoice', 'vegChoice'].includes(field)) {
       const stored = typeof item[legacy] === 'string' && item[legacy].trim()
         ? item[legacy].trim() : components.filter(component => types.includes(component.type)).map(component => component.name).filter(Boolean).join(' + ').trim();
-      // Empty choices mean no override. A fixed dish cannot select only one
-      // part of its stored combination, even if that part is a valid recipe.
       if (value && value !== stored) throw failure();
     } else if (value && !canonical.includes(value)) throw failure();
     checked[field] = value;
@@ -77,19 +73,13 @@ export function validateMenuSelections({ menu, selections, exclusions = [], alle
     const effectiveItem = staffOverride && choices.manualProteinType ? { ...item, portionType: choices.manualProteinType } : item;
     const result = evaluateComponentSelection(effectiveItem, exclusions, allergies);
     if (result.allergies.length) throw failure();
-    // Preserve the explicit Keep/Replace choice separately from private salad
-    // routing. Legacy clients supply only carbVegAction.
     const preference = selection.carbVegPreference !== undefined ? selection.carbVegPreference : selection.carbVegAction;
     const flags = selectionPreferenceFlags(result, preference);
-    // Clear all client claims first. Only the stored item and profile decide flags.
     const { carbVegPreference, carbVegAction, carbVegConflict, carbConflict, vegConflict, keptCarbConflict, keptVegConflict, needsSauceChange, needsGarnishChange, sauceConflict, garnishConflict, exclusionConflict, preferenceConflict, ...input } = selection;
     return { ...input, ...choices, date, mealType: type, menuItemId: idOf(item), mealName: item.mealName, quantity, ...flags };
   });
 }
 
-// Staff submit a whole record for a single classification edit. Existing
-// auto-assignments may come from separate pools, not the dated menu catalogue.
-// Carry those rows from the saved record, never from browser-supplied flags/macros.
 export function validateStaffMenuSelections({ menu, selections, existingSelections = [], exclusions = [], allergies = [] }) {
   if (!Array.isArray(selections)) throw failure();
   const used = new Set();
@@ -128,7 +118,6 @@ export async function validatedMenuSelections({ menuId, selections, nutrition, s
     if (!groups.has(plan)) groups.set(plan, []);
     groups.get(plan).push(selection);
   }
-  // Even an empty submission must not bypass the Matter allergy check.
   if (!groups.size) groups.set(nutrition, []);
   const profiles = new Map();
   for (const plan of groups.keys()) {

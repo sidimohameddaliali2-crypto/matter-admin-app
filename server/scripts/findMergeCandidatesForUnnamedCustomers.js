@@ -1,17 +1,3 @@
-// Read-only report: for each throwaway Customer flagged by
-// findUnnamedEmailPrefixCustomers.js (customerId === email local-part, no
-// firstName/lastName — created by the select-meals fallback in
-// server/routes/menus.js when resolveCustomerMatch found nothing), search
-// ALL other internal customers for a likely "this is actually the same
-// person" match, using their real name from Matter (already known from the
-// prior report) plus phone-suffix matching. This is deliberately broader
-// than resolveCustomerMatch's exact cascade — that already ran and found
-// nothing, which is WHY the throwaway record exists — so this is a fuzzier,
-// human-reviewed second pass, not another automatic match.
-//
-// Makes NO changes. Nothing is merged or deleted here.
-//
-// Usage: node scripts/findMergeCandidatesForUnnamedCustomers.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -27,10 +13,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const normalizePhoneDigits = (value) => String(value || '').replace(/\D/g, '');
 const phoneSuffix = (value, len = 9) => normalizePhoneDigits(value).slice(-len);
 
-// Same normalization family as customerMatchService.js, plus a looser
-// "sorted token set" comparison so word-order/middle-name differences (e.g.
-// "Agustin Morales" vs "Morales, Agustin R") still surface as candidates —
-// resolveCustomerMatch's exact firstName/lastName match would have missed these.
 const collapseWhitespace = (value) => String(value || '').trim().replace(/\s+/g, ' ');
 const tokenSet = (value) => new Set(
   collapseWhitespace(value).toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter(Boolean)
@@ -62,9 +44,6 @@ const run = async () => {
     return localPart && String(c.customerId || '').trim().toLowerCase() === localPart;
   });
 
-  // All OTHER internal customers (the pool we search for a real match in) —
-  // excludes the throwaway records themselves and anyone with no name at all
-  // (nothing to fuzzy-match against).
   const flaggedIds = new Set(flagged.map((c) => String(c._id)));
   const pool = await Customer.find({
     _id: { $nin: [...flaggedIds] },
@@ -78,9 +57,6 @@ const run = async () => {
 
   const rows = [];
   for (const c of flagged) {
-    // Get Matter's real name/phone for this account (same lookup as the
-    // prior report) — this is what we fuzzy-match against the pool, since
-    // the throwaway record itself has no name to go on.
     let matterName = '';
     let matterPhone = '';
     try {
@@ -98,7 +74,6 @@ const run = async () => {
         }
       }
     } catch {
-      // leave blank — will just produce no candidates below
     }
 
     const selectionCount = await MenuSelectionRecord.countDocuments({ customer: c._id });

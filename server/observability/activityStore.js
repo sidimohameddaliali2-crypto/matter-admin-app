@@ -92,7 +92,6 @@ export async function recordActivity(event) {
         );
         return value;
       } catch {
-        /* A visible gap is reported if both durable paths fail. */
       }
     }
     captureFailures++;

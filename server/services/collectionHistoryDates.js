@@ -1,5 +1,3 @@
-// A delayed/offline collection belongs to the actual attempt's history day.
-// Date-only historical entries retain their scheduled day without an invented clock.
 export function finishedHistoryDateFilter(range) {
   return { $or: [
     { type: { $ne: 'Collection' }, scheduledTime: range },

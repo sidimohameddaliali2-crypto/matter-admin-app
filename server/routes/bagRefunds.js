@@ -14,7 +14,6 @@ const managers=new Set(['super_admin','admin','manager']);
 const operators=new Set([...managers,'store_keeper']);
 router.use(protect,(req,res,next)=>{
   res.set('Cache-Control','no-store');
-  // A bags permission alone never gives a driver or dispatcher financial access.
   if(!operators.has(req.user.role)||!effectivePermissions(req.user).bags)return res.status(403).json({success:false,message:'Warehouse or management bag access required.'});
   next();
 });
@@ -81,8 +80,6 @@ router.post('/:id/actions',async(req,res)=>{
     }else if(action==='complete'){
       requireRefundApproval(record,bags);
       const completedAt=new Date(req.body.completedAt);
-      // The staff date/time control has minute precision; compare approval at
-      // that same precision rather than rejecting the approval minute itself.
       const approvalMinute=Math.floor(new Date(record.approval.timestamp).getTime()/60000)*60000;
       if(req.body.confirmed!==true||!Number.isFinite(completedAt.getTime())||completedAt>now||completedAt.getTime()<approvalMinute||(req.body.reference!=null&&typeof req.body.reference!=='string'))throw refundFault('Confirm the refund was completed after approval and enter a valid completion time.',400);
       set.status='completed';set.active=false;set.completion={completedAt,reference:req.body.reference?.trim().slice(0,200)||'',note:note.trim(),recordedBy:req.user._id,recordedByName:staffName(req.user),recordedAt:now};

@@ -1,5 +1,3 @@
-// Existing app login + canonical workflow, confined to a preserved local copy.
-// No environment secrets, provider clients, driver jobs or live database loaded.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -49,8 +47,6 @@ export async function startAppLoginPreview(root){
  for(const [role,id]of Object.entries(manifest.users)){
   if(!await User.exists({_id:id}))await User.create({_id:id,email:role+'@fixture.invalid',password:manifest.password,role:'viewer',isActive:true,permissionsConfigured:true,permissions:{customer_service:true},profile:{firstName:role==='head'?'Local review lead':role==='staff'?'Mariolle — demo':'Adrian — demo'}});
  }
- // Add separate, explicitly synthetic examples for the newly supplied support
- // reasons. Existing conversations, classifications, reviews and history stay.
  for(const [key,name,question,answer,followup]of [
   ['account','QA · Website & Account','I cannot sign in. My reset link says it expired. Please help me regain access.','I am checking the expired-link problem with Technical Support. Please use the existing account recovery process.','I can sign in again now. Thank you.'],
   ['menu','QA · Menu & Meal Selection','The menu photo and description show different ingredients. Please check the entry for LOCAL-MENU-10.','I have referred the published photo and description to the menu team for verification.',''],

@@ -12,7 +12,6 @@ import { sendNewMemberOrderEmail } from '../services/emailService.js';
 const router = express.Router();
 router.use(memberProtect);
 
-// ─── helpers (mirrored from partnerPortal.js) ────────────────────────────────
 
 const autoLockOrders = async (memberId) => {
   const submitted = await MemberOrder.find({ member: memberId, status: 'submitted' });
@@ -32,9 +31,7 @@ const currentPrice = async (spaceId, menuItemId) => {
   return sp ? sp.price : null;
 };
 
-// ─── Profile ─────────────────────────────────────────────────────────────────
 
-// PATCH /api/member/profile — member edits their own name / exclusions
 router.patch('/profile', async (req, res) => {
   try {
     const allowed = ['name', 'dietaryExclusions'];
@@ -52,9 +49,7 @@ router.patch('/profile', async (req, res) => {
   }
 });
 
-// ─── Menu ────────────────────────────────────────────────────────────────────
 
-// GET /api/member/menu?date=YYYY-MM-DD — the partner's assigned menu + current prices
 router.get('/menu', async (req, res) => {
   try {
     const spaceId = req.member.partner._id;
@@ -101,9 +96,7 @@ router.get('/menu', async (req, res) => {
   }
 });
 
-// ─── Orders ──────────────────────────────────────────────────────────────────
 
-// GET /api/member/orders
 router.get('/orders', async (req, res) => {
   try {
     const memberId = req.member._id;
@@ -133,7 +126,6 @@ router.get('/orders', async (req, res) => {
   }
 });
 
-// GET /api/member/orders/:id
 router.get('/orders/:id', async (req, res) => {
   try {
     const order = await MemberOrder.findOne({ _id: req.params.id, member: req.member._id });
@@ -145,7 +137,6 @@ router.get('/orders/:id', async (req, res) => {
   }
 });
 
-// POST /api/member/orders — upsert a draft order for a delivery date
 router.post('/orders', async (req, res) => {
   try {
     const { deliveryDate, lines, notes, deliveryTime } = req.body;
@@ -199,7 +190,6 @@ router.post('/orders', async (req, res) => {
   }
 });
 
-// POST /api/member/orders/:id/submit
 router.post('/orders/:id/submit', async (req, res) => {
   try {
     const order = await MemberOrder.findOne({ _id: req.params.id, member: req.member._id });
@@ -249,7 +239,6 @@ router.post('/orders/:id/submit', async (req, res) => {
   }
 });
 
-// DELETE /api/member/orders/:id — delete draft only
 router.delete('/orders/:id', async (req, res) => {
   try {
     const order = await MemberOrder.findOne({ _id: req.params.id, member: req.member._id });
@@ -263,7 +252,6 @@ router.delete('/orders/:id', async (req, res) => {
   }
 });
 
-// POST /api/member/orders/:id/cancel
 router.post('/orders/:id/cancel', async (req, res) => {
   try {
     const order = await MemberOrder.findOne({ _id: req.params.id, member: req.member._id });

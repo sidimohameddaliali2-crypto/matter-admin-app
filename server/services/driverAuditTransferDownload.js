@@ -19,9 +19,6 @@ function abortable(promise, signal) {
   });
 }
 
-// Pull-only iteration is intentional. Each response is fully drained and closed
-// before yielding, so slow authenticated-frame storage never holds an HTTP GET
-// open. A retry discards only one bounded, not-yet-yielded encrypted range.
 export function createDriverAuditTransferDownload({ remote, readRange, signal,
   rangeBytes = TRANSFER_DOWNLOAD_RANGE_BYTES, maxAttempts = 4, rangeTimeoutMs = 60000,
   maxDurationMs = 50 * 60 * 1000, wait = (milliseconds, currentSignal) => delay(milliseconds, undefined, { signal: currentSignal }) }) {

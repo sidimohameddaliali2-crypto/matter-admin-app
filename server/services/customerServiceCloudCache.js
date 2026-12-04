@@ -1,6 +1,5 @@
 import {ObjectId} from 'bson';
 import {decodeCloudRecord,cloudSqlText as lit} from './customerServiceCloudStore.js';
-// Small local staff-workflow cache only; source messages stay in Postgres.
 export const workflowKinds=['serviceissues','servicereviews','serviceactions','servicecommands','servicestaffprofiles','serviceallocationstates','servicecustomers','servicecustomerdirectorystates'];
 export function createCloudCacheReader({db,store,startRevision=0}){
  let revision=Number(startRevision),pending=null,initialized=false;

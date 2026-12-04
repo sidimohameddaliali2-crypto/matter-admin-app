@@ -135,7 +135,6 @@ test('a rapid second bag use republishes both source versions; amendment save in
   assert.equal(amended.reportingVersion,latest+2);
   assert.equal(amended.scheduledTime.toISOString(), updatedDelivery.scheduledTime.toISOString());
   assert.equal(amended.arrivalEvidence.amendments.events[0].changeId,String(change._id));
-  // The existing exclusion applies to peers and to the selected order.
   await Delivery.collection.updateOne({_id:second._id},{$set:{zone:'Abu Dhabi'}});
   const hiddenPeer = await readReportingDeliverySnapshot(first._id);
   assert.equal(hiddenPeer.arrivalEvidence.bags.state,'partial');
@@ -154,7 +153,7 @@ test('dated website reads retain source order and publish only changes to the pr
   const { appendWebsiteDeadline } = await import('./matterBookingCapture.js');
   const { observeWebsiteDeadline } = await import('./matterBookingDeadline.js');
   const { readReportingDeliverySnapshot } = await import('../routes/externalReportingApi.js');
-  await import('../models/User.js'); // The reporting snapshot populates this model.
+  await import('../models/User.js');
   await mongoose.connect(uri, { autoCreate: false, autoIndex: false, serverSelectionTimeoutMS: 5_000 });
   t.after(() => mongoose.disconnect());
   const previous = process.env.MATTER_REPORTING_CAPTURE_ENABLED;

@@ -5,7 +5,6 @@ const { Schema } = mongoose;
 const changeSchema = new Schema({
   sourceVehicleId: { type: String, required: true },
   vehicleClass: { type: String, required: true, enum: ['bike', 'van', 'car', 'truck'] },
-  // Kept only in Sidi's receipt for audit and legacy projection validation.
   trackerAlias: { type: String, default: null },
   previousDriverId: { type: String, default: null },
   driverId: { type: String, default: null },

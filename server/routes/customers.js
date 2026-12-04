@@ -21,7 +21,6 @@ import { effectivePermissions } from '../models/User.js';
 
 const router = express.Router();
 
-// Owner (2026-10-15): customer data and writes must never be public.
 router.use(protect);
 router.use(async (req, res, next) => {
   const permissions = effectivePermissions(req.user);
@@ -30,7 +29,6 @@ router.use(async (req, res, next) => {
   let allowed;
   if (req.method === 'GET' || req.method === 'HEAD') {
     allowed = hasAny(readKeys) || (req.user.role !== 'driver' && permissions.deliveries);
-    // Drivers can retrieve a saved pin only for customers on their own deliveries.
     if (!allowed && req.user.role === 'driver' && /^\/[^/]+\/location\/?$/.test(req.path)) {
       try {
         allowed = !!await Delivery.exists({
@@ -76,24 +74,18 @@ const normalizeMealExclusions = (exclusions) => {
   return [...new Set(ingredients)].join(', ');
 };
 
-/**
- * Upload customers from email list (Excel/CSV)
- * POST /api/customers/upload-emails
- */
 router.post('/upload-emails', async (req, res) => {
   try {
     const { customers, emails } = req.body;
 
-    // Support both new format (with name and id) and old format (emails only)
     let customersToProcess = [];
     
     if (customers && Array.isArray(customers)) {
       customersToProcess = customers;
     } else if (emails && Array.isArray(emails)) {
-      // Legacy format - emails only
       customersToProcess = emails.map((email, index) => ({
         customerId: email.toLowerCase().replace(/[^a-z0-9]/g, '_'),
-        idGenerated: true, // no real ID was supplied — match by email only
+        idGenerated: true,
         name: email.split('@')[0],
         email: email
       }));
@@ -117,27 +109,21 @@ router.post('/upload-emails', async (req, res) => {
     const errors = [];
     const conflicts = [];
 
-    // Process each customer
     for (const customerData of customersToProcess) {
       try {
         const { customerId, name, email } = customerData;
 
-        // Validate required fields
         if (!customerId || !name || !email) {
           errors.push(`Missing fields for customer: ${JSON.stringify(customerData)}`);
           continue;
         }
 
-        // Validate email format
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
         if (!emailRegex.test(email)) {
           errors.push(`Invalid email format: ${email}`);
           continue;
         }
 
-        // An upload never changes an existing customer's customerId (issue #4:
-        // that orphaned their deliveries and every other record keyed on it).
-        // Mismatches are reported for review; renames go through rename-id.
         const [byEmail, byId] = await Promise.all([
           Customer.findOne({ email: buildEmailRegex(email) }),
           Customer.findOne({ customerId: customerId.trim() })
@@ -154,7 +140,6 @@ router.post('/upload-emails', async (req, res) => {
 
         const existingCustomer = decision.action === 'update' ? decision.customer : null;
         if (existingCustomer) {
-          // Update existing customer with new data (customerId is left as-is)
           existingCustomer.email = email;
           existingCustomer.firstName = name.trim().split(' ')[0] || 'Unknown';
           existingCustomer.lastName = name.trim().split(' ').slice(1).join(' ') || '';
@@ -165,7 +150,6 @@ router.post('/upload-emails', async (req, res) => {
           continue;
         }
 
-        // Create new customer
         const newCustomer = new Customer({
           customerId: customerData.idGenerated === true || isEmailDerivedCustomerId(customerId, email) ? await nextCustomerId() : customerId.trim(),
           email: email,
@@ -179,7 +163,6 @@ router.post('/upload-emails', async (req, res) => {
       } catch (error) {
         console.error(`Error processing customer:`, error.message);
         if (error.code === 11000) {
-          // Duplicate key error - already handled above but shouldn't reach here
           skipped++;
         } else {
           errors.push(`Error processing customer: ${error.message}`);
@@ -207,10 +190,6 @@ router.post('/upload-emails', async (req, res) => {
   }
 });
 
-/**
- * Bulk upload customers with detailed information
- * POST /api/customers/upload-bulk
- */
 router.post('/upload-bulk', async (req, res) => {
   try {
     const { customers } = req.body;
@@ -230,7 +209,7 @@ router.post('/upload-bulk', async (req, res) => {
     }
 
     const errors = [];
-    const parsed = []; // validated rows, matched against existing customers below
+    const parsed = [];
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     for (const customerData of customers) {
@@ -251,7 +230,6 @@ router.post('/upload-bulk', async (req, res) => {
 
       let planStart = null;
       if (starterDate) {
-        // MM/DD/YYYY or MM-DD-YYYY (as used in Excel exports)
         const mmddyyyy = String(starterDate).match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
         if (mmddyyyy) {
           planStart = new Date(Number(mmddyyyy[3]), Number(mmddyyyy[1]) - 1, Number(mmddyyyy[2]));
@@ -284,19 +262,13 @@ router.post('/upload-bulk', async (req, res) => {
       parsed.push(doc);
     }
 
-    // Match every row to an existing customer BEFORE writing anything (issue
-    // #4). The old single upsert filtered on "customerId OR email" and then
-    // $set the file's customerId, silently renaming the matched customer and
-    // orphaning its deliveries. An upload never changes an existing
-    // customer's customerId: a row whose ID disagrees with the one on file is
-    // reported in `conflicts` and skipped; intended renames use rename-id.
     const byIdMap = new Map();
     const byEmailMap = new Map();
     if (parsed.length > 0) {
       const [idMatches, emailMatches] = await Promise.all([
         Customer.find({ customerId: { $in: [...new Set(parsed.map((d) => d.customerId))] } }).select('_id customerId email').lean(),
         Customer.find({ email: { $in: [...new Set(parsed.map((d) => d.email))] } })
-          .collation({ locale: 'en', strength: 2 }) // emails match case-insensitively
+          .collation({ locale: 'en', strength: 2 })
           .select('_id customerId email').lean()
       ]);
       idMatches.forEach((c) => byIdMap.set(c.customerId, c));
@@ -324,7 +296,6 @@ router.post('/upload-bulk', async (req, res) => {
       }
 
       if (decision.action === 'update') {
-        // Matched by the customer's own (unchanged) customerId; the file's ID is not written.
         const { customerId: _keepExistingId, ...fields } = doc;
         ops.push({ updateOne: { filter: { customerId: decision.customer.customerId }, update: { $set: fields } } });
       } else {
@@ -336,7 +307,6 @@ router.post('/upload-bulk', async (req, res) => {
             upsert: true
           }
         });
-        // Later duplicate rows in the same file now resolve to this new customer.
         const placeholder = { _id: `new:${doc.customerId}`, customerId: doc.customerId, email: doc.email };
         byIdMap.set(doc.customerId, placeholder);
         byEmailMap.set(doc.email, placeholder);
@@ -372,10 +342,6 @@ router.post('/upload-bulk', async (req, res) => {
   }
 });
 
-/**
- * Bulk upload macros for customers
- * POST /api/customers/upload-macros
- */
 router.post('/upload-macros', async (req, res) => {
   try {
     const { records } = req.body;
@@ -477,15 +443,10 @@ router.post('/upload-macros', async (req, res) => {
   }
 });
 
-/**
- * Create a new customer
- * POST /api/customers
- */
 router.post('/', async (req, res) => {
   try {
     const { customerId, firstName, lastName, email, phone, company } = req.body;
 
-    // Validate required fields
     if (!firstName || !email) {
       return res.status(400).json({
         success: false,
@@ -493,7 +454,6 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
       return res.status(400).json({
@@ -502,7 +462,6 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // Check if customer already exists
     const existingCustomer = await Customer.findOne({
       $or: [
         { email: buildEmailRegex(email) },
@@ -519,7 +478,6 @@ router.post('/', async (req, res) => {
       });
     }
 
-    // Create new customer
     const newCustomer = new Customer({
       customerId: !customerId || customerId === 'CUST-' || isEmailDerivedCustomerId(customerId, email) ? await nextCustomerId() : customerId.trim(),
       firstName: firstName.trim(),
@@ -547,10 +505,6 @@ router.post('/', async (req, res) => {
   }
 });
 
-/**
- * Get all customers
- * GET /api/customers
- */
 router.post('/matter-metadata/refresh', authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
     res.json({ success: true, data: await refreshCustomerMetadata() });
@@ -600,23 +554,16 @@ router.get('/', async (req, res) => {
   }
 });
 
-/**
- * Send WhatsApp renewal reminder via Gallabox
- * POST /api/customers/send-whatsapp-reminder
- */
 router.post('/send-whatsapp-reminder', async (req, res) => {
   try {
     const { customerId, customerName, mealPlan, lastDeliveryDate, remaining, discount, phone } = req.body;
 
-    // Always send to the default recipient; falls back to customer phone if not set
     const recipientPhone = (process.env.GALLABOX_DEFAULT_PHONE || phone || '').replace(/\s+/g, '');
 
     if (!recipientPhone) {
       return res.status(400).json({ success: false, message: 'No recipient phone number available' });
     }
 
-    // Use the same date already shown to the user in the Renewal table (actual last
-    // delivery, or projected last day for active plans) rather than recomputing it
     let endDate = 'N/A';
     if (lastDeliveryDate) {
       const date = new Date(lastDeliveryDate);
@@ -625,7 +572,6 @@ router.post('/send-whatsapp-reminder', async (req, res) => {
       }
     }
 
-    // Gallabox expects phone without leading +
     const formattedPhone = recipientPhone.startsWith('+') ? recipientPhone.slice(1) : recipientPhone;
 
     const payload = {
@@ -682,31 +628,18 @@ router.post('/send-whatsapp-reminder', async (req, res) => {
   }
 });
 
-/**
- * Update customer fields
- * PATCH /api/customers/:customerId
- */
 router.patch('/:customerId', async (req, res) => {
   try {
     const allowed = [
       'planStartDate', 'cycleDuration', 'amountPaid', 'discount',
-      // Identity / contact details editable from the customer detail page
       'firstName', 'lastName', 'phone', 'company', 'address', 'email',
-      // Links this customer to a B2B Partner whose members order via the
-      // regular Menu Selection flow — see Partner.menuSelectionEnabled.
       'partner', 'unlimitedMeals', 'macros',
     ];
     const updates = {};
     allowed.forEach(k => { if (req.body[k] !== undefined) updates[k] = req.body[k]; });
 
-    // Never write an empty-string email: it would collide on the unique sparse
-    // index with every other customer that has no email.
     if (updates.email === '' || updates.email === null) delete updates.email;
 
-    // Unlinking clears the partner ref cleanly (empty string from a <select>
-    // means "no partner"); linking to a menu-selection partner auto-applies
-    // its preset macros and lifts the daily meal cap unless the caller sent
-    // an explicit override in the same request.
     if (updates.partner === '' || updates.partner === null) {
       updates.partner = null;
     } else if (updates.partner) {
@@ -720,10 +653,6 @@ router.patch('/:customerId', async (req, res) => {
       }
     }
 
-    // The customer's saved map pin (internal record). Entered as a Google Maps
-    // link or "lat, lng"; an empty value clears it. It is tied to the address
-    // text it was saved with, because deliveries only reuse a customer pin when
-    // their address matches exactly (see resolveDeliveryCoordinatesCached).
     if (req.body.mapsLink !== undefined) {
       const raw = String(req.body.mapsLink ?? '').trim();
       if (!raw) {
@@ -749,8 +678,6 @@ router.patch('/:customerId', async (req, res) => {
       return res.status(400).json({ success: false, message: 'No valid fields to update' });
     }
 
-    // upsert so a customer that only exists on delivery records (no Customer
-    // document yet) can still be edited — the edit creates the record.
     const customer = await Customer.findOneAndUpdate(
       { customerId: req.params.customerId },
       { $set: updates, $setOnInsert: { customerId: req.params.customerId } },
@@ -767,26 +694,6 @@ router.patch('/:customerId', async (req, res) => {
   }
 });
 
-/**
- * Rename a customer's customerId — a distinct operation from the regular
- * field PATCH above, because customerId is stored as a plain string (not an
- * ObjectId ref) on 9 other collections: Delivery, DeliveryChange,
- * DeliveryIssue, BagNote, Bag (assignedTo.customer.customerId),
- * Communication, FlaggedAlert, SlackLog, MenuSelectionRecord. Renaming it
- * without also updating every one of those would orphan them — the exact
- * "duplicate/Unknown customer" bug class fixed via mergeUnnamedCustomerInto-
- * RealRecord.js (2026-09-29) — so this cascades the new value everywhere
- * that string is stored, not just on the Customer document itself.
- *
- * Identified by the CURRENT customerId (:oldCustomerId), matching every
- * other route on this page — the client's customer objects never carry the
- * Mongo _id. A retry after a crash mid-cascade would 404 here since the
- * Customer document is already renamed by then; that's an accepted rare
- * edge case, surfaced as a normal 404 rather than silently no-op'd.
- *
- * PATCH /api/customers/:oldCustomerId/rename-id
- * Body: { newCustomerId }
- */
 router.patch('/:oldCustomerId/rename-id', async (req, res) => {
   try {
     const newCustomerId = String(req.body.newCustomerId || '').trim();
@@ -809,13 +716,6 @@ router.patch('/:oldCustomerId/rename-id', async (req, res) => {
       return res.status(409).json({ success: false, message: `Customer ID "${newCustomerId}" is already in use` });
     }
 
-    // Rename the canonical record first — cheap, single-document, and once
-    // this succeeds the new ID is the source of truth even if a cascade
-    // step below fails partway (each updateMany below is independently
-    // re-runnable: matching on the still-old value in each collection, a
-    // retry of this same request after a partial failure just picks up
-    // wherever it left off, since already-migrated collections have nothing
-    // left matching oldCustomerId).
     customer.customerId = newCustomerId;
     await customer.save();
 
@@ -843,8 +743,6 @@ router.patch('/:oldCustomerId/rename-id', async (req, res) => {
       }
     }
 
-    // Audit trail for the one sanctioned way to change a customerId (#4): who,
-    // before/after, and what was updated where.
     console.info('[customer-id-rename]', JSON.stringify({
       from: oldCustomerId,
       to: newCustomerId,
@@ -857,9 +755,6 @@ router.patch('/:oldCustomerId/rename-id', async (req, res) => {
       success: true,
       data: customer,
       cascaded,
-      // Surfaced so the client can warn the user even though the rename
-      // itself succeeded — a failure here means some historical records
-      // still show the old ID until this endpoint is retried.
       partialFailure: failures.length > 0 ? failures : undefined
     });
   } catch (error) {
@@ -874,16 +769,6 @@ router.patch('/:oldCustomerId/rename-id', async (req, res) => {
 const normalizePhoneDigits = (value) => String(value || '').replace(/\D/g, '');
 const phoneSuffix = (value, len = 9) => normalizePhoneDigits(value).slice(-len);
 
-/**
- * Match a customer against an external record (e.g. a Matter website
- * subscription) by cascading through: a saved manual link -> email -> phone
- * -> name, in that order of confidence. Stops at the first level that finds
- * a match. A manual link (see POST /match/link below) always wins over the
- * automatic email/phone/name guess, since a human already confirmed it.
- * Delegates to customerMatchService so this stays in lockstep with the bulk
- * version below and with the Kitchen auto-populate job.
- * GET /api/customers/match?email=&phone=&name=&subscriptionId=
- */
 router.get('/match', async (req, res) => {
   try {
     const { email, phone, name, subscriptionId } = req.query;
@@ -895,17 +780,6 @@ router.get('/match', async (req, res) => {
   }
 });
 
-/**
- * Manually link an internal customer to an external (Matter website)
- * subscription id, for when the automatic email/phone/name match in GET
- * /match finds nothing (or finds the wrong record). Saved on the customer as
- * matterSubscriptionId, so it wins over the auto-match on every later load.
- *
- * A subscription can only ever point at one customer: linking it here first
- * clears it off whichever customer (if any) had it before.
- *
- * POST /api/customers/match/link  { customerId, subscriptionId }
- */
 router.post('/match/link', async (req, res) => {
   try {
     const { customerId, subscriptionId } = req.body || {};
@@ -915,8 +789,6 @@ router.post('/match/link', async (req, res) => {
 
     const subId = String(subscriptionId).trim();
 
-    // Verifies the target exists first, then clears the old owner and sets the
-    // new one in a single transaction (issue #3) — see services/subscriptionLink.js.
     const customer = await relinkSubscription({ subId, customerId });
 
     res.json({ success: true, data: { customer, matchedBy: 'manual' } });
@@ -932,10 +804,6 @@ router.post('/match/link', async (req, res) => {
   }
 });
 
-/**
- * Remove a manual subscription link, e.g. to fix a mistaken match.
- * POST /api/customers/match/unlink  { subscriptionId }
- */
 router.post('/match/unlink', async (req, res) => {
   try {
     const { subscriptionId } = req.body || {};
@@ -953,22 +821,6 @@ router.post('/match/unlink', async (req, res) => {
   }
 });
 
-/**
- * Bulk version of GET /match, for the "No internal match" filter on the
- * subscription list — checking hundreds of subscriptions one at a time
- * (each doing its own Customer.find) would be far too slow for a list view.
- * One Customer query, then every subscription is matched against it in
- * memory via the same cascade as GET /match (manual link -> email -> phone
- * -> name), using the shared customerMatchService so the two views can no
- * longer disagree. Phone-level matches only appear here if the caller's
- * subscription payload actually includes a `phone` field — the subscription
- * list endpoint historically didn't send one, so until that's added a
- * phone-only match still won't surface until the subscription is opened via
- * GET /match. That's a caller-side gap, not a matching-logic one.
- *
- * POST /api/customers/match/bulk  { subscriptions: [{ subscriptionId, email, name, phone }] }
- * -> { unmatchedIds: [subscriptionId, ...] }
- */
 router.post('/match/bulk', async (req, res) => {
   try {
     const { subscriptions } = req.body || {};
@@ -994,10 +846,6 @@ router.post('/match/bulk', async (req, res) => {
   }
 });
 
-/**
- * Get customer by email
- * GET /api/customers/email/:email
- */
 router.get('/email/:email', async (req, res) => {
   try {
     const customer = await Customer.findOne({ email: buildEmailRegex(req.params.email) });
@@ -1023,10 +871,6 @@ router.get('/email/:email', async (req, res) => {
   }
 });
 
-/**
- * Get location (address, zone, GPS) from a customer's most recent delivery
- * GET /api/customers/:customerId/location
- */
 router.get('/:customerId/location', async (req, res) => {
   try {
     const query = { customerId: req.params.customerId, address: { $exists: true, $ne: '' } };

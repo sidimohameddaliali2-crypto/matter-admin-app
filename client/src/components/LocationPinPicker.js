@@ -13,7 +13,7 @@ const pinIcon = new L.Icon({
   shadowSize: [41, 41],
 });
 
-const DEFAULT_CENTER = [25.2048, 55.2708]; // Dubai — used only when no coordinates exist yet
+const DEFAULT_CENTER = [25.2048, 55.2708];
 
 function ClickHandler({ onPick }) {
   useMapEvents({
@@ -24,8 +24,6 @@ function ClickHandler({ onPick }) {
   return null;
 }
 
-// Draggable-pin location editor. lat/lng/onChange are controlled by the parent;
-// dragging the marker or clicking anywhere on the map calls onChange(lat, lng).
 function LocationPinPicker({ lat, lng, onChange, height = 240, activityLabel = 'Delivery location pin' }) {
   const hasPosition = Number.isFinite(lat) && Number.isFinite(lng);
   const position = hasPosition ? [lat, lng] : DEFAULT_CENTER;

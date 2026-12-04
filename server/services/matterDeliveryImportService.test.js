@@ -1,10 +1,3 @@
-// Run with: npm test (node --test) from server/.
-// Pure-function coverage for the Matter delivery import job (owner,
-// 2026-09-22): parsing Matter's "By N AM" delivery_window label into an
-// hour, and converting a business-local date + hour into the UTC instant
-// scheduledTime uses. The DB-writing half (importMatterDeliveriesForDate)
-// needs a live Matter API + DB and was verified manually against one real
-// subscription (see the plan doc), not covered here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseWindowHour, scheduledTimeFor, buildAddressLine } from './matterDeliveryImportService.js';
@@ -28,13 +21,11 @@ test('returns null for a missing or unrecognized window, so the caller can fall 
 });
 
 test('scheduledTimeFor produces the correct UTC instant for UAE (UTC+4) local time', () => {
-  // 2026-09-23 06:00 Dubai time = 2026-09-23 02:00 UTC.
   const result = scheduledTimeFor('2026-09-23', 6);
   assert.equal(result.toISOString(), '2026-09-23T02:00:00.000Z');
 });
 
 test('scheduledTimeFor at local midnight lands on the previous UTC day (UAE is ahead of UTC)', () => {
-  // 2026-09-23 00:00 Dubai time = 2026-09-22 20:00 UTC.
   const result = scheduledTimeFor('2026-09-23', 0);
   assert.equal(result.toISOString(), '2026-09-22T20:00:00.000Z');
 });

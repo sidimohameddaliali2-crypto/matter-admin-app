@@ -5,8 +5,8 @@ console.log('║     FILMAKER API QUERY OPTIMIZATION - FINAL VERIFICATION      �
 console.log('╚════════════════════════════════════════════════════════════════╝\n');
 
 const testEmails = [
-  'braydenainzuain@gmail.com',  // Has orders
-  'monaizy@gmail.com'            // May not have orders
+  'braydenainzuain@gmail.com',
+  'monaizy@gmail.com'
 ];
 
 for (const email of testEmails) {
@@ -15,7 +15,6 @@ for (const email of testEmails) {
   console.log('─'.repeat(60));
 
   try {
-    // Test 1: Get raw order records
     console.log('\n1️⃣  Getting Order records via getOrderRawByEmail()...');
     const orders = await AthleatService.getOrderRawByEmail(email);
     console.log(`   ✅ Found ${orders.length} order record(s)`);
@@ -29,7 +28,6 @@ for (const email of testEmails) {
       console.log(`      - Meals/Day: ${order.mealPerDay}`);
       console.log(`      - Date Start: ${order.dateStart}`);
 
-      // Test 2: Get parsed meal data
       console.log('\n2️⃣  Getting parsed meal data via getOrderMealData()...');
       const mealData = await AthleatService.getOrderMealData(email);
       if (mealData) {
@@ -44,7 +42,6 @@ for (const email of testEmails) {
         console.log(`   ⚠️  No meal data found`);
       }
 
-      // Test 3: Direct UUID query
       console.log('\n3️⃣  Testing direct UUID query via getOrderRawByUUID()...');
       const ordersByUUID = await AthleatService.getOrderRawByUUID(order.uuid_Customer);
       console.log(`   ✅ Found ${ordersByUUID.length} order record(s) using uuid`);

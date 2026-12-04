@@ -1,4 +1,3 @@
-// Explicit request taxonomy. Legacy categoryIds remain unchanged for provenance.
 export const REQUEST_TOPICS = Object.freeze([
  ['renewal','Renewal','Subscription'],['plan_change','Plan Change / Upgrade','Subscription'],['pause','Skip / Pause','Subscription'],['refund','Cancellation / Refund','Subscription'],
  ['meal_selection','Meal Selection','Ordering'],['delivery_missed','Delivery – Late / Missed','Delivery'],['delivery_instructions','Delivery – Address / Instructions','Delivery'],['bag_collection','Bag Collection','Delivery'],

@@ -1,7 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 
-// Async thunks
 export const fetchUsers = createAsyncThunk(
   'users/fetchUsers',
   async (filters = {}, { rejectWithValue }) => {
@@ -131,7 +130,6 @@ const userSlice = createSlice({
         state.isLoading = false;
         state.error = action.payload?.message || 'Failed to create user';
       })
-      // Update user
       .addCase(updateUser.pending, (state) => {
         state.isLoading = true;
         state.error = null;

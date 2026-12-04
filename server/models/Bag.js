@@ -1,8 +1,6 @@
 import mongoose from 'mongoose';
 
 const bagSchema = new mongoose.Schema({
-  // Absent on legacy records until an explicit physical observation. Never
-  // default old inventory to ready or verified (owner, 2026-10-22).
   lifecycleState: {type:String,enum:['ready','packed','outbound','with_customer','collected','received','cleaning','quarantined','retired']},
   custodyVersion: {type:Number},
   verifiedAt: Date,
@@ -71,7 +69,7 @@ const bagSchema = new mongoose.Schema({
   lastMaintenance: Date,
   maintenanceNotes: String,
   purchaseDate: Date,
-  expectedLifespan: Number, // in months
+  expectedLifespan: Number,
   qrCode: String,
   notes: String,
   isActive: {
@@ -149,14 +147,12 @@ const bagSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// Indexes
 bagSchema.index({ bagId: 1 });
 bagSchema.index({ status: 1 });
 bagSchema.index({ location: 1 });
 bagSchema.index({ 'assignedTo.driver': 1 });
 bagSchema.index({ currentDelivery: 1 });
 
-// Static method to get available bags
 bagSchema.statics.getAvailableBags = function() {
   return this.find({
     status: 'available',
@@ -164,7 +160,6 @@ bagSchema.statics.getAvailableBags = function() {
   });
 };
 
-// Add to history when status changes
 bagSchema.pre('save', function(next) {
   if (this.isModified('status') || this.isModified('location') || this.isModified('assignedTo')) {
     const overrideEntry = this.$locals && this.$locals.historyEntryOverride;
@@ -196,7 +191,6 @@ bagSchema.pre('save', function(next) {
   next();
 });
 
-// Static method to get bags assigned to driver
 bagSchema.statics.getDriverBags = function(driverId) {
   return this.find({
     'assignedTo.driver': driverId,
@@ -205,8 +199,6 @@ bagSchema.statics.getDriverBags = function(driverId) {
   }).populate('assignedTo.driver', 'profile firstName lastName');
 };
 
-// Legacy direct state writes are intentionally unavailable. Every physical
-// transition must include an actor, event ID and atomic movement history.
 bagSchema.methods.assignToDriver = function(){throw new Error('Use verified bag preparation and receiving acceptance.');};
 bagSchema.methods.returnToWarehouse = function(){throw new Error('Use an authorized warehouse receipt movement.');};
 

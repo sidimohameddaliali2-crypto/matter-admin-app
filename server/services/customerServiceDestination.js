@@ -4,9 +4,6 @@ import {createExistingAppStaffAuth} from './customerServiceStaffAuth.js';
 import {resolveStaffLogin} from './customerServiceStaffDirectory.js';
 import {issueKeyMigrationReady} from './customerServiceIssueMigration.js';
 
-// Shared by the destination entrypoint and isolated local preview. This is a
-// consumer of the existing cloud writers, not another capture/cache publisher.
-// It never installs login routes, changes users/memberships, or runs migrations.
 export async function startCustomerServiceDestination({app,env=process.env,store:providedStore,authenticate}){
  if(env.CUSTOMER_SERVICE_STORAGE!=='supabase')return null;
  const store=providedStore||createCloudStore({env});
@@ -28,9 +25,6 @@ export async function startCustomerServiceDestination({app,env=process.env,store
  }catch(error){if(!providedStore)await store.close().catch(()=>{});throw error;}
 }
 
-// The destination also serves unrelated operational screens. A customer-service
-// connection/configuration failure must close only these routes, not hold the
-// entire app's startup or fall back to writing an old Mongo workflow.
 export function installCustomerServiceDestination({app,env=process.env,start=startCustomerServiceDestination,onError=()=>{},...options}){
  if(env.CUSTOMER_SERVICE_STORAGE!=='supabase')return null;
  let available=false;
@@ -39,7 +33,5 @@ export function installCustomerServiceDestination({app,env=process.env,start=sta
   if(!runtime)throw Error('Canonical customer-service runtime was not initialized.');
   available=true;return runtime;
  }).catch(error=>{try{onError(error);}catch{}return null;});
- // Cloud ownership is explicit even when startup fails: never start superseded
- // local collectors against a second source/workflow store.
  return {hosted:true,ready};
 }

@@ -6,7 +6,7 @@ const xeroTokenSchema = new mongoose.Schema({
   tenantName: String,
   access_token: { type: String, required: true },
   refresh_token: { type: String, required: true },
-  expires_at: { type: Number, required: true } // epoch ms
+  expires_at: { type: Number, required: true }
 }, { timestamps: true });
 
 export default mongoose.model('XeroToken', xeroTokenSchema);

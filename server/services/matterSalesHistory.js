@@ -24,8 +24,6 @@ export async function loadHistoricalMatterSources(deliveries) {
   return { sources, failures };
 }
 
-// Historical verification is different from pretending a price was captured
-// before service. Keep the actual verification time and the underlying evidence.
 export function planHistoricalMatterPricing({ deliveries, customers, sources, snapshots = [], verifiedAt = new Date() }) {
   const customersById = new Map(customers.map((row) => [row.customerId, row]));
   const contracts = sources.map((sub) => {
@@ -50,8 +48,6 @@ export function planHistoricalMatterPricing({ deliveries, customers, sources, sn
     const exact = delivery.matterSubscriptionId ? contracts.filter((contract) => contract.profile.subscriptionId === String(delivery.matterSubscriptionId)) : [];
     const belongs = (contract) => (!permanentId || contract.profile.customerId === permanentId)
       && isDateKey(contract.profile.start) && isDateKey(contract.profile.end) && contract.profile.start <= date && contract.profile.end >= date && contract.dates.has(date);
-    // A saved subscription link cannot silently fall through to a different
-    // renewal. Without one, the permanent customer/date/calendar must be unique.
     const candidates = delivery.matterSubscriptionId ? exact.filter(belongs)
       : permanentId ? contracts.filter((contract) => contract.profile.customerId === permanentId && belongs(contract)) : [];
     if (candidates.length !== 1) { reject(candidates.length ? 'ambiguous-subscription-period' : 'historical-contract-not-returned-or-linked'); continue; }

@@ -6,8 +6,6 @@ import {legacyBagReturn} from '../services/deliveryBagMovements.js';
 import {findRegisteredBag} from '../services/bagRecordLookup.js';
 import {normalizeBagId} from '../services/bagInventoryAudit.js';
 
-// Old clients are kept compatible, but cannot bypass custody/history or delete
-// physical assets. Reads never provision stock or backfill customer addresses.
 export default async function legacyBagMovements(req,res,next){
   if(req.method==='GET')return next();
   const path=req.path.toLowerCase().replace(/\/+$/,'')||'/';

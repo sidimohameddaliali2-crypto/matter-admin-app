@@ -43,7 +43,6 @@ export async function sendDailyRefundDigest({ kind, now = new Date(), manual = f
   await Digest.init();
   const dateKey = digestDay(now), key = { kind, dateKey };
   const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(now);
-  // Respect any same-day acceptance from the superseded per-refund sender.
   const legacy = await (kind === 'accounts' ? Link : Escalation).exists({ ...(kind === 'jana' ? { stage: 'jana_48h' } : {}), state: 'sent', sentAt: { $gte: startOfDay, $lt: endOfDayExclusive } });
   try { await Digest.updateOne(key, { $setOnInsert: { ...key, recipient: kind === 'accounts' ? ACCOUNTS_EMAIL : JANA_REFUND_EMAIL, messageKey: randomUUID(), state: legacy ? 'sent' : 'queued', ...(legacy ? { sentAt: now, messageId: 'legacy-daily-quota' } : {}) } }, { upsert: true, runValidators: true }); }
   catch (error) { if (error.code !== 11000) throw error; }
@@ -54,7 +53,7 @@ export async function sendDailyRefundDigest({ kind, now = new Date(), manual = f
   const guard = { _id: entry._id, messageKey: entry.messageKey, leaseUntil: entry.leaseUntil };
   const write = values => Digest.updateOne(guard, { $set: { ...values, leaseUntil: null } });
   if (entry.firstAttemptAt && now - new Date(entry.firstAttemptAt) >= 20 * 60000) { await write({ state: 'needs_review', errorCode: 'delivery_uncertain' }); return { needsReview: true }; }
-  facts = await load(kind, now); // Recheck the unpaid queue immediately before provider submission.
+  facts = await load(kind, now);
   if (!facts.total && !manual) { await write({ state: 'queued', nextAttemptAt: new Date(now.getTime() + 60000) }); return { skipped: true }; }
   await Digest.updateOne(guard, { $set: { firstAttemptAt: entry.firstAttemptAt || now, count: facts.total } });
   try {

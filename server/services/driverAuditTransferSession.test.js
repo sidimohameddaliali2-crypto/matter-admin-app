@@ -112,7 +112,6 @@ test('ranged encrypted receive survives a remote socket reset with no duplicate 
   const f = await fixture(t), prepared = await f.prepare(), ciphertext = f.saved.get(prepared.sessionId);
   const etag = '"' + hash(ciphertext) + '"', requests = [];
   let active = 0, reset = false;
-  // An earlier failed receive may have already committed immutable originals.
   f.objects.set(f.rows[1].key, Buffer.from(f.original[1]));
   f.onStore(() => assert.equal(active, 0, 'Mongo settling must not hold a remote HTTP response open'));
   f.spaces.head = async () => ({ bytes: ciphertext.length, etag });

@@ -1,15 +1,3 @@
-// Read-only report: every internal Customer should be linked to Matter by
-// BOTH matterCustomerId (permanent, survives renewals) and
-// matterSubscriptionId (the currently-active subscription, can go stale).
-// Reports who's missing either, who has a stale/dead subscription id, and
-// finds duplicate internal Customer records — using matterCustomerId as the
-// authoritative signal (Customer.js's own comment: "a customer who exists
-// twice internally shares one Matter customer id"), which is far more
-// reliable than fuzzy name/phone matching.
-//
-// Makes NO changes — pure report.
-//
-// Usage: node scripts/auditCustomerMatterLinkage.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -50,10 +38,6 @@ const run = async () => {
   const allSubs = await matterApiService.listAllSubscriptions();
   console.log(`Matter subscriptions (all statuses): ${allSubs.length}\n`);
 
-  // Lookup maps built once from the full list — avoids a per-customer API
-  // call for the common cases (resolving matterCustomerId for an already-
-  // linked subscription id, or checking whether a stored subscription id is
-  // still alive).
   const bySubscriptionId = new Map();
   const byEmail = new Map();
   const byName = new Map();
@@ -67,10 +51,10 @@ const run = async () => {
 
   const buckets = {
     fullyLinked: [],
-    missingCustomerIdOnly: [],   // has subscriptionId, no customerId — fixable from the list alone
-    staleSubscriptionId: [],     // has subscriptionId, but it's not in Matter's current list at all
+    missingCustomerIdOnly: [],
+    staleSubscriptionId: [],
     missingBoth: [],
-    noMatterAccountFound: []     // missingBoth/missingCustomerIdOnly with no email/name match in Matter at all
+    noMatterAccountFound: []
   };
 
   for (const c of customers) {
@@ -92,7 +76,6 @@ const run = async () => {
       continue;
     }
 
-    // No subscription id at all — try to find a candidate via email, then name.
     const email = String(c.email || '').trim().toLowerCase();
     const name = normalizeName(c.firstName, c.lastName);
     const candidate = (email && byEmail.get(email)) || (name && byName.get(name)) || null;
@@ -109,9 +92,6 @@ const run = async () => {
     }
   }
 
-  // ---- Duplicate detection ------------------------------------------------
-  // 1. matterCustomerId shared by >1 internal Customer — the authoritative
-  //    "this is the same real person, duplicated internally" signal.
   const byMatterCustomerId = new Map();
   customers.filter((c) => c.matterCustomerId).forEach((c) => {
     const key = String(c.matterCustomerId);
@@ -120,8 +100,6 @@ const run = async () => {
   });
   const confirmedDuplicates = [...byMatterCustomerId.entries()].filter(([, group]) => group.length > 1);
 
-  // 2. matterSubscriptionId duplicates — should be impossible (unique sparse
-  //    index), checked anyway in case of a pre-index-era data issue.
   const bySubId = new Map();
   customers.filter((c) => c.matterSubscriptionId).forEach((c) => {
     const key = String(c.matterSubscriptionId);
@@ -130,8 +108,6 @@ const run = async () => {
   });
   const subIdViolations = [...bySubId.entries()].filter(([, group]) => group.length > 1);
 
-  // 3. Duplicate email (case-insensitive) — should also be impossible per
-  //    unique sparse index, checked for the same reason.
   const byEmailLocal = new Map();
   customers.filter((c) => c.email).forEach((c) => {
     const key = String(c.email).trim().toLowerCase();
@@ -140,9 +116,6 @@ const run = async () => {
   });
   const emailViolations = [...byEmailLocal.entries()].filter(([, group]) => group.length > 1);
 
-  // 4. Among customers with NO matterCustomerId at all (can't use the
-  //    authoritative check), a weaker fuzzy pass: same normalized name AND
-  //    matching phone suffix — reported as candidates only, never auto-merged.
   const noCustIdPool = customers.filter((c) => !c.matterCustomerId && (c.firstName || c.lastName));
   const fuzzyGroups = new Map();
   noCustIdPool.forEach((c) => {
@@ -155,7 +128,6 @@ const run = async () => {
   });
   const fuzzyDuplicates = [...fuzzyGroups.entries()].filter(([, group]) => group.length > 1);
 
-  // ---- Report ---------------------------------------------------------------
   const outDir = path.join(__dirname, 'output');
   fs.mkdirSync(outDir, { recursive: true });
 

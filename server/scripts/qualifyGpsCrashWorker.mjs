@@ -1,5 +1,3 @@
-// Child of the explicit localhost-only recovery qualification harness. It cannot
-// accept application environment configuration or a remote database address.
 import mongoose from 'mongoose';
 import History from '../models/VehicleLocationHistory.js';
 import { createVehicleLocationCaptureStore } from '../services/vehicleLocationCaptureStore.js';
@@ -16,8 +14,6 @@ process.once('message', async ({ uri, time, lease }) => {
     History.bulkWrite = async (operations, options) => {
       await write(operations.slice(0, 1), options);
       process.send({ kind: 'prefix-acknowledged' });
-      // Keep this process alive after a real acknowledged prefix. Only the
-      // parent kills it; there is deliberately no catch/release/cleanup path.
       await new Promise(() => {});
     };
     const store = createVehicleLocationCaptureStore({ clock: () => new Date(time), leaseMs: 1000, chunkSize: 2 });

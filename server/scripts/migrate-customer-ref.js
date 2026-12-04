@@ -13,11 +13,6 @@ dotenv.config({ path: path.join(__dirname, '..', '.env') });
 const escapeRegex = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const normalizeEmail = (email) => String(email || '').trim().toLowerCase();
 
-// Step 0: find Customer docs sharing the same matterSubscriptionId. The new
-// unique index on that field (added in server/models/Customer.js) will fail
-// to build while duplicates exist, so these must be resolved by a human
-// (via the Customer Management "Internal Customer Match" panel) before the
-// index rebuild step below runs.
 const findSubscriptionIdCollisions = async () => {
   const docs = await Customer.find({ matterSubscriptionId: { $exists: true, $ne: null, $ne: '' } })
     .select('_id customerId matterSubscriptionId')
@@ -42,24 +37,12 @@ const findSubscriptionIdCollisions = async () => {
   return collisions;
 };
 
-// Step 1: lowercase-normalize Customer.email and MenuSelectionRecord.email.
-// Collisions (two docs whose emails only differ by case, within whatever
-// scope that model's unique index actually applies at — global for Customer,
-// per-weeklyMenuId for MenuSelectionRecord) are logged, never written: a
-// collision group is, by definition, two documents that would violate the
-// live unique index the moment either one is normalized, and picking which
-// one "wins" is an identity decision for a human, not a script. Only
-// non-colliding docs get their casing normalized.
 const normalizeEmails = async (Model, label, { scopeFields = [] } = {}) => {
   const projection = ['_id', 'email', ...scopeFields].join(' ');
   const docs = await Model.find({ email: { $exists: true, $ne: null, $ne: '' } })
     .select(projection)
     .lean();
 
-  // scopeKey -> normalizedEmail -> [docs]. For Customer, scopeFields is empty
-  // so every doc shares one scope (matches its global unique email index).
-  // For MenuSelectionRecord, scopeFields is ['weeklyMenuId'] so two records
-  // for different menus sharing an email are correctly NOT a collision.
   const byScope = new Map();
   for (const doc of docs) {
     const normalized = normalizeEmail(doc.email);
@@ -97,26 +80,6 @@ const normalizeEmails = async (Model, label, { scopeFields = [] } = {}) => {
   return { normalized: ops.length, total: docs.length, collisions };
 };
 
-// Step 2: backfill MenuSelectionRecord.customer from the (now-normalized)
-// email, for every record that doesn't have it set yet.
-//
-// Two records in the SAME weeklyMenuId can resolve to the SAME Customer even
-// though their stored email strings differ — e.g. a customer with a Customer
-// Management email-collision left unmerged (see the Customer collision log
-// above), whose two variously-cased Customer docs both regex-match one of
-// this menu's records. Writing customer on both would violate the
-// {weeklyMenuId, customer} unique index, so before writing, any
-// (weeklyMenuId, customer) pair resolved by more than one record is treated
-// exactly like an email collision: keep the first (oldest _id) record, leave
-// the rest unset (protected by the email fallback index) and logged for
-// manual review — never a silent pick.
-//
-// This check also has to account for records a PREVIOUS run of this script
-// already migrated (this script is safe to re-run, and only re-queries
-// records still missing `customer`) — a record in this batch can resolve to
-// a customer slot a prior run already filled for that same menu, which the
-// in-batch grouping alone wouldn't catch. Those already-taken pairs are
-// loaded up front so this run treats them the same way.
 const backfillCustomerRef = async () => {
   const alreadyMigrated = await MenuSelectionRecord.find({ customer: { $exists: true } })
     .select('weeklyMenuId customer')
@@ -157,8 +120,6 @@ const backfillCustomerRef = async () => {
   const ops = [];
   const menuCustomerCollisions = [];
   for (const [key, group] of byMenuAndCustomer) {
-    // A prior run already claimed this (menu, customer) pair — every record
-    // in this group is a duplicate of that earlier one, none can be written.
     if (takenPairs.has(key)) {
       menuCustomerCollisions.push({
         weeklyMenuId: group[0].record.weeklyMenuId,
@@ -178,7 +139,6 @@ const backfillCustomerRef = async () => {
         recordIds: group.map((g) => g.record._id.toString()),
         emails: group.map((g) => g.record.email)
       });
-      // Keep the first, leave the rest orphaned (unset) for manual review.
       const [keep, ...skip] = group;
       ops.push({ updateOne: { filter: { _id: keep.record._id }, update: { $set: { customer: keep.customerId } } } });
       skip.forEach((s) => { orphaned += 1; orphanedEmails.push(s.record.email); });
@@ -194,11 +154,6 @@ const backfillCustomerRef = async () => {
       const result = await MenuSelectionRecord.bulkWrite(ops, { ordered: false });
       written = (result.matchedCount || 0);
     } catch (bulkError) {
-      // With ordered:false, MongoDB still applies every non-conflicting op —
-      // this only throws because SOME ops in the batch failed, not all of
-      // them. Report what succeeded instead of treating it as fatal; a write
-      // error here almost always means the pre-check above missed a race
-      // against another process, not a script bug.
       written = bulkError?.result?.result?.nModified ?? bulkError?.result?.nModified ?? 0;
       const failedCount = bulkError?.writeErrors?.length ?? 'unknown';
       console.log(`  ⚠ ${failedCount} write(s) rejected by the database during backfill (logged, not fatal) — usually the same (menu, customer) collision as above, caught late.`);
@@ -219,17 +174,6 @@ const backfillCustomerRef = async () => {
   return { migrated: written, orphaned, menuCustomerCollisions: menuCustomerCollisions.length };
 };
 
-// Step 3: drop the old plain unique index and (re)create the single partial
-// index the schema now declares, so this script's result matches what a
-// fresh `mongoose.connect` would already ensure on next server start.
-//
-// There is deliberately no fallback index for not-yet-linked (no `customer`)
-// records — MongoDB partial indexes can't express "customer is missing"
-// ($exists:false / $not aren't supported operators in a partialFilterExpression,
-// confirmed by this step failing with CannotCreateIndex when first tried).
-// Any record still missing `customer` after the backfill above is an edge
-// case for a human to resolve, not something the database enforces uniqueness
-// over.
 const rebuildIndexes = async () => {
   const collection = mongoose.connection.db.collection('menuselectionrecords');
 
@@ -262,9 +206,6 @@ const rebuildIndexes = async () => {
   console.log('  ✓ Created weeklyMenuId_1_customer_1 partial unique index');
 };
 
-// Rebuilds Customer's matterSubscriptionId index as unique. Skipped (with a
-// warning) if collisions remain, since a unique index can't be built over
-// duplicate values — rerun the script after resolving them.
 const rebuildCustomerSubscriptionIndex = async (hasCollisions) => {
   if (hasCollisions) {
     console.log('  ⚠ Skipping matterSubscriptionId unique index rebuild — resolve the collisions above first, then rerun this script.');

@@ -1,5 +1,3 @@
-// Fictional intake text for every configured reason. No customer data or policy
-// promise is inferred by this catalogue.
 export const PRACTICE_REQUESTS={
  late_delivery:'My delivery arrived after the agreed window. Please investigate and let me know the next step.',
  missed_delivery:'My delivery has not arrived. Could you check it and let me know what happens next?',

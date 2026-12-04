@@ -119,8 +119,6 @@ function seedPointer(seed, root) {
   };
 }
 
-// These are the existing Workspace compact-builder limits. Keep this small
-// filesystem guard independent of the legacy replica/retirement dependencies.
 function requireBuildSpace(bytes, { compact, inProgress = false }) {
   const requiredBytes = compact ? (inProgress ? 256 : 1024) * 1024 ** 2 : 2560 * 1024 ** 2;
   if (!Number.isSafeInteger(bytes) || bytes < requiredBytes) throw Object.assign(Error('Audit disk reserve unavailable'), {
@@ -128,8 +126,6 @@ function requireBuildSpace(bytes, { compact, inProgress = false }) {
   });
 }
 
-// The injectable backend is a testable service boundary, never a CLI/env hook.
-// The public runner below always opens the explicitly selected Sidi backend.
 export async function createDriverAuditSupabaseSync({ config, file, backend, collectSource, armedAt, sourceConfigSha256, signal, clock = Date.now } = {}) {
   config = structuredClone(config);
   const pins = await checkedConfiguration({ config, file });
@@ -165,8 +161,6 @@ export async function createDriverAuditSupabaseSync({ config, file, backend, col
     check(config.incrementalDeliveries || legacySource?.supportsManagedArchiveCache === true && [createAutomaticRelease,
       legacySource.createAutomaticReleaseSource, legacyBuild.buildAutomaticRelease, legacyValidation.validateAutomaticCandidate]
       .every(fn => typeof fn === 'function'), 'The pinned managed Sidi audit builder is required');
-    // Pointer and capacity responses are small. The larger evidence and review
-    // reads below have separate bounds so this check can keep serving on a tight day.
     const controlRpc = backend.rpcForResponseLimit(768 * 1024);
     const state = createCloudState({ rpc: controlRpc }), remote = backend.archive;
     const replica = createDriverAuditSupabaseReplica({ state, archive: remote });
@@ -326,8 +320,6 @@ export async function createDriverAuditSupabaseSync({ config, file, backend, col
         for (const selected of [head, head.previous].filter(Boolean)) {
           packages.push({ head: selected, proof: await verifyDriverAuditSupabaseServingPackage({ head: selected, archive: local }) });
         }
-        // This reads already retained originals, never delivery/GPS providers or
-        // a model. A valid rendered package cannot relabel its collector origin.
         for (const { head: selected } of packages) {
           await originalCollectorReceipt(selected.servingPackage.collectorRevision, selected.servingPackage.sourceBasis,
             selected.visibleCutoffAt);
@@ -412,8 +404,6 @@ export async function createDriverAuditSupabaseSync({ config, file, backend, col
         return await underAdmission(async () => {
           if (scheduledAt !== null) {
             const prior = await readHeartbeat(), now = clock();
-            // Record the slot before any source work. A held worker waiting
-            // for admission cannot consume the slot by starting and stopping.
             await writeHeartbeat({ ...prior, status: 'pending', pending: true, admission: 'running', errorCode: null, capacity: null,
               lastScheduledAt: new Date(scheduledAt).toISOString() }, now, reportSchedule(now).nextAt);
           }
@@ -464,8 +454,6 @@ export async function createDriverAuditSupabaseSync({ config, file, backend, col
         collectorRevision, visibleCutoffAt,
         latestCaptureAt: saved?.latestCaptureAt ?? null, errorCode: failed?.errorCode ?? null,
       };
-      // Save the exact terminal payload before its one metadata CAS. A lost
-      // bridge/ACK retries this payload, never the source or paid work.
       await writeHeartbeat({ ...saved, pendingWorkerStatus }, clock(), nextAt);
       return flushWorkerStatus();
     }
@@ -480,8 +468,6 @@ export async function createDriverAuditSupabaseSync({ config, file, backend, col
       const { dueAt, nextAt } = reportSchedule(clock());
       const saved = await readHeartbeat() ?? { status: 'pending', pending: true };
       let changedRecords;
-      // A scheduled GitHub trigger may only run its own slot. Manual runs and
-      // the daemon can still catch up the latest eligible slot for this day.
       const due = dueAt !== null && dueAt >= firstEligibleAt && dueAt > (Date.parse(saved.lastScheduledAt) || -Infinity)
         && (expectedScheduledAt === undefined || dueAt === Date.parse(expectedScheduledAt));
       if (due) {
@@ -517,8 +503,6 @@ export async function createDriverAuditSupabaseSync({ config, file, backend, col
         catch (error) { if (!failure) throw error; }
         if (failure) throw failure;
       } else {
-        // An idle heartbeat neither reads Supabase nor advances evidence clocks.
-        // Any persisted admission belongs to a previous process, not this idle one.
         delete saved.admission;
         if (saved.status === 'checking') Object.assign(saved, { status: 'pending', pending: true });
         await writeHeartbeat(saved, clock(), nextAt);

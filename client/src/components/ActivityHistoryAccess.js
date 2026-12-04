@@ -5,8 +5,6 @@ import { refreshCurrentUser } from '../store/slices/authSlice';
 
 const isHistoryPath = (pathname) => pathname.replace(/\/+$/, '').toLowerCase() === '/traceability';
 
-// History checks the current session before mounting its private content. Other
-// pages retain the existing background refresh without waiting for that check.
 export function AuthBootstrap() {
   const dispatch = useDispatch();
   const authToken = useSelector((state) => state.auth.token);
@@ -21,7 +19,6 @@ export function AuthBootstrap() {
 export default function ActivityHistoryRoute({ children, fallback }) {
   const dispatch = useDispatch();
   const { user } = useSelector((state) => state.auth);
-  // Match the credential used by the API client, including a change in another tab.
   const token = localStorage.getItem('token');
   const [attempt, setAttempt] = useState(0);
   const [access, setAccess] = useState({ token: null, state: 'checking', allowed: false });

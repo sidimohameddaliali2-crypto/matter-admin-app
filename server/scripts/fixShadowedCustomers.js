@@ -1,25 +1,3 @@
-// One-off fix for the 11 shadowed-real-customer cases found by
-// findShadowedRealCustomers.js: a bogus/throwaway Customer (created long ago
-// directly from an email, e.g. "alex.yacoub") ended up holding the
-// matterSubscriptionId link that rightfully belongs to the real customer
-// (e.g. CUST-000119751) sharing the same name/phone — because email
-// matching outranks phone/name in the cascade, and the bogus record's own
-// email trivially matches the subscription it was created from.
-//
-// For each pair:
-//   1. Every MenuSelectionRecord pointing at the bogus customer is checked:
-//      - If it's pure auto-assigned filler AND the real customer already has
-//        their own record for that same menu -> delete it (noise).
-//      - Otherwise (real customer has no record for that menu at all) ->
-//        reassign it onto the real customer instead of deleting, since it's
-//        their only coverage for that week.
-//   2. matterSubscriptionId is cleared from the bogus customer and set on
-//      the real one, so future matching (and macro/nutrition lookups)
-//      resolve to the correct identity.
-//
-// Recomputes each affected WeeklyMenu.selectionCount after any deletion.
-//
-// Usage: node scripts/fixShadowedCustomers.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -91,8 +69,6 @@ const run = async () => {
         }
       }
 
-      // Transfer the link: clear it from the bogus customer, set it on the
-      // real one — the actual fix for macros coming back 0/0/0.
       const subscriptionId = bogus.matterSubscriptionId;
       await Customer.updateOne({ _id: bogus._id }, { $set: { matterSubscriptionId: null } });
       await Customer.updateOne({ _id: real._id }, { $set: { matterSubscriptionId: subscriptionId } });

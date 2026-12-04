@@ -8,9 +8,6 @@ import { KitchenWorkspaceHeader, KitchenEmptyState, KitchenAutoScopeControl } fr
 import useKitchenCurrentScope from '../lib/useKitchenCurrentScope';
 import { formatKitchenDay, kitchenCustomerDay } from '../lib/kitchenDayScope';
 import KitchenCountingGroups from '../components/KitchenCountingGroups';
-// xlsx is only needed once a staff member clicks an export button — loaded
-// on first use and memoized instead of shipping it in the app's shared
-// bundle for every page/route (see KitchenList.js for the same pattern).
 let xlsxModulePromise = null;
 const loadXLSX = () => {
   if (!xlsxModulePromise) xlsxModulePromise = import('xlsx');
@@ -83,9 +80,6 @@ const KitchenCounting = () => {
     loadMenus();
   }, []);
 
-  // Selecting a menu only reveals the date picker (built from the menu's own
-  // date range, no fetch needed) — nothing loads until a date is picked too,
-  // same as Kitchen List.
   useEffect(() => {
     setSelectedDate('');
     setCustomerEntries([]);
@@ -111,13 +105,6 @@ const KitchenCounting = () => {
   );
   const selectionWindow = useKitchenSelectionWindow(selectedMenu, selectedDate);
 
-  // Date dropdown sources, fetched as soon as a menu is picked (cheap — just
-  // the option maps and a raw, unenriched selections list, not the full
-  // per-customer nutrition lookups loadCounts does below once a date is
-  // actually chosen). Previously this dropdown only ever fell back to the
-  // menu's own startDate/endDate, so a menu the kitchen had already uploaded
-  // rotation options for — but with no explicit date range set — showed no
-  // dates at all here even though Kitchen List showed them correctly.
   const [knownDateKeys, setKnownDateKeys] = useState([]);
   useEffect(() => {
     setKnownDateKeys([]);
@@ -125,7 +112,7 @@ const KitchenCounting = () => {
     let cancelled = false;
     api.get(`/menus/${selectedMenuId}/kitchen-dates`, { timeout: 30000 }).then(response => {
       if (!cancelled && response.data?.success && Array.isArray(response.data.data)) setKnownDateKeys(response.data.data);
-    }).catch(() => { /* The explicit menu range remains available. */ });
+    }).catch(() => {  });
     return () => { cancelled = true; };
   }, [selectedMenuId]);
   const menuDateKeys = useMemo(() => knownDateKeys.length ? knownDateKeys : deriveDateKeys({ selectedMenu }), [knownDateKeys, selectedMenu]);
@@ -142,7 +129,6 @@ const KitchenCounting = () => {
     setLoading(true);
     setError('');
     try {
-      // Explicit preparation must finish before the selections snapshot is read.
       const preparation = await prepareKitchenSelections(api, selectedMenuId, selectedDate, current);
       if (!current()) return;
       if (preparation.data?.kitchenAllergyReview) throw new Error(preparation.data.kitchenAllergyReview);
@@ -157,12 +143,6 @@ const KitchenCounting = () => {
 
       const breakfastState = toBreakfastPresetState(rawBreakfastState);
       const snackState = toSnackPresetState(rawSnackState);
-      // Use the same fresh, email-first nutrition resolution as Kitchen List.
-      // A menu with hundreds of customers means hundreds of individual Matter
-      // API calls (8 at a time) — that can legitimately take a while on a
-      // first (uncached) load, with nothing on screen to show it's actually
-      // progressing rather than stuck. loadProgress renders as "N / total"
-      // under the spinner so a slow load reads as slow, not frozen.
       if (!current()) return;
       setLoadProgress({ done: 0, total: rawSelections.length });
       let completed = 0, progressAt = Date.now();
@@ -173,12 +153,6 @@ const KitchenCounting = () => {
         onEach: () => { completed++; if (current() && (completed === rawSelections.length || Date.now() - progressAt >= 100)) { progressAt = Date.now(); setLoadProgress({ done: completed, total: rawSelections.length }); } }
       });
 
-      // Owner (2026-10-09): a customer with a saved selection but no active
-      // Matter delivery on this date (paused / skipped / not started / ended)
-      // isn't cooked for, so isn't counted. Partner members have no Matter
-      // subscription of their own and are always kept. If Matter can't be
-      // reached the counts are not shown, rather than counting customers who
-      // may not be delivered.
       const source = preparation.data;
       const deliveryRes = !preparation.cached && source?.rosterComplete === true && Array.isArray(source.kitchenRoster)
         ? { data: { success: true, data: source.kitchenRoster } }
@@ -200,8 +174,6 @@ const KitchenCounting = () => {
       });
 
       if (!current()) return;
-      // Calculate the full record first, then validate only this cooking day,
-      // exactly as Kitchen List does. Another day's lookup cannot block it.
       const deliverable = computed.map(entry => kitchenCustomerDay(entry, selectedDate));
       assertKitchenExportReady(deliverable);
       preparedForCounting.current = { scope, snapshotId: preparation.snapshotId, selectionOpen: preparation.preparation === 'selection-open' };
@@ -216,8 +188,6 @@ const KitchenCounting = () => {
 
   useEffect(() => { loadCounts(); return () => requestGuard.current.cancel(); }, [loadCounts]);
 
-  // A return from Meal Details refreshes the quantity rules without rerunning
-  // preparation or downloading the customer roster again.
   useEffect(() => {
     const scope = `${selectedMenuId}:${selectedDate}`;
     setComponentCatalog([]);
@@ -260,11 +230,6 @@ const KitchenCounting = () => {
     };
   }, [partnerOnlyDate, selectedDate, selectedMenuId, socket]);
 
-  // The whole point of this page: cook-counts must exactly match what
-  // Kitchen List shows for the same menu+date — guaranteed here because both
-  // pages run the identical selection data through the identical
-  // calculateKitchenListEntry function; this step is pure aggregation, no
-  // recalculation of macros/weights.
   const countRows = useMemo(() => buildKitchenCountRows(
     loadedScope === `${selectedMenuId}:${selectedDate}` ? customerEntries : [], selectedDate, componentCatalog, Boolean(componentWarning)
   ), [customerEntries, selectedDate, selectedMenuId, loadedScope, componentCatalog, componentWarning]);
@@ -289,11 +254,6 @@ const KitchenCounting = () => {
     }
   };
 
-  // Per-meal drill-down: every customer who has THIS specific meal (same
-  // category + name) on the selected date, with their own portion weight —
-  // a customer who picked the same dish twice (quantity: 2) gets two rows
-  // here, one per portion, not one row with a quantity column, so the
-  // kitchen can tick off physical portions one by one.
   const downloadMealCustomerList = async ({ key, mealName }) => {
     const scope = `${selectedMenuId}:${selectedDate}`;
     if (!customerDownloadsReady || loading || error || loadedScope !== scope) return;

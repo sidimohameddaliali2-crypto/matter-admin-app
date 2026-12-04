@@ -7,14 +7,6 @@ import VehicleLocationHistory from '../models/VehicleLocationHistory.js';
 import VehicleLocationCaptureBatch from '../models/VehicleLocationCaptureBatch.js';
 import { getBusinessDayBounds, isDateKey, resolveBusinessDateRange } from '../utils/businessDate.js';
 
-// Read-only driver-location API for the same external/third-party consumers
-// as externalDeliveryApi.js — owner, 2026-10-08: "someone from my api can
-// access the tracker api and have the location of the driver." Reuses the
-// same static API-key auth (DELIVERY_API_KEYS) rather than a separate key,
-// and the same fleet/driver join routes/truckoomApi.js already does for the
-// in-app Live Tracking page (Truckoom "Trace" vehicle GPS, joined against
-// User.profile.truckoomVehicleNo) — just exposed under /api/external instead
-// of behind staff JWT + the live_map permission.
 
 const router = express.Router();
 
@@ -25,8 +17,6 @@ function nameOf(driver) {
   return parts.length > 0 ? parts.join(' ') : driver.email || 'Driver';
 }
 
-// Owner (2026-11-02): expose the GPS trail already collected by our server.
-// No vendor calls, driver remapping or inferred points on this read-only API.
 router.get('/locations/history', async (req, res) => {
   const fail = message => res.status(400).json({ success: false, message });
   const { vehicleNo, driverId, date, dateFrom, dateTo, page = '1', limit = '500' } = req.query;
@@ -84,8 +74,6 @@ router.get('/locations/history', async (req, res) => {
   }
 });
 
-// Collection health is separate from position freshness and delivery coverage.
-// Raw payloads, driver identities and coordinates never leave this projection.
 router.get('/locations/capture-status', async (req, res) => {
   const { date } = req.query;
   if (typeof date !== 'string' || !isDateKey(date)) return res.status(400).json({ success: false, message: 'Provide date as YYYY-MM-DD' });

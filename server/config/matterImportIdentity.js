@@ -1,5 +1,3 @@
-// Server-owned identities: subscription obligation plus the importer's existing
-// one-stop-per-customer/day rule, including renewals and internal relinking.
 export const MATTER_IMPORT_IDENTITIES = [
   ['matterImportKey', 'matter_import_obligation_unique'],
   ['matterImportCustomerKey', 'matter_import_customer_day_unique'],

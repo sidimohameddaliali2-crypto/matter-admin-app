@@ -115,8 +115,6 @@ test('large private metadata is split into bounded authenticated pages with one 
 });
 
 async function actualSourceProofFixture(t) {
-  // Reuse only the existing public fictional factories, without importing or
-  // registering their tests. Their actual SourceRelease validator stays real.
   const source = await fs.readFile(new URL('../../server/services/driverAuditSource.test.js', import.meta.url), 'utf8');
   const definitions = ['fixture', 'configuredFixture', 'capabilityFenceFixture', 'hostingAdmissionFixture'].map(name => {
     const start = source.indexOf('async function ' + name + '(t) {'); assert(start >= 0);
@@ -790,7 +788,7 @@ test('cancellation at each final cleanup microtask boundary cannot return succes
       } };
     };
     let success = false;
-    try { await f.run('start-source-sync'); success = true; } catch { /* Expected if cancellation arrived before completion. */ }
+    try { await f.run('start-source-sync'); success = true; } catch {  }
     assert(reached); assert(!(guardAtAbort && success), 'A guarded cancellation returned success at depth ' + depth);
     if (guardAtAbort) { assert.equal(f.rows[1].pid, 0); assert.equal(f.rows.find(row => row.name === 'matter-driver-audit-source').pid, 0); }
     for (const file of [path.join(f.context.sourceRoot, 'source-worker.lock'), path.join(path.dirname(f.context.syncRoot), 'sync-worker.lock'),

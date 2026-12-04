@@ -16,7 +16,6 @@ console.log('brace {}:', countPairs(s,'{','}'));
 console.log('paren ():', countPairs(s,'(',')'));
 console.log('bracket []:', countPairs(s,'[',']'));
 
-// Quick find of unmatched JSX-looking constructs: count '<' and '>' outside JS expressions roughly
 let lt=0, gt=0;
 for(let i=0;i<s.length;i++){
   if(s[i] === '<') lt++;
@@ -24,7 +23,6 @@ for(let i=0;i<s.length;i++){
 }
 console.log('< vs >:', lt, gt);
 
-// Print lines around likely error location
 const lines = s.split(/\r?\n/);
 for(let ln=Math.max(0, lines.length-60); ln<lines.length; ln++){
   console.log((ln+1).toString().padStart(4)+': '+lines[ln]);

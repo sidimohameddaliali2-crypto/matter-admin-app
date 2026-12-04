@@ -6,7 +6,7 @@ const wasteLogSchema = new mongoose.Schema({
   space: { type: mongoose.Schema.Types.ObjectId, ref: 'Partner', required: true },
   deliveryDate: { type: Date, required: true },
   menuItem: { type: mongoose.Schema.Types.ObjectId, ref: 'PartnerMenuItem', required: true },
-  itemName: { type: String, required: true }, // snapshot
+  itemName: { type: String, required: true },
   quantity: { type: Number, required: true, min: 0 },
   party: { type: String, enum: ['partner', 'matter'], required: true },
   reason: { type: String, enum: WASTE_REASONS, required: true },

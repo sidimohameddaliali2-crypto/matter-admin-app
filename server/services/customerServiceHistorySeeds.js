@@ -1,8 +1,6 @@
 import * as XLSX from 'xlsx';
 import {createHash} from 'node:crypto';
 const validId=value=>typeof value==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(value);
-// Conversation exports supply contact seeds for a scoped native read, not proof
-// of message completeness. A seed's id remains an actual source conversation ID.
 export function extractHistoryContactSeeds(bytes,{accountId,channelId}={}) {
  if(!validId(accountId)||!validId(channelId))throw new Error('Explicit account and channel required');
  const workbook=XLSX.read(bytes,{type:'buffer'});

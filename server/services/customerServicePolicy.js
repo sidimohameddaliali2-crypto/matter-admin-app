@@ -9,8 +9,6 @@ const fail = (message, statusCode = 400) => { throw serviceError(message, status
 const string = (value, max = 4000) => typeof value === 'string' && value.trim() && value.length <= max;
 const date = value => value && Number.isFinite(new Date(value).getTime()) ? new Date(value) : null;
 
-// Membership is a separate explicit grant. Generic page and administrator
-// permissions never manufacture service membership or supervision.
 export function getServiceCapabilities(user, profile) {
   const active = user?.isActive === true && SERVICE_STAFF_ROLES.includes(user.role);
   const member = active && profile?.enabled === true && serviceId(profile.userId) === serviceId(user._id) && ['reviewer', 'supervisor'].includes(profile.mode);
@@ -58,8 +56,6 @@ export function selectReviewCohort({ issues = [], seed, policy = {} }) {
   if (!string(seed, 200)) fail('Provide a reproducible sampling seed.');
   const size = Number.isInteger(policy.sampleSize) && policy.sampleSize >= 0 ? policy.sampleSize : issues.length;
   const hash = item => createHash('sha256').update(`${seed}:${serviceId(item._id)}`).digest('hex');
-  // Round-robin original-agent strata first; hashed order supplies a stable
-  // baseline sample independent from the separate targeted queue.
   const strata = new Map();
   for (const issue of issues) {
     const key = [...(issue.contributorIds || [])].map(serviceId).sort().join(',') || 'unknown';

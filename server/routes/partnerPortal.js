@@ -26,12 +26,8 @@ const buildJoinUrl = (req, token) => {
   return `${process.env.FRONTEND_URL || fallbackOrigin}/join/${token}`;
 };
 
-// ─── helpers ─────────────────────────────────────────────────────────────────
 
-// Deadline locking is derived from the delivery date. Only invoicing sets the
-// stored status to locked; reading an order must never change its workflow.
 
-// Get current price for a space+item pair
 const currentPrice = async (spaceId, menuItemId) => {
   const sp = await SpacePrice
     .findOne({ space: spaceId, menuItem: menuItemId, effectiveFrom: { $lte: new Date() } })
@@ -39,13 +35,11 @@ const currentPrice = async (spaceId, menuItemId) => {
   return sp ? sp.price : null;
 };
 
-// Partner-facing unit price: partner's own price -> master selling price -> base price.
 const effectiveUnitPrice = async (spaceId, menuItem) => {
   const own = menuItem ? await currentPrice(spaceId, menuItem._id) : null;
   return partnerUnitPrice(menuItem, own);
 };
 
-// Attach priced lines, total, invoice and edit permission to orders.
 const decorateOrders = async (orders, spaceId) => {
   if (!orders.length) return [];
   const orderIds = orders.map(o => o._id);
@@ -73,9 +67,7 @@ const decorateOrders = async (orders, spaceId) => {
   });
 };
 
-// ─── Profile ──────────────────────────────────────────────────────────────────
 
-// PATCH /api/partner/profile — update partner's own profile fields
 router.patch('/profile', async (req, res) => {
   try {
     const allowed = ['defaultDeliveryTime'];
@@ -95,9 +87,7 @@ router.patch('/profile', async (req, res) => {
   }
 });
 
-// ─── Members ─────────────────────────────────────────────────────────────────
 
-// GET /api/partner/members — this partner's member roster
 router.get('/members', async (req, res) => {
   try {
     const members = await Member.find({ partner: req.partner._id })
@@ -109,7 +99,6 @@ router.get('/members', async (req, res) => {
   }
 });
 
-// GET /api/partner/members/invite-token — current invite token + join URL (may be null)
 router.get('/members/invite-token', async (req, res) => {
   try {
     const token = req.partner.memberInviteToken || null;
@@ -122,7 +111,6 @@ router.get('/members/invite-token', async (req, res) => {
   }
 });
 
-// POST /api/partner/members/invite-token — lazily create the invite token
 router.post('/members/invite-token', async (req, res) => {
   try {
     let token = req.partner.memberInviteToken;
@@ -137,9 +125,7 @@ router.post('/members/invite-token', async (req, res) => {
   }
 });
 
-// ─── Menu ─────────────────────────────────────────────────────────────────────
 
-// GET /api/partner/menu?date=YYYY-MM-DD — items assigned to this space, filtered by availability date
 router.get('/menu', async (req, res) => {
   try {
     const spaceId = req.partner._id;
@@ -155,7 +141,6 @@ router.get('/menu', async (req, res) => {
     const priceMap = {};
     prices.forEach(p => { priceMap[String(p._id)] = p.price; });
 
-    // If a date param is provided, filter by the item's availability window
     const checkDate = req.query.date ? new Date(req.query.date) : null;
     if (checkDate) checkDate.setUTCHours(0, 0, 0, 0);
 
@@ -186,9 +171,7 @@ router.get('/menu', async (req, res) => {
   }
 });
 
-// ─── Orders ───────────────────────────────────────────────────────────────────
 
-// GET /api/partner/orders
 router.get('/orders', async (req, res) => {
   try {
     const spaceId = req.partner._id;
@@ -210,7 +193,6 @@ router.get('/orders', async (req, res) => {
   }
 });
 
-// GET /api/partner/orders/:id
 router.get('/orders/:id', async (req, res) => {
   try {
     const order = await SpaceOrder.findOne({ _id: req.params.id, space: req.partner._id });
@@ -223,7 +205,6 @@ router.get('/orders/:id', async (req, res) => {
   }
 });
 
-// POST /api/partner/orders — upsert a draft order for a delivery date
 router.post('/orders', async (req, res) => {
   try {
     const { deliveryDate, lines, notes, deliveryTime, orderType, weekGroupId } = req.body;
@@ -241,7 +222,6 @@ router.post('/orders', async (req, res) => {
       return res.status(400).json({ success: false, message: 'This delivery date is past its ordering deadline and can no longer be ordered for.' });
     }
 
-    // Keep cancelled orders as history; a replacement starts as a new draft.
     let order = await SpaceOrder.findOne({ space: spaceId, deliveryDate: deliveryDay, status: { $ne: 'cancelled' } });
     if (order && !['draft', 'submitted'].includes(order.status)) {
       return res.status(400).json({ success: false, message: 'Order is locked and cannot be edited.' });
@@ -269,7 +249,6 @@ router.post('/orders', async (req, res) => {
       await order.save();
     }
 
-    // Upsert lines
     for (const line of changes) {
       const { menuItemId, quantity } = line;
       const qty = quantity;
@@ -293,7 +272,6 @@ router.post('/orders', async (req, res) => {
   }
 });
 
-// POST /api/partner/orders/:id/submit
 router.post('/orders/:id/submit', async (req, res) => {
   try {
     const order = await SpaceOrder.findOne({ _id: req.params.id, space: req.partner._id });
@@ -315,8 +293,6 @@ router.post('/orders/:id/submit', async (req, res) => {
     await order.save();
     emitPartnerKitchenChange(req, order);
 
-    // Alerts run only after submission is saved, never for drafts or rejected
-    // submissions. Notification failures must not fail an accepted order.
     const notification = {
       partner: req.partner,
       order,
@@ -339,7 +315,6 @@ router.post('/orders/:id/submit', async (req, res) => {
   }
 });
 
-// DELETE /api/partner/orders/:id — delete draft only
 router.delete('/orders/:id', async (req, res) => {
   try {
     const order = await SpaceOrder.findOne({ _id: req.params.id, space: req.partner._id });
@@ -353,7 +328,6 @@ router.delete('/orders/:id', async (req, res) => {
   }
 });
 
-// POST /api/partner/orders/:id/cancel
 router.post('/orders/:id/cancel', async (req, res) => {
   try {
     const order = await SpaceOrder.findOne({ _id: req.params.id, space: req.partner._id });
@@ -373,9 +347,7 @@ router.post('/orders/:id/cancel', async (req, res) => {
   }
 });
 
-// ─── Invoices ─────────────────────────────────────────────────────────────────
 
-// GET /api/partner/invoices
 router.get('/invoices', async (req, res) => {
   try {
     const invoices = await Invoice
@@ -388,7 +360,6 @@ router.get('/invoices', async (req, res) => {
   }
 });
 
-// GET /api/partner/invoices/:id
 router.get('/invoices/:id', async (req, res) => {
   try {
     const invoice = await Invoice
@@ -402,9 +373,7 @@ router.get('/invoices/:id', async (req, res) => {
   }
 });
 
-// ─── Waste ────────────────────────────────────────────────────────────────────
 
-// POST /api/partner/waste
 router.post('/waste', async (req, res) => {
   try {
     const { deliveryDate, menuItemId, quantity, reason, note } = req.body;
@@ -430,7 +399,6 @@ router.post('/waste', async (req, res) => {
   }
 });
 
-// GET /api/partner/waste
 router.get('/waste', async (req, res) => {
   try {
     const { from, to } = req.query;
@@ -447,27 +415,22 @@ router.get('/waste', async (req, res) => {
   }
 });
 
-// ─── Reports ──────────────────────────────────────────────────────────────────
 
-// GET /api/partner/reports
 router.get('/reports', async (req, res) => {
   try {
     const spaceId = req.partner._id;
     const { from, to } = req.query;
     const { dateFilter, invoiceOrderFilter } = await partnerReportScope({ from, to, spaceId });
 
-    // Orders summary
     const orderQ = { space: spaceId, status: { $in: ['submitted', 'locked'] } };
     if (from || to) orderQ.deliveryDate = dateFilter;
     const orders = await SpaceOrder.find(orderQ);
     const orderIds = orders.map(o => o._id);
 
-    // Invoice totals
     const invQ = { space: spaceId, type: 'partner', status: 'locked', ...invoiceOrderFilter };
     const invoices = await Invoice.find(invQ).sort({ createdAt: -1 });
     const totalSpend = invoices.reduce((s, i) => s + i.totalRevenue, 0);
 
-    // Top items from invoice lines
     const topItems = await InvoiceLine.aggregate([
       { $match: { invoice: { $in: invoices.map(i => i._id) } } },
       { $group: { _id: '$itemName', totalQty: { $sum: '$quantity' }, totalRevenue: { $sum: '$lineRevenue' } } },
@@ -475,7 +438,6 @@ router.get('/reports', async (req, res) => {
       { $limit: 10 }
     ]);
 
-    // Waste summary
     const wasteQ = { space: spaceId };
     if (from || to) wasteQ.deliveryDate = dateFilter;
     const waste = await WasteLog.aggregate([

@@ -2,8 +2,6 @@ import React, { memo, useMemo, useState } from 'react';
 
 const CustomerRow = memo(({ customer, renderCustomer }) => renderCustomer(customer));
 
-// Search belongs to this small view, not the menu editor/modal/export state.
-// Keep the complete source array for downloads; limit only the rendered cards.
 export default function MenuSelectionBrowser({ customers, renderCustomer }) {
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(50);

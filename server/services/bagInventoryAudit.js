@@ -1,7 +1,5 @@
 const text=v=>v==null?'':String(v).trim();
 const ref=v=>text(v?._id??v);
-// Printed QR labels use BAG_ while inventory IDs use BAG-. Keep every digit,
-// including leading zeros; the separator is the only interchangeable part.
 export const normalizeBagId=v=>text(v).toUpperCase().replace(/^BAG_/, 'BAG-');
 export const isStandardBagId=v=>/^BAG-(?:[A-Z])?\d{4,}$/.test(normalizeBagId(v));
 export const bagIdAliases=v=>{

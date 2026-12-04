@@ -1,17 +1,3 @@
--- PostgreSQL target schema (draft) — customers, deliveries, menus/kitchen.
--- users, partners, bags and handoffs are minimal STUBS included only so the
--- foreign keys resolve; expand them in the next pass. Not applied anywhere.
---
--- Decisions driven by scripts/auditMongoForSqlMigration.js:
---   * deliveries.customer_id is nullable (3,100 legacy deliveries reference
---     customer codes that don't exist); code + name are kept as snapshots.
---   * menu_selection_meals.menu_item_id is nullable / ON DELETE SET NULL
---     (419 deleted menu items are still referenced); meal_name is authoritative.
---   * menu_selections.customer_id is NOT NULL — 234 unlinked records must be
---     relinked or removed BEFORE loading.
---   * amount_paid / discount become numeric (source has "1,552.00", "10.00%").
---   * menu_items.carbs (a dish name, not a number) becomes carb_name.
---   * handoffs are linked only via deliveries.handoff_id (no id array).
 
 CREATE EXTENSION IF NOT EXISTS citext;
 
@@ -19,7 +5,6 @@ CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger AS $$
 BEGIN NEW.updated_at = now(); RETURN NEW; END;
 $$ LANGUAGE plpgsql;
 
--- ---------------------------------------------------------------- lookups
 CREATE TABLE meal_plans (
   code text PRIMARY KEY
 );
@@ -27,7 +12,6 @@ INSERT INTO meal_plans (code) VALUES
   ('Standard'), ('Customized'), ('Premium'), ('Vegan'), ('Keto'), ('Paleo'), ('Bodybuilder'),
   ('Lean 2 Meal'), ('Lean 3 Meal'), ('Thrive 2 Meal'), ('Thrive 3 Meal'), ('Perform 2 Meal'), ('Perform 3 Meal');
 
--- ------------------------------------------------------------------ stubs
 CREATE TABLE users (
   id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mongo_id      text UNIQUE,
@@ -82,7 +66,6 @@ CREATE TABLE handoffs (
   updated_at    timestamptz NOT NULL DEFAULT now()
 );
 
--- -------------------------------------------------------------- customers
 CREATE TABLE customers (
   id                     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mongo_id               text UNIQUE,
@@ -110,13 +93,11 @@ CREATE TABLE customers (
   cycle_duration         integer NOT NULL DEFAULT 0,
   amount_paid            numeric(12,2),
   discount_percent       numeric(5,2),
-  -- cached geocode (was Customer.gpsLocation)
   gps_lat                numeric(9,6),
   gps_lng                numeric(9,6),
   gps_source             text CHECK (gps_source IN ('google','link','manual','unresolved')),
   gps_address            text,
   geocoded_at            timestamptz,
-  -- Athleat / FileMaker sync
   data_source            text NOT NULL DEFAULT 'WebData',
   athleat_id             text,
   athleat_mod_id         text,
@@ -131,7 +112,6 @@ CREATE INDEX customers_phone_idx ON customers (phone) WHERE phone IS NOT NULL;
 CREATE INDEX customers_partner_idx ON customers (partner_id) WHERE partner_id IS NOT NULL;
 CREATE INDEX customers_athleat_idx ON customers (athleat_id) WHERE athleat_id IS NOT NULL;
 
--- Was a comma-separated mealExclusion string plus allergies[] / dietaryRestrictions[].
 CREATE TABLE customer_exclusions (
   customer_id bigint NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
   term        text NOT NULL,
@@ -139,7 +119,6 @@ CREATE TABLE customer_exclusions (
   PRIMARY KEY (customer_id, kind, term)
 );
 
--- ------------------------------------------------------------- deliveries
 CREATE TABLE deliveries (
   id                     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mongo_id               text UNIQUE,
@@ -291,7 +270,6 @@ CREATE TABLE delivery_changes (
 CREATE INDEX delivery_changes_date_status_idx ON delivery_changes (scheduled_date, status);
 CREATE INDEX delivery_changes_batch_idx ON delivery_changes (range_batch_id, scheduled_date) WHERE range_batch_id IS NOT NULL;
 
--- ------------------------------------------------------------ menu items
 CREATE TABLE menu_items (
   id                  bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mongo_id            text UNIQUE,
@@ -308,7 +286,7 @@ CREATE TABLE menu_items (
   garnish             text NOT NULL DEFAULT '',
   veg                 text,
   sauce               text,
-  carb_name           text,           -- source field `carbs` (a dish name, not a number)
+  carb_name           text,
   portion_type        text NOT NULL DEFAULT '' CHECK (portion_type IN ('chicken','beef','fish','')),
   rotation_category   text NOT NULL DEFAULT '' CHECK (rotation_category IN ('main','sub','')),
   used_for_core_plan  boolean NOT NULL DEFAULT false,
@@ -334,7 +312,6 @@ CREATE TABLE menu_item_allergens (
   PRIMARY KEY (menu_item_id, allergen)
 );
 
--- Supy-sourced ingredients per component (portion / carb / veg / sauce).
 CREATE TABLE menu_item_ingredients (
   id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   menu_item_id bigint NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
@@ -344,7 +321,6 @@ CREATE TABLE menu_item_ingredients (
 );
 CREATE INDEX menu_item_ingredients_item_idx ON menu_item_ingredients (menu_item_id);
 
--- ---------------------------------------------------------- weekly menus
 CREATE TABLE weekly_menus (
   id                        bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mongo_id                  text UNIQUE,
@@ -360,7 +336,6 @@ CREATE TABLE weekly_menus (
   is_active                 boolean NOT NULL DEFAULT true,
   enable_completion_message boolean NOT NULL DEFAULT false,
   completion_message        text NOT NULL DEFAULT 'Your meal selections have been saved successfully.',
-  -- default breakfast preset (was WeeklyMenu.breakfastPreset)
   bf_name                   text NOT NULL DEFAULT '',
   bf_c                      numeric(6,1) NOT NULL DEFAULT 0,
   bf_p                      numeric(6,1) NOT NULL DEFAULT 0,
@@ -375,7 +350,6 @@ CREATE TABLE weekly_menus (
 );
 CREATE INDEX weekly_menus_range_idx  ON weekly_menus (start_date, end_date);
 CREATE INDEX weekly_menus_status_idx ON weekly_menus (is_active, is_published);
--- selection_count is intentionally NOT stored: count menu_selections instead.
 
 CREATE TABLE weekly_menu_plans (
   weekly_menu_id bigint NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
@@ -383,7 +357,6 @@ CREATE TABLE weekly_menu_plans (
   PRIMARY KEY (weekly_menu_id, meal_plan)
 );
 
--- Was meals[].{date, mealType, items[]}
 CREATE TABLE weekly_menu_items (
   weekly_menu_id bigint NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
   menu_date      date NOT NULL,
@@ -393,9 +366,6 @@ CREATE TABLE weekly_menu_items (
 );
 CREATE INDEX weekly_menu_items_item_idx ON weekly_menu_items (menu_item_id);
 
--- Replaces snackOptionsByDate / mainMealOptionsByDate / breakfastOptionsByDate /
--- matterCoreMealOptionsByDate. `position` preserves the kitchen's entry order
--- (Matter Core assignment is positional; main meals cycle in order).
 CREATE TABLE menu_day_options (
   id             bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   weekly_menu_id bigint NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
@@ -412,10 +382,9 @@ CREATE TABLE menu_day_options (
   CHECK (kind NOT IN ('main','sub') OR protein_type IS NOT NULL)
 );
 
--- Per-menu breakfast preset table (was breakfastPresetsByName Map).
 CREATE TABLE menu_breakfast_presets (
   weekly_menu_id bigint NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
-  name_key       text NOT NULL,            -- normalised lookup key
+  name_key       text NOT NULL,
   breakfast_name text NOT NULL DEFAULT '',
   c              numeric(6,1) NOT NULL DEFAULT 0,
   p              numeric(6,1) NOT NULL DEFAULT 0,
@@ -425,7 +394,6 @@ CREATE TABLE menu_breakfast_presets (
   PRIMARY KEY (weekly_menu_id, name_key)
 );
 
--- Global kitchen presets (was singleton docs with key='global').
 CREATE TABLE kitchen_breakfast_presets (
   name_key       text PRIMARY KEY,
   breakfast_name text NOT NULL DEFAULT '',
@@ -443,20 +411,18 @@ CREATE TABLE kitchen_snack_presets (
   f          numeric(6,1) NOT NULL DEFAULT 0
 );
 
--- ------------------------------------------------------ menu selections
 CREATE TABLE menu_selections (
   id                     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   mongo_id               text UNIQUE,
   weekly_menu_id         bigint NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
   customer_id            bigint NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
-  email                  citext NOT NULL,          -- snapshot at submission
-  customer_code          text,                     -- snapshot
+  email                  citext NOT NULL,
+  customer_code          text,
   first_name             text,
   last_name              text,
-  meal_exclusion         text,                     -- snapshot
-  matter_subscription_id text,                     -- subscription submitted against
+  meal_exclusion         text,
+  matter_subscription_id text,
   submitted_at           timestamptz NOT NULL DEFAULT now(),
-  -- cached macro results (source: macros.total / presets)
   total_c                numeric(7,1),
   total_p                numeric(7,1),
   total_f                numeric(7,1),
@@ -467,10 +433,10 @@ CREATE TABLE menu_selections (
   preset_snack_c         numeric(6,1),
   preset_snack_p         numeric(6,1),
   preset_snack_f         numeric(6,1),
-  per_meal_macros        jsonb,                    -- derived cache (macros.perMeal)
+  per_meal_macros        jsonb,
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (weekly_menu_id, customer_id)             -- replaces the Mongo partial index
+  UNIQUE (weekly_menu_id, customer_id)
 );
 CREATE INDEX menu_selections_customer_idx ON menu_selections (customer_id);
 CREATE INDEX menu_selections_email_idx    ON menu_selections (email);
@@ -524,7 +490,6 @@ CREATE TABLE menu_selection_skipped_days (
   PRIMARY KEY (selection_id, skipped_date)
 );
 
--- ------------------------------------------------------ updated_at hooks
 DO $$
 DECLARE t text;
 BEGIN

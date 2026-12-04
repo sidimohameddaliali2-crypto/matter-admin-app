@@ -1,5 +1,3 @@
-// Repeatable integration rehearsal against the explicitly fictional localhost.
-// Appends a new practice case; never deletes or resets previous practice runs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';

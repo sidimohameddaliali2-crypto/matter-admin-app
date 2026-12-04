@@ -1,7 +1,5 @@
 import mongoose from 'mongoose';
 
-// Immutable account-scoped GPS responses. No TTL: source evidence is retained.
-// The payload is gzip-compressed JSON, not the original HTTP wire encoding.
 const schema = new mongoose.Schema({
   _id: String,
   kind: { type: String, enum: ['live', 'history'], required: true },

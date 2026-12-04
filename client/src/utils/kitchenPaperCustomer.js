@@ -1,16 +1,5 @@
 import { assertKitchenExportReady, kitchenMealChanges } from './kitchenIntegrity';
 import { selectionAcknowledgedExclusion } from './selectionComponentDetails';
-// Kitchen paper for ONE customer over a custom date range (PDF and Word).
-//
-// One page per delivery date, each laid out like the customer's block on the
-// Day Kitchen Paper: name + delivery-time tag, address, plan line, exclusions,
-// the day note, the meal table and total macros.
-//
-// Owner (2026-10-12): same rule as the Day paper — a date the customer has no
-// active Matter delivery for is left out (listed on the first page instead).
-// The customer's own Matter delivery dates (entry.deliveryDates) are used for
-// that, so no extra Matter call is needed. Partner members are always kept.
-// The sizes below are the "a little larger" print sizes (owner, 2026-10-12).
 
 export const getCustomerPaperDays = ({ entry, fromKey, toKey, getDateKey }) => {
   const meals = entry?.selectedMeals || [];
@@ -101,7 +90,6 @@ export const downloadCustomerPaperPdf = async ({ entry, fromKey, toKey, helpers 
     doc.setFont(undefined, 'normal');
     y += 8;
 
-    // Name + delivery-time tag
     doc.setFontSize(10);
     doc.setFont(undefined, 'bold');
     const tagWidth = tag ? doc.getTextWidth(tag.text) + 7 : 0;
@@ -152,7 +140,6 @@ export const downloadCustomerPaperPdf = async ({ entry, fromKey, toKey, helpers 
     }
     doc.setFont(undefined, 'normal');
 
-    // First page only: the range, and any dates left out.
     if (dayIndex === 0) {
       doc.setFontSize(9.5);
       doc.setTextColor(110);
@@ -230,8 +217,6 @@ export const downloadCustomerPaperWord = ({ entry, fromKey, toKey, helpers }) =>
       if (skipped.length > 0) summary.push(`Left out (no active Matter delivery): ${skipped.map((k) => formatDateLabel(k)).join(', ')}`);
       if (!deliveryKnown && !entry.partner) summary.push('Matter delivery dates were not available, so every date with meals is included.');
     }
-    // The page break goes on this first paragraph only (Word applies it to every
-    // child if it is put on a wrapping div).
     return `
       <h1 style="font-size:18pt;margin:0;${dayIndex > 0 ? 'page-break-before:always' : ''}">Kitchen Prep Sheet — ${esc(formatDateLabel(day.dateKey))}</h1>
       <p style="margin:8pt 0 0 0;font-size:15pt"><b>${esc(name)}</b>${tag ? ` &nbsp;&nbsp;<span style="background:${tag.has ? '#1e293b' : '#94a3b8'};color:#ffffff;font-size:10pt;font-weight:bold">&nbsp;${esc(tag.text)}&nbsp;</span>` : ''}</p>

@@ -14,7 +14,6 @@ import { customerFenceIdentity, syncCustomerTrackerVisits } from './truckoomVisi
 import { getBusinessDayBounds } from '../utils/businessDate.js';
 
 function setup(t, overrides = {}) {
-  // Noon Dubai keeps the 05:00 entry and 05:10 exit in the past on every run.
   const now = new Date('2026-11-06T08:00:00.000Z');
   const { startOfDay } = getBusinessDayBounds(now);
   const entry = new Date(+startOfDay + 5 * 60 * 60000);
@@ -287,7 +286,7 @@ test('saved snapshot survives a later driver reassignment', async t => {
   fixture.row.driver = { _id: 'driver2', profile: { truckoomVehicleNo: 'V2' } };
   await syncCustomerTrackerVisits({ now: fixture.now });
   assert.equal(fixture.writes[0].update.$set.trackerVisit.vehicleNo, 'V1');
-  assert.equal(fixture.writes[0].update.$set.trackerVisit.radiusMetres, 50); // preserve the original proof snapshot
+  assert.equal(fixture.writes[0].update.$set.trackerVisit.radiusMetres, 50);
   assert.equal(fixture.writes[0].update.$set.trackerVisit.status, 'inside_window');
 });
 
@@ -359,7 +358,6 @@ function managedVisit(t, {
 
   const initial = hasBinding ? {
     _id: receiptId, effectiveAt: new Date(+row.proof.photoCapturedAt - (startsBeforeEntry ? 6 : 4) * 60_000),
-    // A reciprocal or one-driver move closes one asset and opens the other in one receipt.
     changes: [{ sourceVehicleId: '2'.repeat(24), previousDriverId: driverId, driverId: null, trackerAlias: 'V1' },
       { sourceVehicleId, driverId, trackerAlias: alias }],
   } : null;
@@ -490,7 +488,7 @@ test('vehicle GPS supplies labelled visit evidence when the vendor supplies no c
   assert.equal(visit.evidenceSource,'truckoom_gps_samples');
   assert.equal(+visit.arrivedAt,base);
   assert.equal(+visit.departedAt,base+600000);
-  assert.equal(fixture.row.status,undefined); // geofence evidence never marks delivery complete
+  assert.equal(fixture.row.status,undefined);
 });
 
 test('token authentication, private list filtering and 60 m creation match the supplied API', async t => {

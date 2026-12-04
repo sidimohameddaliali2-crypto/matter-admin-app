@@ -5,8 +5,6 @@ export const dayIndexes = occurrence => [...new Set(sourceDays(occurrence).flatM
 const slotFor = meal => meal.mealKind === 'Breakfast' || meal.mealFormat === 'Breakfast' ? 0 : meal.mealKind === 'Snack' || meal.mealFormat === 'Snack' ? 3 : meal.mealKind === 'Main meal' || meal.mealFormat === 'Main' ? 1 : /B'FAST|OATS/.test(meal.category || '') ? 0 : /SNACK/.test(meal.category || '') ? 3 : 1;
 const compact = value => String(value || '').trim().toUpperCase().replace(/\s+/g, '');
 
-// Workbook prefixes identify a saved cycle, while a canonical recipe may occur
-// in several cycles. Keep those source occurrences separate from deduplication.
 export function cycleIdentity(meal, source = '') {
   const metadata = meal.cycleSource || {};
   const originalId = metadata.sourceMealId || meal.importedMealId || meal.id;
@@ -44,8 +42,6 @@ export function updateMealCycles(current, catalogue, aliases, imported = [], pre
     if (!previous) { cycle.meals.push(item); if (seed) addSeed(cycle, item, meal); return; }
     const recipeSignatures = [...new Set([...(previous.recipeSignatures || []), ...(item.recipeSignatures || [])])];
     if (previous.inferredDays) {
-      // An alias retained the original ID but not its day. Exact re-upload is
-      // authoritative; do not union guesses or alter manually saved placements.
       cycle.meals[cycle.meals.indexOf(previous)] = { ...item, ...(recipeSignatures.length ? { recipeSignatures } : {}) };
       if (seed && !preImportWeeks.has(cycle.id)) addSeed(cycle, item, meal);
       return;
@@ -64,8 +60,6 @@ export function updateMealCycles(current, catalogue, aliases, imported = [], pre
     for (const alias of aliases) {
       const canonical = byId.get(alias.to);
       if (!canonical || !/^.+-\d+$/.test(alias.from) || cycles.some(cycle => cycle.meals.some(item => item.sourceMealId === alias.from))) continue;
-      // Older deduplication retained the original ID but not its per-cycle day.
-      // The canonical recipe's days may belong to another cycle; never guess.
       addOccurrence(cycleFor(cycleIdentity({ id: alias.from }, current.catalogue.source)), { mealId: alias.to, sourceMealId: alias.from, day: '', inferredDays: true }, canonical, false);
     }
     const latest = cycles.find(cycle => cycle.source === current.catalogue.source) || cycles.at(-1);
@@ -101,8 +95,6 @@ export function updateMealCycles(current, catalogue, aliases, imported = [], pre
   return cycles;
 }
 
-// Menus are newest first. A newer saved week wins only within its own cycle;
-// another workbook's Week 1 must never erase the older cycle's Week 1.
 export function recoverMealCycles(menus, catalogue, validate, signatureFor) {
   const byId = new Map(catalogue.meals.map(meal => [meal.id, meal])), cycles = new Map();
   for (const menu of menus) {

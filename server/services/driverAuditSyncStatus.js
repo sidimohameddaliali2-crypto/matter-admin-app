@@ -65,9 +65,6 @@ export function validateDriverAuditSupabaseWorkerSlotStatus(value,{clock=Date.no
  return Object.fromEntries(fields.map(key=>[key,value[key]]));
 }
 
-// This current document is shared between machines. It contains one terminal
-// slot outcome, never idle heartbeats or raw delivery/review/photo payloads.
-// Existing CAS receipts provide exact lost-ack recovery; no new schema is used.
 export function createDriverAuditSupabaseWorkerStatusStore({state,clock=Date.now}={}){
  requireStatus(typeof state?.read==='function'&&typeof clock==='function');
  async function row(key,maximum){

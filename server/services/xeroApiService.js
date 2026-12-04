@@ -42,7 +42,6 @@ class XeroApiService {
     return {
       access_token: data.access_token,
       refresh_token: data.refresh_token,
-      // refresh a minute early to avoid edge-of-expiry failures
       expires_at: Date.now() + (data.expires_in - 60) * 1000
     };
   }
@@ -164,11 +163,6 @@ class XeroApiService {
     return response.data.Invoices[0];
   }
 
-  /**
-   * Line items derived from a Matter subscription's pricing fields
-   * (base_price, bag_price). AccountCode/TaxType are org-specific in Xero,
-   * so they're configurable via XERO_SALES_ACCOUNT_CODE / XERO_TAX_TYPE.
-   */
   buildLineItemsFromSubscription(subscription) {
     const accountCode = process.env.XERO_SALES_ACCOUNT_CODE || '200';
     const taxType = process.env.XERO_TAX_TYPE || 'NONE';

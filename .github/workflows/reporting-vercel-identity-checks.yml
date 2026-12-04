@@ -119,10 +119,10 @@ jobs:
     outputs:
       fleet_client_changed: ${{ steps.client_files.outputs.changed }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.1'
       - name: Verify the integrated code under test
@@ -130,7 +130,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # The default checkout is shallow. Read the actual commit headers.
           parents=$(git cat-file -p HEAD | sed '/^$/q' | sed -n 's/^parent //p')
           test "$parents" = "$(printf '%s\n%s' "$BASE_SHA" "$PR_HEAD_SHA")"
           git show -s --format='commit=%H tree=%T' HEAD | tee -a "$GITHUB_STEP_SUMMARY"
@@ -151,10 +150,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.1'
       - name: Install server test dependencies
@@ -171,10 +170,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.1'
       - name: Install client dependencies
@@ -197,7 +196,7 @@ jobs:
           export PLAYWRIGHT_CHROMIUM_EXECUTABLE="$(command -v google-chrome)"
           EVIDENCE_SCREENSHOT_DIR="$RUNNER_TEMP/delivery-screens" node server/tests/deliveryEvidence.browser.cjs
       - name: Retain anonymous browser screenshots
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: delivery-evidence-screens
           path: ${{ runner.temp }}/delivery-screens/*.png

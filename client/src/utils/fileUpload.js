@@ -1,6 +1,5 @@
 import api from './api';
 
-// Compress image before upload
 const compressImage = async (blob, maxWidth = 1920, quality = 0.8) => {
   return new Promise((resolve) => {
     const img = new Image();
@@ -13,7 +12,6 @@ const compressImage = async (blob, maxWidth = 1920, quality = 0.8) => {
       let width = img.width;
       let height = img.height;
       
-      // Calculate new dimensions
       if (width > maxWidth) {
         height = (height * maxWidth) / width;
         width = maxWidth;
@@ -38,7 +36,6 @@ const compressImage = async (blob, maxWidth = 1920, quality = 0.8) => {
   });
 };
 
-// Retry helper function
 const retryOperation = async (operation, maxRetries = 3, delay = 1000) => {
   let lastError;
   
@@ -53,7 +50,6 @@ const retryOperation = async (operation, maxRetries = 3, delay = 1000) => {
       console.error(`Attempt ${attempt} failed:`, error.message);
       
       if (attempt < maxRetries) {
-        // Exponential backoff: wait longer between each retry
         const waitTime = delay * Math.pow(2, attempt - 1);
         console.log(`Waiting ${waitTime}ms before retry...`);
         await new Promise(resolve => setTimeout(resolve, waitTime));
@@ -66,7 +62,6 @@ const retryOperation = async (operation, maxRetries = 3, delay = 1000) => {
 
 export const uploadPhoto = async (photoData) => {
   try {
-    // Convert data URL to blob if needed
     let blob;
     if (photoData.startsWith('data:')) {
       const response = await fetch(photoData);
@@ -75,12 +70,10 @@ export const uploadPhoto = async (photoData) => {
       blob = photoData;
     }
 
-    // Compress image to reduce file size
     console.log(`Original image size: ${(blob.size / 1024).toFixed(2)} KB`);
     const compressedBlob = await compressImage(blob);
     console.log(`Compressed image size: ${(compressedBlob.size / 1024).toFixed(2)} KB`);
 
-    // Upload with retry logic
     const uploadOperation = async () => {
       const formData = new FormData();
       formData.append('image', compressedBlob, `delivery-${Date.now()}.jpg`);
@@ -89,7 +82,7 @@ export const uploadPhoto = async (photoData) => {
         headers: {
           'Content-Type': 'multipart/form-data',
         },
-        timeout: 30000, // 30 second timeout
+        timeout: 30000,
       });
 
       if (!response.data.url) {
@@ -99,14 +92,12 @@ export const uploadPhoto = async (photoData) => {
       return response.data.url;
     };
 
-    // Retry up to 3 times with exponential backoff
     const url = await retryOperation(uploadOperation, 3, 1000);
     return url;
     
   } catch (error) {
     console.error('Photo upload failed after all retries:', error);
     
-    // Provide more specific error messages
     if (error.message?.includes('Network Error') || error.code === 'ECONNABORTED') {
       throw new Error('Network connection failed. Please check your internet connection and try again.');
     } else if (error.response?.status === 413) {
@@ -119,7 +110,6 @@ export const uploadPhoto = async (photoData) => {
   }
 };
 
-// Alternative: Upload to Cloudinary or other cloud storage
 export const uploadToCloudinary = async (photoData) => {
   try {
     let blob;
@@ -130,7 +120,6 @@ export const uploadToCloudinary = async (photoData) => {
       blob = photoData;
     }
 
-    // Compress image before upload
     const compressedBlob = await compressImage(blob);
 
     const uploadOperation = async () => {
@@ -152,7 +141,6 @@ export const uploadToCloudinary = async (photoData) => {
       return data.secure_url;
     };
 
-    // Retry with exponential backoff
     const url = await retryOperation(uploadOperation, 3, 1000);
     return url;
     

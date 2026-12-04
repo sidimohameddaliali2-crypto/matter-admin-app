@@ -24,7 +24,6 @@ const IDLE_POLL_MS = 60000;
 const isActiveImport = status => ['queued', 'running'].includes(status);
 
 export default function MatterImportControl(props) {
-  // Unmount the polling effect if the staff role is absent or revoked.
   return canImportMatter(props.role) ? <AuthorizedMatterImportControl {...props} /> : null;
 }
 
@@ -74,8 +73,6 @@ function AuthorizedMatterImportControl({ date, formattedDate, onComplete }) {
       }
     };
     wakePolling.current = saved => {
-      // A new local submission must not wait for the old idle timer. Ignore
-      // an earlier status read that could overwrite the accepted queued job.
       request++;
       lastStatus = saved?.status || 'queued';
       denied = false;

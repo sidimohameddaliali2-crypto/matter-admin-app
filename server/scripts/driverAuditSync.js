@@ -98,8 +98,6 @@ async function main(){
   const bootstrap=await privateAuditJson(path.join(root,'seed.json')).catch(()=>null);
   const recipe={builderSha256,rendererSha256:rendererBuild.sha256,journalsSha256:journals.sha256,
    baselineManifestSha256:bootstrap?.manifestSha256};
-  // A swap pins the pre-provenance recipe explicitly, or uses null when the
-  // original inputs cannot be attributed with evidence.
   const legacyRecipe=config.legacyBuildRecipe===undefined?recipe:config.legacyBuildRecipe;
   const work=path.join(root,'work');
   const receiptRoot=path.join(root,'archive-receipts');
@@ -260,7 +258,6 @@ async function main(){
       const head=await readHead();
       await maintainWorkspace(head,{beforeBuild:true}).catch(()=>console.warn('Driver audit workspace maintenance deferred.'));
       const accepted=await current().then(candidate=>acceptedWorkspace(work,candidate,head)).catch(()=>null);
-      // The pinned source checks every local object's content hash and size.
       if(accepted)localArchiveRoots.push(accepted.accepted.privateRoot);
       try{return await builder.tick();}
       finally{localArchiveRoots.length=1;}

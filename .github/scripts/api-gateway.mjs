@@ -28,8 +28,6 @@ export async function createApiGateway({ stateFile, socketPath, port = 34999 }) 
   if (!validPort(current)) throw Error('Invalid gateway target');
   const active = new Map(), upgraded = new Set(), instanceId = randomUUID(), sha256 = await runtimeDigest();
   const capture = () => {
-    // Capture and increment synchronously. A switch acknowledgement therefore
-    // guarantees no later request can select the former target unnoticed.
     const target = current; active.set(target, (active.get(target) || 0) + 1); let done = false;
     return { target, finish() { if (!done) { done = true; active.set(target, active.get(target) - 1); } } };
   };
@@ -40,7 +38,6 @@ export async function createApiGateway({ stateFile, socketPath, port = 34999 }) 
       res.writeHead(incoming.statusCode, { ...endToEnd(incoming.headers), Connection: 'close' });
       incoming.on('error', () => res.destroy()); incoming.pipe(res);
     });
-    // Never retry a write: a disconnected backend can have an uncertain result.
     upstream.on('error', () => { if (!res.headersSent) res.writeHead(502, { Connection: 'close' }); res.end(); });
     req.on('aborted', () => upstream.destroy()); req.on('error', () => upstream.destroy());
     res.once('finish', route.finish);

@@ -5,8 +5,6 @@ import {acquireWorkerLock} from '../hosted/worker-lock.mjs';
 
 const sha=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
-// Scheduling receipts and lease revisions are not new evidence. Photo-only and
-// GPS-only arrivals are, even when the delivery report hash has not changed.
 export function automaticReleaseBasis(publication){
  const {head}=publication||{};
  if(!/^[a-f0-9]{64}$/.test(head?.reportHash||'')||! /^[a-f0-9]{64}$/.test(head?.manifest?.sha256||''))throw Error('Invalid saved feed head');
@@ -15,9 +13,6 @@ export function automaticReleaseBasis(publication){
 async function read(file,fallback){try{return JSON.parse(await fs.readFile(file,'utf8'));}catch(e){if(e.code==='ENOENT')return fallback;throw e;}}
 async function write(file,value){const tmp=file+'.'+randomUUID()+'.tmp';await fs.writeFile(tmp,JSON.stringify(value),{mode:0o600});await fs.rename(tmp,file);}
 
-// Local candidate promotion only. This never changes the hosted publication or
-// a review journal. A process crash releases the OS lock; successful candidates
-// and failed attempts remain separately inspectable on disk.
 export function createAutomaticRelease({root,baselineRoot,loadSource,build,validate,recipeId=null,clock=()=>new Date(),lock=acquireWorkerLock,pinnedDirectSync=false}){
  if(typeof pinnedDirectSync!=='boolean')throw Error('Invalid direct audit sync mode');
  if(recipeId!==null&&!/^[a-f0-9]{64}$/.test(recipeId))throw Error('Invalid automatic build recipe');
@@ -48,7 +43,6 @@ export function createAutomaticRelease({root,baselineRoot,loadSource,build,valid
    }
    const pointer={version:1,basis,sourceBasis:automaticReleaseBasis(source.publication),...(pinnedDirectSync?{collectorRevision:source.savedState.revision}:{}),baselineRoot:prior?.privateRoot||baselineRoot,privateRoot,manifestSha256,verifiedAt:clock().toISOString(),previous:prior?{basis:prior.basis,privateRoot:prior.privateRoot,manifestSha256:prior.manifestSha256}:null};
    await write(path.join(output,'accepted.private.json'),pointer);
-   // Last operation that exposes this generation: one atomic local rename.
    await write(pointerFile,pointer);await write(statusFile,{status:'ready',basis,checkedAt:clock().toISOString(),current:pointer});
    return {status:'ready',...pointer};
   }catch(error){await write(statusFile,{status:'retry-pending',attempt,checkedAt:clock().toISOString(),current:await read(pointerFile,null),reason:'Build or verification failed; previous report retained'});throw error;}
@@ -59,7 +53,7 @@ export function createAutomaticRelease({root,baselineRoot,loadSource,build,valid
 export function runAutomaticReleaseLoop(worker,{intervalMs=60000,setTimer=setTimeout,clearTimer=clearTimeout,onResult=()=>{}}={}){
  if(!worker?.tick||!Number.isInteger(intervalMs)||intervalMs<1000)throw Error('Invalid release loop');
  let stopped=false,timer,pending;
- const notify=result=>{try{onResult(result);}catch{/* Logging must not break the retry loop. */}};
+ const notify=result=>{try{onResult(result);}catch{}};
  const run=async()=>{try{notify(await worker.tick());}catch{notify({status:'retry-pending'});}finally{if(!stopped)timer=setTimer(()=>{pending=run();},intervalMs);}};
  pending=run();return {async stop(){stopped=true;clearTimer(timer);await pending;}};
 }

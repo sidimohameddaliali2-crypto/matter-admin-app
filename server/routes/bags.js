@@ -7,8 +7,6 @@ import {bagIdAliases} from '../services/bagInventoryAudit.js';
 
 const router=express.Router();
 router.use(protect,legacyBagMovements);
-// Compatibility reads for existing driver scanners and operational pages.
-// All inventory mutations are handled by the audited movement adapter above.
 router.get('/',async(req,res)=>{
   if(req.user.role!=='driver'&&!effectivePermissions(req.user).bags)return res.status(403).json({success:false,message:'Bag permission required.'});
   try{

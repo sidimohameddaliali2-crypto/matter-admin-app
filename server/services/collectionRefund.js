@@ -4,7 +4,6 @@ export function collectionRefundQueueFilter(status, paid) {
   if (status === 'refunded') filter.customerId = { $in: paid };
   else if (['pending', 'not_refunded'].includes(status)) {
     filter.customerId = { $nin: paid };
-    // Pending includes earlier Not refunded updates so no unpaid request disappears.
     filter['collectionRefund.status'] = status === 'pending' ? { $ne: 'refunded' } : 'not_refunded';
   }
   return filter;

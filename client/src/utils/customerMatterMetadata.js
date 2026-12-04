@@ -12,13 +12,10 @@ export function customerMatterMetadata(customer) {
 export function hasUpcomingPlan(customer, today = dubaiToday()) {
   const plan = customerMatterMetadata(customer)?.upcoming_plan;
   if (!plan) return false;
-  // Do not infer a start date from updated_at. An undated upcoming plan stays
-  // visible with an explicit unavailable date until Matter supplies one.
   return !plan.starting_date || plan.starting_date.slice(0, 10) >= today;
 }
 
 export const customerType = customer => customerMatterMetadata(customer)?.customer_type || '';
-// Website Customer Management also includes subscribers without an internal record.
 export const websiteMetadataCustomer = subscription => ({
   matterCustomerId: subscription?.customer_id == null ? null : String(subscription.customer_id),
   matterSubscriptionId: subscription?.subscription_id == null ? null : String(subscription.subscription_id),

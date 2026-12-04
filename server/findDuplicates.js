@@ -9,7 +9,6 @@ const findDuplicates = async () => {
     await mongoose.connect(process.env.MONGODB_URI);
     console.log('Connected to MongoDB');
 
-    // Find all customers with multiple meal selections
     const customers = await Customer.find({
       selectedMeals: { $exists: true, $not: { $size: 0 } }
     });
@@ -21,7 +20,6 @@ const findDuplicates = async () => {
     for (const customer of customers) {
       if (customer.selectedMeals.length < 2) continue;
 
-      // Group by date + meal name to find duplicates
       const mealMap = new Map();
       
       customer.selectedMeals.forEach((meal, idx) => {
@@ -38,7 +36,6 @@ const findDuplicates = async () => {
         mealMap.get(key1).push({ idx, meal });
       });
 
-      // Check for duplicates
       let hasDuplicates = false;
       for (const [key, meals] of mealMap.entries()) {
         if (meals.length > 1) {

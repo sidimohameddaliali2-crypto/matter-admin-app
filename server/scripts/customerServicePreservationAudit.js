@@ -1,4 +1,3 @@
-// Read-only canonical audit; restore writes only a newly created loopback test DB.
 import fs from 'node:fs/promises';import path from 'node:path';import {gzipSync,gunzipSync} from 'node:zlib';import pg from 'pg';import dotenv from 'dotenv';import {executeSupabaseDirectorySql} from '../services/customerServiceSupabaseDirectory.js';import {verifyPreservedRow,preservationHash,relationshipReport,manifestPageSql} from '../services/customerServicePreservation.js';import {decodeCloudRecord} from '../services/customerServiceCloudStore.js';
 const [mode,envFile,outArg]=process.argv.slice(2);if(!['baseline','export','compare','restore'].includes(mode)||!envFile||!outArg)throw Error('Usage: baseline|export|compare|restore PRIVATE_ENV PRIVATE_OUTPUT_DIRECTORY');
 const out=path.resolve(outArg);await fs.mkdir(out,{recursive:true,mode:0o700});

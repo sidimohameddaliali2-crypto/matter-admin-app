@@ -1,5 +1,3 @@
-// Owner (2026-10-20): Matter owns kitchen subscription inputs. Never resolve
-// delivery ambiguity through array order or address completeness.
 export function resolveMatterDeliveryAddress(addresses) {
   const list = Array.isArray(addresses) ? addresses : [];
   const current = list.filter((address) => address?.current_delivery_address === true);
@@ -20,7 +18,6 @@ export function matterMealContract(subscription) {
     breakfastIncluded: typeof subscription?.breakfast_included === 'boolean' ? subscription.breakfast_included : null,
     planName: subscription?.plan?.name ?? null,
     units: String(subscription?.plan?.name || '').trim().toLowerCase() === 'matter core' ? 'food-weight-grams' : 'nutrient-grams',
-    // The current upstream response contains no dated address/window history.
     effectiveState: 'current-snapshot-only',
   };
 }
@@ -33,8 +30,6 @@ export function matterDoubleDeliveryDates(subscription) {
     .map(row => String(row.date).slice(0, 10)).sort();
 }
 
-// Matter's dated schedule wins over the legacy internal weekend flag.
-// Include paused days: pausing a weekend must not remove weekend eligibility.
 export function matterWeekendEnabled(subscription, fallback = false) {
   if (!Array.isArray(subscription?.delivery_schedule)) return !!fallback;
   return subscription.delivery_schedule.some((entry) => {

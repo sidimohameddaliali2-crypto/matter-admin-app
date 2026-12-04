@@ -26,9 +26,6 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SOLVER_SCRIPT_PATH = path.join(__dirname, '..', 'optimizer', 'solve_routes.py');
 
-// Production runs on Linux, where `python3` is the standard command. On a
-// Windows dev machine (no python3 by default), set PYTHON_BIN=python in
-// your local .env to test this locally.
 const PYTHON_BIN = process.env.PYTHON_BIN || 'python3';
 const SOLVER_PROCESS_TIMEOUT_MS = 30000;
 const COORD_RESOLUTION_CONCURRENCY = 15;
@@ -39,8 +36,6 @@ const DEPOT = {
   label: process.env.DELIVERY_DEPOT_LABEL || 'Depot'
 };
 
-// Business-day date ("YYYY-MM-DD" in the fixed local timezone) a delivery
-// belongs to — same offset convention as the rest of the server.
 export const TZ_OFFSET_MS = Number(process.env.LOCAL_TIMEZONE_OFFSET_MINUTES || 240) * 60 * 1000;
 const businessDateOf = (dateLike) => new Date(new Date(dateLike).getTime() + TZ_OFFSET_MS).toISOString().slice(0, 10);
 
@@ -63,12 +58,6 @@ export function collectionRouteAssignmentOperation(record, stop, driver, actor, 
   } };
 }
 
-// Kitchen departure rules (owner, 2026-09-05). Drivers normally leave at
-// KITCHEN_DEPARTURE_TIME (02:00); a route may pull that earlier when its
-// scheduled times need it, but never before KITCHEN_EARLIEST_DEPARTURE_TIME
-// (01:00). If even the earliest departure can't make every stop on time, a
-// plan leaves at the earliest and *reports* the departure that would have
-// been needed rather than assuming it. Values are business-time "HH:MM".
 const parseClockSeconds = (value, fallbackSeconds) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim());
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return fallbackSeconds;
@@ -77,49 +66,20 @@ const parseClockSeconds = (value, fallbackSeconds) => {
 export const KITCHEN_DEPARTURE_DEFAULT_SECONDS = parseClockSeconds(process.env.KITCHEN_DEPARTURE_TIME, 2 * 3600);
 export const KITCHEN_DEPARTURE_EARLIEST_SECONDS = parseClockSeconds(process.env.KITCHEN_EARLIEST_DEPARTURE_TIME, 1 * 3600);
 
-// Van-as-hub rule (owner, 2026-09-06): once Dubai traffic gets bad — by
-// default HUB_MODE_START_TIME (06:00) — a meeting with a bike gets a small,
-// bounded amount of priority over the van's own schedule (see
-// handoffPlanner.js's hubModeShiftGraceSeconds). handoffPlanner works in
-// shift-relative seconds, so the wall-clock threshold is converted here
-// using the usual departure time as the reference point.
 export const HUB_MODE_START_WALLCLOCK_SECONDS = parseClockSeconds(process.env.HUB_MODE_START_TIME, 6 * 3600);
 export const HUB_MODE_SHIFT_GRACE_SECONDS = Number(process.env.HUB_MODE_SHIFT_GRACE_MINUTES || 15) * 60;
 
-// A delivery's scheduledTime is the END of its window: 07:00 means "between
-// 04:00 and 07:00". Arriving after it is late; before it opens is early. (The
-// delivered-on-time reports already use this same 180-minute threshold.)
 export const DELIVERY_WINDOW_SECONDS = Number(process.env.DELIVERY_WINDOW_HOURS || 3) * 3600;
 
-// Max stops per route by vehicle type. A driver's profile.stopCapacity
-// overrides this when set. The business runs bikes and vans; "car" is only
-// here so an unexpectedly-typed driver gets a sane number instead of a
-// crash.
 const VEHICLE_STOP_CAPACITY = { bike: BIKE_TRIP_CAPACITY, van: 100, car: 40 };
 const DEFAULT_STOP_CAPACITY = 40;
 
-// Shift length by the existing profile.shiftTiming values (the driver form
-// offers exactly these: morning/afternoon/night are 8-hour blocks, flexible
-// is "full day"). Unset falls back to 8h.
 const HOUR = 60 * 60;
 const SHIFT_DURATION_SECONDS = { morning: 8 * HOUR, afternoon: 8 * HOUR, night: 8 * HOUR, flexible: 12 * HOUR };
 const DEFAULT_SHIFT_DURATION_SECONDS = 8 * HOUR;
 
-// A bike is only considered for a second trip (via a van handoff) if its
-// first-trip plan leaves at least this much shift unused. This is just a
-// gate to skip the cost of a second solve when no bike could take anything —
-// the solver itself enforces the real time limit in pass 2, so a bike with
-// an hour spare may legitimately end up with just a few extra stops. Kept
-// deliberately low: with 20-minute apartment stops, a full 20-stop first
-// trip already uses ~7.5 h of an 8 h shift, so an all-apartment bike rarely
-// qualifies at all — that's the arithmetic, not a bug.
 const MIN_SPARE_FOR_SECOND_TRIP_SECONDS = 1 * HOUR;
 
-// Time spent at the door — now a flat figure by VEHICLE, not by address type
-// (owner, 2026-09-05: villa and apartment take the same time; a bike takes
-// longer than a van at either). Unknown/'car' vehicle types default to the
-// bike figure — the slower one — so the plan stays conservative rather than
-// over-promising.
 const SERVICE_TIME_SECONDS_BY_VEHICLE = { bike: 10 * 60, van: 5 * 60 };
 export function serviceSecondsForVehicleType(vehicleType) {
   return SERVICE_TIME_SECONDS_BY_VEHICLE[vehicleType] ?? SERVICE_TIME_SECONDS_BY_VEHICLE.bike;
@@ -289,17 +249,9 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
 
   const { durations: fullDurations } = await buildDistanceMatrix(points);
 
-  // A stop the depot can't reach by road at all (outside the routing
-  // engine's map coverage, or — belt and suspenders alongside the
-  // plausibility check in geocoding.js — a coordinate that's technically a
-  // valid lat/lng but nowhere near the real address) can't be served by any
-  // driver no matter what. Left in, its 999000s "unreachable" penalty
-  // dwarfs any sane per-driver time budget and can make the ENTIRE solve
-  // infeasible rather than just excluding the one bad stop. Drop it before
-  // the solver ever sees it, same treatment as an unresolved address.
-  const reachableIndexes = []; // indexes into routableDeliveries/stopIds
+  const reachableIndexes = [];
   routableDeliveries.forEach((d, i) => {
-    const matrixIndex = i + 1; // +1 because index 0 in fullDurations is the depot
+    const matrixIndex = i + 1;
     const reachableFromDepot = fullDurations[0][matrixIndex] < UNREACHABLE_PENALTY;
     const reachableToDepot = fullDurations[matrixIndex][0] < UNREACHABLE_PENALTY;
     if (reachableFromDepot && reachableToDepot) {
@@ -314,27 +266,17 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
     throw new Error('None of the selected deliveries are reachable by road from the depot.');
   }
   const solvableStopIds = reachableIndexes.map((i) => stopIds[i]);
-  // Sub-matrix over [depot, ...solvableDeliveries] — index 0 plus each
-  // reachable stop's original matrix index (i+1).
   const keepIndexes = [0, ...reachableIndexes.map((i) => i + 1)];
   const durations = keepIndexes.map((row) => keepIndexes.map((col) => fullDurations[row][col]));
 
   const deliveryById = new Map(solvableDeliveries.map((d) => [String(d._id), d]));
   const subIndexByStopId = new Map(solvableStopIds.map((id, i) => [id, i + 1]));
 
-  // A simulation-only bikeTripCapacity overrides EVERY bike's capacity here
-  // (even one with its own profile.stopCapacity set) — the whole point is
-  // previewing "what if bikes could carry more/fewer per trip" without
-  // touching real driver profiles.
   const baseCapacities = drivers.map((d) => (
     bikeTripCapacity != null && d.profile?.vehicleType === 'bike' ? bikeTripCapacity : driverStopCapacity(d)
   ));
   const shiftSeconds = drivers.map(driverShiftSeconds);
 
-  // Dispatcher-designated "hub" vans (this plan only — see optimizeRoutes
-  // jsdoc). Matched by driverId onto the drivers[] order used everywhere
-  // else in this function; a hubVans entry for a driver not in this plan's
-  // selection is silently ignored.
   const hubReadyByDriverId = new Map(
     (hubVans || [])
       .filter((h) => h && h.driverId != null && Number.isFinite(Number(h.hubReadySeconds)))
@@ -342,9 +284,6 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
   );
   const vehicleHubReadySeconds = drivers.map((d) => hubReadyByDriverId.get(String(d._id)) ?? null);
   const hasHubVans = vehicleHubReadySeconds.some((v) => v != null);
-  // Optional dispatcher-pinned meeting location per hub van (a dragged 🚚
-  // pin in the simulation). When present, every bike meets that van at this
-  // exact point instead of near wherever the bike is working.
   const hubLocationByDriverId = {};
   (hubVans || []).forEach((h) => {
     const lat = Number(h?.hubLocation?.lat);
@@ -353,33 +292,11 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
       hubLocationByDriverId[String(h.driverId)] = { lat, lng };
     }
   });
-  // Flat per-vehicle dwell time (bike vs van — see serviceSecondsForVehicleType),
-  // the same at every stop that vehicle visits. The solver needs this per
-  // vehicle (it's choosing which vehicle serves which stop); handoffPlanner
-  // needs it per LOCATION instead, built further down once each pass's solve
-  // has actually decided which vehicle visits which stop.
   const vehicleServiceSeconds = drivers.map((d) => serviceSecondsForVehicleType(d.profile?.vehicleType));
 
-  // Each stop's scheduled delivery time as seconds from local (Dubai)
-  // midnight — the soft deadline the solver tries to hit. Index 0 (depot)
-  // has none. A missing scheduledTime leaves that stop unconstrained (null).
   const softDeadlines = [null, ...solvableDeliveries.map(optimizationSoftDeadline)];
   const hasAnyDeadline = softDeadlines.some((v) => v !== null);
-  // A fixed departure or a hub van both need the solver's wall-clock mode
-  // (absolute times) even on a batch with no per-customer scheduled times at
-  // all — a plain shift-relative solve has no notion of "the clock time this
-  // van must be free by." Forcing it on here doesn't change scheduleAware
-  // (that stays tied to real customer deadlines only, below).
   const sendTimeWindow = hasAnyDeadline || fixedDepartureSeconds != null || maxEarlyDepartureSeconds != null || hasHubVans;
-  // Simulation-only (owner, 2026-09-14): replace the real "never more than
-  // ~1h early" floor with a dispatcher-chosen cap on how early the floating
-  // departure may go, instead of pinning an exact time. Ignored whenever a
-  // fixed departure is set (that already collapses the window to one instant).
-  // Clamped at midnight (0) — the wall-clock model here doesn't represent a
-  // departure on the PREVIOUS day, same limitation the real
-  // KITCHEN_EARLIEST_DEPARTURE_TIME already has (it's always a same-day
-  // "HH:MM" too). A max-early value big enough to cross midnight is capped
-  // there rather than silently doing something else.
   const earliestDepartureSeconds = maxEarlyDepartureSeconds != null
     ? Math.max(0, KITCHEN_DEPARTURE_DEFAULT_SECONDS - maxEarlyDepartureSeconds)
     : KITCHEN_DEPARTURE_EARLIEST_SECONDS;
@@ -394,22 +311,12 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
     vehicle_max_route_durations: maxDurations,
     ...(sendTimeWindow ? {
       soft_deadlines: softDeadlines,
-      // Real departure window: leave at the usual time, earlier only when the
-      // deadlines demand it, never before the earliest allowed. Without this
-      // the floating start drifted to midnight and every ETA was an
-      // "earliest possible" lower bound rather than a realistic clock time.
-      // A dispatcher-fixed departure collapses this to a single instant.
       start_window_seconds: fixedDepartureSeconds != null
         ? [fixedDepartureSeconds, fixedDepartureSeconds]
         : [
           Math.min(earliestDepartureSeconds, KITCHEN_DEPARTURE_DEFAULT_SECONDS),
           Math.max(earliestDepartureSeconds, KITCHEN_DEPARTURE_DEFAULT_SECONDS)
         ],
-      // Hard cutoff (owner, 2026-09-06): a hub van stops taking its own
-      // deliveries once it must be free for hub duty — capped on the
-      // solver's END cumul (which already includes the modeled return-to-
-      // depot leg), not a preference. null entries leave that vehicle
-      // unconstrained here.
       ...(hasHubVans ? { vehicle_hub_ready_seconds: vehicleHubReadySeconds } : {})
     } : {})
   });
@@ -423,12 +330,8 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
       vehicleType: driver.profile?.vehicleType || null,
       capacity: capacities[vehicleIndex],
       maxDurationSeconds: maxDurations[vehicleIndex],
-      // Wall-clock cutoff for this van's OWN deliveries, when the dispatcher
-      // designated it as a hub for this plan (null otherwise).
       hubReadySeconds: vehicleHubReadySeconds[vehicleIndex] ?? null,
       estimatedDurationSeconds: solverResult.route_durations?.[String(vehicleIndex)] ?? null,
-      // Total seconds this driver's stops are predicted to run past their
-      // scheduled time (0 when no deadlines / all on time).
       latenessSeconds: solverResult.route_lateness_seconds?.[String(vehicleIndex)] ?? 0,
       stops: orderedDeliveryIds.map((deliveryId, index) => {
         const delivery = deliveryById.get(deliveryId);
@@ -441,7 +344,7 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
           address: delivery?.address,
           scheduledTime: delivery?.scheduledTime ?? null,
           ...(delivery?.type === 'Collection' ? { expectedUpdatedAt: delivery.updatedAt } : {}),
-          etaSeconds: arrival ?? null, // predicted arrival, seconds from midnight
+          etaSeconds: arrival ?? null,
           lateSeconds: (arrival != null && deadline != null) ? Math.max(0, arrival - deadline) : 0
         };
       })
@@ -453,7 +356,6 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
     return { id: deliveryId, customerName: delivery?.customerName };
   });
 
-  // ---- Pass 1: plain solve.
   const pass1 = await solveWith(baseCapacities, shiftSeconds);
   let routes = buildRoutes(pass1, baseCapacities, shiftSeconds);
   let unassignedIds = pass1.unassigned || [];
@@ -463,11 +365,6 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
   let handoffDiagnostics = [];
   let passes = 1;
 
-  // ---- Pass 2: give bikes with spare time a second trip (20 stops per trip,
-  // up to 2 trips/40 stops a day), then get the second trip's bags to the
-  // bike — a van handoff if one fits, otherwise the bike rides back to the
-  // kitchen itself (findHandoffs tries both; neither needs the other to
-  // exist, so this doesn't require a van in the plan).
   const secondTripBikes = drivers
     .map((d, i) => ({ d, i }))
     .filter(({ d, i }) => d.profile?.vehicleType === 'bike'
@@ -485,11 +382,7 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
     const pass2 = await solveWith(capacities2, maxDurations2);
     const routes2 = buildRoutes(pass2, capacities2, maxDurations2);
 
-    // handoffPlanner works with a per-LOCATION dwell array (a stop's service
-    // time as visited in THIS plan) — build it from what pass 2 actually
-    // decided, so every stop gets its real assigned vehicle's flat figure. No
-    // ambiguity: each stop is on exactly one route in a solved plan.
-    const serviceTimesByLocation = new Array(durations.length).fill(0); // index 0 = depot
+    const serviceTimesByLocation = new Array(durations.length).fill(0);
     routes2.forEach((route, vehicleIndex) => {
       const seconds = vehicleServiceSeconds[vehicleIndex];
       route.stops.forEach((stop) => {
@@ -507,9 +400,6 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
       drivers,
       fetchTable: buildDistanceMatrix,
       fetchPois: findMeetingPois,
-      // Wall-clock hub-hours threshold, converted to shift-relative seconds
-      // using the usual departure as the reference point (never negative —
-      // a batch with no scheduled-time awareness still gets a sane offset).
       hubModeStartSeconds: Math.max(0, HUB_MODE_START_WALLCLOCK_SECONDS - KITCHEN_DEPARTURE_DEFAULT_SECONDS),
       hubModeShiftGraceSeconds: HUB_MODE_SHIFT_GRACE_SECONDS,
       ...(bikeTripCapacity != null ? { tripCapacity: bikeTripCapacity } : {}),
@@ -518,8 +408,6 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
 
     routes = planned.adjustedRoutes.map((r, i) => ({
       ...r,
-      // Report the bike's TRUE shift to the UI — the planner already added
-      // its own dwell/wait on top of the estimate, so the reserve is spent.
       maxDurationSeconds: shiftSeconds[i]
     }));
     unassignedIds = [...(pass2.unassigned || []), ...planned.unassignedFromTruncation];
@@ -530,7 +418,6 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
     passes = 2;
   }
 
-  // On-time summary across whatever routes we ended up with.
   const totalLatenessSeconds = routes.reduce((sum, r) => sum + (r.latenessSeconds || 0), 0);
   const lateStops = routes.reduce((n, r) => n + r.stops.filter((s) => (s.lateSeconds || 0) > 0).length, 0);
   const totalStops = routes.reduce((n, r) => n + r.stops.length, 0);
@@ -538,16 +425,12 @@ export async function optimizeRoutes(deliveryIds, driverIds, options = {}) {
   return {
     routes,
     unresolvedDeliveries,
-    // Stops nothing could take within capacity/shift (incl. a bike's second
-    // trip that no van could carry) — fine addresses that need more drivers
-    // or a smaller batch. Distinct from unresolvedDeliveries (bad addresses).
     unassignedDeliveries: toUnassignedEntries(unassignedIds),
     handoffs,
     kitchenReturns,
     handoffDiagnostics,
     passes,
     totalDurationSeconds,
-    // On-time picture (all zero when the batch has no scheduled times).
     scheduleAware: hasAnyDeadline,
     totalLatenessSeconds,
     lateStops,
@@ -600,8 +483,6 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
     const drivers = await User.find({ _id: { $in: driverIds } }).select('role isActive profile.firstName profile.lastName email').session(session).lean();
     const driverById = new Map(drivers.map(driver => [deliveryRelationId(driver), driver]));
 
-    // Preserve the operation receipt/history transaction while validating every
-    // Collection before handoff or assignment writes can become visible.
     const collectionGuards = new Map();
     for (const delivery of deliveries) {
       const id = String(delivery._id), stop = stops.get(id);
@@ -692,7 +573,6 @@ export async function applyRoutePlan(routes, handoffs = [], kitchenReturns = [],
     return { modifiedCount, handoffsCreated };
   }, ({ modifiedCount, handoffsCreated }) => ({ modifiedCount, handoffsCreated }));
 
-  // Push once per driver after the entire route and its handoffs commit.
   if (!result.replayed && (result.modifiedCount || result.handoffsCreated)) {
     const pushJobs = routes
       .filter(({ stops }) => Array.isArray(stops) && stops.length > 0)

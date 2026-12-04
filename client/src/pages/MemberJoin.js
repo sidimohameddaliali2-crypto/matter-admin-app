@@ -7,10 +7,6 @@ import { memberRegister, memberLogin, clearMemberError } from '../store/slices/m
 import memberApi from '../utils/memberApi';
 import MemberExclusionPicker from '../components/MemberExclusionPicker';
 
-/*  MATTER — Member join / sign-in
- *  Design source: "Menu Selection Link - Gym Members.dc.html" (Organic system,
- *  MATTER light palette — navy on white, Caprasimo headings, Figtree body).
- */
 const HEAD = { fontFamily: "'Caprasimo', system-ui, sans-serif" };
 const BODY = { fontFamily: "'Figtree', system-ui, sans-serif" };
 
@@ -20,11 +16,11 @@ const MemberJoin = () => {
   const navigate = useNavigate();
   const { isLoading, error } = useSelector((state) => state.memberAuth);
 
-  const [invite, setInvite] = useState(null);      // { businessName, businessType, isActive }
+  const [invite, setInvite] = useState(null);
   const [inviteError, setInviteError] = useState('');
   const [inviteLoading, setInviteLoading] = useState(true);
 
-  const [mode, setMode] = useState('choice');       // 'choice' | 'signup' | 'login'
+  const [mode, setMode] = useState('choice');
   const [signup, setSignup] = useState({ name: '', email: '', dietaryExclusions: '' });
   const [loginEmail, setLoginEmail] = useState('');
   const hasSession = !!localStorage.getItem('memberToken');

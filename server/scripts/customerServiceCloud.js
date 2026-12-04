@@ -1,4 +1,3 @@
-// Explicit local-cache migration/recovery only; never falls back to MONGODB_URI.
 import mongoose from 'mongoose';
 import {createCloudStore,createCloudPublisher,restoreCloudCache,cloudKinds,decodeCloudRecord,encodeCloudRecord} from '../services/customerServiceCloudStore.js';
 const {CUSTOMER_SERVICE_CACHE_MONGODB_URI:uri,CUSTOMER_SERVICE_CACHE_DB:dbName}=process.env;

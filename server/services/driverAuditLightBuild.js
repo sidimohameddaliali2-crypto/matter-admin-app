@@ -13,8 +13,6 @@ import { buildDriverAuditLightPhotoLookup } from './driverAuditLightPhotoSuggest
 const MiB = 1024 ** 2;
 const unpack = (bytes, maxOutputLength) => JSON.parse(gunzipSync(bytes, { maxOutputLength }));
 
-// Runs in the publisher or controlled backfill. The live reader receives only
-// the resulting immutable date index and the pages opened by staff.
 export async function buildDriverAuditLightView({ head, previous, archive, sourceArchive = archive, reviewState,
   householdArrangements } = {}) {
   const pack = await loadRemotePreviewPackage({ descriptor: head.descriptor, transport: sourceArchive,

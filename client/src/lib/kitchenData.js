@@ -1,9 +1,3 @@
-// Shared fetch/calc pipeline for KitchenList.js and KitchenCounting.js.
-// Both pages show the exact same assigned meals for a menu+date — one as a
-// per-customer worklist, the other as cook-counts — so they must run the
-// identical fetch + calculateKitchenListEntry pipeline or their numbers can
-// silently drift apart. Previously each page carried its own copy of all of
-// this; this module is the single copy both now import.
 
 export const emptyBreakfast = { breakfastName: '', C: '', P: '', F: '', V: '', isLargeBreakfast: false, presetsByName: {} };
 export const BREAKFAST_PRESET_STORAGE_KEY = 'kitchenBreakfastPresetsGlobal';
@@ -72,14 +66,9 @@ export const saveBreakfastPresetToStorage = (state) => {
       presetsByName: state?.presetsByName || {}
     }));
   } catch {
-    // Ignore storage failures; server persistence still remains the primary path.
   }
 };
 
-// Global, name-keyed snack macro table (kitchen-snack-presets endpoint) —
-// each entry is that snack's own fixed C/P/F, used directly (no division by
-// snacksPerDay) wherever its name matches an assigned snack. See
-// resolveSnackPresetForMeal in kitchenListCalculations.js for the lookup.
 export const normalizeSnackKey = normalizeBreakfastKey;
 
 export const normalizeSnackPresetEntry = (raw = {}) => ({
@@ -116,11 +105,6 @@ export const isRouteNotFound = (err) => {
   );
 };
 
-/**
- * GET /menus/kitchen-breakfast-presets, falling back through two older
- * per-menu endpoints for menus saved before the global endpoint existed, and
- * finally to whatever's cached in localStorage from a previous load.
- */
 export const fetchBreakfastPresets = async (api, menuId) => {
   let breakfastState = emptyBreakfast;
 
@@ -148,15 +132,12 @@ export const fetchBreakfastPresets = async (api, menuId) => {
     }
   }
 
-  // Production presets must come from this server load, never a previous browser session.
   return breakfastState;
 };
 
 export const getCustomerName = (entry) => {
   const rawMatterName = String(entry?.matterName || '').replace(/\s+/g, ' ').trim();
   if (rawMatterName) {
-    // Matter's names are sometimes typed all-lowercase or ALL CAPS — tidy only
-    // those to Title Case; a name with mixed case is left exactly as Matter has it.
     const allOneCase = rawMatterName === rawMatterName.toLowerCase() || rawMatterName === rawMatterName.toUpperCase();
     return allOneCase
       ? rawMatterName.replace(/\s+/g, ' ').toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (m, sep, ch) => sep + ch.toUpperCase())
@@ -176,10 +157,6 @@ export const hasNonZeroMacros = (raw) => {
   return c > 0 || p > 0 || f > 0;
 };
 
-// A meal date arrives as a "YYYY-MM-DD" string from the server, or a UTC-
-// midnight Date built from one (or, from an Excel upload, a serial day
-// number) — local Date getters would shift any of these a day in any
-// non-UTC timezone, so every branch here reads back with UTC fields.
 export const getDateKey = (value) => {
   if (!value) return 'unknown-date';
 
@@ -197,8 +174,6 @@ export const getDateKey = (value) => {
     return `${y}-${m}-${d}`;
   }
 
-  // Excel/Sheets stores a date cell as a serial number of days since
-  // 1899-12-30 — pure UTC arithmetic, no timezone involved.
   if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
     const excelEpochMs = Date.UTC(1899, 11, 30);
     const parsed = new Date(excelEpochMs + value * 86400000);
@@ -230,10 +205,6 @@ export const formatDateLabel = (value) => {
   });
 };
 
-// Runs `mapper` over `items` with at most `limit` in flight at once, instead
-// of Promise.all firing every request simultaneously — which, with hundreds
-// of customers each triggering a Matter API lookup, floods the browser's
-// connection pool and is the main cause of a page freezing/hanging on load.
 export const mapWithConcurrency = async (items, limit, mapper) => {
   const results = new Array(items.length);
   let nextIndex = 0;
@@ -250,18 +221,6 @@ export const mapWithConcurrency = async (items, limit, mapper) => {
   return results;
 };
 
-/**
- * Overwrites each selection's macros/snacks-per-day/plan-name with the
- * customer's live Matter website subscription data — never the internal
- * Customer page's values, even when those already have something. Resolves
- * by exact matterSubscriptionId first. Production inputs are fetched fresh
- * from Matter on each load/export; no browser or server nutrition cache is
- * accepted as proof of a current subscription/address.
- *
- * `extended: true` (KitchenList) also pulls deliveryAddress/deliveryWindow/
- * dietaryRestrictions for its customer-detail card; KitchenCounting only
- * needs the macro/snack fields it aggregates from, so leaves it false.
- */
 const matterNutritionSubscriptionIds = input => [...new Set([
   input?.subscription_id, input?.replaces_subscription_id,
   input?.is_upcoming_plan === true ? input.source_parent_subscription_id : null,
@@ -283,8 +242,6 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
     for (const id of matterNutritionSubscriptionIds(input)) add(bySubscription, id, input);
   }
   const rosterIds = new Set((Array.isArray(productionScope?.roster) ? productionScope.roster : []).map(sub => String(sub.customer_id)));
-  // Freshness is still checked at use time, including workers queued behind
-  // slow requests. Indexing must never extend the accepted input lifetime.
   const freshMatches = rows => (rows || []).filter(input => {
     const age = Date.now() - Date.parse(input.source_fetched_at);
     return age >= 0 && age < 180000;
@@ -293,10 +250,7 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
     entry = { ...entry, kitchenProductionExcluded: false, kitchenExclusionDate: null };
   const email = String(entry?.matterEmail || entry?.email || '').trim();
   const subscriptionId = String(entry?.matterSubscriptionId || '').trim();
-  // Matter's permanent customer id — survives renewals, unlike subscriptionId.
   const matterCustomerId = String(entry?.matterCustomerId || '').trim();
-    // Absence is meaningful only after a complete, fresh delivery roster was
-    // verified. A cancelled/expired account's saved identity stays intact.
     if (matterCustomerId && productionScope?.complete === true && productionScope.date
       && Array.isArray(productionScope.roster)
       && !rosterIds.has(matterCustomerId)) {
@@ -310,13 +264,6 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
   }
 
   try {
-    // Explicit timeout: the shared axios instance has none configured, and
-    // mapWithConcurrency's Promise.all waits for every worker to finish — a
-    // single slow/hung Matter API call for one customer would otherwise
-    // block the entire page's load indefinitely.
-    // These are the fresh Matter details fetched by this preparation, not
-    // internal profiles or a browser cache. Reuse by exact email so hundreds
-    // of customers do not each repeat the list+detail requests just made.
     const normalizedEmail = email.toLowerCase();
     const emailMatches = freshMatches(byEmail.get(normalizedEmail));
     const candidates = matterCustomerId
@@ -347,8 +294,6 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
       unlimitedMeals: false,
       targetMacros: websiteMacros || {},
       customerMacros: websiteMacros || {},
-      // Replace legacy aliases too so no downstream fallback reads a stale
-      // internal customer meal count, plan or breakfast preference.
       macros: websiteMacros || {},
       mealPerDay: nutrition?.meal_frequency ?? null,
       mealPlan: nutrition?.plan_name ?? null,
@@ -366,8 +311,6 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
       matterEffectiveState: nutrition?.meal_contract?.effectiveState || 'current-snapshot-only',
       snacksPerDay: nutrition?.snacks_per_day ?? null,
       planName: nutrition?.plan_name ?? null,
-      // Owner (2026-10-07): show the Matter name, not the internal record's
-      // (which can be misspelled, differ, or be blank for auto-created ones).
       matterName: String(nutrition?.customer_name || '').trim() || null,
       mealsPerDay: nutrition?.meal_frequency ?? null,
       breakfastIncluded: typeof nutrition?.breakfast_included === 'boolean' ? nutrition.breakfast_included : null,
@@ -396,15 +339,6 @@ export const enrichSelectionsWithNutrition = async (api, rawSelections, nutritio
   });
 };
 
-/**
- * Every date the kitchen might need to work on for this menu: dates that
- * already have a customer selection, dates the kitchen has already uploaded
- * rotation options for (main/sub/breakfast/snack), and — only when neither
- * of those exist yet — every day in the menu's own date range. That last
- * fallback matters: without it, a brand-new menu with zero selections and
- * zero uploads would show no dates at all, so the kitchen could never pick a
- * date to upload against in the first place.
- */
 export const deriveDateKeys = ({ menuSelections, mainMealOptionsByDate, breakfastOptionsByDate, snackOptionsByDate, selectedMenu }) => {
   const keys = new Set();
   (menuSelections || []).forEach((entry) => (entry.selectedMeals || []).forEach((m) => {
@@ -432,8 +366,6 @@ export const deriveDateKeys = ({ menuSelections, mainMealOptionsByDate, breakfas
   return Array.from(keys).sort();
 };
 
-// An exact subscription link must never fall through to another renewal that
-// happens to share its permanent customer ID or email.
 export const matchesMatterSubscription = (entry, sub) => {
   if (entry.matterCustomerId) return String(entry.matterCustomerId) === String(sub.customer_id);
   const subscriptionId = entry.matterSourceSubscriptionId ?? entry.matterSubscriptionId;

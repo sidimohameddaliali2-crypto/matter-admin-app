@@ -1,13 +1,3 @@
-// Read-only: for each of the 13 "candidate" customers that turned out to
-// already be linked to a DIFFERENT internal Customer record (found while
-// trying to link linkage-missing-both-with-candidate.csv), compares both
-// sides — deliveries, selections, other references — same diligence as the
-// Kelly/Charles merges, so a human can decide which side to keep before
-// anything is merged.
-//
-// Makes NO changes.
-//
-// Usage: node scripts/investigateCandidateDuplicates.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';

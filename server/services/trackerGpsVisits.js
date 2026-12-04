@@ -1,7 +1,6 @@
 import { CUSTOMER_RADIUS_METRES } from './truckoomVisitRules.js';
 
 export const GPS_VISIT_METHOD = 'gps-observations-v2';
-// Screening limits, not guarantees of GPS accuracy or continuous presence.
 export const GPS_VISIT_POLICY = Object.freeze({ maxGapMs: 300000, jumpMetres: 500, jumpKph: 180 });
 
 export function gpsFixTime(value) {
@@ -57,8 +56,6 @@ function observations(points, pin, radiusMetres, asOf) {
   });
   let previous = null, jumpDestination = null;
   for (const row of rows) {
-    // An unusable row breaks speed continuity, but cannot establish movement
-    // away from a tainted jump destination. Only a usable changed position can.
     if (row.reasons.size) { previous = null; continue; }
     if (jumpDestination && row.latitude === jumpDestination.latitude && row.longitude === jumpDestination.longitude) {
       row.reasons.add('jump_plateau');
@@ -84,9 +81,6 @@ function observations(points, pin, radiusMetres, asOf) {
   return { rows, segments, reasons: [...reasons].sort(), untimed };
 }
 
-// Exposes observed transitions only. A segment after a gap starts independently;
-// its first outside observation cannot close an entry from an earlier segment.
-// Use evaluateGpsVisit for photo comparisons; GPS transitions are not geofence alerts.
 export function gpsVisitEvents(points, pin, radiusMetres = CUSTOMER_RADIUS_METRES) {
   if (!coordinate(pin?.lat, pin?.lng) || !Number.isFinite(radiusMetres) || radiusMetres <= 0) return [];
   const { segments } = observations(points, pin, radiusMetres);
@@ -114,8 +108,6 @@ export function evaluateGpsVisit({ points, pin, radiusMetres = CUSTOMER_RADIUS_M
   if (photoSource === 'upload') return { ...result, status: 'uploaded_photo', needsReview: true };
   if (!photo || photoSource !== 'camera') return { ...result, status: 'missing_photo_time' };
   if (+photo < +start || +photo >= +end) return { ...result, status: 'awaiting_events' };
-  // An unplaceable observation cannot be silently ignored to choose a convenient
-  // surrounding fix. Its original receipt is retained, but is not a GPS clock.
   if (data.untimed) return { ...result, status: 'incomplete_events' };
   const sameTime = data.rows.find(p => +p.at === +photo);
   if (sameTime?.reasons.size) return { ...result, status: 'incomplete_events' };
@@ -138,8 +130,6 @@ export function evaluateGpsVisit({ points, pin, radiusMetres = CUSTOMER_RADIUS_M
     return { ...result, arrivedAt: segment[first].at,
       departedAt: segment[last + 1]?.at || null, visitCount: 1, status: 'gps_visit_observed' };
   }
-  // A directly observed outside position can warrant review. Absence between
-  // samples, or before/after the sampled period, cannot establish an outside visit.
   if (sameTime && !sameTime.inside) return { ...result, status: 'gps_window_review', needsReview: true };
   return { ...result, status: points.length ? 'incomplete_events' : 'awaiting_events' };
 }

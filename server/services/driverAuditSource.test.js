@@ -819,11 +819,9 @@ test('native fence requires the restored backup baseline and binds its complete 
 test('native quiet evidence expires against the actual verification time before a still-valid release expires', async t => {
   const f = await capabilityFenceFixture(t);
   f.release.validUntil = f.fence.validUntil = '2026-11-16T04:40:00.000Z';
-  // Quiet evidence ended at 04:05:30. The release remains valid until 04:40.
   await assert.rejects(f.verify(new Date('2026-11-16T04:35:30.001Z')), /quiet|fresh/i);
   assert.equal((await f.verify(new Date('2026-11-16T04:35:30.000Z'))).release.verified, true);
   await assert.rejects(f.verify(new Date('2026-11-16T04:39:59.999Z')), /fence|quiet|fresh/i);
-  // Restart verification deliberately uses the recorded activation instant.
   assert.equal((await f.verify(new Date(f.release.verifiedAt))).release.verified, true);
 });
 
@@ -846,7 +844,6 @@ test('the independently pinned backup baseline identifies the restored snapshot 
     await assert.rejects(f.verify(), /baseline|checkpoint|uncertain/i);
   });
   const f = await capabilityFenceFixture(t), backup = JSON.parse(await fs.readFile(path.join(f.root, 'backup.private.json')));
-  // The restored count is the authority; the validator does not hardcode five.
   backup.uncertainAttemptsBaseline.count = 6;
   backup.uncertainAttemptsBaseline.sha256 = hash('fictional restored six-attempt inventory');
   f.release.backup = await f.save('backup', backup);

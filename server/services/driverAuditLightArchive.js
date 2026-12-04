@@ -230,8 +230,6 @@ export function createDriverAuditLightArchive({ archive } = {}) {
   });
 }
 
-// A changed report publishes a tiny generation index. Identical date pages
-// use the exact references already admitted by the previous publication.
 export async function stageDriverAuditLightView({ projection, head, previous, archive } = {}) {
   ensure(projection?.days instanceof Map && projection.context && hex(head?.generation) && hex(head?.reportHash)
     && typeof archive?.putVerifiedObject === 'function', 'Verified report data is required');
@@ -363,8 +361,6 @@ export async function stageDriverAuditLightView({ projection, head, previous, ar
   return write(pack(index));
 }
 
-// Attach the one-time lookup to a previously staged view without rewriting
-// a date, evidence page, or original report. Each new object is verified.
 export async function stageDriverAuditLightPhotoLookup({ head, lookup, archive }) {
   const reader = createDriverAuditLightArchive({ archive }), original = await reader.index(head);
   ensure(lookup?.reportHash === original.reportHash && lookup.catalogSha256 === original.catalog.sha256,

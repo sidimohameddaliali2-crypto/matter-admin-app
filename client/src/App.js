@@ -6,7 +6,6 @@ import { Toaster } from './components/ui/toaster';
 import { logout } from './store/slices/authSlice';
 import ActivityHistoryRoute, { AuthBootstrap } from './components/ActivityHistoryAccess';
 
-// Pages
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import Drivers from './pages/Drivers';
@@ -55,7 +54,6 @@ import WebsiteSubscription from './pages/WebsiteSubscription';
 import CustomerAnalytics from './pages/CustomerAnalytics';
 import Renewal from './pages/Renewal';
 
-// Layout
 import Layout from './components/Layout';
 import { SocketProvider } from './contexts/SocketContext';
 
@@ -64,7 +62,6 @@ const SupportWorkspace = React.lazy(() => import('./pages/support/SupportWorkspa
 const CustomerService = React.lazy(() => import('./pages/customerService/CustomerService'));
 
 
-// Protected Route Component
 const AccessDenied = ({ 
   redirectPath = '/driver-mobile',
   title = 'Access Denied',
@@ -91,7 +88,6 @@ const AccessDenied = ({
   );
 };
 
-// Responsive Dispatcher Component - Shows desktop or mobile based on screen size
 const ResponsiveDispatcher = () => <DispatcherWorkspace />;
 
 const safeGetUser = () => {
@@ -108,9 +104,6 @@ const hasPermission = (user, permissionKey) => {
   if (!permissionKey) return true;
   if (user?.role === 'super_admin') return true;
   if (user?.role === 'yellowblock_user' && permissionKey === 'events') return true;
-  // A page is visible only when its permission is explicitly granted. The server
-  // sends the effective set (role defaults for unconfigured users, the admin's
-  // stored choices — including explicit false — once configured).
   return user?.permissions?.[permissionKey] === true;
 };
 
@@ -122,8 +115,6 @@ const getFirstAvailablePath = (user) => {
   if (user.role === 'store_keeper') return '/bags';
   if (user.role === 'yellowblock_user') return '/yellowblock';
 
-  // Ordered by likelihood of being granted — first page the user can actually
-  // see becomes their landing / fallback route. Permission-driven now, no role list.
   const candidates = [
     { path: '/dashboard', permission: 'dashboard' },
     { path: '/deliveries', permission: 'deliveries' },
@@ -169,27 +160,22 @@ const ProtectedRoute = ({ children, allowDrivers = false, allowDispatchers = fal
   }
   const user = authUser || safeGetUser();
   
-  // Redirect drivers to driver mobile
   if (user.role === 'driver' && !allowDrivers) {
     return <AccessDenied />;
   }
   
-  // Redirect dispatchers to dispatcher page
   if (user.role === 'dispatcher' && !allowDispatchers) {
     return <Navigate to="/dispatcher" replace />;
   }
   
-  // Redirect store keepers to store-keeper page only
   if (user.role === 'store_keeper' && !allowStoreKeepers) {
     return <Navigate to="/bags" replace />;
   }
 
-  // Redirect yellowblock users to yellowblock page only
   if (user.role === 'yellowblock_user' && !allowYellowblock) {
     return <Navigate to="/yellowblock" replace />;
   }
 
-  // Redirect kitchen users to partner management only
   if (user.role === 'kitchen' && !allowKitchen) {
     return <Navigate to="/admin/partners" replace />;
   }
@@ -197,9 +183,6 @@ const ProtectedRoute = ({ children, allowDrivers = false, allowDispatchers = fal
   return children;
 };
 
-// Redirects to the user's first available page, but renders an access-denied
-// screen instead of navigating when that page is the one we're already on
-// (prevents a redirect loop when the user has no granted pages at all).
 const redirectOrDeny = (user, currentPath) => {
   const target = getFirstAvailablePath(user);
   if (target === currentPath || target === '/no-access') {
@@ -222,8 +205,6 @@ const RoleBasedRoute = ({ children, allowedRoles }) => {
   return allowedRoles.includes(user.role) ? children : redirectOrDeny(user, location.pathname);
 };
 
-// Blocks access unless the user's permission for a given key is explicitly granted
-// (super_admin always passes).
 const PermissionBasedRoute = ({ children, permission }) => {
   const authUser = useSelector((state) => state.auth.user);
   const location = useLocation();
@@ -234,15 +215,12 @@ const PermissionBasedRoute = ({ children, permission }) => {
   return children;
 };
 
-// Separate guard for partner portal — uses partnerToken, not internal user token
 const PartnerRoute = ({ children }) => {
   const partnerToken = localStorage.getItem('partnerToken');
   if (!partnerToken) return <Navigate to="/partner/login" replace />;
   return children;
 };
 
-// Guard for the member portal — uses memberToken; no member login page, so
-// fall back to the last-used join link (or home).
 const MemberRoute = ({ children }) => {
   const memberToken = localStorage.getItem('memberToken');
   if (!memberToken) return <Navigate to={localStorage.getItem('memberInvitePath') || '/'} replace />;
@@ -602,8 +580,6 @@ function App() {
             } />
             <Route path="/m/:token" element={<MenuSelectPage />} />
 
-            {/* Standalone design preview (demo data only). The real redesigned
-                flow is served from /menu-select/:token itself, for every menu. */}
             <Route path="/menu-select-v2" element={
               <MenuSelectionLinkPage />
             } />

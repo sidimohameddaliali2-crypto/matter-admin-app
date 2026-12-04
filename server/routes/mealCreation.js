@@ -19,13 +19,10 @@ router.post('/bootstrap', async (req, res) => {
       const menus = await Menu.find({}).sort({ updatedAt: -1, _id: -1 })
         .select('meals updatedAt').populate({ path: 'meals.items', model: 'MenuItem', select: 'cycleMeal mealType rotationCategory usedForCorePlan' }).lean();
       const recovered = recoverMealCreationState(menus);
-      // A surviving browser draft is newer than the historical menu copies.
       const initial = changeMealCreationState(req.body?.legacy ? mergeLegacyDraft(recovered, req.body.legacy, false) : recovered, {});
       if (current) {
         const repaired = repairMealCreationState(current, initial);
         if (initial.catalogue.meals.length) {
-          // Repair older empty/partial shared documents from saved menu copies.
-          // Menus and existing library edits remain untouched.
           current = await State.findOneAndUpdate({ _id: 'shared', revision: current.revision }, { $set: { ...repaired, recovery: recovered.recovery }, $inc: { revision: 1 } }, { new: true }).lean();
           if (!current) return conflict(res);
           wroteLibrary = true;

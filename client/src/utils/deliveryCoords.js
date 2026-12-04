@@ -1,6 +1,3 @@
-// Delivery locations arrive in several shapes depending on how they were
-// captured (gpsLocation object, bare lat/lng, GeoJSON [lng, lat] arrays, …).
-// Normalise all of them to a single { lat, lng } or null.
 const toNum = (val) => {
   if (typeof val === 'number') return Number.isFinite(val) ? val : null;
   if (typeof val === 'string' && val.trim() !== '') {
@@ -10,7 +7,6 @@ const toNum = (val) => {
   return null;
 };
 
-// Great-circle distance in km — same formula as the server's geocoding.js.
 export function haversineKm(lat1, lng1, lat2, lng2) {
   const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -19,16 +15,8 @@ export function haversineKm(lat1, lng1, lat2, lng2) {
     + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
-export const MAX_PLAUSIBLE_DISTANCE_KM = 300; // matches the server's plausibility check
+export const MAX_PLAUSIBLE_DISTANCE_KM = 300;
 
-// Some stored addresses were geocoded (usually by the old OSM/Nominatim
-// fallback, before it was disabled) and mismatched to another country
-// entirely — e.g. "Meadows 5, Street 5" landed in Islamabad. That's still a
-// syntactically valid coordinate, so a bare world-bounds check doesn't catch
-// it. Without a depot to compare against, callers can only apply the loose
-// check; pass `depot` (from GET /deliveries/depot) wherever it's available so
-// obviously-wrong stored pins are treated as "no usable location" instead of
-// being trusted and plotted on the other side of the world.
 const pair = (lat, lng, depot) => {
   const a = toNum(lat);
   const b = toNum(lng);
@@ -55,7 +43,6 @@ export function getDeliveryLatLng(delivery, depot) {
     const p = pair(delivery.lat, delivery.lng, depot);
     if (p) return p;
   }
-  // GeoJSON-style arrays are [lng, lat].
   const geo = delivery.location?.coordinates;
   if (Array.isArray(geo) && geo.length >= 2) {
     const p = pair(geo[1], geo[0], depot);

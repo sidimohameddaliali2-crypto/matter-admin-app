@@ -51,7 +51,6 @@ const outside = {
   ...estimated, _id: ids.outside, customerName: 'Sample Outside', customerId: 'FIX-0124184',
   trackerVisit: { ...estimated.trackerVisit, status: 'gps_window_review', needsReview: true, arrivedAt: null, departedAt: null },
 };
-// Handset fixes arrive separately from photo coordinates, capture time and server receipt.
 const reportedFixes = new Map([
   [ids.main, { observedAt: '2026-11-30T20:28:31.271Z', accuracyMetres: 8.5 }],
   [ids.estimated, { observedAt: '2026-11-30T20:28:34.500Z', accuracyMetres: 0.08 }],
@@ -129,7 +128,6 @@ async function intercept(context, origin) {
     if (url.origin === 'https://www.google.com' && pathname === '/maps') {
       return route.fulfill({ body: 'Anonymous map target', contentType: 'text/plain' });
     }
-    // Render the built app offline, using its fallback fonts. Never contact a provider.
     if (url.origin !== origin) {
       if (url.hostname === 'fonts.googleapis.com') return route.fulfill({ body: '', contentType: 'text/css' });
       unknownRequests.push(req.method() + ' ' + url.origin + pathname);

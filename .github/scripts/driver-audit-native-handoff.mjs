@@ -528,8 +528,6 @@ async function main() {
       if (!/^transfer-(?:prepared|received|already-received)$/.test(receipt?.status || '')) throw Error('Native transfer receipt unavailable');
       console.log(JSON.stringify(receipt)); return;
     } catch (error) {
-      // Private failure text may contain service details. Only the selected RSA
-      // recipient can read it; stdout never contains an unsealed exception.
       if (request) {
         let mongo = { available: false }, connection;
         try {
@@ -547,7 +545,7 @@ async function main() {
             nativeAuthorityStatus: authority?.status || null,
             dataSize: stats.dataSize, storageSize: stats.storageSize, indexSize: stats.indexSize, totalSize: stats.totalSize,
             fsUsedSize: stats.fsUsedSize, fsTotalSize: stats.fsTotalSize };
-        } catch { /* The original transfer error is retained independently. */ }
+        } catch {  }
         finally { await connection?.close().catch(() => {}); }
         const { sealTransferSecrets } = await load('services/driverAuditTransferCodec.js');
         const capsule = sealTransferSecrets(request.recipientPublicKey, { version: 1,

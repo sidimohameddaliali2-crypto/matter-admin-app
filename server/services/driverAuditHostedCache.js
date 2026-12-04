@@ -81,7 +81,7 @@ async function inventory(root) {
     const info = await fs.lstat(path.join(root.base, name), { bigint: true });
     need(privateFile(info));
     physicalBytes += allocation(info); need(physicalBytes <= maximumBytes);
-    if (!objectName.test(name)) continue; // Never export mutable pointers, locks, credentials or temporary files.
+    if (!objectName.test(name)) continue;
     need(info.size > 0n && info.size <= BigInt(maximumObject) && objects.length < maximumFiles);
     objectBytes += Number(info.size); need(objectBytes <= maximumBytes);
     objects.push({ key: name, bytes: Number(info.size), signature: signature(info) });
@@ -129,8 +129,6 @@ async function withCache(options, operation) {
   return value;
 }
 
-// write receives bytes for a public encrypted artifact, never an encryption key,
-// local path, mutable pointer or credential. The caller owns durable transport.
 export async function sealDriverAuditHostedCache(options) {
   need(typeof options?.write === 'function');
   return withCache(options, async ({ root, key, scopeSha256 }) => {
@@ -188,13 +186,11 @@ async function headerAndStream(stream, signal) {
           && (read += next.value.length) <= maximumBytes + maximumInventory + 65536); yield next.value; }
     })(), async close() { await iterator.return?.(); } };
   } catch (error) {
-    try { await iterator.return?.(); } catch { /* Preserve the original invalid transport cause. */ }
+    try { await iterator.return?.(); } catch {  }
     throw error;
   }
 }
 
-// All frames and the authenticated scope binding must complete before any new
-// file is linked into the cache. Existing files are hash-checked and never replaced.
 export async function restoreDriverAuditHostedCache(options) {
   return withCache(options, async ({ root, key, scopeSha256 }) => {
     let transport, staging, stageInfo, stageHandle, failure, value;

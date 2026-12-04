@@ -9,8 +9,6 @@ const maximumPieceBytes = 64 * 1024;
 const gear = Uint32Array.from({ length: 256 }, (_, index) =>
   createHash('sha256').update(Buffer.from([index])).digest().readUInt32LE(0));
 
-// Keep publication revisions addressable, but share unchanged byte ranges even
-// when a small insertion moves their positions. No JSON reserialization occurs.
 export async function storeDriverAuditMongoText({ objects, text, session }) {
   if (typeof text !== 'string' || Buffer.byteLength(text) > maximumTextBytes) throw Error('Invalid native reporting text');
   const bytes = Buffer.from(text);
@@ -38,9 +36,6 @@ export async function storeDriverAuditMongoText({ objects, text, session }) {
     size: chunks.reduce((sum, part) => sum + part.packed.size, 0), sha256: hash(bytes), chunks };
 }
 
-// Historical receipts often repeat a large checkpoint. Compress a bounded
-// group together so the original text stays recoverable without another full
-// compressed copy per update. Offsets name original UTF-8 bytes, not characters.
 export async function packDriverAuditMongoTexts({ objects, texts, session }) {
   const values = texts.map(text => {
     if (typeof text !== 'string' || Buffer.byteLength(text) > maximumTextBytes) {
@@ -68,8 +63,6 @@ export async function packDriverAuditMongoTexts({ objects, texts, session }) {
 }
 
 export function createDriverAuditMongoTextReader(objects) {
-  // One most-recent pack is enough for sequential receipt history reads. Keep
-  // transactional reads fresh and bound retained decoded memory to 8 MiB.
   let cached;
   return async function read(reference, { session } = {}) {
     if (reference?.version === 3) {

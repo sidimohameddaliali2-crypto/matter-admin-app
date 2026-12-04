@@ -1,6 +1,5 @@
 import React,{useEffect,useId,useState} from 'react';
 
-// One deliberate selection supplies both existing taxonomy IDs. No inference.
 export default function IssueDetailPicker({topics,topic,detail,onSelect,disabled}){
  const listId=useId(),[open,setOpen]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState(0);
  const selectedTopic=topics.find(t=>t.id===topic),selected=selectedTopic?.includes?.find(d=>d.id===detail);

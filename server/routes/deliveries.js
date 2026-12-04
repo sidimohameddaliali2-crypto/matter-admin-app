@@ -65,7 +65,6 @@ async function deleteReportingDeliveries(query) {
   });
 }
 
-// Helper to persist coordinates onto a customer's record via their deliveries
 async function saveCustomerCoords(delivery, lat, lng, link) {
   if (!delivery) return;
   delivery.gpsLocation = {
@@ -77,10 +76,6 @@ async function saveCustomerCoords(delivery, lat, lng, link) {
   delivery.lng = lng;
   await saveReportingDelivery(delivery);
 
-  // A dispatcher manually placing a pin is the most trustworthy source there
-  // is — cache it on the customer so it's reused everywhere (Optimize Routes,
-  // new deliveries, map views) without ever being re-geocoded, and so it
-  // can't later be overwritten by a re-geocode of the same address.
   if (delivery.customerId) {
     await Customer.updateOne(
       { customerId: delivery.customerId },
@@ -89,7 +84,6 @@ async function saveCustomerCoords(delivery, lat, lng, link) {
   }
 }
 
-// Timezone handling: treat client-supplied local times as LOCAL_TZ when they lack an explicit offset
 const LOCAL_TZ_OFFSET_MS = businessOffsetMs();
 
 function hasExplicitOffset(value) {
@@ -99,12 +93,10 @@ function hasExplicitOffset(value) {
 function normalizeScheduledTimeInput(raw) {
   if (!raw) return null;
 
-  // If already a Date or number, trust it
   if (raw instanceof Date) {
     return Number.isNaN(raw.getTime()) ? null : raw;
   }
 
-  // Strings without timezone should be interpreted in LOCAL_TZ
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
     if (!trimmed) return null;
@@ -127,12 +119,10 @@ function normalizeScheduledTimeInput(raw) {
       }
     }
 
-    // Fallback to native parsing
     const parsed = new Date(trimmed);
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
 
-  // Other inputs (numbers, etc.)
   try {
     const parsed = new Date(raw);
     return Number.isNaN(parsed.getTime()) ? null : parsed;
@@ -152,7 +142,6 @@ function formatLocalDateTime(date) {
 
 async function notifyManualDeliverySlack(delivery, actorLabel) {
   try {
-    // Check if Slack notifications are enabled
     if (process.env.ENABLE_SLACK_NOTIFICATIONS === '0') {
       console.log('Slack notifications disabled; skipping manual delivery notification');
       return false;
@@ -192,10 +181,8 @@ async function notifyManualDeliverySlack(delivery, actorLabel) {
 
 const router = express.Router();
 
-// Slack notifier for delivery removals
 async function sendDeliveryRemovalToSlack(deliveries, meta = {}) {
   try {
-    // Check if Slack notifications are enabled
     if (process.env.ENABLE_SLACK_NOTIFICATIONS === '0') {
       console.log('Slack notifications disabled; skipping delivery removal notification');
       return;
@@ -212,8 +199,7 @@ async function sendDeliveryRemovalToSlack(deliveries, meta = {}) {
     
     const lines = [`:wastebasket: *${count} Delivery(ies) Removed*`, `Deleted by: ${deletedBy}`, ''];
 
-    // Show details for each delivery
-    for (const delivery of deliveries.slice(0, 10)) { // Limit to first 10
+    for (const delivery of deliveries.slice(0, 10)) {
       const scheduledDate = delivery.scheduledTime 
         ? new Date(delivery.scheduledTime).toISOString().slice(0, 16).replace('T', ' ')
         : 'N/A';
@@ -236,7 +222,6 @@ async function sendDeliveryRemovalToSlack(deliveries, meta = {}) {
   }
 }
 
-// Helper function to apply changes to delivery
 export async function applyChangesToDelivery(delivery, changes) {
   const fields = deliveryChangeFields(delivery, changes, { alwaysDetectZone: true });
   return updateReportingDelivery(Delivery, delivery._id, { $set: fields });
@@ -266,19 +251,16 @@ async function checkAndApplyPendingChanges(delivery) {
   return applied;
 }
 
-// Vary: * also prevents older driver workers from storing an authenticated history read.
 router.use('/:id/history', (_req, res, next) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('Vary', '*');
   next();
 });
 
-// All routes are protected
 router.use(protect);
 router.use(protectMatterRevenueInput);
 router.use(protectMatterImportIdentityInput);
 router.use(protectCollectionRefundInput);
-// Tracker verdicts, their baseline evidence and proof receipts are server-owned.
 router.use(function protectTrackerEvidence(req, res, next) {
   const clean = value => {
     if (!value || typeof value !== 'object') return;
@@ -432,9 +414,6 @@ router.post('/geocode-google', authorize(['admin', 'super_admin', 'dispatcher', 
 const ROUTE_ETA_MAX_STOPS = 150;
 router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   const { deliveryIds, vehicleType, driverId, date, fixedDepartureSeconds } = req.body || {};
-  // Simulation-only: a dispatcher-set departure that deliberately overrides
-  // the normal 1:00 AM earliest-departure rule for a what-if preview. Any
-  // other caller leaves this out and the usual rule applies.
   const forcedDepartureSeconds = Number.isFinite(fixedDepartureSeconds)
     && fixedDepartureSeconds >= 0 && fixedDepartureSeconds < 24 * 3600
     ? Math.round(fixedDepartureSeconds)
@@ -458,7 +437,6 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
       .select('customerId customerName address addressDetails gpsLocation location lat lng scheduledTime completedAt')
       .lean();
     const byId = new Map(found.map((d) => [String(d._id), d]));
-    // Preserve the caller's visit order, not Mongo's — that order is the whole point.
     const ordered = deliveryIds.map((id) => byId.get(id)).filter(Boolean);
 
     const withCoords = [];
@@ -476,20 +454,14 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
       return res.json({ success: true, data: { departure: null, totals: null, stops: [], droppedIds } });
     }
 
-    // Kitchen → every stop in order → back to the kitchen. The last leg is the
-    // return, so there are withCoords.length + 1 legs and totals cover the
-    // whole day the driver actually drives.
     const depot = { lat: depotLat, lng: depotLng };
     const points = [depot, ...withCoords.map((w) => w.coords), depot];
     const { legDurations, legDistances } = await buildOrderedRouteLegs(points);
 
-    // The driver's planned second-trip pickup for this day, if any. A bike has
-    // at most one (a van handoff OR a kitchen return); a van can be the
-    // counterpart for several bikes.
     const validDate = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date);
     const validDriverId = typeof driverId === 'string' && /^[a-f\d]{24}$/i.test(driverId);
-    let pickup = null;         // this driver's OWN detour (bike side)
-    let meetingBikes = [];     // bikes meeting this driver (van side)
+    let pickup = null;
+    let meetingBikes = [];
     if (validDate && validDriverId) {
       const records = await Handoff.find({ date, status: { $ne: 'cancelled' }, $or: [{ bike: driverId }, { van: driverId }] })
         .populate('bike', 'profile.firstName profile.lastName')
@@ -499,22 +471,13 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
       meetingBikes = records.filter((r) => r.van && String(r.van?._id ?? r.van) === String(driverId));
     }
 
-    // Where the detour goes: immediately before the first second-trip stop.
-    // Matched by delivery id rather than the stored routeOrder, so a stop
-    // dropped above for having no location can't shift it onto the wrong leg.
     const nameOf = (u) => [u?.profile?.firstName, u?.profile?.lastName].filter(Boolean).join(' ') || 'Driver';
     let detour = null;
     if (pickup) {
       const secondTripIds = new Set((pickup.deliveryIds || []).map((id) => String(id?._id ?? id)));
       const insertAt = withCoords.findIndex((w) => secondTripIds.has(String(w.delivery._id)));
-      // Needs a stop before it to leave from; index 0 would mean the whole
-      // route is trip 2, which the planner never produces.
       const mp = pickup.meetingPoint || {};
       if (insertAt > 0 && Number.isFinite(mp.lat) && Number.isFinite(mp.lng)) {
-        // Price the real side trip: last trip-1 stop → kitchen/meeting point →
-        // first trip-2 stop, against the direct leg it replaces. Measured
-        // fresh (the planner's per-leg figures aren't stored) so the arrival
-        // AT the pickup can be reported as a clock time, not just a total.
         const via = await buildOrderedRouteLegs([
           withCoords[insertAt - 1].coords,
           { lat: mp.lat, lng: mp.lng },
@@ -523,9 +486,6 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
         if (via) {
           const toPickup = Math.round(via.legDurations[0] || 0);
           const fromPickup = Math.round(via.legDurations[1] || 0);
-          // A kitchen return is a solo reload; a van handoff also carries the
-          // wait for whichever driver gets there first. expectedWaitSeconds is
-          // the gap between the two planned arrivals, so it's an upper bound.
           const dwell = pickup.type === 'kitchen_return'
             ? KITCHEN_RELOAD_DWELL_SECONDS
             : HANDOFF_DWELL_SECONDS + Math.round(pickup.expectedWaitSeconds || 0);
@@ -539,7 +499,6 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
             extraSeconds: Math.max(0, toPickup + dwell + fromPickup - direct),
             meetingPoint: { lat: mp.lat, lng: mp.lng, name: mp.name, poiType: mp.poiType },
             counterpartName: pickup.type === 'van_handoff' ? nameOf(pickup.van) : null,
-            // kitchen_return: why no van took it (a van meeting is tried first).
             vanReason: pickup.vanReason || null,
             bagCount: (pickup.deliveryIds || []).length,
             status: pickup.status
@@ -547,8 +506,6 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
         }
       }
     }
-    // Flat per-vehicle figure, same at every stop on this route (see
-    // serviceSecondsForVehicleType) — villa and apartment no longer differ.
     const routeServiceSeconds = serviceSecondsForVehicleType(vehicleType);
     const serviceSeconds = withCoords.map(() => routeServiceSeconds);
 
@@ -558,8 +515,6 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
     };
     const scheduledSeconds = withCoords.map((w) => (w.delivery.scheduledTime ? secondsFromMidnight(w.delivery.scheduledTime) : null));
 
-    // Latest departure that still has EVERY scheduled stop arriving by its
-    // scheduled time, given real travel + dwell up to each one.
     let requiredDepartureSeconds = null;
     {
       let elapsed = 0;
@@ -574,14 +529,11 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
       }
     }
 
-    // The kitchen's departure rule: usual time; earlier only if this route
-    // needs it; never before the earliest allowed.
     const earliestDeparture = Math.min(KITCHEN_DEPARTURE_EARLIEST_SECONDS, KITCHEN_DEPARTURE_DEFAULT_SECONDS);
     const usualDeparture = Math.max(KITCHEN_DEPARTURE_EARLIEST_SECONDS, KITCHEN_DEPARTURE_DEFAULT_SECONDS);
     let departureSeconds = usualDeparture;
     let departureReason = 'usual';
     if (forcedDepartureSeconds !== null) {
-      // Dispatcher pinned this exact time in a simulation — no earliest cap.
       departureSeconds = forcedDepartureSeconds;
       departureReason = 'fixed';
     } else if (requiredDepartureSeconds !== null && requiredDepartureSeconds < usualDeparture) {
@@ -596,24 +548,18 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
 
     const etaSeconds = new Array(withCoords.length).fill(null);
     const isActual = new Array(withCoords.length).fill(false);
-    const lateSeconds = new Array(withCoords.length).fill(null); // > 0: arrived after the scheduled time
-    const earlySeconds = new Array(withCoords.length).fill(null); // > 0: arrived before the window opened
+    const lateSeconds = new Array(withCoords.length).fill(null);
+    const earlySeconds = new Array(withCoords.length).fill(null);
 
     let clock = departureSeconds;
     for (let i = 0; i < withCoords.length; i += 1) {
       const delivery = withCoords[i].delivery;
-      // The second-trip pickup happens on the way to this stop: note the
-      // clock time the driver reaches the kitchen / meeting point, then charge
-      // the whole side trip before the (direct) leg below.
       if (detour && i === detour.beforeIndex) {
         detour.arrivalSeconds = clock + detour.toPickupSeconds;
         detour.departureSeconds = detour.arrivalSeconds + detour.dwellSeconds;
         clock += detour.extraSeconds;
       }
       if (delivery.completedAt) {
-        // Actually delivered: the real timestamp replaces the projection and
-        // re-anchors everything still pending. Early/late straight from the two
-        // real timestamps so a delivery just after local midnight can't wrap.
         const completedMs = new Date(delivery.completedAt).getTime();
         etaSeconds[i] = secondsFromMidnight(delivery.completedAt);
         isActual[i] = true;
@@ -648,7 +594,7 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
       actual: isActual[i],
       scheduledSeconds: scheduledSeconds[i],
       windowStartSeconds: scheduledSeconds[i] !== null ? scheduledSeconds[i] - DELIVERY_WINDOW_SECONDS : null,
-      status: statusOf(i), // 'late' | 'early' | 'on_time' | null (no scheduled time)
+      status: statusOf(i),
       lateSeconds: lateSeconds[i],
       earlySeconds: earlySeconds[i],
       legDurationSeconds: legDurations[i] ?? null,
@@ -662,11 +608,9 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
       data: {
         departure: {
           seconds: departureSeconds,
-          reason: departureReason, // 'usual' | 'earlier' | 'capped' | 'fixed'
+          reason: departureReason,
           usualSeconds: usualDeparture,
           earliestSeconds: earliestDeparture,
-          // Departure that would have every stop on time — may be before the
-          // earliest allowed, in which case it's informational only.
           requiredSeconds: requiredDepartureSeconds
         },
         windowSeconds: DELIVERY_WINDOW_SECONDS,
@@ -675,19 +619,13 @@ router.post('/route-eta', authorize(['admin', 'super_admin', 'dispatcher', 'mana
           returnDistanceMeters: legDistances[withCoords.length] ?? 0,
           drivingSeconds: legDurations.reduce((a, b) => a + (b ?? 0), 0),
           serviceSeconds: serviceSeconds.reduce((a, b) => a + b, 0),
-          // Extra time for the second-trip side trip, already folded into the
-          // ETAs and backAtKitchenSeconds above (0 when there isn't one).
           pickupDetourSeconds: detour?.extraSeconds || 0,
           backAtKitchenSeconds,
           late: counts.late,
           early: counts.early,
           onTime: counts.on_time
         },
-        // This driver's own second-trip pickup (bike side), with the clock
-        // time it happens — null when the day needs no second trip.
         detour,
-        // Bikes meeting THIS driver (van side) — informational; the van's own
-        // stop ETAs above don't include its small detour to each meeting.
         meetingBikes: meetingBikes.map((r) => ({
           handoffId: String(r._id),
           bikeName: nameOf(r.bike),
@@ -742,7 +680,6 @@ router.get('/', async (req, res) => {
     if (company) query.company = company;
     if (customerId) query.customerId = customerId;
     
-    // Date range filter
     if (dateFrom || dateTo) {
       query.scheduledTime = {};
       if (dateFrom) query.scheduledTime.$gte = new Date(dateFrom);
@@ -750,7 +687,6 @@ router.get('/', async (req, res) => {
       if (status === 'finished') { query.$and = [finishedHistoryDateFilter(query.scheduledTime)]; delete query.scheduledTime; }
     }
 
-    // Search filter
     if (search) {
       query.$or = [
         { customerName: { $regex: search, $options: 'i' } },
@@ -759,10 +695,8 @@ router.get('/', async (req, res) => {
       ];
     }
 
-    // Drivers can only see their own deliveries
     if (req.user.role === 'driver') {
       query.driver = req.user._id;
-      // The older date-range fallback must retain the same unfinished collections.
       if (req.query.driverFeed === '1') {
         delete query.scheduledTime;
         query.$and = [...(query.$and || []), driverScheduleFilter()];
@@ -875,10 +809,6 @@ function normalizeLocationPayload(raw) {
   return null;
 }
 
-// Normalizes free-text location-type input (from the bulk import sheet, a
-// batch-wide default, or manual entry) to the schema's enum, or null when it
-// doesn't recognize the value — never lets a stray string reach Mongoose and
-// fail the addressDetails.locationType enum validation.
 function normalizeLocationType(value) {
   const cleaned = String(value || '').trim().toLowerCase();
   if (!cleaned) return null;
@@ -965,16 +895,6 @@ function isBusinessSunday(scheduledTime) {
   return local.getUTCDay() === 0;
 }
 
-// Weekend combining (owner, 2026-09-14, refined same day: "no delivery
-// should be seen on Sunday, all should be seen on Saturday, and this should
-// go through the API"): when a customer has a delivery on both Saturday and
-// the immediately-following Sunday, the two are combined into one physical
-// drop — the Saturday delivery is annotated with `combinedSunday`, and the
-// Sunday delivery is REMOVED from list results entirely (list endpoints
-// only — a direct fetch by id still returns the real document, annotated
-// with `combinedIntoSaturday` instead, so it's never truly invisible, just
-// absent from the day-to-day lists where a driver/dispatcher would
-// otherwise think it still needs a separate trip).
 export async function applyWeekendCombining(deliveries) {
   const saturdayIds = new Set();
   const saturdayDeliveries = [];
@@ -992,9 +912,6 @@ export async function applyWeekendCombining(deliveries) {
   }
   if (saturdayDeliveries.length === 0 && sundayDeliveries.length === 0) return deliveries;
 
-  // --- Saturday -> does the same customer have a Sunday delivery? ---
-  // Grouped by the Sunday window immediately following each Saturday
-  // delivery, so one query covers every customer sharing that window.
   const sundayWindows = new Map();
   for (const delivery of saturdayDeliveries) {
     const { startOfDay } = getBusinessDayBounds(delivery.scheduledTime);
@@ -1003,9 +920,6 @@ export async function applyWeekendCombining(deliveries) {
     if (!sundayWindows.has(key)) sundayWindows.set(key, { sundayStart, customerIds: new Set() });
     sundayWindows.get(key).customerIds.add(delivery.customerId);
   }
-  // customerId + Sunday-window key -> that Sunday's delivery, so a customer
-  // appearing under two different Saturdays (a wide date range) can't
-  // cross-match to the wrong week.
   const sundayByKey = new Map();
   for (const { sundayStart, customerIds } of sundayWindows.values()) {
     const sundayEndExclusive = new Date(sundayStart.getTime() + DAY_MS);
@@ -1017,10 +931,6 @@ export async function applyWeekendCombining(deliveries) {
     for (const sd of found) sundayByKey.set(`${sd.customerId}|${sundayStart.getTime()}`, sd);
   }
 
-  // --- Sunday -> does the same customer have a Saturday delivery? ---
-  // A separate reverse lookup, since a Sunday-only query (e.g. the
-  // dispatcher table filtered to just that day) wouldn't have the Saturday
-  // sibling in the current result set to cross-reference against.
   const saturdayWindows = new Map();
   for (const delivery of sundayDeliveries) {
     const { startOfDay } = getBusinessDayBounds(delivery.scheduledTime);
@@ -1067,17 +977,6 @@ export async function applyWeekendCombining(deliveries) {
     });
 }
 
-// Sunday-only carryover: a customer who has ONLY a Sunday delivery (no
-// Saturday order at all — so applyWeekendCombining above has nothing to
-// combine) still needs a physical drop-off on Saturday's route, since no
-// separate Sunday route exists. When the request is for a single business
-// Saturday's deliveries (the normal day-view fetch), pull those Sunday-only
-// records into the result too, annotated with `sundayOnlyCarriedOver` so the
-// UI/prints can call out that the meal itself is for Sunday even though it
-// rides along on Saturday's route (their own real `scheduledTime` stays
-// Sunday's date, so stickers/bag tags built from it are already correct).
-// Scoped to the unfiltered dispatcher view (no driver constraint) since the
-// Sunday record carries no driver/route of its own to filter against.
 export async function injectSundayOnlyIntoSaturday(query, dateFrom, dateTo, deliveries) {
   if (query.driver || (query.type && query.type !== 'Delivery')) return deliveries;
   if (!dateFrom || !dateTo) return deliveries;
@@ -1112,10 +1011,6 @@ export async function injectSundayOnlyIntoSaturday(query, dateFrom, dateTo, deli
   return [...deliveries, ...carriedOver];
 }
 
-// Single-record version for GET /:id — never removes the record (a direct
-// fetch by id must always return something), just annotates whichever side
-// applies: `combinedSunday` on a Saturday delivery, or `combinedIntoSaturday`
-// on a Sunday delivery that a list view would have hidden.
 export async function annotateWeekendCombo(delivery) {
   if (!delivery?.scheduledTime || delivery.type !== 'Delivery') return delivery;
   if (isBusinessSaturday(delivery.scheduledTime)) {
@@ -1142,16 +1037,11 @@ export async function annotateWeekendCombo(delivery) {
     if (match) {
       return { ...delivery, combinedIntoSaturday: { deliveryId: String(match._id), scheduledTime: match.scheduledTime } };
     }
-    // No Saturday sibling — this customer only has a Sunday meal, which
-    // still rides along on Saturday's route (mirrors injectSundayOnlyIntoSaturday
-    // above, for whoever opens this Sunday delivery's own detail page directly).
     return { ...delivery, sundayOnlyCarriedOver: true };
   }
   return delivery;
 }
 
-// Monthly delivery count grouped by customerId
-// GET /api/deliveries/monthly-count?dateFrom=2026-05-01&dateTo=2026-05-31
 router.get('/monthly-count', async (req, res) => {
   try {
     const { dateFrom, dateTo } = req.query;
@@ -1175,12 +1065,6 @@ router.get('/monthly-count', async (req, res) => {
   }
 });
 
-// Non-cancelled deliveries per business day per customer, for the Subscription
-// & Sales dashboard. The list endpoint caps a page at 500 rows, far below a
-// month of deliveries (~5,000), so the dashboard counts here instead of
-// downloading rows.
-// GET /api/deliveries/daily-customer-counts?dateFrom=2026-10-01&dateTo=2026-10-21
-// (inclusive business-day keys, Dubai time)
 router.get('/daily-customer-counts', async (req, res) => {
   try {
     const { dateFrom, dateTo } = req.query;
@@ -1218,7 +1102,6 @@ router.get('/daily-customer-counts', async (req, res) => {
   }
 });
 
-// Get late and early deliveries
 router.get('/late-early',  async (req, res) => {
   try {
     const { startDate, endDate, type = 'all' } = req.query;
@@ -1231,7 +1114,6 @@ router.get('/late-early',  async (req, res) => {
     const rangeStart = getBusinessDayBounds(from).startOfDay;
     const { startOfDay: endBase, endOfDayExclusive: rangeEndExclusive } = getBusinessDayBounds(to);
 
-    // Get all deliveries in the date range (for total count)
     const allDeliveriesInRange = await Delivery.countDocuments({
       scheduledTime: {
         $gte: rangeStart,
@@ -1239,7 +1121,6 @@ router.get('/late-early',  async (req, res) => {
       }
     });
 
-    // Get incomplete deliveries (not delivered) in the date range
     const incompleteDeliveries = await Delivery.countDocuments({
       scheduledTime: {
         $gte: rangeStart,
@@ -1248,7 +1129,6 @@ router.get('/late-early',  async (req, res) => {
       status: { $ne: 'delivered' }
     });
 
-    // The selected service date belongs to the deadline, even when completion crosses midnight.
     const baseQuery = {
       status: 'delivered',
       deliveredTime: { $type: 'date' },
@@ -1260,13 +1140,11 @@ router.get('/late-early',  async (req, res) => {
       .sort({ deliveredTime: -1 })
       .lean();
 
-    // Calculate late/early minutes and enhance data
     const enhancedDeliveries = deliveries.map(delivery => {
       const timing = completionTiming(delivery.scheduledTime, delivery.deliveredTime);
       return { ...delivery, ...timing, actualLateMinutes: timing.lateMinutes };
     });
 
-    // Filter based on type after calculation
     let filteredDeliveries = enhancedDeliveries;
     if (type === 'late') {
       filteredDeliveries = enhancedDeliveries.filter(d => d.deliveryType === 'late');
@@ -1276,7 +1154,6 @@ router.get('/late-early',  async (req, res) => {
       filteredDeliveries = enhancedDeliveries.filter(d => d.deliveryType === 'on-time');
     }
 
-    // Get statistics
     const stats = {
       total: allDeliveriesInRange,
       completed: enhancedDeliveries.length,
@@ -1311,16 +1188,12 @@ router.get('/late-early',  async (req, res) => {
   }
 });
 
-// Dashboard delivery overview. Both endpoints take an inclusive Dubai-day range
-// (start/end = YYYY-MM-DD) plus optional search / zone / driver / status / customerId
-// filters. They must stay above '/:id'.
 const TIMING_FILTER_KEYS = ['search', 'zone', 'driver', 'status', 'customerId'];
 const pickTimingFilters = (query) => Object.fromEntries(
   TIMING_FILTER_KEYS.filter((key) => query[key] !== undefined).map((key) => [key, String(query[key])])
 );
 const isRangeError = (error) => /YYYY-MM-DD|End date/.test(error.message);
 
-// Per-day counts (+ per-hour for a single day), lateness stats and filter options.
 router.get('/timing-history', async (req, res) => {
   try {
     const range = businessRangeBounds(req.query.start, req.query.end);
@@ -1335,7 +1208,6 @@ router.get('/timing-history', async (req, res) => {
   }
 });
 
-// Records behind the table, a chart segment or a CSV export (large limit).
 router.get('/timing-records', async (req, res) => {
   try {
     const range = businessRangeBounds(req.query.start, req.query.end);
@@ -1353,7 +1225,6 @@ router.get('/timing-records', async (req, res) => {
   }
 });
 
-// Linked history never uses the detail handler's proof address enrichment.
 router.get('/:id/history', async (req, res) => {
   try {
     res.json({ success: true, data: await readDeliveryHistory(req.params.id, req.user, req.query) });
@@ -1390,7 +1261,6 @@ router.get('/:id', async (req, res) => {
       });
     }
 
-    // Check if driver is accessing their own delivery
     if (req.user.role === 'driver') {
       const deliveryDriverId = getDeliveryDriverId(delivery);
       const requesterId = getUserId(req.user);
@@ -1406,14 +1276,11 @@ router.get('/:id', async (req, res) => {
     const timedDelivery = enrichDeliveryTiming(deliveryObject);
     const enrichedDelivery = await annotateWeekendCombo(timedDelivery);
 
-    // Street address of where the driver's phone reported the drop-off (the
-    // app only sends coordinates). Looked up once, saved, and cached.
     if (enrichedDelivery.proof?.location && !enrichedDelivery.proof.location.address) {
       const dropOffAddress = await resolveProofAddressWithin(enrichedDelivery);
       if (dropOffAddress) enrichedDelivery.proof.location.address = dropOffAddress;
     }
 
-    // Fetch bags that are either assigned to this delivery or to this customer
     const bags = await Bag.find({
       $or: [
         { currentDelivery: delivery._id },
@@ -1428,7 +1295,6 @@ router.get('/:id', async (req, res) => {
       data: { delivery: enrichedDelivery, bags }
     });
   } catch (error) {
-    // Improved logging for debugging: include params and user info
     try {
       console.error('Get delivery error:', {
         message: error.message,
@@ -1444,7 +1310,6 @@ router.get('/:id', async (req, res) => {
     res.status(500).json({
       success: false,
       message: error.message || 'Server error',
-      // include basic info for debugging
       error: process.env.NODE_ENV === 'production' ? undefined : (error.stack || error.message)
     });
   }
@@ -1483,7 +1348,6 @@ router.post('/', [
       }
     }
 
-    // Normalize scheduledTime to UTC using configured local offset
     const normalizedScheduled = normalizeScheduledTimeInput(deliveryData.scheduledTime);
     if (!normalizedScheduled) {
       return res.status(400).json({
@@ -1502,7 +1366,6 @@ router.post('/', [
     }
     deliveryData.scheduledTime = normalizedScheduledTime;
 
-    // Default company when not provided or blank
     if (!deliveryData.company || !deliveryData.company.trim()) {
       deliveryData.company = 'Matter';
     }
@@ -1512,7 +1375,6 @@ router.post('/', [
       deliveryData.addressDetails = { ...(deliveryData.addressDetails || {}), locationType };
     }
 
-    // Auto-detect area from address if address is provided and area is empty/missing
     if (deliveryData.address && (!deliveryData.zone || deliveryData.zone.trim() === '')) {
       const detectedArea = detectAreaFromAddress(deliveryData.address, '', {
         company: deliveryData.company || ''
@@ -1523,10 +1385,6 @@ router.post('/', [
       }
     }
 
-    // Pin from what the delivery already carries: its own coordinates, a
-    // Google Maps link, or the customer's saved pin for this exact address.
-    // No address guessing — unpinned deliveries wait for a dispatcher (see
-    // resolveDeliveryCoordinates in services/geocoding.js).
     if (!deliveryData.lat || !deliveryData.lng) {
       if (!deliveryData.gpsLocation || !deliveryData.gpsLocation.lat || !deliveryData.gpsLocation.lng) {
         try {
@@ -1537,7 +1395,6 @@ router.post('/', [
               lng: coords.lng,
               link: deliveryData.mapsUrl || undefined
             };
-            // Also set top-level for easier access
             deliveryData.lat = coords.lat;
             deliveryData.lng = coords.lng;
             console.log(`📍 Coordinates resolved for delivery:`, coords);
@@ -1548,22 +1405,17 @@ router.post('/', [
       }
     }
 
-    // Create delivery
     const delivery = await saveReportingDelivery(new Delivery(deliveryData));
 
-    // Check for and apply any pending changes
     const appliedChangesCount = await checkAndApplyPendingChanges(delivery);
     
     if (appliedChangesCount > 0) {
       console.log(`Applied ${appliedChangesCount} pending change(s) to delivery ${delivery._id}`);
-      // Refresh delivery data after applying changes
       await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
     } else {
-      // Populate driver info for response
       await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
     }
 
-    // Emit real-time update
     const io = req.app.get('io');
     if (io) {
       io.emit('delivery:created', delivery);
@@ -1577,7 +1429,6 @@ router.post('/', [
       });
     }
 
-    // Notify Slack only for manually created single deliveries (not bulk)
     if ((delivery.type || deliveryData.type) !== 'Task' && (delivery.type || deliveryData.type) !== 'Collection') {
       const actorLabel = resolveUserDisplayName(req.user) || req.user?.email || req.user?._id?.toString();
       notifyManualDeliverySlack(delivery, actorLabel).catch((err) => {
@@ -1630,7 +1481,6 @@ router.post('/bulk', [
     const startTime = Date.now();
     console.log(`📦 Starting bulk delivery creation for ${deliveryList.length} deliveries...`);
 
-    // Process deliveries to auto-detect areas and attach any known coordinates
     const processedDeliveries = await Promise.all(deliveryList.map(async (delivery) => {
       const deliveryData = { ...delivery };
 
@@ -1640,7 +1490,6 @@ router.post('/bulk', [
       }
       deliveryData.scheduledTime = normalizedScheduledTime;
 
-      // Default company when missing/blank
       if (!deliveryData.company || !deliveryData.company.trim()) {
         deliveryData.company = 'Matter';
       } else {
@@ -1652,7 +1501,6 @@ router.post('/bulk', [
         deliveryData.addressDetails = { ...(deliveryData.addressDetails || {}), locationType };
       }
 
-      // Auto-detect area from address if area is empty/missing
       if (deliveryData.address && (!deliveryData.zone || deliveryData.zone.trim() === '')) {
         const detectedArea = detectAreaFromAddress(deliveryData.address, '', {
           company: deliveryData.company || ''
@@ -1662,10 +1510,6 @@ router.post('/bulk', [
         }
       }
 
-      // Pin from what the delivery already carries: its own coordinates, a
-      // Google Maps link, or the customer's saved pin for this exact address
-      // (resolveDeliveryCoordinatesCached — read-only, never calls Google).
-      // An unpinned delivery stays unpinned for a dispatcher to place.
       if (!deliveryData.lat || !deliveryData.lng) {
         if (!deliveryData.gpsLocation || !deliveryData.gpsLocation.lat || !deliveryData.gpsLocation.lng) {
           try {
@@ -1676,7 +1520,6 @@ router.post('/bulk', [
                 lng: coords.lng,
                 link: deliveryData.mapsUrl || undefined
               };
-              // Also set top-level for easier access
               deliveryData.lat = coords.lat;
               deliveryData.lng = coords.lng;
             }
@@ -1689,11 +1532,9 @@ router.post('/bulk', [
       return deliveryData;
     }));
 
-    // Insert all deliveries in one batch operation
     const createdDeliveries = await Delivery.insertMany(processedDeliveries, { ordered: false });
     console.log(`✅ Bulk inserted ${createdDeliveries.length} deliveries in ${Date.now() - startTime}ms`);
 
-    // Check and apply pending changes to each delivery (can be parallelized)
     const changePromises = createdDeliveries.map(delivery => 
       checkAndApplyPendingChanges(delivery).then(count => ({
         deliveryId: delivery._id,
@@ -1706,13 +1547,11 @@ router.post('/bulk', [
     
     console.log(`✅ Applied ${totalChangesApplied} total pending changes across bulk deliveries`);
 
-    // Populate driver info for all deliveries (batch populate)
     await Delivery.populate(createdDeliveries, { 
       path: 'driver', 
       select: 'profile.firstName profile.lastName profile.colorCode email' 
     });
 
-    // Emit real-time updates for all created deliveries
     const io = req.app.get('io');
     if (io) {
       createdDeliveries.forEach(delivery => io.emit('delivery:created', delivery));
@@ -1728,8 +1567,6 @@ router.post('/bulk', [
       data: {
         deliveries: createdDeliveries,
         totalCreated: createdDeliveries.length,
-        // How many have no map pin (no coordinates, Maps link, or saved pin for
-        // the address) — they wait for a dispatcher to place one.
         withoutPin: createdDeliveries.filter(
           (d) => !isPlausibleCoordinate(d.gpsLocation?.lat, d.gpsLocation?.lng)
         ).length,
@@ -1748,35 +1585,23 @@ router.post('/bulk', [
   }
 });
 
-// Compute an optimized multi-driver route plan for a set of deliveries.
-// Does not modify anything — the dispatcher reviews the proposed plan and
-// calls /optimize-routes/apply to actually assign it. Expensive (geocoding
-// + Distance Matrix API calls + an OR-Tools solve), same "on demand only"
-// cost profile as other heavy endpoints in this codebase.
 router.post('/optimize-routes', [
   body('deliveryIds').isArray({ min: 1 }).withMessage('deliveryIds array is required'),
   body('deliveryIds.*').isMongoId().withMessage('Invalid delivery ID'),
   body('driverIds').isArray({ min: 1 }).withMessage('driverIds array is required'),
   body('driverIds.*').isMongoId().withMessage('Invalid driver ID'),
-  // Dispatcher controls, both one-time/per-plan — nothing is persisted.
   body('fixedDepartureSeconds').optional({ nullable: true }).isInt({ min: 0, max: 86399 })
     .withMessage('fixedDepartureSeconds must be seconds from midnight (0-86399)'),
   body('hubVans').optional().isArray().withMessage('hubVans must be an array'),
   body('hubVans.*.driverId').isMongoId().withMessage('Invalid hub van driver ID'),
   body('hubVans.*.hubReadySeconds').isInt({ min: 0, max: 86399 })
     .withMessage('hubReadySeconds must be seconds from midnight (0-86399)'),
-  // Optional dispatcher-pinned meeting location for a hub van (dragged pin).
   body('hubVans.*.hubLocation.lat').optional().isFloat({ min: -90, max: 90 })
     .withMessage('hubLocation.lat must be a valid latitude'),
   body('hubVans.*.hubLocation.lng').optional().isFloat({ min: -180, max: 180 })
     .withMessage('hubLocation.lng must be a valid longitude'),
-  // Simulation-only — previews "what if bikes carried more/fewer per trip"
-  // without touching any driver's real profile.stopCapacity.
   body('bikeTripCapacity').optional({ nullable: true }).isInt({ min: 1, max: 200 })
     .withMessage('bikeTripCapacity must be 1-200'),
-  // Simulation-only — caps how early a FLOATING departure may go, replacing
-  // the real earliest-departure floor for this plan; ignored when
-  // fixedDepartureSeconds is also set.
   body('maxEarlyDepartureSeconds').optional({ nullable: true }).isInt({ min: 0 })
     .withMessage('maxEarlyDepartureSeconds must be a non-negative number of seconds')
 ], authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
@@ -1800,9 +1625,6 @@ router.post('/optimize-routes', [
   }
 });
 
-// Persist a route plan (from /optimize-routes, possibly dispatcher-edited)
-// onto the underlying deliveries — sets driver, routeOrder, routeOptimizedAt —
-// plus any van↔bike handoffs the plan included.
 router.post('/optimize-routes/apply', [
   body('routes').isArray({ min: 1 }).withMessage('routes array is required'),
   body('routes.*.driverId').isMongoId().withMessage('Invalid driver ID'),
@@ -1939,8 +1761,6 @@ router.patch('/assign-driver', [
   }
 });
 
-// Statuses a delivery can no longer be pulled back from — it's already been
-// carried out, so unassigning would just orphan a finished record.
 const UNASSIGN_LOCKED_STATUSES = ['delivered', 'completed', 'collected', 'cancelled'];
 
 router.patch('/unassign-driver', [
@@ -2036,7 +1856,6 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
     });
     await delivery.populate('driver', 'profile.firstName profile.lastName profile.colorCode email');
 
-    // Emit real-time update
     const io = req.app.get('io');
     if (io && !replayed) {
       io.emit('delivery:updated', delivery);
@@ -2044,9 +1863,6 @@ router.put('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']),
       console.warn('Socket.io not initialized - cannot emit delivery:updated');
     }
 
-    // Push notify the driver — only for a real driver reassignment or a
-    // status change, not for every minor field edit (avoids spamming the
-    // driver's phone every time a dispatcher fixes a typo in notes/address).
     const oldDriverId = deliveryRelationId(originalDelivery.driver);
     const newDriverId = deliveryRelationId(delivery.driver);
 
@@ -2102,7 +1918,6 @@ router.post('/:id/start', [
     const normalizedBagId = typeof trimmedCode === 'string' ? trimmedCode.toUpperCase() : trimmedCode;
     const deliveryId = req.params.id;
 
-    // Find delivery
     const delivery = await Delivery.findById(deliveryId);
     if (!delivery) {
       return res.status(404).json({
@@ -2129,7 +1944,6 @@ router.post('/:id/start', [
 
     if (delivery.type === 'Collection') return res.status(409).json({ success: false, message: 'Use the collection pickup action; this request does not issue a packed delivery bag.' });
 
-    // Find and assign bag
     const bag = await findRegisteredBag(Bag.collection, normalizedBagId)
       || await Bag.findOne({ qrCode: trimmedCode });
     if (!bag) {
@@ -2146,19 +1960,15 @@ router.post('/:id/start', [
       });
     }
 
-    // Assign bag to delivery
     await moveBag(bag.bagId,{action:'accept',eventId:`accept:${bag._id}:${bag.custodyVersion||0}`,note:'Driver accepted physical handover'},req.user);
     delivery.bagAssignment = {bagId:bag.bagId,assignedAt:new Date(),assignedBy:req.user._id,status:'assigned'};
 
-    // Update delivery status
     await delivery.updateStatus('picked_up', 'Package picked up and bag assigned', location);
 
-    // Update driver status
     await User.findByIdAndUpdate(req.user._id, {
       'profile.status': 'busy'
     });
 
-    // Emit real-time updates
     const io = req.app.get('io');
     if (io) {
       io.emit('delivery:statusUpdate', delivery);
@@ -2235,10 +2045,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
 
     const requesterId = getUserId(req.user);
 
-    // Handle proof images (multipart file uploads — legacy web flow)
     const proofImages = req.files ? req.files.map(file => file.filename) : [];
 
-    // Merge proof from request body (React Native sends CDN URLs here)
     const bodyProof = req.body.proof
       ? (typeof req.body.proof === 'string' ? JSON.parse(req.body.proof) : req.body.proof)
       : {};
@@ -2252,10 +2060,8 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     const { delivery, replayed } = await saveDriverDeliveryAction(deliveryId, req.user, operationId, 'delivered', async (delivery, transaction) => {
       authorizedDeliveryId = delivery._id;
 
-      // CDN photo URL can also arrive as a top-level req.body.photoUrl
       const bodyPhotoUrl = req.body.photoUrl || bodyProof.photoUrl || null;
 
-      // Build proof: body proof takes precedence; fall back to uploaded files
       const proofLocation = normalizedLocation || (bodyProof.cameraBinding ? normalizeLocationPayload(bodyProof.location) : undefined);
       const previousPhoto = primaryProofPhoto(delivery.proof);
       const previousReceipt = delivery.fleetProofReceipt?.toObject();
@@ -2296,12 +2102,10 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
     });
     if (replayed) return res.json({ success: true, message: 'Delivery completed successfully', data: { delivery } });
 
-    // Recalculate this month's KPI scorecard
     recalculateDriverKPI(req.user._id).catch(error => {
       console.warn('KPI recalculate failed (caught):', error?.message || error);
     });
 
-    // Emit real-time updates
     const io = req.app.get('io');
     if (io) {
       io.emit('delivery:statusUpdate', delivery);
@@ -2313,7 +2117,7 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       console.warn('Socket.io not initialized - cannot emit status updates (complete)');
     }
 
-    fillProofAddressInBackground(delivery); // label the drop-off spot; never blocks the driver
+    fillProofAddressInBackground(delivery);
 
     res.json({
       success: true,
@@ -2326,8 +2130,6 @@ router.post('/:id/complete', upload.array('proofImages', 5), handleUploadError, 
       try { await recordCompletionFailure(authorizedDeliveryId, req.user?._id, req.body, error); }
       catch { console.warn('Unable to record failed completion bag details'); }
     }
-    // Preserve actionable bag/validation rejections for the driver's saved sync
-    // queue. Treating every rejection as HTTP 500 causes endless blind retries.
     const status = Number.isInteger(error.statusCode) && error.statusCode >= 400 && error.statusCode < 500
       ? error.statusCode
       : 500;
@@ -2351,9 +2153,6 @@ router.get('/driver/today', protect, async (req, res) => {
       .lean();
     const deliveries = await applyWeekendCombining(rawDeliveries);
 
-    // Van↔bike handoffs this driver is part of, for the same day window the
-    // deliveries above use (today, plus tomorrow once the early-next-day
-    // cutoff has passed — mirroring getDriverTodaysDeliveries).
     const nowLocal = new Date(Date.now() + LOCAL_TZ_OFFSET_MS);
     const todayStr = nowLocal.toISOString().slice(0, 10);
     const dates = [todayStr];
@@ -2386,9 +2185,6 @@ router.get('/driver/today', protect, async (req, res) => {
   }
 });
 
-// Update delivery with bag assignment
-// Driver acknowledges the "changed since assignment" banner on their own
-// delivery, clearing it. Only the assigned driver can clear their own flag.
 router.patch('/:id/acknowledge-change', async (req, res) => {
   try {
     const delivery = await Delivery.findById(req.params.id);
@@ -2467,10 +2263,6 @@ router.patch('/:id/bag-assignment', async (req, res) => {
   }
 });
 
-// Update delivery status (for driver)
-// Update delivery status (for driver)
-// Update delivery status (for driver)
-// Update delivery status (for driver)
 router.patch('/:id/status', async (req, res) => {
   let authorizedDeliveryId;
   try {
@@ -2487,7 +2279,6 @@ router.patch('/:id/status', async (req, res) => {
     const { delivery, replayed } = await saveDriverDeliveryAction(req.params.id, req.user, operationId, status, async (delivery, transaction) => {
       authorizedDeliveryId = delivery._id;
 
-      // Update delivery status
       delivery.status = status;
 
       if (status === 'delivered') {
@@ -2499,13 +2290,11 @@ router.patch('/:id/status', async (req, res) => {
       } else if (status === 'completed') {
         const completedTime = new Date();
         delivery.completedAt = completedTime;
-        // Tasks marked as completed should not carry over delivery timing penalties
         delivery.deliveredTime = delivery.deliveredTime || completedTime;
         delivery.deliveryType = 'on-time';
         delivery.lateMinutes = 0;
         delivery.earlyMinutes = 0;
       } else {
-        // Reset timing metadata if status moves away from terminal states
         delivery.deliveryType = 'on-time';
         delivery.lateMinutes = 0;
         delivery.earlyMinutes = 0;
@@ -2513,30 +2302,25 @@ router.patch('/:id/status', async (req, res) => {
         if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
       }
 
-      // Handle proof data safely
       if (proof) {
         const previousPhoto = primaryProofPhoto(delivery.proof);
         const previousReceipt = delivery.fleetProofReceipt?.toObject();
-        // Initialize proof object if it doesn't exist
         if (!delivery.proof) {
           delivery.proof = {};
         }
 
-        // Safely merge proof data
         Object.entries(submittedProofFields(proof)).forEach(([key, value]) => {
           if (value !== undefined && value !== null) {
             delivery.proof[key] = value;
           }
         });
 
-        // Keep photoUrl and images in sync so both web and React Native sources work
         if (delivery.proof.photoUrl && (!delivery.proof.images || delivery.proof.images.length === 0)) {
           delivery.proof.images = [delivery.proof.photoUrl];
         } else if (delivery.proof.images && delivery.proof.images.length > 0 && !delivery.proof.photoUrl) {
           delivery.proof.photoUrl = delivery.proof.images[0];
         }
 
-        // Ensure timestamp is set
         if (!delivery.proof.timestamp) {
           delivery.proof.timestamp = new Date();
         }
@@ -2544,18 +2328,8 @@ router.patch('/:id/status', async (req, res) => {
         recordProofReceipt(delivery, proof, new Date(), { actor: completionActor, previousPhoto, previousReceipt,
           handsetLocation: normalizeLocationPayload(proof.location) });
 
-        // Owner (2026-10-10): "make two pins, the actual location and the
-        // driver location, do not overwrite" — this used to copy the driver's
-        // phone GPS at delivery time into delivery.gpsLocation, silently
-        // replacing the address/geocoded pin with wherever the driver's phone
-        // happened to be standing (which can be off by blocks — GPS drift,
-        // parked nearby, inside a building). proof.location is already
-        // preserved as its own field by the Object.keys(proof) merge above —
-        // it's the driver's on-site GPS, kept separate from the address pin
-        // so both can be shown (see DriverRouteMap2GIS.jsx).
       }
 
-      // Add bag assignment if provided
       delivery.completionFailure=undefined;
       await recordDeliveryBagMovements(delivery,{...req.body,status:delivery.status},req.user,transaction);
 
@@ -2571,15 +2345,13 @@ router.patch('/:id/status', async (req, res) => {
       return res.json({ success: true, message: 'Delivery status updated successfully', delivery: delivery.toObject() });
     }
 
-    // Recalculate this month's KPI scorecard whenever this endpoint reaches
-    // a terminal outcome (the mobile driver app's status-update path).
     if (['delivered', 'completed', 'failed'].includes(status) && requesterId) {
       recalculateDriverKPI(requesterId).catch((err) => {
         console.warn('KPI recalculate failed (caught):', err?.message || err);
       });
     }
 
-    fillProofAddressInBackground(delivery); // label the drop-off spot; never blocks the driver
+    fillProofAddressInBackground(delivery);
 
     res.json({
       success: true,
@@ -2613,7 +2385,6 @@ router.delete('/by-ids', authorize(['admin', 'super_admin']), async (req, res) =
       return res.status(400).json({ success: false, message: 'deliveryIds array is required' });
     }
 
-    // Validate ObjectIds
     const invalidId = deliveryIds.find((id) => !mongoose.Types.ObjectId.isValid(id));
     if (invalidId) {
       return res.status(400).json({ success: false, message: `Invalid delivery id: ${invalidId}` });
@@ -2636,7 +2407,6 @@ router.delete('/by-ids', authorize(['admin', 'super_admin']), async (req, res) =
       return res.status(409).json({ success: false, message: 'Delivery changed or no longer exists. Read it again before requesting deletion.' });
     }
 
-    // Send Slack notification
     const deletedByName = req.user?.profile?.firstName
       ? `${req.user.profile.firstName} ${req.user.profile.lastName || ''}`.trim()
       : req.user?.email || req.user?._id || 'Unknown user';
@@ -2672,7 +2442,6 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
   try {
     const { dateFrom, dateTo } = req.body;
 
-    // Validate input
     if (!dateFrom || !dateTo) {
       return res.status(400).json({
         success: false,
@@ -2680,11 +2449,9 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
       });
     }
 
-    // Parse dates
     const startDate = new Date(dateFrom);
     const endDate = new Date(dateTo);
 
-    // Validate dates
     if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
       return res.status(400).json({
         success: false,
@@ -2692,7 +2459,6 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
       });
     }
 
-    // Validate date range
     if (startDate > endDate) {
       return res.status(400).json({
         success: false,
@@ -2700,7 +2466,6 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
       });
     }
 
-    // Set end date to end of day for inclusive range
     const adjustedEndDate = new Date(endDate);
     adjustedEndDate.setHours(23, 59, 59, 999);
 
@@ -2708,7 +2473,6 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
       scheduledTime: { $gte: startDate, $lte: adjustedEndDate },
     });
 
-    // Send Slack notification
     const deletedByName = req.user?.profile?.firstName
       ? `${req.user.profile.firstName} ${req.user.profile.lastName || ''}`.trim()
       : req.user?.email || req.user?._id || 'Unknown user';
@@ -2717,7 +2481,6 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
       deletedBy: deletedByName
     }).catch(() => {});
 
-    // Emit real-time update for deleted deliveries
     const io = req.app.get('io');
     if (io) {
       io.emit('deliveries:deleted', {
@@ -2752,11 +2515,6 @@ router.delete('/bulk-delete', authorize(['admin', 'super_admin']), async (req, r
   }
 });
 
-// PATCH endpoint to update delivery gpsLocation
-// Restricted to dispatch roles (matches PUT /:id) — this used to have no
-// role check at all, meaning any authenticated user, including a driver,
-// could silently move a delivery's pin with zero audit trail. Only caller
-// is the dispatcher map-assign tool (DispatcherMapAssignModal.jsx).
 router.patch('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
     if (!Object.hasOwn(req.body, 'gpsLocation')) throw deliveryHistoryError(400, 'GPS location is required');
@@ -2780,7 +2538,6 @@ router.patch('/:id', authorize(['admin', 'super_admin', 'dispatcher', 'manager']
   }
 });
 
-// Report Issue - POST /:id/report-issue
 router.post('/:id/report-issue', protect, async (req, res) => {
   try {
     const { id } = req.params;
@@ -2793,7 +2550,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
       });
     }
 
-    // Find delivery
     const delivery = await Delivery.findById(id);
     if (!delivery) {
       return res.status(404).json({
@@ -2802,7 +2558,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
       });
     }
 
-    // Update delivery with complaint (merge with existing complaint data if any)
     const existingComplaint = delivery.complaint || {};
     delivery.complaint = {
       ...existingComplaint,
@@ -2814,7 +2569,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
     console.log('Saving complaint data:', JSON.stringify(delivery.complaint, null, 2));
     await saveReportingDelivery(delivery);
 
-    // Send to Slack
     const complaintTypeLabel = {
       late: 'Late Delivery',
       early: 'Early Delivery',
@@ -2899,7 +2653,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
       ]
     };
 
-    // Send to Slack with fallbacks
     const slackWebhooks = [
       process.env.SLACK_ISSUE_REPORT_WEBHOOK_URL,
       process.env.SLACK_MANUAL_ENTRY_WEBHOOK_URL,
@@ -2938,7 +2691,6 @@ router.post('/:id/report-issue', protect, async (req, res) => {
 });
 
 
-// Get all complaints - GET /api/deliveries/complaints
 router.get('/complaints/all', protect, async (req, res) => {
   try {
     const {
@@ -2953,25 +2705,20 @@ router.get('/complaints/all', protect, async (req, res) => {
       reportedDateTo
     } = req.query;
 
-    // Build query filters
     const filters = [];
 
-    // Must have a complaint
     filters.push({ 'complaint.hasComplaint': true });
 
-    // Filter by complaint type
     if (complaintType && complaintType !== 'all') {
       console.log('Filtering by complaint type:', complaintType);
       filters.push({ 'complaint.complaintType': complaintType });
     }
 
-    // Filter by resolved status
     if (resolved !== undefined && resolved !== 'all') {
       console.log('Filtering by resolved:', resolved);
       filters.push({ 'complaint.resolved': resolved === 'true' });
     }
 
-    // Filter by date range
     if (reportedDateFrom || reportedDateTo) {
       console.log('Filtering by date range:', { reportedDateFrom, reportedDateTo });
       const dateFilter = {};
@@ -2989,7 +2736,6 @@ router.get('/complaints/all', protect, async (req, res) => {
       });
     }
 
-    // Search by customer name or ID
     if (search) {
       console.log('Searching for:', search);
       filters.push({
@@ -3001,7 +2747,6 @@ router.get('/complaints/all', protect, async (req, res) => {
       });
     }
 
-    // Combine all filters with $and
     const query = filters.length > 0 ? { $and: filters } : { 'complaint.hasComplaint': true };
 
     const pageNum = Math.max(1, parseInt(page, 10));
@@ -3031,7 +2776,6 @@ router.get('/complaints/all', protect, async (req, res) => {
 
     console.log(`Found ${complaints.length} complaints out of ${total} total`);
 
-    // Ensure complaint data is present
     const complaintsWithData = complaints.map(c => ({
       ...c,
       complaint: {
@@ -3062,7 +2806,6 @@ router.get('/complaints/all', protect, async (req, res) => {
   }
 });
 
-// Get assignment suggestions (without saving)
 router.post('/:id/assignment-suggestions', protect, authorize(['admin', 'super_admin', 'dispatcher']), async (req, res) => {
   try {
     const { id } = req.params;
@@ -3075,7 +2818,6 @@ router.post('/:id/assignment-suggestions', protect, authorize(['admin', 'super_a
       });
     }
 
-    // Return simple message - AI auto-assignment removed
     return res.status(404).json({
       success: false,
       message: 'AI auto-assignment feature has been removed'
@@ -3089,7 +2831,6 @@ router.post('/:id/assignment-suggestions', protect, authorize(['admin', 'super_a
   }
 });
 
-// Manually set coordinates for a delivery (persists on the delivery/customer record)
 router.post('/:id/manual-coords', protect, authorize(['driver', 'dispatcher', 'manager', 'admin', 'super_admin']), async (req, res) => {
   try {
     const { id } = req.params;
@@ -3113,7 +2854,6 @@ router.post('/:id/manual-coords', protect, authorize(['driver', 'dispatcher', 'm
       address: delivery.address || null
     };
 
-    // Optionally update address/link if provided
     if (address) {
       delivery.address = address;
     }
@@ -3121,15 +2861,6 @@ router.post('/:id/manual-coords', protect, authorize(['driver', 'dispatcher', 'm
 
     await saveCustomerCoords(delivery, parsedLat, parsedLng, linkToSave);
 
-    // A pin correction applies to THIS delivery, plus other deliveries ONLY if
-    // they are provably the same place: same customer AND same Matter
-    // addressId, still editable (pending/assigned — never delivered history,
-    // never a stop a driver is already working), and scheduled today or later.
-    // (Issue #6: this used to write the pin onto every delivery for the
-    // customer with no GPS, including completed ones at other addresses.)
-    // A delivery with no addressId (manual/CSV, or an address edited since)
-    // propagates nowhere; later deliveries at the same address text still
-    // reuse the pin via the Customer.gpsLocation cache saveCustomerCoords sets.
     let propagatedIds = [];
     if (delivery.addressId) {
       const { startOfDay: startOfToday } = getBusinessDayBounds(new Date());

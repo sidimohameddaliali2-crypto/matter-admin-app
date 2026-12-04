@@ -4,7 +4,6 @@ import KitchenPreparationLease from '../models/KitchenPreparationLease.js';
 const running = new Map();
 const LEASE_MS = 5 * 60 * 1000;
 
-// Mongo leases also serialize preparation across PM2 workers when Redis is down.
 export const withKitchenPreparation = (key, task) => {
   if (running.has(key)) return running.get(key);
   const promise = (async () => {
@@ -51,7 +50,6 @@ export const preparationHasFailures = (value) => {
   );
 };
 
-// Report only assignment failures, never the source nutrition payload or API errors' request config.
 export const kitchenPreparationFailure = (summary, dateKey) => {
   const failures = [];
   const stages = {

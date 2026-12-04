@@ -9,7 +9,6 @@ const router = express.Router();
 const generatePartnerToken = (partnerId) =>
   jwt.sign({ partnerId }, process.env.JWT_SECRET || 'your-secret-key', { expiresIn: '7d' });
 
-// POST /api/partner/auth/login
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -54,7 +53,6 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// POST /api/partner/auth/register — internal admin creates a partner account
 router.post('/register', protect, admin, async (req, res) => {
   try {
     const { email, password, businessName, businessType, contactName, phone, address } = req.body;
@@ -99,7 +97,6 @@ router.post('/register', protect, admin, async (req, res) => {
   }
 });
 
-// GET /api/partner/auth/me
 router.get('/me', partnerProtect, (req, res) => {
   res.json({ success: true, data: { partner: req.partner } });
 });

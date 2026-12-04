@@ -11,8 +11,6 @@ export function customerBagBalances(bags,followups=[],users=[],now=new Date()){
     const group=groups.get(customer.customerId);group.bags.push(bag.bagId);
     const state=bag.lifecycleState||'legacy_unverified';
     if(state==='collected'&&bag.verifiedAt){group.collected++;continue;}
-    // Warehouse-received stock is no longer a customer liability. Unresolved
-    // legacy links remain a review signal, never confirmed physical holdings.
     if(['received','cleaning','ready','packed','quarantined','retired'].includes(state))continue;
     const confirmed=state==='with_customer'&&bag.location==='customer'&&!!bag.verifiedAt&&bag.quantity===1;
     if(confirmed)group.confirmed++;else group.ambiguous++;
@@ -20,8 +18,6 @@ export function customerBagBalances(bags,followups=[],users=[],now=new Date()){
     const due=validDate(bag.assignedTo?.expectedReturn);
     if(confirmed&&due&&due<now)group.overdueBags.push(bag.bagId);
   }
-  // Include past follow-ups in the report as resolved after physical custody
-  // clears; resolving never needs a manual flag reset or a GET database write.
   for(const row of followups)if(!groups.has(row.customerId))groups.set(row.customerId,{customerId:row.customerId,customerName:row.customerName||row.customerId,bags:[],confirmed:0,collected:0,ambiguous:0,outstanding:[],overdueBags:[]});
   return [...groups.values()].map(group=>{
     const tags=[...new Set(group.outstanding.map(b=>normalizeBagId(b.bagId)))];

@@ -51,8 +51,6 @@ export function useDeliveryEvidence(delivery) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [id]);
   const source = latest?.id === id ? latest : null;
-  // Both endpoints return complete records. A missing optional field in a
-  // newer snapshot can mean that a photo or tracker verdict was withdrawn.
   const detail = source?.record;
   const rowIsNewer = Date.parse(delivery?.updatedAt) > Date.parse(detail?.updatedAt);
   return { current: detail && !rowIsNewer ? detail : delivery,

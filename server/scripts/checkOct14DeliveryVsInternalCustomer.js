@@ -1,14 +1,3 @@
-// Read-only: for every Delivery scheduled 2026-10-14, compares its own
-// address/gpsLocation (set at creation time, from whichever source created
-// it — Matter import, manual entry, etc.) against the internal
-// Customer.gpsLocation/address on file for that customerId. Two internal
-// sources, not Matter — this is "did the delivery get created with the
-// same location this customer's own profile has," not a freshness check
-// against Matter.
-//
-// Makes NO changes.
-//
-// Usage: node scripts/checkOct14DeliveryVsInternalCustomer.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';

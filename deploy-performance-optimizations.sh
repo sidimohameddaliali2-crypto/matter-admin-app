@@ -1,26 +1,16 @@
 #!/bin/bash
-# 🚀 Performance Optimization Deployment Script
-# 
-# Usage: bash deploy-performance-optimizations.sh
-# 
-# This script automates the deployment of performance optimizations:
-# - Database index creation
-# - Redis setup verification
-# - Environment variable checks
 
-set -e  # Exit on any error
+set -e
 
 echo "🚀 PERFORMANCE OPTIMIZATION DEPLOYMENT"
 echo "======================================"
 echo ""
 
-# Color codes
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 RED='\033[0;31m'
-NC='\033[0m' # No Color
+NC='\033[0m'
 
-# Check if running from correct directory
 if [ ! -f "server/server.js" ]; then
     echo -e "${RED}❌ Error: Must run from project root directory${NC}"
     echo "   Expected: matter-delivery-tracker/"
@@ -30,7 +20,6 @@ fi
 echo "✅ Found project root directory"
 echo ""
 
-# Step 1: Check Node.js
 echo "📋 Checking prerequisites..."
 if ! command -v node &> /dev/null; then
     echo -e "${RED}❌ Node.js not found${NC}"
@@ -48,7 +37,6 @@ echo -e "${GREEN}✓ npm${NC} $NPM_VERSION"
 
 echo ""
 
-# Step 2: Check MongoDB connection
 echo "📦 Checking MongoDB connection..."
 if [ -z "$MONGODB_URI" ]; then
     echo -e "${YELLOW}⚠️  MONGODB_URI not set in environment${NC}"
@@ -64,7 +52,6 @@ fi
 
 echo ""
 
-# Step 3: Install dependencies
 echo "📚 Installing dependencies..."
 cd server
 if npm list redis > /dev/null 2>&1; then
@@ -75,12 +62,10 @@ else
     echo -e "${GREEN}✓ redis package${NC} installed"
 fi
 
-# Verify other key dependencies
 npm list mongoose compression express > /dev/null 2>&1 && echo -e "${GREEN}✓ All core dependencies${NC}" present
 
 echo ""
 
-# Step 4: Check Redis
 echo "📍 Checking Redis availability..."
 if command -v redis-cli &> /dev/null; then
     if redis-cli ping > /dev/null 2>&1; then
@@ -100,7 +85,6 @@ fi
 
 echo ""
 
-# Step 5: Create indexes
 echo "⚙️  Creating database indexes..."
 echo "   (This may take 30-60 seconds on large databases)"
 echo ""
@@ -116,7 +100,6 @@ fi
 
 echo ""
 
-# Step 6: Verify environment
 echo "🔧 Checking environment variables..."
 ENV_CHECKS=(
     "REDIS_URL"
@@ -135,7 +118,6 @@ done
 
 echo ""
 
-# Step 7: Summary
 echo "📊 DEPLOYMENT SUMMARY"
 echo "===================="
 echo -e "${GREEN}✅ Optimizations deployed:${NC}"

@@ -1,6 +1,3 @@
-// Date-range and bucketing helpers for the dashboard's delivery-history chart.
-// All days are Dubai calendar days ("YYYY-MM-DD"); the server does the
-// timezone work, so this file only does string/UTC-date arithmetic.
 const DAY_MS = 86400000;
 
 export const TIMING_LABELS = Object.freeze({
@@ -19,7 +16,6 @@ export const PRESETS = [
   ['all', 'All time'],
 ];
 
-// The table tabs; "unknown" is shown as "Missing timing" in this view.
 export const TIMING_TABS = [
   ['all', 'All records'],
   ['early', 'Early'],
@@ -29,7 +25,6 @@ export const TIMING_TABS = [
 ];
 export const MISSING_VALUE = '__missing__';
 
-// Earliest day "All time" will ask for.
 export const HISTORY_START = '2024-01-01';
 
 export function dubaiToday(now = new Date()) {
@@ -50,8 +45,6 @@ export function shiftDay(day, count) {
   return new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
 }
 
-// Same convention as the owner's design: historical presets cover complete days
-// before today; "Today" and custom ranges are inclusive.
 export function rangeFor(preset, today, custom = {}) {
   if (preset === 'today') return { start: today, end: today };
   if (preset === 'custom') {
@@ -77,7 +70,6 @@ const emptyBucket = (start, end) => ({
 
 const hourLabel = (hour) => `${String(hour).padStart(2, '0')}:00`;
 
-// 24 scheduled Dubai hours for a single-day range (server `hours` rows).
 export function groupHours(hours, day) {
   return {
     grouping: 'hour',
@@ -103,8 +95,6 @@ export function summarize(days) {
   return { ...sum, recorded, onTimeRate: recorded ? (sum.on / recorded) * 100 : null };
 }
 
-// Day buckets up to 45 days, Monday-Sunday weeks up to ~1 year, calendar months beyond.
-// Only periods that have deliveries appear (no fabricated zero buckets).
 export function groupDays(days, range) {
   const span = (Date.parse(`${range.end}T00:00:00Z`) - Date.parse(`${range.start}T00:00:00Z`)) / DAY_MS + 1;
   const grouping = span <= 45 ? 'day' : span <= 400 ? 'week' : 'month';
@@ -114,7 +104,7 @@ export function groupDays(days, range) {
     let start = d.day;
     let end = d.day;
     if (grouping === 'week') {
-      const dow = (new Date(`${d.day}T00:00:00Z`).getUTCDay() + 6) % 7; // Monday = 0
+      const dow = (new Date(`${d.day}T00:00:00Z`).getUTCDay() + 6) % 7;
       start = shiftDay(d.day, -dow);
       end = shiftDay(start, 6);
     } else if (grouping === 'month') {
@@ -123,7 +113,6 @@ export function groupDays(days, range) {
       next.setUTCMonth(next.getUTCMonth() + 1);
       end = shiftDay(next.toISOString().slice(0, 10), -1);
     }
-    // Clip edge weeks/months to the selected range.
     if (start < range.start) start = range.start;
     if (end > range.end) end = range.end;
     const key = `${start}_${end}`;
@@ -147,7 +136,6 @@ export const bucketLabel = (bucket) => periodLabel(bucket)
   + (bucket.hourStart === undefined ? '' : ` · ${bucket.hourStart}–${bucket.hourEnd}`);
 export const shortDayLabel = (day) => dayFmt(day, { day: 'numeric', month: 'short' });
 
-// Text starting with = + - @ is prefixed with ' so spreadsheets never run it as a formula.
 const csvCell = (value) => {
   let text = String(value ?? '');
   if (typeof value === 'string' && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;

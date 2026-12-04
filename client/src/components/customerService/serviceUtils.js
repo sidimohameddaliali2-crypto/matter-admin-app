@@ -25,9 +25,6 @@ export const matchesIssue = (issue, filters = {}) => {
   return true;
 };
 
-// Keep the last response through transient failures, but discard it when access
-// is denied or the record no longer exists.
-// Revalidation is opt-in so older pages keep their existing refresh contract.
 export function useServiceResource(path, params = {}, epoch = 0, options = {}) {
   const paramsKey = JSON.stringify(params);
   const identity = `${path || ''}:${paramsKey}`;
@@ -92,8 +89,6 @@ export function useServiceResource(path, params = {}, epoch = 0, options = {}) {
     };
   }, [path, paramsKey, identity, epoch, revision, interval, revalidateOnFocus]);
   const refresh = useCallback(() => setRevision(value => value + 1), []);
-  // Effects run after render. Guard synchronously so a newly selected case can
-  // never be paired with the previous customer's payload, even for one frame.
   const current = Boolean(path) && state.identity === identity;
   return {
     data: current ? state.data : null,
@@ -129,7 +124,6 @@ export function serviceFilterSearch(filters, now = new Date()) {
   return `?${query}`;
 }
 
-// Preserve inbox navigation while changing only the shared search/date filters.
 export function updateServiceFilterSearch(filters,currentSearch='') {
  const query=new URLSearchParams(serviceFilterSearch(filters)),current=new URLSearchParams(currentSearch);
  for(const key of ['status','assignment','conversation','request'])if(current.has(key))query.set(key,current.get(key));

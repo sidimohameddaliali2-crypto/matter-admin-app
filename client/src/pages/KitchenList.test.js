@@ -294,7 +294,6 @@ test('saving one correction preserves another generic dish classification, weigh
   const exportBefore=mockExcelRows.mock.calls.at(-1)[0].find(row=>row.Meal==='Grandma Roast');
   expect(exportBefore).toBeDefined();
   const exportsBefore=mockExcelRows.mock.calls.length;
-  // The real PUT returns IDs; use a different order to prevent index-based merging.
   api.put.mockImplementationOnce(async(url,body)=>({data:{success:true,record:{selectedMeals:[...body.selections].reverse()}}}));
   await select(mealCard('House Special').querySelector('.kitchen-meal-protein select'),'chicken');
   expect(mealCard('House Special').querySelector('.kitchen-meal-protein select').value).toBe('chicken');

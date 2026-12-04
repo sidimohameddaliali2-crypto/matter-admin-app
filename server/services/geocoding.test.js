@@ -1,11 +1,9 @@
-// Automatic Google geocoding is off: the resolver only returns pins that
-// already exist and never writes a guess. Google/Customer calls are stubbed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import axios from 'axios';
 
 process.env.GOOGLE_GEOCODING_API_KEY = 'test-key';
-process.env.DELIVERY_DEPOT_LAT = '25.2'; // read at import time by geocoding.js
+process.env.DELIVERY_DEPOT_LAT = '25.2';
 process.env.DELIVERY_DEPOT_LNG = '55.3';
 const { default: Customer } = await import('../models/Customer.js');
 const { resolveDeliveryCoordinatesCached, resolveDeliveryCoordinates, geocodeAddress } = await import('./geocoding.js');
@@ -32,7 +30,7 @@ test('an address with no pin anywhere resolves to null — Google is never calle
     const result = await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: 'Villa 40, Jumeirah 1, Dubai' });
     assert.equal(result, null);
     assert.equal(calls.axiosGet, 0);
-    assert.equal(calls.customerUpdateOne, 0); // no 'geocoded' / 'unresolved' guess saved
+    assert.equal(calls.customerUpdateOne, 0);
   });
 });
 
@@ -68,14 +66,14 @@ test("the customer's saved pin is reused only for the exact address it was saved
     const same = await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: 'Villa 40, Jumeirah 1, Dubai ' });
     assert.deepEqual(same, { lat: 25.11, lng: 55.22 });
     const other = await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: 'Villa 9, Al Barsha, Dubai' });
-    assert.equal(other, null); // different address: no reuse, and no guess either
+    assert.equal(other, null);
     assert.equal(calls.axiosGet, 0);
     assert.equal(calls.customerUpdateOne, 0);
   });
 });
 
 test('a saved pin that is implausibly far from the depot is not reused', async () => {
-  const cache = { lat: -26.2, lng: 28.0, address: 'Algeria St, Villa 46', source: 'geocoded' }; // Johannesburg
+  const cache = { lat: -26.2, lng: 28.0, address: 'Algeria St, Villa 46', source: 'geocoded' };
   await withStubs({ cache }, async () => {
     const r = await resolveDeliveryCoordinatesCached({ customerId: 'C1', address: 'Algeria St, Villa 46' });
     assert.equal(r, null);

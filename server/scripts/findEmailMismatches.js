@@ -1,13 +1,3 @@
-// Read-only report: every internal Customer whose email differs from their
-// Matter API subscription's email — the exact condition that causes
-// duplicate customers/selections whenever automatic matching (email/phone/
-// name) fails to bridge the two. Fetches full subscription detail (not the
-// sparser list/summary row) for accuracy, same reasoning as the
-// findSubscriptionsWithDeliveryInRange fix in matterApiService.js.
-//
-// Makes NO changes.
-//
-// Usage: node scripts/findEmailMismatches.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -47,10 +37,6 @@ const run = async () => {
 
     console.log('Fetching all Matter subscriptions (summary)...');
     const allSubs = await matterApiService.listAllSubscriptions();
-    // Identity checking doesn't need the cycle_end_date bound that gates
-    // kitchen delivery logic (findSubscriptionsWithDeliveryInRange in
-    // matterApiService.js) — a past-cycle subscription's identity is still
-    // worth surfacing. "cancelled" just means won't renew.
     const candidates = allSubs.filter((s) => ['active', 'paused', 'cancelled'].includes(s.subscription_status));
     console.log(`${candidates.length} active/paused/cancelled subscription(s) of ${allSubs.length} total. Fetching full detail for accurate email/name/phone (this is the slow part — one API call per subscription)...\n`);
 

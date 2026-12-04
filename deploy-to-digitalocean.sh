@@ -1,13 +1,11 @@
 #!/bin/bash
 
-# Configuration - UPDATE THESE VALUES
 SERVER_IP="your-server-ip"
 SERVER_USER="root"
 SERVER_PATH="/root/matter-delivery-tracker"
 
 echo "🚀 Deploying to DigitalOcean..."
 
-# Build client locally
 echo "📦 Building client..."
 cd client
 npm run build
@@ -19,10 +17,8 @@ fi
 
 echo "✅ Client built successfully"
 
-# Go back to root
 cd ..
 
-# Sync files to server (excluding node_modules)
 echo "📤 Uploading files to server..."
 rsync -avz --exclude 'node_modules' \
     --exclude '.git' \
@@ -38,7 +34,6 @@ fi
 
 echo "✅ Files uploaded"
 
-# Restart server on DigitalOcean
 echo "🔄 Restarting services on server..."
 ssh ${SERVER_USER}@${SERVER_IP} << 'EOF'
 cd /root/matter-delivery-tracker

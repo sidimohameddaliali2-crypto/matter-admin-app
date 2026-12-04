@@ -52,10 +52,6 @@ const EditDriverModal = ({ driver, onClose }) => {
   const [uploadingVehiclePaper, setUploadingVehiclePaper] = useState(false);
   const vehiclePaperInputRef = useRef(null);
 
-  // Truckoom-tracked vehicles, for the "Truckoom Vehicle" dropdown below —
-  // fetched once; if the API isn't reachable/configured the dropdown just
-  // shows the driver's already-saved value (if any) plus nothing else,
-  // rather than blocking the rest of the form.
   const [truckoomVehicles, setTruckoomVehicles] = useState([]);
   useEffect(() => {
     api.get('/truckoom/vehicles')

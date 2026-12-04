@@ -1,20 +1,3 @@
-// Applies the "Dispatch" sheet of the Oct 14 Dubai Delivery List workbook
-// onto both the internal Delivery record AND the internal Customer record
-// (kept in sync, same as every other address-correction step this
-// session) — address text + Google lat/lng, for every row that matches an
-// internal delivery by customer name.
-//
-// Skips any customer whose entry in the workbook's own "Dubai review
-// queue" sheet explicitly says "Preserve selected values; evidence gaps
-// are not correction instructions" — that's Jacob's own flag meaning this
-// specific discrepancy is a known open question, not a confirmed
-// correction, so it is reported separately and never auto-applied.
-//
-// SAFE BY DEFAULT: dry run unless you pass --apply.
-//
-// Usage:
-//   node scripts/applyDispatchListAddresses.js "<xlsx path>"            (dry run)
-//   node scripts/applyDispatchListAddresses.js "<xlsx path>" --apply    (writes)
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -39,7 +22,6 @@ const run = async () => {
 
   const wb = XLSX.readFile(xlsxPath);
 
-  // Dispatch sheet — the source of addresses to apply.
   const dispatchSheet = wb.Sheets['Dispatch'];
   const dRows = XLSX.utils.sheet_to_json(dispatchSheet, { header: 1, defval: '' });
   const dHeaderIdx = dRows.findIndex((r) => r[0] === 'Source ID');
@@ -48,7 +30,6 @@ const run = async () => {
   const iCustomer = dCol('Customer'), iAddress = dCol('Delivery address'), iGLat = dCol('Google latitude'), iGLng = dCol('Google longitude');
   const dispatchRows = dRows.slice(dHeaderIdx + 1).filter((r) => r[iCustomer]);
 
-  // Review queue sheet — find the "do not correct, preserve as-is" names.
   const reviewSheet = wb.Sheets['Dubai review queue'];
   const rRows = XLSX.utils.sheet_to_json(reviewSheet, { header: 1, defval: '' });
   const rHeaderIdx = rRows.findIndex((r) => r[0] === 'Source row');
@@ -118,15 +99,6 @@ const run = async () => {
 
         const customer = await Customer.findOne({ customerId: d.customerId });
         if (customer) {
-          // Guard against a malformed/shared customerId (found live: two
-          // different deliveries — "Augustus Media" and "RAPTORS GYM" —
-          // both carry the literal customerId "CUST-", which also belongs
-          // to an unrelated real customer, "Aliasgar Raja"). Only sync onto
-          // the Customer record when its name plausibly matches the
-          // delivery's; otherwise the Delivery fix above still applies
-          // (it was matched by name directly, not by this customerId), but
-          // the Customer side is skipped rather than overwriting a
-          // stranger's address.
           const customerName = normalizeName(`${customer.firstName || ''} ${customer.lastName || ''}`);
           const nameIsPlausible = !customerName || customerName === nameKey
             || customerName.includes(nameKey) || nameKey.includes(customerName);

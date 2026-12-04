@@ -2,7 +2,6 @@ import AthleatService from './services/athleatService.js';
 
 console.log('\n=== TESTING UPDATED getOrderRawByEmail METHOD ===\n');
 
-// Test with known customer email from Customer layout
 const testEmail = 'braydenainzuain@gmail.com';
 console.log(`Querying Order records for email: ${testEmail}\n`);
 

@@ -67,7 +67,6 @@ export const planManagedMenu = ({ days, existingItems = [], selections = [], sta
         && snapshot.qtyUnit === original.cycleMeal.qtyUnit && snapshot.gramsPerPiece === original.cycleMeal.gramsPerPiece;
       const unchangedQuantity = inheritedQuantity && original.mealType === mealType;
       if (inheritedQuantity && !unchangedQuantity && !validKitchenQuantityRule(snapshot, mealType === 'main')) {
-        // The dated editor can change the category but has no QTY controls.
         snapshot = { ...snapshot };
         delete snapshot.qtyUnit;
         delete snapshot.gramsPerPiece;
@@ -89,8 +88,6 @@ export const planManagedMenu = ({ days, existingItems = [], selections = [], sta
       const suppliedId = idOf(input.menuItemId);
       if (suppliedId && !byId.has(suppliedId)) fail(`Meal ${mealName} does not belong to this menu. Reload before saving.`, 409);
       const existing = suppliedId ? byId.get(suppliedId) : byKey.get(key);
-      // Core eligibility is kitchen routing metadata, not a recipe change.
-      // Keep the same MenuItem ID and all customer choices for tag-only edits.
       const changed = existing && Object.entries(fields).some(([field, value]) => field !== 'usedForCorePlan'
         && JSON.stringify(normalize(existing[field] ?? (Array.isArray(value) ? [] : typeof value === 'boolean' ? false : ''))) !== JSON.stringify(normalize(value)));
       if (existing) {
@@ -128,8 +125,6 @@ export const saveManagedMenu = async ({ menuId, body, userId, buildMealName, mer
     menu.title = menu.title.trim();
     const start = dayKey(menu.startDate), end = dayKey(menu.endDate);
     if (start > end) fail('The menu end date must be on or after the start date.');
-    // Historical out-of-week rows must not prevent an unchanged menu from saving.
-    // Reject only a boundary change that newly excludes a previously covered meal.
     for (const record of selections.filter(record => idOf(record.weeklyMenuId) === idOf(menu._id))) for (const meal of record.selectedMeals || []) {
       if (!meal.date) continue;
       const date = dayKey(meal.date);
@@ -137,8 +132,6 @@ export const saveManagedMenu = async ({ menuId, body, userId, buildMealName, mer
     }
     menu.selectionDeadlines = FIXED_SELECTION_DEADLINES;
     if (body.shareLinkActive !== undefined) {
-      // Legacy menus can already have a distributed short alias without a long
-      // token. Fill missing fields individually so stop/reopen preserves it.
       if (!menu.shareLink?.token) {
         if (!menu.shareLink) menu.shareLink = {};
         menu.shareLink.token = crypto.randomBytes(32).toString('hex');

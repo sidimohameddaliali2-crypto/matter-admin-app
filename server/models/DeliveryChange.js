@@ -43,14 +43,14 @@ const deliveryChangeSchema = new mongoose.Schema({
   uploadedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
-    required: false // Made optional to support system-generated changes
+    required: false
   },
-  fileReference: String, // Original file name or reference
+  fileReference: String,
   matchConfidence: {
     type: Number,
-    default: 0 // 0-100 score for how well we matched the customer
+    default: 0
   },
-  matchingFields: [String], // Which fields were used for matching (customerId, phone, etc.)
+  matchingFields: [String],
   rangeBatchId: {
     type: String,
     index: true,
@@ -66,7 +66,6 @@ const deliveryChangeSchema = new mongoose.Schema({
   toJSON: { transform: hideAppliedEvidence },
 });
 
-// Index for efficient pending changes lookup
 deliveryChangeSchema.index({ scheduledDate: 1, status: 1 });
 deliveryChangeSchema.index({ customerId: 1, scheduledDate: 1 });
 deliveryChangeSchema.index({ rangeBatchId: 1, scheduledDate: 1 });

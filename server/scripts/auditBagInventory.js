@@ -1,4 +1,3 @@
-// Read-only: native collection reads, no app models or automatic index creation.
 import '../loadEnv.js';
 import mongoose from 'mongoose';
 import fs from 'node:fs/promises';

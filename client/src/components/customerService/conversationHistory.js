@@ -1,7 +1,5 @@
 import {idOf} from './serviceUtils';
 
-// Several reviewed issues may share one source conversation. Count it once
-// without losing any of its saved reviews or evidence links.
 export function conversationHistory(issues = []) {
  const grouped=new Map();
  for(const issue of issues){

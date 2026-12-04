@@ -30,7 +30,6 @@ test('a changed Matter sign-in cannot reconnect an open report under a different
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(global.fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer fixture.staff-a');
 
-    // Simulate a valid frame document and an expiry signal from that document.
     Object.defineProperty(frame, 'contentDocument', { value: document.implementation.createHTMLDocument() });
 
     const meta = frame.contentDocument.createElement('meta');
@@ -44,7 +43,6 @@ test('a changed Matter sign-in cannot reconnect an open report under a different
     })));
     expect(container.querySelector('button').textContent).toBe('Reconnect');
 
-    // Even if the storage event has not arrived yet, the current token is checked.
     localStorage.setItem('token', 'fixture.staff-b');
     await act(async () => container.querySelector('button').click());
     expect(global.fetch).toHaveBeenCalledTimes(1);

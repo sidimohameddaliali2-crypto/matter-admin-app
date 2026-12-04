@@ -36,11 +36,6 @@ import {
   deriveDateKeys
 } from '../lib/kitchenData';
 
-// xlsx/jspdf/jspdf-autotable are sizable libraries only ever needed once a
-// staff member clicks an export/upload button — loading them at module top
-// level shipped them in the app's shared bundle for every page/route.
-// Loaded on first use and memoized (module-level, not per-call) so repeated
-// exports in the same session don't re-fetch the chunk.
 let xlsxModulePromise = null;
 const loadXLSX = () => {
   if (!xlsxModulePromise) xlsxModulePromise = import('xlsx');
@@ -70,8 +65,6 @@ const getMealLabel = (meal) => {
 };
 
 const detectProteinType = (meal) => {
-  // menuItemId.portionType is an explicit tag set in the meal editor for
-  // Supy-linked meals — trust it before falling back to keyword-sniffing.
   const tagged = String(meal?.menuItemId?.portionType || '').toLowerCase();
   if (tagged === 'chicken') return 'Chicken';
   if (tagged === 'beef') return 'Beef';
@@ -133,14 +126,6 @@ const attachStableMealKeys = (entry) => {
   };
 };
 
-// A sheet's declared "used range" (sheet['!ref']) can massively overstate
-// where the real data ends — e.g. background color or borders applied to
-// whole columns in Excel makes it report data out to row 1,048,576. Left
-// uncapped, sheet_to_json synchronously builds an array with hundreds of
-// thousands of blank row objects, which is exactly the kind of unbroken
-// main-thread work that trips Chrome's hang detector (RESULT_CODE_HUNG) and
-// can crash the tab. Any upload on this page is realistically dozens of
-// rows, so cap it generously and skip fully-blank rows outright.
 const MAX_UPLOAD_ROWS = 5000;
 const readSheetRowsSafely = (XLSX, sheet) => {
   const range = sheet['!ref'] ? XLSX.utils.decode_range(sheet['!ref']) : null;
@@ -184,8 +169,6 @@ const parseBreakfastRow = (row) => {
   };
 };
 
-// Plain-language reasons a meal needs kitchen attention — drives both the
-// "Needs attention only" filter and the explanation shown on each customer card.
 const getAttentionReasons = (meal) => {
   const reasons = [...(meal?.inputErrors || [])];
   if (meal?.kitchenAllergyCases?.some(item => !item.confirmation)) reasons.push('Saved meal needs allergy review.');
@@ -216,8 +199,6 @@ const getAttentionReasons = (meal) => {
   return reasons;
 };
 
-// true/false = Matter does / doesn't show a delivery for this customer on
-// the checked date. Matched by linked subscription id first, then email.
 const hasDeliveryOnCheckedDate = (entry, deliveryCheck) => {
   if (entry?.matterCustomerId) return !!deliveryCheck.customerIds?.has(String(entry.matterCustomerId));
   const subId = String(entry?.matterSourceSubscriptionId || entry?.matterSubscriptionId || '').trim();
@@ -226,9 +207,6 @@ const hasDeliveryOnCheckedDate = (entry, deliveryCheck) => {
   return !!email && deliveryCheck.emails.has(email);
 };
 
-// Meal-card "Change ..." options. A meal's remark is one string ("carb" or
-// "carb + sauce"); free text from Upload Meal Remarks that isn't one of
-// these is kept untouched as an extra when the boxes are toggled.
 const REMARK_CHANGE_OPTIONS = [
   { key: 'carb', label: 'Carb' },
   { key: 'veg', label: 'Veg' },
@@ -270,10 +248,6 @@ const normalizeSelectionForSave = (meal) => ({
   needsGarnishChange: !!meal?.needsGarnishChange,
   sauceConflict: meal?.sauceConflict,
   garnishConflict: meal?.garnishConflict,
-  // Whitelisted here for the same reason isAutoAssigned is — this object is
-  // what gets sent back on a protein-type override save (PUT .../selections/:email,
-  // a wholesale selectedMeals replace on the server), so any field left out
-  // here is silently wiped the next time kitchen staff change a protein type.
   remark: String(meal?.remark || '').trim(),
   exclusionConflict: Array.isArray(meal?.exclusionConflict) ? meal.exclusionConflict : [],
   isAutoAssigned: !!meal?.isAutoAssigned
@@ -287,10 +261,6 @@ const KitchenList = () => {
   const [menuSelections, setMenuSelections] = useState([]);
   const [loadingMenus, setLoadingMenus] = useState(false);
   const [loadingSelections, setLoadingSelections] = useState(false);
-  // searchInput updates on every keystroke; `search` (used by the heavy
-  // customerRows calculation below) only updates 250ms after typing stops,
-  // so typing doesn't re-run macro math for every visible customer on every
-  // keystroke — a major source of the page freezing up while typing.
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [visibleCustomers, setVisibleCustomers] = useState(50);
@@ -314,26 +284,18 @@ const KitchenList = () => {
     return () => { active = false; };
   }, []);
   const [snackPresetForm, setSnackPresetForm] = useState({ name: '', C: '', P: '', F: '' });
-  // The global snack macro table is ~80 rows long, so it lives in a dropdown
-  // that starts closed instead of pushing the rest of the panel down.
   const [snackMacrosOpen, setSnackMacrosOpen] = useState(false);
   const [savingSnackPreset, setSavingSnackPreset] = useState(false);
   const [importName, setImportName] = useState('');
   const [mealTypeOverrides, setMealTypeOverrides] = useState({});
   const [savingOverrideKey, setSavingOverrideKey] = useState('');
   const overrideInFlight = useRef(false);
-  // Day-note draft text (per customer, per date) now lives as local state
-  // inside CustomerCard itself, not here — see the note on that component
-  // for why. savingDayNoteKey is the one piece that still needs to live at
-  // this level (it flags which save is in flight, compared against a key
-  // built from the card's own email+date).
   const [savingDayNoteKey, setSavingDayNoteKey] = useState('');
   const [snackOptionsByDate, setSnackOptionsByDate] = useState({});
   const [pdfDate, setPdfDate] = useState('');
   const [partnerOnlyDate, setPartnerOnlyDate] = useState('');
   const paperDate = partnerOnlyDate || pdfDate;
   const paperScopeForDate = date => partnerOnlyDate ? `partner:${date}` : `${selectedMenuId}:${date}`;
-  // Per-customer kitchen paper over a custom date range (PDF / Word).
   const [customerPaperSearch, setCustomerPaperSearch] = useState('');
   const [customerPaperEmail, setCustomerPaperEmail] = useState('');
   const [customerPaperFrom, setCustomerPaperFrom] = useState('');
@@ -352,7 +314,6 @@ const KitchenList = () => {
   const [missingSelectionEntries, setMissingSelectionEntries] = useState([]);
   const [showOnlyMissing, setShowOnlyMissing] = useState(false);
   const [planFilter, setPlanFilter] = useState('');
-  // Verified delivery identities from the automatic preparation roster.
   const [deliveryCheck, setDeliveryCheck] = useState(null);
   const [showOnlyAttention, setShowOnlyAttention] = useState(false);
   const [missingCheckDate, setMissingCheckDate] = useState('');
@@ -365,10 +326,6 @@ const KitchenList = () => {
   const [matterCoreMealInput, setMatterCoreMealInput] = useState('');
   const [uploadingMealRemarks, setUploadingMealRemarks] = useState(false);
   const [mealRemarksUploadResult, setMealRemarksUploadResult] = useState(null);
-  // Caches each customer's Matter website nutrition lookup for the life of
-  // the page, so switching menus, re-running auto-assign, or reloading
-  // selections doesn't re-fire a network call for every customer again —
-  // only for ones not seen yet. Cleared by the menu refresh button.
   const nutritionCacheRef = useRef(new Map());
   const selectionRequests = useRef(createKitchenRequestGuard());
   const preparedSnapshot = useRef(null);
@@ -389,8 +346,6 @@ const KitchenList = () => {
         if (response.data?.success) {
           const menuRows = response.data.data || [];
           setMenus(menuRows);
-          // No auto-select — nothing loads (nutrition lookups, selections,
-          // menu-specific options) until the kitchen explicitly picks a menu.
         }
         if (!response.data?.data?.length) {
           setError('No menus were found. Create or activate a menu first.');
@@ -405,10 +360,6 @@ const KitchenList = () => {
     loadMenus();
   }, []);
 
-  // A date choice belongs to one menu — switching menus must not carry over
-  // the previous menu's date and silently start loading data for it again
-  // (defeating "don't load until a date is chosen"), and must not leave the
-  // previous menu's customers/options on screen while a new date is picked.
   useEffect(() => {
     setMissingCheckDate('');
     setPdfDate('');
@@ -422,8 +373,6 @@ const KitchenList = () => {
     setMatterCoreMealInput('');
   }, [selectedMenuId]);
 
-  // Both controls choose one preparation date. Selecting the current day is
-  // a no-op: clearing its loaded scope without changing state strands the UI.
   const changeKitchenDate = (date) => {
     setPartnerOnlyDate('');
     setPdfDate(date);
@@ -440,8 +389,6 @@ const KitchenList = () => {
   });
 
   const loadSelections = useCallback(async ({ refresh = false } = {}) => {
-    // Selecting a menu alone must not trigger the nutrition-lookup-per-customer
-    // fetch below — that only happens once a date is picked too.
     preparedSnapshot.current = null;
     const request = selectionRequests.current.begin();
     const scope = `${selectedMenuId}:${missingCheckDate}`;
@@ -460,19 +407,6 @@ const KitchenList = () => {
         setLoadingSelections(true);
         setError('');
         setMissingSelectionEntries([]);
-        // autoPopulateDate (Stage 3): silently fills in placeholder selections
-        // for any Matter subscriber with a delivery this date who never
-        // submitted one themselves, before the server returns this list — so
-        // Kitchen List/Counting never miss them without a manual "Check
-        // Missing Selections" click.
-        //
-        // These three calls are independent of each other (presets don't
-        // depend on selections, and vice versa), so they run concurrently
-        // instead of stacked — cuts this portion of load time to roughly the
-        // slowest single call instead of the sum of all three. Each keeps
-        // its own failure handling: a snack-preset failure still falls back
-        // silently (matches prior behavior), while a `/selections` failure
-        // still throws to the outer catch below.
         const preparation = await prepareKitchenSelections(api, selectedMenuId, missingCheckDate, current, { refresh });
         if (!current()) return [];
         setAllergyReview(preparation.data?.kitchenAllergyReview || '');
@@ -501,9 +435,6 @@ const KitchenList = () => {
         if (response.data?.success) {
           const rawSelections = response.data.data || [];
 
-          // Read fresh website nutrition by email first. Saved Matter IDs are
-          // used only when no email is available; customer identity conflicts
-          // and ambiguous matches remain unresolved rather than guessed.
           const enrichedSelections = await enrichSelectionsWithNutrition(api, rawSelections, nutritionCacheRef, { extended: true, matterInputs: preparation.cached ? [] : preparation.data?.kitchenInputs,
             productionScope: { complete: true, date: missingCheckDate, roster } });
 
@@ -534,11 +465,6 @@ const KitchenList = () => {
 
   useEffect(() => { loadSelections(); return () => selectionRequests.current.cancel(); }, [loadSelections]);
 
-  // All four loaders below wait for BOTH a menu and a date to be picked —
-  // selecting a menu alone (e.g. while still deciding which date to work on)
-  // must not trigger any fetch. menuDateKeys populates the Date dropdown
-  // itself from the menu's own start/end range without needing any of this
-  // data first, so there's no chicken-and-egg problem in gating it this way.
   const loadKitchenOptions = useCallback(async (kind, setter) => {
     const scope = `${selectedMenuId}:${missingCheckDate}`;
     const request = (optionRequests.current[kind] || 0) + 1;
@@ -579,12 +505,6 @@ const KitchenList = () => {
   );
   const selectionWindow = useKitchenSelectionWindow(selectedMenu, missingCheckDate);
 
-  // Includes dates from customer selections, from whatever the kitchen has
-  // already uploaded (main/sub/breakfast/snack options), and — when neither
-  // of those exist yet — every day in the menu's own date range. Without that
-  // last fallback, a brand-new menu with zero customer selections and zero
-  // uploads would hide the rotation setup. Menus are now uploaded in Menu
-  // Management, while Kitchen List still needs a date before any preparation.
   const menuDateKeys = useMemo(
     () => deriveDateKeys({ menuSelections, mainMealOptionsByDate, breakfastOptionsByDate, snackOptionsByDate, selectedMenu }),
     [menuSelections, mainMealOptionsByDate, breakfastOptionsByDate, snackOptionsByDate, selectedMenu]
@@ -603,21 +523,7 @@ const KitchenList = () => {
     }
   };
 
-  // Shared by the standalone breakfast importer and the weekly menu upload's
-  // "breakfast" rows. Breakfast presets are global (keyed by name), not
-  // per-date, unlike main/sub meals and snacks. Tries the dedicated endpoint
-  // first, then falls back to older per-menu routes for backward compatibility.
   const persistBreakfastPresets = async (incomingRows, incomingFirstRow, incomingPresetsByName) => {
-    // The save endpoint REPLACES the whole shared table with whatever it is
-    // sent, and a weekly menu file only lists that week's breakfasts — so
-    // sending just those used to wipe every other saved breakfast (128 presets
-    // collapsed to a few zero-macro rows after one upload). Merge into what is
-    // already saved instead:
-    //  - a row with macros adds or updates its dish;
-    //  - a row with no macros never overwrites values already saved (menu files
-    //    often list a dish without its macros), but a name not saved yet is
-    //    still added so it shows up flagged "No macros";
-    //  - the saved default preset is kept.
     let parsedRows = incomingRows;
     let firstRow = incomingFirstRow;
     let presetsByName = incomingPresetsByName;
@@ -652,8 +558,6 @@ const KitchenList = () => {
       presetsByName = mergedByName;
       if (savedDefault?.breakfastName) firstRow = savedDefault;
     } catch (mergeError) {
-      // Older servers without the GET route keep the old behaviour; any other
-      // failure stops here rather than risk overwriting the saved table blind.
       if (!isRouteNotFound(mergeError)) throw mergeError;
     }
 
@@ -699,16 +603,6 @@ const KitchenList = () => {
     return nextState;
   };
 
-  // Bulk-import the whole week's menu from one spreadsheet instead of adding
-  // items one at a time. Expected columns (case-insensitive), every row scoped
-  // to its Date (required for all slots — breakfast now rotates per-date too):
-  // Date, Slot (main/sub/snack1/snack2/breakfast, defaults to main),
-  // MealName, Type (chicken/beef/fish — main/sub only), Exclusions (comma-separated,
-  // matched against each customer's exclusion list for every slot type),
-  // C, P, F (snack/breakfast macros), V + LargeBreakfast (breakfast only —
-  // also updates the shared global breakfast preset used for weight calc).
-  // Reuses the existing single-date PUT endpoints, one date at a time
-  // (sequential, so concurrent saves to the same menu document's Map fields never race).
   const removeMainMeal = (index) => {
     const current = mainMealOptionsByDate[missingCheckDate] || { mainMeals: [], subMeals: [] };
     const updatedMainMeals = (current.mainMeals || []).filter((_, i) => i !== index);
@@ -743,11 +637,6 @@ const KitchenList = () => {
     saveBreakfastOptionsForDate(missingCheckDate, updated);
   };
 
-  // Matter Core customers (see auto-populate-missing on the server) get a
-  // plain ordered list, no type/exclusions — a customer needing 2 meals just
-  // gets list[0] and list[1]. Unlike the other rotation editors, this one has
-  // no spreadsheet upload path, since it's a much simpler shape — meals are
-  // just typed in one at a time.
   const saveMatterCoreMealOptionsForDate = async (date, meals) => {
     if (!selectedMenuId || !date) return;
     setSavingMatterCoreMealOptions(true);
@@ -778,12 +667,6 @@ const KitchenList = () => {
     saveMatterCoreMealOptionsForDate(missingCheckDate, updated);
   };
 
-  // Global snack macro table (not per-date, not per-menu) — a snack's own
-  // fixed C/P/F, looked up by name at calc time whenever that name is
-  // assigned to a customer, whether picked randomly by Auto-Assign Snacks or
-  // (if ever) chosen by the customer. Used directly, never divided by
-  // snacksPerDay, and falls back to the per-date Snack Rotation option's own
-  // C/P/F when no name here matches (see resolveSnackPresetForMeal).
   const saveSnackPresets = async (presetsByName) => {
     setSavingSnackPreset(true);
     try {
@@ -817,20 +700,16 @@ const KitchenList = () => {
       await saveSnackPresets(updated);
       for (const field of ['name', 'C', 'P', 'F']) recordActivityChange({ field: `Snack preset ${field}`, form: 'Kitchen meal choices', before: snackPresetForm[field], after: '' });
       setSnackPresetForm({ name: '', C: '', P: '', F: '' });
-    } catch { /* Keep the entered values so the user can retry. */ }
+    } catch {  }
   };
 
   const removeSnackPreset = async (key) => {
     const updated = { ...snackPreset.presetsByName };
     delete updated[key];
     traceKitchenOptions('Snack macro preset choices', Object.values(snackPreset.presetsByName || {}).map(item => item.snackName), Object.values(updated).map(item => item.snackName));
-    try { await saveSnackPresets(updated); } catch { /* Preserve the saved row on failure. */ }
+    try { await saveSnackPresets(updated); } catch {  }
   };
 
-  // Breakfast / snack options for the checked date whose name has no macros in
-  // the saved presets (missing, or saved as all zeros). Auto-Assign is blocked
-  // until each one has values — otherwise customers are given a meal that
-  // shows 0/0/0 and takes the wrong amount off their day.
   const [macroDrafts, setMacroDrafts] = useState({});
   const [savingMacroKey, setSavingMacroKey] = useState('');
   const breakfastsMissingMacros = useMemo(() => {
@@ -848,8 +727,6 @@ const KitchenList = () => {
   }, [snackOptionsByDate, missingCheckDate, snackPreset]);
   const autoAssignBlockedByMacros = breakfastsMissingMacros.length + snacksMissingMacros.length > 0;
 
-  // Adds / replaces one breakfast preset. The save endpoint replaces the whole
-  // table, so every existing entry is sent along with the changed one.
   const saveBreakfastPresetEntry = async (mapKey, entry) => {
     const next = { ...(breakfastPreset?.presetsByName || {}), [mapKey]: entry };
     const rows = Object.values(next).map((p) => ({
@@ -871,8 +748,7 @@ const KitchenList = () => {
     await persistBreakfastPresets(rows, defaultRow, next);
   };
 
-  // Inline editor for the "Breakfast Macros" / "Snack Macros" lists.
-  const [presetEdit, setPresetEdit] = useState(null); // { kind, key, name, C, P, F, V, isLargeBreakfast }
+  const [presetEdit, setPresetEdit] = useState(null);
   const [breakfastMacrosOpen, setBreakfastMacrosOpen] = useState(false);
   const startPresetEdit = (kind, key, preset) => setPresetEdit({
     kind,
@@ -949,8 +825,6 @@ const KitchenList = () => {
     }
   };
 
-  // One row of the Breakfast / Snack Macros lists: shows C / P / F (and weight +
-  // LARGE for breakfasts) with a pencil that swaps the row for inline inputs.
   const renderPresetRow = (kind, key, preset, onRemove) => {
     const isSnack = kind === 'snack';
     const name = isSnack ? preset.snackName : preset.breakfastName;
@@ -1032,7 +906,6 @@ const KitchenList = () => {
     );
   };
 
-  // Inline "no macros yet" box shown under a flagged breakfast / snack option.
   const renderMissingMacrosForm = (kind, name) => {
     const key = `${kind}:${name}`;
     const draft = macroDrafts[key] || {};
@@ -1068,7 +941,6 @@ const KitchenList = () => {
     );
   };
 
-  // No auto-select for the date pickers: the kitchen chooses a date explicitly.
 
   const saveSnackOptionsForDate = async (date, first, second) => {
     if (!selectedMenuId || !date) return;
@@ -1100,27 +972,8 @@ const KitchenList = () => {
     setShowOnlyMissing(value === 'Missing'); setShowOnlyAttention(value === 'Needs attention');
   }
 
-  // The expensive part — calculateKitchenListEntry's full weight/macro/
-  // escalation math plus groupMealsByDay, run once per customer — depends
-  // only on the underlying selection/preset data, never on search text or
-  // the "show only missing" toggle. Keeping those two out of this memo's
-  // dependencies means typing in the search box (or flipping that toggle)
-  // no longer re-runs the heavy calculation for every customer on every
-  // keystroke — it used to, and for a large customer base that repeated
-  // multi-second recomputation was exactly what tripped the browser's
-  // "page unresponsive" detector while the kitchen was just trying to search.
   const allComputedRows = useMemo(() => {
     if (loadedSelectionScope !== `${selectedMenuId}:${missingCheckDate}`) return [];
-    // A customer can have selections for some dates but still be missing one
-    // for the specific date "Check Missing Selections" was run for — that
-    // customer then shows up in BOTH menuSelections (their real entry, with
-    // real meals) and missingSelectionEntries (a synthetic placeholder just
-    // flagging the missing date). Concatenating the two arrays used to give
-    // that customer two rows with the same email — a React duplicate-key
-    // warning, and the actual cause of "Show only missing" seeming broken
-    // (React's reconciliation gets confused by the key collision when the
-    // filtered list changes size). Merge by email instead: keep the real
-    // entry's meals, just flag it as missing that date.
     const byKey = new Map();
     const keyFor = (entry) => {
       const email = String(entry?.email || '').trim().toLowerCase();
@@ -1146,8 +999,6 @@ const KitchenList = () => {
           const override = mealTypeOverrides[key];
           return {
             ...meal,
-            // Pinned here (raw index) because the calculation may expand a
-            // quantity: 2 row into two portions, shifting later indexes.
             _overrideKey: key,
             manualProteinType: override || meal.manualProteinType || ''
           };
@@ -1168,17 +1019,6 @@ const KitchenList = () => {
           snackPreset
         });
 
-        // Grouped here (once, when the memo recomputes) instead of inline in
-        // JSX — the render body used to call groupMealsByDay for every
-        // customer on every render, including renders triggered by state
-        // changes that have nothing to do with this list (e.g. a date picker
-        // elsewhere on the page), which added up fast with a large customer count.
-        //
-        // missingSelection alone isn't enough to decide "show the empty-state
-        // card instead of their meals" — after the email-merge above, a
-        // customer can be missingSelection: true (flagged for one date) while
-        // still having real meals for other dates. Only show the placeholder
-        // when they truly have nothing at all.
         const hasNoMealsAtAll = !calculated.selectedMeals || calculated.selectedMeals.length === 0;
         const noDeliveryDate = deliveryCheck
           && !entry.partner
@@ -1192,20 +1032,12 @@ const KitchenList = () => {
           showMissingPlaceholder: calculated.missingSelection && hasNoMealsAtAll,
           needsAttention: noDeliveryDate
             || (calculated.selectedMeals || []).some((meal) => getAttentionReasons(meal).length > 0),
-          // Set when this customer has meals on the checked date but Matter
-          // shows no delivery for them that day (paused / not scheduled /
-          // subscription not started) — the kitchen shouldn't cook these
-          // without confirming first.
           noDeliveryDate,
-          // Kitchen-only per-day notes — not part of calculateKitchenListEntry's
-          // return shape, carried through separately from the raw selection record.
           dayNotes: entry.dayNotes || []
         };
       });
   }, [loadedSelectionScope, selectedMenuId, menuSelections, missingSelectionEntries, breakfastPreset, snackPreset, mealTypeOverrides, deliveryCheck]);
 
-  // Cheap: just filters the already-computed rows above. This is the only
-  // part that re-runs while typing in the search box.
   const scheduledCustomerRows = useMemo(() => dayRoster?.scope === `${selectedMenuId}:${missingCheckDate}`
     ? allComputedRows.filter(entry => visibleKitchenCustomer(entry, dayRoster.rows, missingCheckDate)).map(entry => kitchenCustomerDay(entry, missingCheckDate,
       dayRoster.rows.find(sub => matchesMatterSubscription(entry, sub)))) : [],
@@ -1222,12 +1054,6 @@ const KitchenList = () => {
     .filter((entry) => !showOnlyAttention || entry.needsAttention),
   [scheduledCustomerRows, search, showOnlyMissing, planFilter, showOnlyAttention]);
 
-  // useCallback here (and on saveDayNote below) isn't optional — CustomerCard
-  // is React.memo'd specifically so typing in one customer's search match or
-  // day-note field doesn't re-render every OTHER customer card too. A plain
-  // function recreated every render would defeat that: React.memo compares
-  // props by reference, and a fresh function identity every time would make
-  // every card "changed" on every render regardless of the memo.
   const persistMealTypeOverride = useCallback(async ({ entry, meal, index, value }) => {
     if (overrideInFlight.current || !selectedMenuId) return;
     const key = meal?._overrideKey || buildMealOverrideKey(entry, meal, index);
@@ -1257,7 +1083,6 @@ const KitchenList = () => {
       });
       if (!response.data?.success) throw new Error(response.data?.message || 'Failed to save meal type override');
       if (activeSelectionScope.current !== scope) return;
-      // Commit the displayed correction only after the server has accepted it.
       setMealTypeOverrides(prev => ({ ...prev, [key]: normalizedValue }));
       if (row.selectedMeals.some(saved => saved.kitchenAllergyCases?.length)) {
         await loadSelections();
@@ -1266,8 +1091,6 @@ const KitchenList = () => {
       const savedMeals = response.data.record?.selectedMeals || updatedSelections;
       setMenuSelections(prev => prev.map(current => {
         if (!sameCustomer(current)) return current;
-        // PUT returns bare IDs; retain the loaded classification/Core metadata
-        // used by calculations and exports, matched by item ID rather than order.
         const loadedItems = new Map((current.selectedMeals || [])
           .map(saved => saved.menuItemId).filter(item => item && typeof item === 'object' && item._id)
           .map(item => [String(item._id), item]));
@@ -1283,10 +1106,6 @@ const KitchenList = () => {
     }
   }, [selectedMenuId, menuSelections, loadSelections]);
 
-  // Saves a kitchen-only note for one customer on one specific delivery day.
-  // An empty note removes that date's entry server-side. Updates
-  // menuSelections locally on success so the note persists in the UI
-  // without needing a full reload.
   const saveDayNote = useCallback(async (entry, dateKey, note) => {
     const email = entry?.email;
     if (!email || !selectedMenuId || !dateKey) return;
@@ -1316,9 +1135,6 @@ const KitchenList = () => {
     }
   }, [selectedMenuId]);
 
-  // Meal-card "Change" checkboxes (carb / veg / garnish / sauce). Saves the
-  // combined remark string through the same endpoint as Upload Meal Remarks,
-  // for the Kitchen List's meal flags.
   const saveMealRemark = useCallback(async ({ entry, meal, remark }) => {
     const email = entry?.email;
     if (!email || !selectedMenuId || !meal?.date || !meal?.mealName) return;
@@ -1367,18 +1183,6 @@ const KitchenList = () => {
     XLSX.writeFile(workbook, 'meal-remarks-upload-template.xlsx');
   };
 
-  // Bulk-sets a free-text remark on specific meals, from an uploaded Excel
-  // file (Name, optional Email, Date, Meal, Remark) — any text in Remark is
-  // accepted verbatim (not limited to a fixed keyword list), shown next to
-  // that meal in Kitchen List and on the Day Kitchen Paper as "Change
-  // {remark}". Matched against the customers already loaded in customerRows
-  // for this menu — Email is used when given (the one collision-safe key
-  // everywhere else in this app); Name-only matching is supported since
-  // that's what the kitchen's source sheets tend to have, but is inherently
-  // riskier (two customers can share a name) — an ambiguous or unmatched
-  // name is skipped and counted, never guessed. Batched into one PATCH per
-  // customer (covering every row the upload had for them), not one request
-  // per meal.
   const handleMealRemarksUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -1411,7 +1215,7 @@ const KitchenList = () => {
         byName.get(nameKey).push(entry);
       });
 
-      const entriesByEmail = new Map(); // email -> [{date, mealName, remark}]
+      const entriesByEmail = new Map();
       let skippedNoCustomer = 0;
       let skippedAmbiguousName = 0;
       let skippedInvalidRow = 0;
@@ -1511,14 +1315,6 @@ const KitchenList = () => {
     return parts.join(', ') || 'No address on file';
   };
 
-  // Matter's own `emirate` field isn't consistently just the emirate name —
-  // it sometimes carries the zone baked in too (e.g. "Abu Dhabi - Al
-  // Rowdah" alongside a plain "Abu Dhabi" for other customers), and casing
-  // varies ("DUBAI" vs "Dubai"). The Day Kitchen Paper groups by emirate
-  // ONLY, never by zone, so this collapses any such variant down to one of
-  // the 7 canonical UAE emirate names before grouping — otherwise "Abu
-  // Dhabi" and "Abu Dhabi - Al Rowdah" become two separate papers instead
-  // of one.
   const UAE_EMIRATES = ['Abu Dhabi', 'Dubai', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah'];
   const canonicalizeEmirate = (raw) => {
     const cleaned = String(raw || '').trim();
@@ -1528,16 +1324,10 @@ const KitchenList = () => {
     return match || cleaned;
   };
 
-  // Owner (2026-10-10): customers whose zone (Matter's address `area`) is
-  // Dubai South district ("Dubai South" or "Emaar South") are grouped under the Abu Dhabi category on the kitchen paper
-  // (PDF, Word, Excel and the customer-list export). Their printed address
-  // still shows Dubai South / Dubai.
   const paperEmirate = (addr) => (/dubai\s*south|emaar\s*south/i.test(String(addr?.area || ''))
     ? 'Abu Dhabi'
     : canonicalizeEmirate(addr?.emirate));
 
-  // Extracts a sortable 24h hour from labels like "By 6 AM" / "By 12:30 PM".
-  // Windows that can't be parsed sort to the end.
   const parseDeliveryHour = (label) => {
     if (!label) return 999;
     const match = String(label).match(/(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?/i);
@@ -1549,12 +1339,6 @@ const KitchenList = () => {
     return hour + (parseInt(match[2], 10) || 0) / 60;
   };
 
-  // Turns a parsed hour back into a clean "H:MM AM/PM" label — used as the
-  // Day Kitchen Paper's group heading instead of the raw delivery window
-  // string, since that raw string can carry zone/area text along with the
-  // time (e.g. "By 6 AM (Downtown)"). Papers there are grouped by emirate and
-  // time only, never by zone, so two windows that differ only in zone text
-  // but share the same hour must collapse into one paper, not split into two.
   const formatDeliveryHourLabel = (hourDecimal) => {
     if (hourDecimal === 999) return 'No delivery window';
     const totalMinutes = Math.round(hourDecimal * 60);
@@ -1565,32 +1349,8 @@ const KitchenList = () => {
     return `${hour12}:${String(minute).padStart(2, '0')} ${meridiem}`;
   };
 
-  // One row per MEAL (not per customer) across everyone currently loaded for
-  // this menu — a customer with several meals across several days gets one
-  // row each. Columns: Customer ID, Name, CPF, Date, Meal Name, then that
-  // specific meal's own C/P/F/calories (the per-meal breakdown shown on its
-  // card — e.g. "C 60 / P 64 / F 19" — NOT the customer's overall daily
-  // target macros, and NOT the physical prep weight Kitchen Counting exports).
-  // A customer with no cpf on file exports blank, not "null" — cpf is
-  // sparse/optional on Customer.
-  // Reproduces the exact customer ordering downloadDayKitchenPaper uses for a
-  // date, so the two never drift apart: regular (non-partner) customers
-  // grouped by delivery emirate (A→Z), then by delivery-window hour
-  // (earliest→latest) within each emirate, then by customer name (A→Z)
-  // within each window — followed by Partner customers grouped by partner
-  // name (A→Z), then by customer name (A→Z) within each partner. A
-  // customer's own meals stay in their original selectedMeals order (just
-  // filtered to this date), matching each row of their table on the PDF.
   const planFileSuffix = paperPlan ? `-${paperPlan.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` : '';
 
-  // Owner (2026-10-09): a customer who has a saved selection for a date but no
-  // active Matter delivery that day (paused / skipped / not started / ended)
-  // is left out of the kitchen paper (PDF, Word, Excel) and the customer-list
-  // export. Partner members have no Matter subscription of their own, so they
-  // are always kept. The Matter delivery list is fetched for the date here
-  // (reusing the "Check Missing Selections" result when it is for the same
-  // date); if Matter can't be reached nothing is generated, rather than
-  // printing a paper that may include customers who aren't being delivered.
   const [paperExcluded, setPaperExcluded] = useState(null);
   const applyKitchenOverrides = (entry) => ({
     ...entry,
@@ -1721,9 +1481,6 @@ const KitchenList = () => {
         Name: entry.customerName || entry.email || 'Unknown',
         CPF: entry.cpf || '',
         'Meal Plan': entry.planName || '',
-        // The customer's daily plan total (what their meals are split from),
-        // repeated on each of their rows. Matter Core's "macros" are daily food
-        // weights rather than macro grams, so those rows show the weights.
         'Total C': Math.round(Number(entry.macros?.C) || 0),
         'Total P': Math.round(Number(entry.macros?.P) || 0),
         'Total F': Math.round(Number(entry.macros?.F) || 0),
@@ -1741,12 +1498,6 @@ const KitchenList = () => {
     XLSX.writeFile(workbook, `kitchen-list-customer-macros-${dateKey}${planFileSuffix}.xlsx`);
   };
 
-  // Excel version of the Day Kitchen Paper: one row per meal, in exactly the
-  // PDF's order (buildKitchenPaperOrder), carrying everything the printed
-  // sheet shows per customer — delivery time, plan line, exclusions, day note,
-  // the meal's P/C/V weights, and the customer's total macros — so
-  // the sheet can be filtered/sorted in Excel. Same customers as the PDF (no
-  // Matter delivery that day = left out).
   const exportDayKitchenPaperToExcel = async (dateKey) => {
     if (!dateKey) return;
     const deliverableRows = await getDeliverableRows(dateKey, true);
@@ -1796,7 +1547,6 @@ const KitchenList = () => {
     });
     rows.push(...partnerPaperRows(partnerData));
     const worksheet = XLSX.utils.json_to_sheet(rows);
-    // Readable out of the box: sensible column widths and a filter on the header row.
     const widths = { Section: 24, 'Delivery time': 14, Customer: 28, Plan: 16, 'Meals/day': 9, 'Snacks/day': 10, 'Breakfast included': 11, Exclusions: 34, Allergies: 29, Address: 48, Type: 10, Meal: 44, 'Auto Assigned': 17, 'Exclusion acknowledged': 25, 'P (g)': 7, 'C (g)': 7, 'V (g)': 7, 'Total C': 8, 'Total P': 8, 'Total F': 8, Note: 30 };
     const headers = [...new Set(rows.flatMap(row => Object.keys(row)))];
     worksheet['!cols'] = headers.map((h) => ({ wch: widths[h] || 12 }));
@@ -1807,9 +1557,6 @@ const KitchenList = () => {
     XLSX.writeFile(workbook, `kitchen-paper-${dateKey}${partnerOnlyDate ? '' : planFileSuffix}.xlsx`);
   };
 
-  // Owner (2026-10-12): kitchen paper for ONE customer over a custom date range
-  // (dates are the loaded menu's days). One page per delivery date; dates the
-  // customer has no active Matter delivery for are left out and listed instead.
   const customerPaperOptions = useMemo(() => {
     const needle = customerPaperSearch.trim().toLowerCase();
     return allComputedRows
@@ -1851,19 +1598,6 @@ const KitchenList = () => {
     }
   };
 
-  // Builds one jsPDF table per customer synchronously — for a date with
-  // hundreds of deliveries, that used to run as one unbroken block with zero
-  // feedback (no loading state at all) and no chance for the browser to
-  // paint or process input in between, which is exactly the kind of
-  // main-thread block that trips Chrome's hang detector on a busy day. Now
-  // async: yields to the browser between each delivery-window group so a
-  // large PDF builds without freezing the tab, and the button reflects
-  // "Generating..." the whole time instead of the page just looking stuck.
-  // Word version of the Day PDF — same sections (emirate → delivery window,
-  // then Partners), same per-customer block (name + time tag, address/partner,
-  // plan line, day note, meal table, total macros). Built as Word-flavoured
-  // HTML saved as .doc, which Word opens natively and keeps the page breaks
-  // per section — no extra dependency needed.
   const downloadDayKitchenPaperWord = async (dateKey) => {
     if (!dateKey) return;
     const dayLabel = formatDateLabel(dateKey);
@@ -1884,8 +1618,6 @@ const KitchenList = () => {
     const partnerEntries = entriesWithMeals.filter((row) => !!row.entry.partner);
     const regularEntries = entriesWithMeals.filter((row) => !row.entry.partner);
 
-    // Running customer number, 1..N down the whole paper in print order (the
-    // sections are built one after another in that order).
     let serialNo = 0;
     const customerBlock = ({ entry, dayMeals }, subLine) => {
       serialNo += 1;
@@ -1904,11 +1636,6 @@ const KitchenList = () => {
         return `<tr><td>${esc(label.mealType)}</td><td>${kitchenPaperMealWordHtml(meal, label.mealName, esc, 10.5)}</td>`
           + `<td>${esc(meal.proteinWeight || 0)}g</td><td>${esc(meal.carbWeight || 0)}g</td><td>${esc(meal.vegWeight || 0)}g</td></tr>`;
       }).join('');
-      // The whole customer block sits in ONE table row that Word may not split
-      // across a page edge (page-break-inside:avoid on the row is how Word itself
-      // writes "Allow row to break across pages" off). Paragraph keep-with-next
-      // is not honoured when Word imports HTML, so this is what keeps a name
-      // and its meals and totals on the same page.
       return `
         <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse:collapse;margin-top:6pt"><tr style="page-break-inside:avoid"><td style="padding-top:8pt">
           <p style="margin:0;font-size:14pt;page-break-after:avoid"><b>${serialNo}. ${esc(nameOf({ entry }) || 'Unknown customer')}</b>
@@ -1929,9 +1656,6 @@ const KitchenList = () => {
 
     const sections = [];
     const addSection = (kicker, heading, rows, subLineFor) => {
-      // The page break goes on the section's FIRST PARAGRAPH only. Put on the
-      // wrapping <div> instead, Word applies it to every paragraph and table
-      // inside — each customer line landed on its own page (1,300+ pages).
       sections.push(`
         <div>
           <p style="margin:0;font-size:11pt;color:#787878;${sections.length > 0 ? 'page-break-before:always' : ''}">${esc(kicker)}</p>
@@ -2009,9 +1733,6 @@ ${body}${partnerPaperHtml(partnerData)}
   const downloadDayKitchenPaper = async (dateKey) => {
     if (!dateKey || generatingPdf) return;
     setGeneratingPdf(true);
-    // Let React actually paint the "Generating..." button state before the
-    // heavy work starts — calling straight into jsPDF from the same tick as
-    // setGeneratingPdf(true) would block before that state ever reaches the screen.
     await new Promise((resolve) => setTimeout(resolve, 0));
 
     try {
@@ -2032,23 +1753,8 @@ ${body}${partnerPaperHtml(partnerData)}
       doc.setTextColor(0);
 
       let cursorY = 32;
-      // Running customer number, 1..N down the whole paper in print order.
       let serialNo = 0;
 
-      // Group by delivery emirate first, then by delivery window within each
-      // emirate — every (emirate, window) combination is its own physical
-      // "paper": it always starts on a fresh page, never sharing a page with
-      // a different window or a different emirate, even if there'd be room
-      // left on the current page. A window with many customers can still
-      // legitimately span several pages (the per-customer overflow check
-      // below) — that's fine, it's still all the same paper/section; what
-      // must never happen is a DIFFERENT window or emirate starting partway
-      // down an existing page.
-      // Renders one customer's name/address line + meal table + macro total,
-      // starting at `startY` (paginating first if there isn't room) and
-      // returning the cursorY to continue from. Shared by the regular
-      // emirate/window sections and the Partners section below so both stay
-      // in lockstep with any future formatting change.
       const renderCustomerBlock = (entry, dayMeals, startY, subLine) => {
         let y = startY;
         if (y > pageHeight - 62) {
@@ -2056,11 +1762,6 @@ ${body}${partnerPaperHtml(partnerData)}
           y = 20;
         }
 
-        // Delivery-time tag, right-aligned on the name line, on EVERY customer
-        // (the section headings group by time, but a printed page often gets
-        // split up and handed around — the tag keeps each customer's time on
-        // their own block). Same parsed hour as the section heading, with the
-        // "By" kept when Matter's window says "By 6 AM".
         const windowHour = parseDeliveryHour(entry.deliveryWindow?.label);
         const windowHourLabel = formatDeliveryHourLabel(windowHour);
         const hasWindow = windowHour !== 999;
@@ -2073,7 +1774,6 @@ ${body}${partnerPaperHtml(partnerData)}
         const tagX = pageWidth - 14 - tagWidth;
 
         doc.setFontSize(14);
-        // Keep a long name from running underneath the tag.
         serialNo += 1;
         const nameLine = doc.splitTextToSize(
           `${serialNo}. ${entry.customerName || entry.email || 'Unknown customer'}`,
@@ -2104,7 +1804,6 @@ ${body}${partnerPaperHtml(partnerData)}
           y += 5.6;
         }
 
-        // The customer's plan entitlement per day (not what they picked).
         const orDash = (v) => (v === null || v === undefined || v === '' ? 'N/A' : v);
         const breakfastLabel = entry.breakfastIncluded === null || entry.breakfastIncluded === undefined
           ? 'N/A'
@@ -2119,7 +1818,6 @@ ${body}${partnerPaperHtml(partnerData)}
         doc.setFont(undefined, 'normal');
         y += 5.6;
 
-        // Food exclusions, in red so the kitchen can't miss them.
         const exclusionLines = doc.splitTextToSize(`Exclusions: ${kitchenPaperExclusions(entry, dateKey)}\n${kitchenPaperAllergyLine(entry, dateKey)}`, pageWidth - 28);
         doc.setFont(undefined, 'bold');
         doc.setTextColor(190, 18, 60);
@@ -2128,9 +1826,6 @@ ${body}${partnerPaperHtml(partnerData)}
         doc.setFont(undefined, 'normal');
         y += exclusionLines.length * 5.2 + 0.6;
 
-        // Kitchen-only note for this specific delivery day, if one was
-        // added on Kitchen List — printed right under the address so it's
-        // impossible to miss, never shown to the customer anywhere else.
         const dayNote = (entry.dayNotes || []).find((n) => n.date === dateKey)?.note;
         if (dayNote) {
           doc.setFont(undefined, 'bold');
@@ -2141,7 +1836,6 @@ ${body}${partnerPaperHtml(partnerData)}
           y += 5.6;
         }
 
-        // A breakfast served at the Large portion gets a LARGE tag on its row.
         const isLargeRow = dayMeals.map(isLargeBreakfast);
         const tableRows = dayMeals.map((meal) => {
           const label = getMealLabel(meal);
@@ -2162,7 +1856,6 @@ ${body}${partnerPaperHtml(partnerData)}
           styles: { fontSize: 10.5, cellPadding: 2.2 },
           headStyles: { fillColor: [30, 41, 59] },
           didParseCell: (data) => {
-            // Large breakfast: whole row in purple bold so it stands out.
             if (data.section === 'body' && isLargeRow[data.row.index] && data.column.index <= 1) {
               data.cell.styles.textColor = [109, 40, 217];
               data.cell.styles.fontStyle = 'bold';
@@ -2199,9 +1892,6 @@ ${body}${partnerPaperHtml(partnerData)}
         }))
         .filter((row) => row.dayMeals.length > 0);
 
-      // Members of a menu-selection Partner (Customer.partner set) get their
-      // own "Partners" section below, grouped by partner instead of delivery
-      // emirate/window — they don't have an individual home delivery address.
       const partnerEntries = entriesWithMeals.filter((row) => !!row.entry.partner);
       const regularEntries = entriesWithMeals.filter((row) => !row.entry.partner);
 
@@ -2218,9 +1908,6 @@ ${body}${partnerPaperHtml(partnerData)}
       let isFirstSection = true;
 
       for (const emirate of sortedEmirates) {
-        // Keyed by parsed hour, not the raw delivery window string — two
-        // windows that differ only by zone/area text but share the same
-        // time must collapse into one paper, never split into two.
         const windowGroups = new Map();
         emirateGroups.get(emirate).forEach((row) => {
           const hourKey = parseDeliveryHour(row.entry.deliveryWindow?.label);
@@ -2260,15 +1947,10 @@ ${body}${partnerPaperHtml(partnerData)}
             cursorY = renderCustomerBlock(entry, dayMeals, cursorY, `Address: ${formatAddress(entry.deliveryAddress)}`);
           }
 
-          // Yield between delivery-window/emirate sections so a busy day
-          // (many customers) never blocks the main thread in one unbroken stretch.
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
       }
 
-      // ── Partners section — one fresh page per partner, never sharing a
-      // page with the regular emirate/window sections above or another
-      // partner, same "each section is its own paper" rule as above.
       if (partnerEntries.length > 0) {
         const partnerGroups = new Map();
         partnerEntries.forEach((row) => {
@@ -2318,8 +2000,6 @@ ${body}${partnerPaperHtml(partnerData)}
 
       appendPartnerPaperPdf(doc, autoTable, partnerData);
 
-      // Page numbers ("Page 3 of 76") on every page, added last so the total
-      // is known — autoTable adds pages of its own while it lays tables out.
       const totalPages = doc.getNumberOfPages();
       for (let pageNo = 1; pageNo <= totalPages; pageNo += 1) {
         doc.setPage(pageNo);
@@ -3028,13 +2708,6 @@ ${body}${partnerPaperHtml(partnerData)}
   );
 };
 
-// Wrapped in React.memo, receiving stable (useCallback'd) function props from
-// KitchenList, so typing in one customer's day-note field or changing their
-// protein-type dropdown only re-renders that one card — not the full list of
-// customer cards on every keystroke. Day-note draft text lives as LOCAL state
-// here (keyed by date only, since email is fixed per card instance) instead
-// of a shared object in the parent, which is what made every card re-render
-// together before.
 function MealAllergyReview({ item, onConfirm }) {
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -3083,15 +2756,6 @@ function MealAllergyReview({ item, onConfirm }) {
 const CustomerCard = React.memo(({ entry, persistMealTypeOverride, saveMealRemark, savingOverrideKey, saveDayNote, savingDayNoteKey, snackPreset, menuId, date, canEdit, onMealsChanged, onAllergyConfirmation }) => {
   const [mealIntent, setMealIntent] = useState(null);
   const [localDayNoteDrafts, setLocalDayNoteDrafts] = useState({});
-  // Each day's full meal grid starts collapsed — with a realistic customer
-  // count (hundreds), rendering every day's meal detail for every customer
-  // at once put tens of thousands of DOM nodes (10,500+ <select> elements
-  // alone, measured with 300 customers on a 7-day menu) on screen
-  // simultaneously, which is what made search typing, toggling filters, and
-  // editing a single field take 1-12 seconds — the browser wasn't crashing,
-  // it was just reconciling a huge tree on every keystroke. Collapsing to a
-  // one-line summary per day (expand on demand) cuts the always-rendered
-  // DOM by roughly the number of days on the menu.
   const [expandedDays, setExpandedDays] = useState(() => Object.fromEntries((entry.mealsByDay || []).map(day => [day.dateKey, true])));
 
   return (
@@ -3402,10 +3066,6 @@ const CustomerCard = React.memo(({ entry, persistMealTypeOverride, saveMealRemar
   );
 });
 
-// Kitchen staff pick a Partner → one of its members (Customers linked via
-// Customer.partner) → a date → that date's dishes with quantities. Partner
-// members get fixed Lean macros (C35 P30 F15 per main meal) in the
-// calculation, and print under the kitchen paper's "Partners" section.
 const Stat = ({ label, value }) => (
   <div className="kitchen-stat px-3 py-2">
     <div className="text-[11px] uppercase tracking-wide text-slate-400">{label}</div>

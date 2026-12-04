@@ -117,7 +117,6 @@ export async function workspaceTickets({ actor, profile, filters = {} }) {
     'asOf',now()) FROM population`);
 }
 
-// Each read starts from a permitted ticket, its captured source, and current verified directory identity.
 export async function workspaceOperations({
   actor,
   profile,

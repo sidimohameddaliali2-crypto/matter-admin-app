@@ -50,7 +50,7 @@ test('both downloads use native PDF text, warm paper and the MATTER logo; identi
   drawMenuPdf(doc, { title: 'Weekly menu', sections, mergeWeekends: true });
   expect(text.mock.calls.flatMap(call => call[0])).toContain('THE WEEKEND — DAYS ONE & TWO');
   expect(fill).toHaveBeenCalledWith(239, 233, 227);
-  expect(image).toHaveBeenCalledTimes(2); // Header/footer logos, not screenshots of meal cards.
+  expect(image).toHaveBeenCalledTimes(2);
   const individual = new jsPDF(); const individualText = jest.spyOn(individual, 'text');
   drawMenuPdf(individual, { title: 'Customer selections', sections });
   expect(individualText.mock.calls.map(call => call[0])).toEqual(expect.arrayContaining(['DAY ONE — SATURDAY', 'DAY TWO — SUNDAY']));

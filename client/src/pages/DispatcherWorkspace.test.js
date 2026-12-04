@@ -341,7 +341,6 @@ test('a credential change in another tab hides fleet data and retains the origin
 test('inactive drivers with current ledger custody can be selected only for End assignment', async () => {
   drivers.push({ _id: 'former', name: 'Former driver', isActive: false },
     { _id: 'other', name: 'Other inactive driver', isActive: false });
-  // The fleet form receives only the minimal authorized roster.
   await act(async () => root.render(null));
   fleetOptions(async () => ({ data: { data: [
     { id: 'maintenance-bike', label: 'Maintenance bike', type: 'bike', available: false, driverId: 'former' }],
@@ -794,7 +793,6 @@ test('plain-array driver endpoint populates active drivers and permits bulk sele
  const original=api.get.getMockImplementation();api.get.mockImplementation(async(url,config)=>url==='/users/drivers'?{data:[...drivers,{_id:'inactive',name:'Inactive driver',isActive:false}]}:original(url,config));
  deliveries=Array.from({length:35},(_,i)=>({...deliveries[0],_id:'delivery-'+i,customerName:'Bulk '+i}));
  await click('Retry drivers').catch(()=>{});
- // Remount to exercise the actual initial plain-array response.
  await act(async()=>root.render(null));await act(async()=>root.render(<DispatcherWorkspace/>));
  await click('Select all deliveries');expect(container.querySelector('.dp-selection').textContent).toContain('35 selected');await click('Assign / reassign');
  expect(container.querySelectorAll('.dp-driver-choices button')).toHaveLength(6);

@@ -1,7 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../utils/api';
 
-// ─── Thunks ───────────────────────────────────────────────────────────────────
 
 export const fetchYellowblockConfigStatus = createAsyncThunk(
   'yellowblock/fetchConfigStatus',
@@ -191,7 +190,6 @@ export const fetchYellowblockAssetUsageStats = createAsyncThunk(
   }
 );
 
-// ─── Slice ────────────────────────────────────────────────────────────────────
 
 const yellowblockSlice = createSlice({
   name: 'yellowblock',
@@ -227,13 +225,11 @@ const yellowblockSlice = createSlice({
     },
   },
   extraReducers: (builder) => {
-    // config status
     builder
       .addCase(fetchYellowblockConfigStatus.fulfilled, (state, action) => {
         state.configured = action.payload.configured;
       });
 
-    // orders list
     builder
       .addCase(fetchYellowblockOrders.pending, (state) => {
         state.loading = true;
@@ -249,7 +245,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load orders';
       });
 
-    // order detail
     builder
       .addCase(fetchYellowblockOrderDetail.pending, (state) => {
         state.orderDetailLoading = true;
@@ -264,7 +259,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load order';
       });
 
-    // products
     builder
       .addCase(fetchYellowblockProducts.pending, (state) => {
         state.productsLoading = true;
@@ -280,13 +274,11 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load products';
       });
 
-    // drivers
     builder
       .addCase(fetchYellowblockDrivers.fulfilled, (state, action) => {
         state.drivers = action.payload || [];
       });
 
-    // third-party companies list
     builder
       .addCase(fetchThirdPartyCompanies.pending, (state) => {
         state.thirdPartyLoading = true;
@@ -301,7 +293,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load company profiles';
       });
 
-    // create third-party company
     builder
       .addCase(createThirdPartyCompany.pending, (state) => {
         state.thirdPartySaving = true;
@@ -318,7 +309,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to create company profile';
       });
 
-    // third-party assignments
     builder
       .addCase(fetchThirdPartyAssignments.fulfilled, (state, action) => {
         state.thirdPartyAssignments = action.payload || [];
@@ -327,7 +317,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load third-party assignments';
       });
 
-    // assign orders to third-party
     builder
       .addCase(assignOrdersToThirdParty.pending, (state) => {
         state.assignmentSaving = true;
@@ -341,7 +330,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to assign orders';
       });
 
-    // assets list
     builder
       .addCase(fetchYellowblockAssets.pending, (state) => {
         state.assetsLoading = true;
@@ -356,7 +344,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load assets';
       });
 
-    // create asset
     builder
       .addCase(createYellowblockAsset.pending, (state) => {
         state.assetSaving = true;
@@ -373,8 +360,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to create asset';
       });
 
-    // bulk-import assets from Excel — component re-fetches the list
-    // afterward, so this reducer only tracks the saving flag/error.
     builder
       .addCase(bulkUploadYellowblockAssets.pending, (state) => {
         state.assetSaving = true;
@@ -388,7 +373,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to import assets';
       });
 
-    // update asset
     builder
       .addCase(updateYellowblockAsset.pending, (state) => {
         state.assetSaving = true;
@@ -408,7 +392,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to update asset';
       });
 
-    // asset usage logs
     builder
       .addCase(fetchYellowblockAssetUsageLogs.fulfilled, (state, action) => {
         state.assetUsageLogsByAssetId[action.payload.assetId] = action.payload.logs || [];
@@ -417,7 +400,6 @@ const yellowblockSlice = createSlice({
         state.error = action.payload || 'Failed to load asset usage logs';
       });
 
-    // asset usage stats
     builder
       .addCase(fetchYellowblockAssetUsageStats.fulfilled, (state, action) => {
         state.assetUsageStats = action.payload || { totalAssets: 0, totalUsedUnits: 0, lowStockAssets: 0 };

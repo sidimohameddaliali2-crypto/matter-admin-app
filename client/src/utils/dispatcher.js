@@ -47,7 +47,6 @@ export function filterDispatchDeliveries(deliveries, {
   const term = search.trim().toLowerCase();
   return deliveries.filter(d => (formatBusinessDateInput(d.scheduledTime) === date || d.sundayOnlyCarriedOver && new Date(date + 'T12:00:00Z').getUTCDay() === 6 && formatBusinessDateInput(d.scheduledTime) === shiftDay(date, 1)) && (!collections || d.type === 'Collection') && (!unassigned || !driverId(d.driver) && !isFinished(d)) && (!filters.zones.length || filters.zones.includes(d.zone || d.addressDetails?.area || 'No zone')) && (!filters.drivers.length || filters.drivers.includes(driverId(d.driver) || 'unassigned')) && (!filters.hours.length || filters.hours.includes(String(toBusinessComponents(d.scheduledTime)?.hours))) && (!filters.emirates.length || filters.emirates.includes(emirate(d))) && (!term || [d.customerName, d.customerId, d._id, dispatchAddress(d), d.zone, d.customerPhone].some(v => String(v || '').toLowerCase().includes(term)))).sort((a, b) => new Date(a.scheduledTime) - new Date(b.scheduledTime));
 }
-// Read every page: the server caps a request at 500 records.
 export async function loadDispatchDay(api, date) {
   const records = new Map();
   let page = 1,
@@ -73,8 +72,6 @@ export const newRequestId = () => window.crypto?.randomUUID?.() || 'xxxxxxxx-xxx
   const r = Math.floor(Math.random() * 16);
   return (c === 'x' ? r : r & 3 | 8).toString(16);
 });
-// Legacy multipart proof is stored as a filename or /uploads path; native
-// clients store absolute CDN URLs. Local evidence belongs to the API origin.
 export function proofImageUrl(value, apiBaseUrl, origin = typeof window === 'undefined' ? 'http://localhost:5000' : window.location.origin) {
   if (typeof value !== 'string' || !value.trim()) return null;
   const raw = value.trim();

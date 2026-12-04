@@ -2,9 +2,6 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { Loader } from 'lucide-react';
 
-/**
- * API Test Page - Debug delivery fetching
- */
 const TestAPI = () => {
   const [response, setResponse] = useState(null);
   const [loading, setLoading] = useState(false);

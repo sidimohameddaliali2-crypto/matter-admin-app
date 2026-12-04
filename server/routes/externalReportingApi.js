@@ -51,7 +51,6 @@ export function serializeReportingDelivery(delivery) {
     zone: delivery.zone ?? null,
   };
   if (typeof summary.zone === 'string' && summary.zone.trim().toLowerCase() === ABU_DHABI_ZONE.toLowerCase()) {
-    // Keep the source revision so a previously published delivery can be removed.
     return summary;
   }
   const data = serializeDelivery(delivery, undefined, { includeProofEvidence: true });
@@ -77,9 +76,6 @@ export function serializeReportingDelivery(delivery) {
   };
 }
 
-// Return bounded coverage for this allocation even after years of bag reuse.
-// Retain malformed or unclocked deliver rows conservatively. The native bag
-// history remains unmodified, including movements omitted from this projection.
 async function readRelevantBags(aliases, orderId, session) {
   const ownEventIds = aliases.map(label => 'delivery:' + orderId + ':deliver:' + label);
   const isOwn = {$or:[{$eq:['$$h.deliveryId',new mongoose.Types.ObjectId(String(orderId))]},{$in:['$$h.eventId',ownEventIds]}]};
@@ -116,7 +112,6 @@ export async function readReportingDeliverySnapshot(orderId) {
       .populate({path:'driver',select:'profile.firstName profile.lastName profile.vehicleType',options:{session}}).maxTimeMS(5000).lean();
     if (!Number.isSafeInteger(delivery?.reportingVersion) || delivery.reportingVersion < 1) { data = null; return; }
     data = serializeReportingDelivery(delivery);
-    // Keep the existing restricted zone summary and non-delivery responses.
     if (data.type !== 'Delivery' || !session) return;
     const serviceDate = toBusinessDateKey(delivery.scheduledTime);
     const aliases = bagAliasQuery(delivery);
@@ -124,8 +119,6 @@ export async function readReportingDeliverySnapshot(orderId) {
     const bags = bagEvidence(delivery,inventory);
     if (inventory.length === 65) bags.state = 'partial';
     if (bags.peerEvents.length) {
-      // Excluded or missing peers prevent attribution. Leave their private
-      // records outside the reporting response.
       const peers = await Delivery.find({_id:{$in:bags.peerEvents.map(row => row.orderId)}})
         .session(session).select('zone').maxTimeMS(5000).lean();
       const eligible = new Set(peers.filter(row => String(row.zone ?? '').trim().toLowerCase() !== ABU_DHABI_ZONE.toLowerCase()).map(row => String(row._id)));
@@ -137,7 +130,6 @@ export async function readReportingDeliverySnapshot(orderId) {
     const bounds = getBusinessDayBounds(serviceDate);
     const changes = await DeliveryChange.find({status:'applied',$or:[
       {appliedToDelivery:delivery._id}, {appliedOrderIds:delivery._id},
-      // Older same-day bulk edits named only the first affected order.
       {appliedOrderIds:{$exists:false},customerId:delivery.customerId,
         scheduledDate:{$gte:bounds.startOfDay,$lt:bounds.endOfDayExclusive}},
     ]})
@@ -148,8 +140,6 @@ export async function readReportingDeliverySnapshot(orderId) {
       addressId:data.addressId == null ? null : String(data.addressId),
       booking:bookingDeadlineEvidence(delivery), amendments:amendmentEvidence(delivery,changes), bags};
   };
-  // Disarming transactional capture preserves the old single-document
-  // majority read. Supplemental rows could have changed without a version.
   if (reportingCaptureEnabled()) {
     await mongoose.connection.transaction(readSnapshot, {readConcern:{level:'snapshot'},writeConcern:{w:'majority'}});
   } else await readSnapshot(null);
@@ -218,11 +208,6 @@ router.get('/days/:day/ids', async (req, res) => {
   if (!isDateKey(day)) return res.status(400).json({ success: false, message: 'Invalid Dubai service date' });
   const { startOfDay, endOfDayExclusive } = getBusinessDayBounds(day);
   try {
-    // The watermark and membership are read from the same snapshot. The
-    // ordinary delivery writes outside the outbox still change membership
-    // or the source row's update clock and status.
-    // Mongoose 7 returns the commit receipt, so keep the final attempt's rows
-    // here and use them only once the snapshot transaction has committed.
     let result;
     await mongoose.connection.transaction(async session => {
       const through = await readReportingWatermark(session);
@@ -257,7 +242,6 @@ router.get('/gps-batches/:id', async (req, res) => {
     return res.status(400).json({ success: false, message: 'Invalid GPS batch id' });
   }
   try {
-    // Only a fully acknowledged, immutable capture can be read via this endpoint.
     const [batch] = await VehicleLocationCaptureBatch.aggregate([
       { $match: { _id: batchId, state: 'complete' } },
       { $project: { count: { $size: '$payload.rows' } } },
@@ -281,7 +265,6 @@ router.get('/gps-batches/:id', async (req, res) => {
   }
 });
 
-// Kept on the existing private reporting router; the original GPS reads stay independent.
 router.get('/vehicle-playback', async (req, res) => {
   try {
     const data = await readRetainedVehiclePlayback(req.query);

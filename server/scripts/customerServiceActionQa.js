@@ -1,4 +1,3 @@
-// Synthetic local acceptance cases. This module never contacts a provider.
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -31,7 +30,6 @@ const scenarios={
 
 export async function seedActionQa({root,manifest,pool,source}){
  const stamp=Date.now()-45*60000;
- // Each stable ID is inserted once; retries never replace source content or work.
  const insert=async(kind,body)=>{if(!(await pool.query('SELECT 1 FROM gallabox_private.inbox_record WHERE kind=$1 AND id=$2',[kind,String(body._id)])).rowCount)await source(kind,body);};
  for(const [i,topic]of REQUEST_TOPICS.entries()){
   const conversationId=oid(topic.id),messageId=oid(topic.id+':customer');
@@ -79,7 +77,6 @@ export async function seedActionQa({root,manifest,pool,source}){
    await insert('servicemessages',{_id:oid(name+':'+i),conversationId,source:'gallabox',scope,externalMessageId:'qa-'+name+'-'+i,authorType:'customer',sentAt:new Date(stamp+i*1000),...body,...file?{mediaState:'available',sourceMetadata:{...body.sourceMetadata,media:{url:'https://files.gallabox.com/fixture-account/'+file,mimeType:mime}}}:{}});
   }
  }
- // Independent review and customer-directory journeys need their own records.
  const reviewConversation=oid('review-conversation'),reviewIssue=oid('review-issue'),customerId='matter:local-qa';
  await insert('serviceconversations',{_id:reviewConversation,source:'gallabox',scope,externalConversationId:'qa-review',customerId,customerName:'QA · Independent review',lastMessageAt:new Date(stamp),sourceMetadata:{externalContactId:'qa-review',providerInbox:{status:'resolved',assignment:'assigned',assigneeId:'staff',assigneeType:'user',observedAt:new Date(stamp).toISOString()}}});
  for(const [key,authorType,text]of [['question','customer','Please explain where my invoice is.'],['answer','staff','Your invoice is available in the account billing page. This is a synthetic review example.']])await insert('servicemessages',{_id:oid('review-'+key),conversationId:reviewConversation,source:'gallabox',scope,externalConversationId:'qa-review',externalMessageId:'qa-review-'+key,authorType,...authorType==='staff'?{authorId:manifest.users.staff,externalAuthorId:'staff',authorName:'Mariolle — demo'}:{},type:'text',text,sentAt:new Date(stamp+(authorType==='staff'?60000:0))});

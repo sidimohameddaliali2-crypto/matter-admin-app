@@ -622,8 +622,6 @@ test('a stored two-phase binding cannot enter legacy recovery by changing only m
     f.fence.mode = 'reporting-database-capability-v1';
     const raw = json(f.fence); await fs.writeFile(path.join(f.folder, 'source-fence.private.json'), raw, { mode: 0o600 });
     f.release.sourceFence.sha256 = hash(raw); f.setValidatedFence(undefined); await f.refreshSourceRelease();
-    // The source-origin guard must stand on its own when an interrupted local
-    // recovery has lost its replayable intent file.
     await fs.unlink(path.join(f.folder, 'native-activation-intent.private.json'));
     await assert.rejects(f.run('activate-native'));
     assert.equal(f.authority().status, 'active');

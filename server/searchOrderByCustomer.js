@@ -37,7 +37,6 @@ async function searchOrdersByCustomer() {
     console.log(`Test UUID: ${TEST_UUID}`);
     console.log(`Test Email: ${TEST_EMAIL}\n`);
 
-    // Get all orders and search locally
     const response = await axios.get(
       `${baseURL}/fmi/data/vLatest/databases/${database}/layouts/Order%3A%20Web%20Data/records?_limit=200`,
       {
@@ -50,7 +49,6 @@ async function searchOrdersByCustomer() {
 
     const records = response.data?.response?.data || [];
     
-    // Search by UUID
     const byUUID = records.filter(r => r.fieldData?.uuid_Customer === TEST_UUID);
     console.log(`\nMatching by uuid_Customer: ${byUUID.length} records`);
     
@@ -59,7 +57,6 @@ async function searchOrdersByCustomer() {
       console.log(JSON.stringify(byUUID[0].fieldData, null, 2));
     }
 
-    // Search by Email
     const byEmail = records.filter(r => 
       r.fieldData?.customerEmail?.toLowerCase() === TEST_EMAIL.toLowerCase()
     );
@@ -70,7 +67,6 @@ async function searchOrdersByCustomer() {
       console.log(JSON.stringify(byEmail[0].fieldData, null, 2));
     }
 
-    // Statistics
     console.log(`\n=== STATISTICS ===`);
     console.log(`Total Order records: ${records.length}`);
     console.log(`Records with uuid_Customer filled: ${records.filter(r => r.fieldData?.uuid_Customer).length}`);

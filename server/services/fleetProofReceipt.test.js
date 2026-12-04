@@ -124,8 +124,6 @@ test('an enhanced camera claim cannot inherit another primary URL or multipart i
   assert.equal(cameraRequestMatches({...incoming,images:['/different.jpg']},orderId,driver),false);
   assert.equal(cameraRequestMatches(incoming,orderId,nextDriver),false);
   assert.equal(cameraRequestMatches(incoming,'d'.repeat(24),driver),false);
-  // A legacy multipart file can still complete, but its merged reference
-  // cannot create an enhanced receipt without an original in the submission.
   const delivery={_id:orderId,driver,proof:{...original,receivedAt:receiptAt}};
   recordProofReceipt(delivery,{cameraBinding:binding,photoSource:'camera',photoCapturedAt:original.photoCapturedAt},
     receiptAt,{actor:{_id:driver,role:'driver'},handsetLocation:handset});

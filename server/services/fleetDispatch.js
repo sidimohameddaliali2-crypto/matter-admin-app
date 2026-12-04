@@ -26,7 +26,6 @@ export function operatorAllowed(user, env) {
 
 export function fleetRoster(env = process.env) {
   const config = env.MATTER_DISPATCH_FLEET_ROSTER;
-  // Keeping the roster configured during a writer pause preserves the legacy fences.
   if (!config && env.MATTER_DISPATCH_FLEET_ENABLED !== '1') return null;
   let roster;
   try { roster = JSON.parse(config); }
@@ -159,8 +158,6 @@ export function buildFleetPlan({ kind, pairs }, { drivers, vehicles, heads }, ro
   });
   if (!changes.length) throw fleetError(409, 'This pairing is already saved.');
 
-  // The review commits the actual custody and tracker state, including each
-  // asset's last receipt. A swap away and back still invalidates the old review.
   const fingerprint = digest([driverStates, vehicleStates]);
   return { changes, fingerprint };
 }

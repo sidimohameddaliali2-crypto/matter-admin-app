@@ -22,8 +22,6 @@ export function expandSatoDeliveries(deliveries = []) {
 }
 
 export function sortSatoDeliveries(deliveries) {
-  // Match the owner's zone rules: Abu Dhabi emirate/sub-areas and Dubai South
-  // are dispatched with Abu Dhabi. Preserve the incoming order within each group.
   const priority = (delivery) => (
     /^\s*abu\s*dhabi\b/i.test(String(delivery.addressDetails?.city || '')) ||
     /^\s*abu\s*dhabi\b/i.test(String(delivery.zone || '')) ||
@@ -58,7 +56,6 @@ export function SatoDeliverySticker({ delivery }) {
   );
 }
 
-// Both the modal preview and printed pages use this layout and the same SVG logo.
 export const SATO_STICKER_CSS = `
   .sato-label, .sato-label * { box-sizing: border-box; margin: 0; padding: 0; }
   .sato-label { width: 60mm; height: 80mm; flex: none; background: white; color: black;

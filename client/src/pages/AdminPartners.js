@@ -14,17 +14,6 @@ import { recordActivityChange } from '../utils/activityCapture';
 import { partnerAdminOrderStatus, canInvoicePartnerOrder } from '../utils/partnerOrderStatus';
 import { groupExclusions } from '../constants/exclusionList';
 
-/*  MATTER Admin — Partner operations
- *  Design source: "MATTER Partner Admin.dc.html" (cream/navy MATTER brand,
- *  Archivo / Archivo Black). All data below is real, wired to the existing
- *  /api/admin/partners/* endpoints — nothing here is sample data.
- *
- *  Deliberate trims vs. the design (no backing data / out of scope — see the
- *  chat response for the full list): no referral "code"/"uses" columns, no
- *  WhatsApp "Numbers" tab (folded into the existing Members panel, which is
- *  the real equivalent — partner self-service join links), no per-row order
- *  total (accurate pricing needs a SpacePrice join the list route doesn't do).
- */
 
 const fmt = (n) => Number(n || 0).toFixed(2);
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -32,8 +21,6 @@ const initials = (name = '') => name.split(/\s+/).filter((w) => /^[A-Za-z]/.test
 const marginPct = (price, cost) => (price > 0 ? Math.round(((price - cost) / price) * 100) : 0);
 const marginColor = (m) => (m >= 50 ? '#3f8500' : m >= 35 ? '#0b1a3f' : '#ff3b00');
 
-// Category display order: Oats, Wraps/Buns, Snack, Bowl, Main (Bowl wasn't
-// in the list given — placed just before Main since it's not mentioned).
 const MEAL_TYPES = ['breakfast', 'oats', 'wraps-buns', 'snack', 'bowl', 'main'];
 const MEAL_TYPE_LABEL = { breakfast: 'Breakfast of the day', oats: 'Oats', 'wraps-buns': 'Wraps/Buns', snack: 'Snack', bowl: 'Bowl', main: 'Main' };
 const TYPE_BADGE = { cafe: '#fff2d9', gym: '#e3edff', restaurant: '#e3f3d9', other: '#f1ebe2' };
@@ -59,7 +46,6 @@ const exportCsv = (headers, rows, filename) => {
   URL.revokeObjectURL(url);
 };
 
-// ═══════════════════════════════ MODALS ═══════════════════════════════════════
 
 const Modal = ({ title, onClose, children }) => (
   <div className="fixed inset-0 bg-[#051747]/60 flex items-center justify-center z-50 p-4" onClick={onClose} style={SANS}>
@@ -124,8 +110,6 @@ const PartnerFormModal = ({ onClose, onSaved, initial = null }) => {
       if (!isEdit || ['C', 'P', 'F'].some(key => Number(presetMacros[key]) !== Number(initial.presetMacros?.[key] ?? 0))) {
         payload.presetMacros = Object.fromEntries(['C', 'P', 'F'].map(key => [key, Number(presetMacros[key]) || 0]));
       }
-      // A closed Details panel must not resend stale contact values. Explicit
-      // empty strings still clear individual fields without replacing siblings.
       if (isEdit) for (const [role] of PARTNER_CONTACT_ROLES) {
         const changes = Object.fromEntries(['fullName', 'email', 'phone']
           .filter(field => form[role][field] !== (initial[role]?.[field] || ''))
@@ -353,7 +337,6 @@ const Empty = ({ icon: Icon, text }) => (
   <div className="text-center py-16 text-[#c9bfae]"><Icon className="w-12 h-12 mx-auto mb-3 opacity-40" /><p className="text-sm text-[#6b7894]">{text}</p></div>
 );
 
-// ═══════════════════════════════ MAIN ═════════════════════════════════════════
 
 const TABS = [
   { id: 'partners', label: 'Partners', icon: Building2, d: 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21a8 8 0 0 1 16 0' },
@@ -369,7 +352,6 @@ const AdminPartners = () => {
   const isKitchen = currentUser?.role === 'kitchen';
   const [tab, setTab] = useState(isKitchen ? 'orders' : 'partners');
 
-  // ── Partners state ──────────────────────────────────────────────────────────
   const [spaces, setSpaces] = useState([]);
   const [spacesLoading, setSpacesLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -380,7 +362,6 @@ const AdminPartners = () => {
   const [selMembers, setSelMembers] = useState({});
   const [showMembers, setShowMembers] = useState(false);
 
-  // ── Master items state ─────────────────────────────────────────────────────
   const [menuItems, setMenuItems] = useState([]);
   const [menuLoading, setMenuLoading] = useState(false);
   const [menuSearch, setMenuSearch] = useState('');
@@ -388,7 +369,6 @@ const AdminPartners = () => {
   const [showAddItem, setShowAddItem] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
 
-  // ── Partner sub-menu (was "Space Setup") state ────────────────────────────
   const [setupItems, setSetupItems] = useState([]);
   const [setupLoading, setSetupLoading] = useState(false);
   const [priceEdits, setPriceEdits] = useState({});
@@ -396,7 +376,6 @@ const AdminPartners = () => {
   const [setupSaving, setSetupSaving] = useState({});
   const [subMenuSearch, setSubMenuSearch] = useState('');
 
-  // ── Orders state ───────────────────────────────────────────────────────────
   const [allOrders, setAllOrders] = useState([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [orderChip, setOrderChip] = useState('all');
@@ -406,14 +385,12 @@ const AdminPartners = () => {
   const [expandedOrder, setExpandedOrder] = useState(null);
   const [workingOrder, setWorkingOrder] = useState(null);
 
-  // ── Invoices state ─────────────────────────────────────────────────────────
   const [invoices, setInvoices] = useState([]);
   const [invoicesLoading, setInvoicesLoading] = useState(false);
   const [invoiceType, setInvoiceType] = useState('partner');
   const [expandedInvoice, setExpandedInvoice] = useState(null);
   const [invoiceLines, setInvoiceLines] = useState({});
 
-  // ── Waste state ────────────────────────────────────────────────────────────
   const [wasteLogs, setWasteLogs] = useState([]);
   const [wasteLoading, setWasteLoading] = useState(false);
   const [wastePartyFilter, setWastePartyFilter] = useState('');
@@ -422,13 +399,11 @@ const AdminPartners = () => {
   const [wasteSubmitting, setWasteSubmitting] = useState(false);
   const [wasteError, setWasteError] = useState('');
 
-  // ── Reports state ──────────────────────────────────────────────────────────
   const [reports, setReports] = useState(null);
   const [reportsLoading, setReportsLoading] = useState(false);
   const [reportFrom, setReportFrom] = useState('');
   const [reportTo, setReportTo] = useState('');
 
-  // ── Loaders ────────────────────────────────────────────────────────────────
   const loadSpaces = useCallback(async () => {
     setSpacesLoading(true);
     try {
@@ -489,7 +464,6 @@ const AdminPartners = () => {
   useEffect(() => { if (tab === 'reports') loadReports(); }, [tab, loadReports]);
   useEffect(() => { if (tab === 'partners' && selId) { loadSetupItems(selId); setPriceEdits({}); setCostEdits({}); setSelOrders({}); setSelMembers({}); setShowMembers(false); } }, [tab, selId, loadSetupItems]);
 
-  // ── Partner actions ────────────────────────────────────────────────────────
   const toggleActive = async (space) => {
     try {
       const r = await api.patch(`/admin/partners/${space._id}`, { isActive: !space.isActive });
@@ -526,7 +500,6 @@ const AdminPartners = () => {
     } catch (err) { alert(err.response?.data?.message || 'Failed to update member'); }
   };
 
-  // ── Sub-menu (pricing) actions ─────────────────────────────────────────────
   const isAssigned = (menuItemId) => setupItems.some((a) => String(a.menuItem?._id) === String(menuItemId) && a.isActive);
 
   const toggleAssignment = async (menuItemId, currentlyAssigned) => {
@@ -547,10 +520,6 @@ const AdminPartners = () => {
     finally { setSetupSaving((p) => ({ ...p, [menuItemId]: false })); }
   };
 
-  // Autosave the sub-menu price as the admin types — debounced so it fires
-  // once typing pauses instead of on every keystroke. Passes the typed
-  // value straight to savePrice rather than relying on priceEdits state
-  // (which wouldn't have committed yet inside the timeout callback).
   const priceTimers = useRef({});
   useEffect(() => () => { Object.values(priceTimers.current).forEach(clearTimeout); }, []);
   const schedulePriceSave = (menuItemId, value) => {
@@ -569,7 +538,6 @@ const AdminPartners = () => {
     finally { setSetupSaving((p) => ({ ...p, [`cost_${menuItemId}`]: false })); }
   };
 
-  // ── Order actions ──────────────────────────────────────────────────────────
   const lockOrder = async (orderId) => {
     if (!window.confirm('Lock this order and generate invoices? This cannot be undone.')) return;
     setWorkingOrder(orderId);
@@ -578,7 +546,6 @@ const AdminPartners = () => {
     finally { setWorkingOrder(null); }
   };
 
-  // ── Invoice actions ────────────────────────────────────────────────────────
   const fetchInvoiceLines = async (invId) => {
     if (invoiceLines[invId]) { setExpandedInvoice(expandedInvoice === invId ? null : invId); return; }
     try {
@@ -617,7 +584,6 @@ const AdminPartners = () => {
     doc.save(`${inv.invoiceNumber}.pdf`);
   };
 
-  // ── Waste submit ───────────────────────────────────────────────────────────
   const submitWaste = async (e) => {
     e.preventDefault(); setWasteError(''); setWasteSubmitting(true);
     try {
@@ -628,15 +594,12 @@ const AdminPartners = () => {
     finally { setWasteSubmitting(false); }
   };
 
-  // ── Derived ────────────────────────────────────────────────────────────────
   const filteredSpaces = useMemo(() => {
     if (!search) return spaces;
     const q = search.toLowerCase();
     return spaces.filter((p) => p.businessName?.toLowerCase().includes(q) || p.email?.toLowerCase().includes(q) || p.contactName?.toLowerCase().includes(q));
   }, [spaces, search]);
 
-  // Master menu grouped by category (meal type) — mirrors the partner
-  // sub-menu's own category grouping, with a chip above to filter to one.
   const masterMenuGroups = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
     const matchesSearch = (i) => !q || i.name?.toLowerCase().includes(q) || i.category?.toLowerCase().includes(q) || i.mealType?.toLowerCase().includes(q);
@@ -712,7 +675,6 @@ const AdminPartners = () => {
 
       <div className="px-8 py-6 max-w-[1440px] mx-auto">
 
-        {/* ══ PARTNERS TAB ══ */}
         {tab === 'partners' && (
           <>
             <div className="flex items-center justify-between mb-4 gap-3">
@@ -930,7 +892,6 @@ const AdminPartners = () => {
           </>
         )}
 
-        {/* ══ MENU TAB ══ */}
         {tab === 'menu' && (
           <div className="grid grid-cols-1 xl:grid-cols-[1fr_340px] gap-5 items-start">
             <div>
@@ -1025,7 +986,6 @@ const AdminPartners = () => {
           </div>
         )}
 
-        {/* ══ ORDERS TAB ══ */}
         {tab === 'orders' && (
           <>
             <div className="flex gap-2 flex-wrap mb-2">
@@ -1120,7 +1080,6 @@ const AdminPartners = () => {
           </>
         )}
 
-        {/* ══ INVOICES TAB ══ */}
         {tab === 'invoices' && (
           <>
             <div className="flex gap-2 mb-4">
@@ -1205,7 +1164,6 @@ const AdminPartners = () => {
           </>
         )}
 
-        {/* ══ WASTE TAB ══ */}
         {tab === 'waste' && (
           <div className="space-y-8">
             {!isKitchen && (
@@ -1291,7 +1249,6 @@ const AdminPartners = () => {
           </div>
         )}
 
-        {/* ══ REPORTS TAB ══ */}
         {tab === 'reports' && (
           <div className="space-y-5">
             <div className="flex flex-wrap items-end gap-3">

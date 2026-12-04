@@ -1,5 +1,3 @@
-// Exact staff Topic / Includes taxonomy. These tags do not rewrite legacy
-// classification: each reason selects an existing, trusted action family.
 const include=(id,label,workflowTopic)=>Object.freeze({id,label,workflowTopic});
 const tag=(id,label,group,includes)=>Object.freeze({id,label,group,includes:Object.freeze(includes)});
 
@@ -76,8 +74,6 @@ export const REQUEST_TOPIC_TAGS=Object.freeze([
  ]),
 ]);
 
-// This list intentionally contains only the previous 17 stored topic IDs.
-// Newly added internal action families are not accepted as legacy Topic tags.
 const legacyTopics=new Set(['renewal','plan_change','pause','refund','meal_selection','delivery_missed','delivery_instructions','bag_collection','food_quality','exclusions','nutrition','discount','new_lead','returning_lead','billing','feedback','other']);
 const byTopic=new Map(REQUEST_TOPIC_TAGS.map(topic=>[topic.id,new Map(topic.includes.map(reason=>[reason.id,reason.workflowTopic]))]));
 const fail=message=>{throw Object.assign(new Error(message),{statusCode:400});};

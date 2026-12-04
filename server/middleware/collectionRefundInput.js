@@ -1,5 +1,3 @@
-// Ordinary delivery edits (including whole-record forms) cannot overwrite the
-// manager-owned refund ledger. Only /collections/:id/refund writes these fields.
 export function removeClientCollectionRefund(value) {
   if (!value || typeof value !== 'object') return;
   for (const key of Object.keys(value)) {
@@ -24,7 +22,6 @@ export function removeClientCollectionRequestEdits(value) {
 }
 export function protectCollectionRefundInput(req, _res, next) {
   removeClientCollectionRefund(req.body);
-  // Intent/history corrections use the dedicated admin endpoint, not generic delivery edits.
   if (['PUT', 'PATCH'].includes(req.method)) removeClientCollectionRequestEdits(req.body);
   next();
 }

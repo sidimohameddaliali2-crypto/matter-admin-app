@@ -13,7 +13,6 @@ import Command from '../models/ServiceCommand.js';
 import Allocation from '../models/ServiceAllocationState.js';
 import { claimNextReview, saveReviewDraft, submitServiceReview, skipServiceReview, reassignServiceReview, createServiceAction, updateServiceAction, allocateServiceReviews, configureServiceStaff, createServiceCalibration, getServiceIssueDetail, getScopedServiceData, requestServiceCorrection, resolveServiceCorrection, createServiceEpisode } from '../services/customerServiceWorkflow.js';
 
-// CI must opt in to an isolated MongoDB replica set. Never use MONGODB_URI.
 const uri = process.env.CUSTOMER_SERVICE_TEST_MONGODB_URI;
 const enabled = Boolean(uri && process.env.CUSTOMER_SERVICE_TEST_ISOLATED === 'true');
 const dbName = `matter_service_test_${randomUUID().replaceAll('-', '')}`;
@@ -32,7 +31,6 @@ before(async () => {
 });
 after(async () => {
   if (!enabled) return;
-  // Only this process's randomly named database collections can be removed.
   if (mongoose.connection.name === dbName) {
     for (const collection of await mongoose.connection.db.listCollections().toArray()) await mongoose.connection.db.collection(collection.name).drop();
   }
@@ -318,8 +316,6 @@ run('each assessed staff member needs their own readable text or verified availa
   const args = submission(active, f.message, { evidenceMessageIds: [f.customerMessage._id, f.message._id, missingVoice._id] });
   await assert.rejects(submitServiceReview(args), /available evidence.*assessed staff/i);
   assert.equal((await Review.findById(active._id)).revisions.length, 0);
-  // This test-owned update represents a subsequently verified media resource;
-  // normal imports cannot manufacture media availability from a placeholder.
   await Message.updateOne({ _id: missingVoice._id }, { $set: { text: '', mediaState: 'available' } });
   const saved = await submitServiceReview(args);
   assert.deepEqual(saved.review.revisions.at(-1).assessedContributorIds.map(String).sort(), [supervisor._id, other._id].map(String).sort());

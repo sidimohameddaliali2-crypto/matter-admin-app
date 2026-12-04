@@ -1,18 +1,3 @@
-// Read-only: finds every Matter subscription with an active delivery on
-// 2026-10-14 (per Matter's own delivery_schedule, via
-// matterApiService.findSubscriptionsWithDeliveryOnDate — used instead of
-// querying the local Delivery collection because the next day's Delivery
-// documents aren't created by the import job until closer to the date, so
-// no local record exists yet even though Matter already knows who's due a
-// delivery that day). For each, resolves the internal Customer record,
-// compares Matter's live address/coordinates against internal
-// Customer.gpsLocation, and separately flags which of these customers were
-// NOT part of the "Matter Address and Pin Master" correction list applied
-// earlier (matched by normalized name, same join key used then).
-//
-// Makes NO changes.
-//
-// Usage: node scripts/checkOct14DeliveryLocations.js "<correction csv path>"
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -39,7 +24,7 @@ const parseCsv = (text) => {
     } else if (c === '"') inQuotes = true;
     else if (c === ',') { row.push(field); field = ''; }
     else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-    else if (c === '\r') { /* skip */ }
+    else if (c === '\r') {  }
     else field += c;
   }
   if (field.length || row.length) { row.push(field); rows.push(row); }

@@ -1,4 +1,3 @@
-/* Ticket content inside the shared Matter app layout. */
 .matter-support .dense-ticket { --desk-rule:#e3e5e8; --desk-muted:#626a76; display:grid; grid-template-columns:minmax(0,1fr) clamp(290px,26vw,378px); grid-template-rows:auto minmax(0,1fr); grid-template-areas:'header header' 'main aside'; height:100%; width:100%; min-height:0; background:white; color:#22272e; font-size:13px; line-height:1.45; }
 .dense-ticket .ticket-title-row { grid-area:header; }
 .matter-support .dense-ticket .ticket-title-row { display:flex; align-items:center; min-height:48px; padding:7px 16px; gap:12px; border-bottom:1px solid var(--desk-rule); }

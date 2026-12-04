@@ -6,7 +6,6 @@ const categories = [['breakfast', 'Breakfast'], ['meal', 'Main meals'], ['snack'
 const fields = [['totalProteinWeight', 'Protein'], ['totalCarbWeight', 'Carb'], ['totalVegWeight', 'Veg']];
 const kg = grams => (grams / 1000).toLocaleString(undefined, { maximumFractionDigits: 3 });
 
-// Presentation only: countRows remains the source for exports and drill-downs.
 export default function KitchenCountingGroups({ rows, onDownload, componentsReady, customerDownloadsReady = componentsReady }) {
   return <div className="kitchen-count-groups">{categories.map(([category, label]) => {
     const items = rows.filter(row => row.category === category);

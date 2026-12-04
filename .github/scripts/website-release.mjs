@@ -186,8 +186,6 @@ export async function rollbackWebsite(appRoot) {
   });
 }
 
-// Keep the existing Nginx root (client/build) and every old hashed asset intact.
-// Public compatibility files are replaced atomically; CRA never runs here.
 async function replaceFile(file, bytes) {
   const temporary = path.join(path.dirname(file), `.website-${randomUUID()}`);
   try {
@@ -210,8 +208,6 @@ async function checkCandidate(source, releaseId, origin, fetchImpl) {
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw Error('An HTTPS website origin is required.');
   const manifest = JSON.parse(await fs.readFile(path.join(source, marker), 'utf8'));
-  // Check the actual immutable HTML and bundle through Nginx before changing
-  // the visible shell. This also catches a wrong root/alias or SPA fallback.
   const assets = JSON.parse(await fs.readFile(path.join(source, 'asset-manifest.json'), 'utf8')).files;
   const main = assets['main.js'].slice(`/website-releases/${releaseId}/`.length);
   for (const name of ['index.html', main]) {
@@ -235,8 +231,6 @@ export async function publishLiveWebsite(appRoot, source, releaseId, origin, { p
     await checkCandidate(destination, releaseId, origin, fetchImpl);
     if (prepareOnly) return { releaseId, prepared: true };
     const manifest = await verifyWebsite(destination, releaseId);
-    // Retain compatibility with hard-coded /images, /icons, manifest and SW
-    // URLs as well as release-prefixed resources. Never clear old static assets.
     if (Object.keys(manifest.files).some(name => name.startsWith('website-releases/'))) throw Error('The website-releases asset path is reserved.');
     const names = Object.keys(manifest.files).filter(name => !name.startsWith('static/') && name !== 'index.html');
     names.push(marker, 'index.html');
@@ -250,7 +244,6 @@ export async function publishLiveWebsite(appRoot, source, releaseId, origin, { p
       const previous = await fs.readFile(path.join(live, name)).catch(missing);
       entries[name] = previous === null ? null : previous.toString('base64');
     }
-    // Re-running a successful release must not destroy its rollback target.
     if (entries['index.html'] === (await fs.readFile(path.join(destination, 'index.html'))).toString('base64')
       && entries[marker] === (await fs.readFile(path.join(destination, marker))).toString('base64')) {
       await checkPublicWebsite(destination, origin, { fetchImpl });

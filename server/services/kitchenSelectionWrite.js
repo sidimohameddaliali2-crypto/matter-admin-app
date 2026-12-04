@@ -1,7 +1,5 @@
 import MenuSelectionRecord from '../models/MenuSelectionRecord.js';
 
-// Keep the raw embedded BSON values from a lean read. A typed equality filter
-// would cast each meal and add present-day schema defaults to legacy rows.
 export const matchSavedMealArray = meals => ({ $eq: [{ $ifNull: ['$selectedMeals', []] }, { $literal: meals || [] }] });
 export const matchSavedKitchenInputs = record => ({ $and: [
   matchSavedMealArray(record.selectedMeals),

@@ -33,7 +33,6 @@ router.post('/complete', async (req, res) => {
     const filter = { ...collectionRefundFilter(), _id: record._id, 'collectionRefund.status': { $ne: 'refunded' }, 'collectionRefund.version': req.body.version === 0 ? { $in: [null, 0] } : req.body.version };
     const data = await Delivery.findOneAndUpdate(filter, update, { new: true, runValidators: true });
     if (!data) throw refundError('This refund changed. Reload the page before updating it.', 409);
-    // The financial record is the authority, including when this receipt update fails.
     await CollectionRefundLink.updateOne({ _id: link._id }, { $set: { usedAt: new Date() } }).catch(() => {});
     req.app.get('io')?.emit('delivery:updated', data);
     res.json({ success: true, message: 'Refund marked as Done. No payment was executed by this page.' });

@@ -33,8 +33,6 @@ export const newSpanId = () => randomBytes(8).toString('hex');
 export const newTraceId = () => randomBytes(16).toString('hex');
 export const inTraceContext = (value, work) => context.run(value, work);
 
-// Do not serialize Error, request, response, payload or arbitrary fields here.
-// A failed telemetry sink must never fail an application operation.
 export function emitTelemetry(event, fields = {}, sink = (line) => console.info(line)) {
   if (process.env.MATTER_TELEMETRY_ENABLED === '0' || !allowedEvents.has(event)) return;
   const record = { timestamp: new Date().toISOString(), service: 'matter-admin', event };
@@ -49,12 +47,9 @@ export function emitTelemetry(event, fields = {}, sink = (line) => console.info(
     retainEvent(record);
     sink(JSON.stringify(record));
   } catch {
-    /* Application responses remain independent of logging. */
   }
 }
 
-// Call around each execution, never around timer registration. A completed run
-// records the returned outcome; a caught failure inside work must be marked there.
 export async function traceJob(job, work) {
   const value = { trace_id: newTraceId(), span_id: newSpanId(), run_id: randomUUID(), job };
   const began = performance.now();
@@ -81,8 +76,6 @@ export async function traceJob(job, work) {
   });
 }
 
-// Explicit call wrapper preserves the provider client's existing defaults,
-// test adapters, request arguments, retries and returned response/error objects.
 export async function traceDependency(dependency, operation, work) {
   const parent = traceContext();
   const child = {

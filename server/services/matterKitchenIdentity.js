@@ -1,4 +1,3 @@
-// Kitchen identity is owned by Matter. This module must never import Customer.
 export const normalizeMatterEmail = (value) => String(value || '').trim().toLowerCase();
 
 const matterSelectionSubscriptionIds = nutrition => [...new Set([
@@ -33,8 +32,6 @@ export function matterSelectionIdentity(nutrition) {
 export function matterSelectionFilter(menuId, nutrition) {
   const identity = matterSelectionIdentity(nutrition);
   const subscriptionMatches = matterSelectionSubscriptionIds(nutrition).map(matterSubscriptionId => ({ matterSubscriptionId }));
-  // Modern records join only on permanent Matter ID. Email/subscription may
-  // identify an unlinked legacy selection; they cannot override another ID.
   return { weeklyMenuId: menuId, $or: [
     { matterCustomerId: identity.matterCustomerId },
     { matterCustomerId: { $in: [null, ''] }, $or: [

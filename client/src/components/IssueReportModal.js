@@ -46,7 +46,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
       remarks
     };
 
-    // Only include compensation if a type is selected
     if (compensationType) {
       issueData.compensation = {
         type: compensationType,
@@ -57,7 +56,6 @@ const IssueReportModal = ({ isOpen, onClose, onSubmit, isLoading, deliveryInfo }
 
     onSubmit(issueData);
 
-    // Reset form
     setComplaintType('');
     setRemarks('');
     setCompensationType('');

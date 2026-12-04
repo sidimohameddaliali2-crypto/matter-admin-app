@@ -45,11 +45,6 @@ const AREA_FILTER_OPTIONS = [
   'Ajman'
 ];
 
-// Matter's own `emirate` field sometimes carries a sub-area suffix (found
-// live, 2026-09-22: "Abu Dhabi - Al Dana", "Abu Dhabi - Khalifa City", 8
-// variants in total) and inconsistent casing ("DUBAI" vs "Dubai") — an
-// emirate filter needs the real, clean emirate name, not a dozen near-
-// duplicate entries that all mean the same emirate.
 const normalizeEmirateLabel = (city) => {
   if (!city) return '';
   const base = city.split(' - ')[0].trim();
@@ -89,10 +84,6 @@ const DispatcherDesktop = () => {
   const [assigningDriverId, setAssigningDriverId] = useState(null);
   const [activeAssignmentDeliveries, setActiveAssignmentDeliveries] = useState([]);
   const [unassigning, setUnassigning] = useState(false);
-  // "Generate Route" preview in the Assign Driver modal (owner, 2026-09-14):
-  // shows the route a driver would follow — their existing stops for the day
-  // plus the delivery about to be assigned — and whether each one lands
-  // early/on-time/late, all before actually assigning anything.
   const [routePreviewLoadingId, setRoutePreviewLoadingId] = useState(null);
   const [routePreview, setRoutePreview] = useState(null);
   const [routePreviewError, setRoutePreviewError] = useState('');
@@ -131,7 +122,6 @@ const DispatcherDesktop = () => {
   const driverFilterButtonRef = useRef(null);
   const timingButtonRef = useRef(null);
 
-  // Loads and assignment responses update state without becoming browser edits.
   const observedValues = useRef({});
   observedValues.current = {
     'Delivery areas': areaFilters, 'Delivery emirates': emirateFilters,
@@ -240,7 +230,6 @@ const DispatcherDesktop = () => {
   }, [deliveries]);
 
   const areaOptions = useMemo(() => {
-    // When showing unassigned only, limit area options to areas that still have unassigned deliveries
     const areaSource = deliveries.filter((delivery) => !showUnassignedOnly || !delivery.driver);
     const zones = Array.from(
       new Set(
@@ -253,11 +242,6 @@ const DispatcherDesktop = () => {
     return zones.sort((a, b) => a.localeCompare(b));
   }, [deliveries, showUnassignedOnly]);
 
-  // Emirate filter (owner, 2026-09-22) — reads addressDetails.city, the
-  // field the Matter delivery import populates from each subscription's
-  // address (see server/services/matterDeliveryImportService.js). Only
-  // Matter-imported deliveries have this filled in today, so older/manual
-  // deliveries just won't have an emirate to filter by yet.
   const emirateOptions = useMemo(() => {
     const emirateSource = deliveries.filter((delivery) => !showUnassignedOnly || !delivery.driver);
     const emirates = Array.from(
@@ -394,10 +378,6 @@ const DispatcherDesktop = () => {
     return map;
   }, [sortedDrivers]);
 
-  // 12-hour lowercase clock ("6:00am", "3:00am") — owner, 2026-09-22:
-  // Matter's delivery_window label ("By 6 AM") should read this way once
-  // converted to a scheduled time, not the previous 24-hour "06:00".
-  // Minutes are always shown for consistency even on the hour.
   const formatTime = (value) => {
     if (!value) return '--:--';
     const date = new Date(value);
@@ -480,11 +460,6 @@ const DispatcherDesktop = () => {
     }
   };
 
-  // Preview-only: does not assign anything. Orders this driver's existing
-  // stops for the selected date plus the delivery/deliveries about to be
-  // assigned (by scheduled time, same fallback the driver app itself uses
-  // for an unoptimized day), then asks the real /route-eta calculation for
-  // each stop's predicted arrival and early/on-time/late status.
   const handleGenerateRoute = async (driver) => {
     setRoutePreviewError('');
     setRoutePreview(null);
@@ -652,7 +627,6 @@ const DispatcherDesktop = () => {
                 {events.length === 0 ? (
                   <p className="text-center text-gray-400 py-10">No events found.</p>
                 ) : eventsSelectedDay ? (
-                  /* Day Detail View */
                   <div className="space-y-4">
                     {eventsDayEvents.length === 0 ? (
                       <p className="text-center text-gray-400 py-10">No events on this day.</p>
@@ -1589,13 +1563,6 @@ const DispatcherDesktop = () => {
                 <div className="space-y-2">
                   {(() => {
                     const ad = selectedDeliveryDetail.addressDetails || {};
-                    // Owner (2026-09-22): "the delivery address ... need to
-                    // be not one line as before but changed to field: label,
-                    // emirate, area, building, unit, floor, status" — shown
-                    // as separate labeled fields whenever that structured
-                    // data exists (currently: Matter-imported deliveries).
-                    // Older/manually-entered deliveries that only ever had
-                    // the flat string still fall back to the single line.
                     const hasStructuredAddress = [ad.label, ad.city, ad.area, ad.building, ad.apartment, ad.floor, ad.addressStatus].some(Boolean);
                     if (!hasStructuredAddress) {
                       return (
@@ -1921,7 +1888,6 @@ const DispatcherDesktop = () => {
         }}
       />
 
-      {/* Manual delivery order (owner, 2026-10-09) */}
       <ManualOrderModal
         open={manualOrderModalOpen}
         onClose={() => setManualOrderModalOpen(false)}

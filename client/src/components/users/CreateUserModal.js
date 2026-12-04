@@ -85,7 +85,6 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
     try {
       await onSubmit(formData);
 
-      // Reset form on success
       setFormData({
         firstName: '',
         lastName: '',
@@ -100,7 +99,6 @@ const CreateUserModal = ({ isOpen, onClose, onSubmit, currentUserRole }) => {
       });
       
     } catch (error) {
-      // Error handled by Redux
     }
   };
 

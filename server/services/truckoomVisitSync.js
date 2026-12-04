@@ -28,8 +28,6 @@ export function customerFenceIdentity(delivery, pin) {
   return { key, name: `MATTER-${businessDate.replaceAll('-', '')}-${key.slice(0, 24)}`, businessDate };
 }
 
-// Every cycle reads full UTC days again, allowing delayed/offline alerts and
-// duplicate events to reconcile. We never infer an exit from elapsed time.
 export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
   if (!truckoom.isConfigured()) return { disabled: true };
   const owner = randomUUID();
@@ -70,8 +68,6 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
     const pilotStartByDriver = new Map();
     const getDateAlerts = date => {
       if (!alerts.has(date)) alerts.set(date, (async () => {
-        // Retain UTC-day archive keys while requesting epoch-millisecond windows.
-        // The new endpoint returns Dubai wall-clock timestamps, normalized to UTC.
         const start = parseTruckoomAlertTime(`${date} 00:00:00`);
         const end = new Date(Math.min(+start + DAY, +now));
         if (end <= start) return [];
@@ -109,8 +105,6 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
           if (managedProof && receivedAt > now) continue;
         }
         if (managedProof) {
-          // An open visit may still name the vehicle from before a handover.
-          // Keep the frozen destination but qualify the vehicle independently.
           visit = { ...visit, vehicleNo: null, driverId, status: 'assignment_unverified', assignmentEvidence: 'dated_unconfirmed',
             arrivedAt: null, departedAt: null, photoCapturedAt: null, visitCount: 0, evidenceSource: null, gpsSampleCount: 0 };
           stage = 'fleet_assignment';
@@ -132,8 +126,6 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
           visit.vehicleNo = vehicleNo;
           visit.assignmentEvidence = 'dated_tracked';
         } else if (frozenAssociation && !vehicleNo && !previous.geofenceId) {
-          // A completed legacy visit with a saved missing link has no tracker
-          // to query. A later driver-profile edit cannot supply one.
           visit.status = 'no_tracker';
           await saveVisit(delivery, visit, io, false);
           checked++;
@@ -144,8 +136,6 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
         const pin = await resolveDeliveryCoordinatesCached(delivery);
         if (!pin && !(previous.geofenceId && delivery.proof?.receivedAt)) visit.status = 'missing_pin';
         else {
-          // Freeze the pin once proof is received. Unmanaged visits retain
-          // the existing vehicle snapshot as well.
           let fenceId = previous.geofenceId;
           stage = 'geofence_setup';
           if (fenceId && delivery.proof?.receivedAt) {
@@ -156,7 +146,6 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
             const identity = customerFenceIdentity(delivery, pin);
             let fence = await CustomerGeofence.findOne({ key: identity.key }).lean();
             if (!fence?.truckoomId) {
-              // Do not manufacture retrospective visit windows for old jobs.
               if (identity.businessDate !== today) {
                 visit.status = 'awaiting_events';
                 await saveVisit(delivery, visit, io, managedProof);
@@ -166,7 +155,7 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
               const remote = remoteFences.find(f => f['Geofence name'] === identity.name);
               let id = remote?.['Geofence Id'];
               if (!id) {
-                if (created >= 100) continue; // bounded daily upload batches
+                if (created >= 100) continue;
                 await renew();
                 id = await truckoom.createCustomerGeofence(identity.name, pin, CUSTOMER_RADIUS_METRES);
                 created++;
@@ -191,11 +180,8 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
           const end = binding?.endsAt && binding.endsAt < dayEnd ? binding.endsAt : dayEnd;
           stage = 'event_archive';
           const events = await archivedTrackerEvents(visit.geofenceName, dayStart, dayEnd);
-          // Fetch the two UTC dates covering the whole Dubai calendar day.
           let alertsUnavailable = false;
           let alertErrorCode = null;
-          // Alert history remains useful after the remote circle is removed;
-          // re-poll old visits to reconcile late alerts and offline proofs.
           for (const date of alertDateKeys(dayStart, dayEnd)) {
             try { events.push(...await getDateAlerts(date)); }
             catch (error) {
@@ -211,32 +197,22 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
           if (!matched.length && vehicleNo) {
             stage = 'gps_history';
             const pathKey = `${vehicleNo}:${+dayStart}`;
-            // Mongoose queries execute once. Cache their promise, not the query
-            // itself, because many customer stops share a vehicle/day.
             if (!gpsPaths.has(pathKey)) gpsPaths.set(pathKey, Promise.resolve(VehicleLocationHistory.find({
               vehicleNo, recordedAt: { $gte: dayStart, $lt: dayEnd },
             }).select('latitude longitude gpsTime recordedAt sourceReceipt driver driverCandidates driverMappingState qualityFlags').lean()));
             const expectedDriver = String(visit.driverId || driverId);
             const path = (await gpsPaths.get(pathKey)).filter(p => {
               const at = gpsFixTime(p.gpsTime);
-              // Retain missing-clock observations as uncertainty, never receipt-time fixes.
               return !at || +at >= +start && +at < +end;
             }).map(p => {
               const matches = expectedDriver && (String(p.driver || '') === expectedDriver
                 || p.driverMappingState === 'ambiguous_current_mapping'
                   && p.driverCandidates?.some(id => String(id) === expectedDriver));
-              // Same-vehicle evidence must not disappear between two matching
-              // driver samples. Keep the assignment uncertainty as a barrier.
               return matches ? p : { ...p, qualityFlags: [...(p.qualityFlags || []), 'unmatched_driver_mapping'] };
             });
-            // Share one historical API result across every stop on this vehicle/day.
-            // Truckoom logs identify the vehicle, so use the delivery's frozen vehicle
-            // snapshot; do not rewrite local points or invent a driver association.
             if (!historicalPaths.has(pathKey)) historicalPaths.set(pathKey,
               truckoomHistory.getPoints(vehicleNo, dayStart, dayEnd, now).catch(() => []));
             const historical = await historicalPaths.get(pathKey);
-            // Cached history may end before a recent stop. Keep fresh local
-            // samples too, but evaluate observations separately from real geofence events.
             const samples = [...historical, ...path].filter(p => {
               const at = gpsFixTime(p.gpsTime);
               return !at || +at >= +start && +at < +end;
@@ -259,16 +235,12 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
           if (!vehicleNo) visit.status = 'no_tracker';
         }
       } catch {
-        // When pilot admission itself cannot be read, keep the original visit
-        // and retry before treating a historical proof as a pilot row.
         if (stage === 'fleet_assignment' && !managedProof) continue;
-        // Axios errors may contain credential-bearing query strings. Never log
-        // their config/URL or turn an outage into a driver violation.
         visit.status = 'verification_error';
         visit.errorStage = stage;
         visit.errorCode = 'CHECK_FAILED';
         visit.needsReview = false;
-        remoteFences = null; // reconcile an ambiguous remote create before retry
+        remoteFences = null;
       }
       await saveVisit(delivery, visit, io, managedProof);
       checked++;
@@ -281,13 +253,9 @@ export async function syncCustomerTrackerVisits({ now = new Date(), io } = {}) {
 }
 
 async function saveVisit(delivery, visit, io, managedProof) {
-  // If proof, pin, or assignment changed during the external calls, retry next
-  // cycle instead of attaching a verdict based on an obsolete snapshot.
   const previous = delivery.trackerVisit;
   const filter = { _id: delivery._id, updatedAt: delivery.updatedAt,
     'trackerVisit.checkedAt': previous?.checkedAt ?? null };
-  // Keep the pre-migration GPS result once, rather than growing history every poll.
-  // This is server-owned evidence and is saved atomically with the replacement.
   const updates = { trackerVisit: visit };
   const savedBaseline = delivery.trackerVisitGpsBaseline;
   const earlierFleetVisit = managedProof && previous?.vehicleNo && previous.vehicleNo !== visit.vehicleNo
@@ -301,9 +269,6 @@ async function saveVisit(delivery, visit, io, managedProof) {
   } else if (earlierFleetVisit) {
     updates['trackerVisitGpsBaseline.beforeFleet'] = earlierFleetVisit;
   }
-  // Tracker refreshes use their own clock. Keep the delivery clock for changes
-  // to its business fields and proof, which the reporting source reads.
   const result = await Delivery.updateOne(filter, { $set: updates }, { timestamps: false });
-  // A tracker refresh must not trigger the normal "delivery completed" toasts.
   if (result.modifiedCount && io) io.emit('delivery:trackerVisit', { _id: delivery._id, trackerVisit: visit });
 }

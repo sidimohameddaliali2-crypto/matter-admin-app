@@ -1,5 +1,3 @@
-// Matter subscription detail supplies allergens separately from exclusions:
-// allergens: [{ id, name }]. An omitted/malformed list is unknown, not empty.
 export function normalizeMatterAllergens(value) {
   if (!Array.isArray(value)) return null;
   const names = new Map();

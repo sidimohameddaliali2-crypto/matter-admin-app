@@ -19,7 +19,6 @@ const Login = () => {
 
   useEffect(() => {
     if (user) {
-      // Redirect based on role
       if (user.role === 'driver') {
         navigate('/driver-mobile');
       } else if (user.role === 'dispatcher') {

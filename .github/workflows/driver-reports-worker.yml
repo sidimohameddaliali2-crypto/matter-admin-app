@@ -31,11 +31,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.1'
       - name: Install the locked report dependencies
@@ -68,7 +68,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ vars.DRIVER_AUDIT_WORKER_RELEASE_SHA }}
           fetch-depth: 0
@@ -84,7 +84,7 @@ jobs:
           test "$checked_out" = "$DRIVER_AUDIT_WORKER_RELEASE_SHA"
           git merge-base --is-ancestor "$checked_out" "$GITHUB_SHA"
           printf 'checkout-sha=%s\n' "$checked_out" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.22.1'
       - name: Read the original scheduled run time
@@ -137,7 +137,7 @@ jobs:
         run: mkdir -m 700 -- "$RUNNER_TEMP/driver-report-worker-cache-v1"
       - name: Restore the encrypted archive cache
         if: github.event_name == 'schedule' || inputs.operation == 'run'
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/driver-report-worker-cache-v1/archive.aes
           key: driver-report-worker-cache-v1-${{ vars.DRIVER_AUDIT_WORKER_RELEASE_SHA }}-${{ vars.DRIVER_AUDIT_WORKER_BOOTSTRAP_SHA256 }}-${{ github.run_number }}-${{ github.run_attempt }}
@@ -169,7 +169,7 @@ jobs:
           fi
       - name: Save the reviewed encrypted archive cache
         if: always() && github.ref == 'refs/heads/main' && steps.worker.outputs.encrypted-cache-ready == '1'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ${{ runner.temp }}/driver-report-worker-cache-v1/archive.aes
           key: driver-report-worker-cache-v1-${{ vars.DRIVER_AUDIT_WORKER_RELEASE_SHA }}-${{ vars.DRIVER_AUDIT_WORKER_BOOTSTRAP_SHA256 }}-${{ github.run_number }}-${{ github.run_attempt }}

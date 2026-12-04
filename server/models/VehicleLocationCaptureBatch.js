@@ -1,7 +1,5 @@
 import mongoose from 'mongoose';
 
-// One durable record per scheduled sampling tick. Payloads are immutable after
-// capture; pending work survives restart. Lease expiry is not a retention TTL.
 const schema = new mongoose.Schema({
   _id: { type: String, required: true },
   tickAt: { type: Date, required: true },
@@ -19,6 +17,5 @@ const schema = new mongoose.Schema({
 }, { minimize: false });
 
 schema.index({ state: 1, leaseUntil: 1, tickAt: 1 });
-// Read-only day-scoped health queries do not constrain state.
 schema.index({ tickAt: 1 });
 export default mongoose.model('VehicleLocationCaptureBatch', schema);

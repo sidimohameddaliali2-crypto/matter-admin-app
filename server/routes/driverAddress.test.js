@@ -1,5 +1,3 @@
-// The two places an address is attached to what the driver app reports:
-// the drop-off spot on a delivery, and the driver's current position.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import axios from 'axios';

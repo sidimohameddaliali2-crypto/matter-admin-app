@@ -7,8 +7,6 @@ export const isEmailDerivedCustomerId = (id, email) => {
   return [address, address.split('@')[0], address.replace(/[^a-z0-9]/g, '_')].includes(value);
 };
 
-// One Mongo document serializes allocation across processes. $max never lowers
-// an existing reservation, including reservations whose later create failed.
 export async function nextCustomerId({ session, customers, counters } = {}) {
   customers ||= mongoose.connection.collection('customers');
   counters ||= mongoose.connection.collection('customeridcounters');

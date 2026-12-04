@@ -10,8 +10,6 @@ export const issueKeyIndexStateSql=`SELECT COALESCE(jsonb_object_agg(c.relname,j
  'keys',ARRAY(SELECT pg_get_indexdef(c.oid,n,true) FROM generate_series(1,i.indnkeyatts) n)
 )),'{}'::jsonb) AS state FROM pg_class c JOIN pg_index i ON i.indexrelid=c.oid
 WHERE c.oid IN(to_regclass('gallabox_private.gallabox_request_origin'),to_regclass('gallabox_private.gallabox_request_origin_issue'));`;
-// Ignore display whitespace/parentheses only outside quoted SQL values. A field
-// named "origin MessageId" must not compare equal to "originMessageId".
 const normalize=value=>(String(value).match(/'(?:''|[^'])*'|"(?:""|[^"])*"|[^'"]+/g)||[]).map(part=>/^["']/.test(part)?part:part.replace(/[\s()]/g,'')).join('');
 const origin="body ->> 'originMessageId'::text",issue="COALESCE(body ->> 'originIssueKey'::text,'primary'::text)";
 const expected=(index,keys)=>index?.valid===true&&index.unique===true&&index.attributes===keys.length&&Array.isArray(index.keys)&&index.keys.length===keys.length&&index.keys.every((key,n)=>normalize(key)===normalize(keys[n]))&&normalize(index.predicate)===normalize("kind = 'servicerequests'::text");
@@ -24,8 +22,6 @@ export async function issueKeyMigrationReady(store){
  return state.old==='absent'&&state.replacement==='valid';
 }
 
-// Data-only signatures include every private table, not just request counts.
-// Receipts contain hashes/counts; no customer payloads or credentials are logged.
 export async function privateTableSignatures(client){
  const tables=await client.query("SELECT tablename FROM pg_tables WHERE schemaname='gallabox_private' ORDER BY tablename");
  const result={};
@@ -38,8 +34,6 @@ export async function privateTableSignatures(client){
  return result;
 }
 
-// This runner intentionally cannot target the hosted database or a regular app
-// database. Live rollout is a separate decision; no automatic startup migration.
 export async function applyLocalIssueKeyMigration({pool,isolated=false,apply=false}){
  if(!isolated||!localHosts.has(pool.options.host)||!allowedDatabase.test(pool.options.database))throw Error('Issue-key verification requires an explicitly isolated loopback review database.');
  const client=await pool.connect();

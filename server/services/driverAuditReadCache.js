@@ -22,8 +22,6 @@ async function diskFreeBytes(directory) {
   return info.bavail * info.bsize;
 }
 
-// Compatible with the source/builder SHA.gz cache. These files are disposable
-// copies; native evidence and caller transactions never pass through this writer.
 export function openArchiveReadCache(directory, freeBytes = diskFreeBytes) {
   if (typeof directory !== 'string' || !path.isAbsolute(directory) || path.resolve(directory) !== directory) {
     throw Error('An absolute normalized report cache directory is required');
@@ -60,7 +58,6 @@ export function openArchiveReadCache(directory, freeBytes = diskFreeBytes) {
 
   async function writeLock() {
     const file = path.join(directory, '.archive-cache-write');
-    // Refuse to open somebody else's file or follow a pre-existing symlink.
     for (const suffix of ['', '.sqlite', '.sqlite-journal', '.sqlite-wal', '.sqlite-shm']) {
       const info = await fs.lstat(file + suffix).catch(missing);
       if (info && (!info.isFile() || !privateOwner(info))) return null;
@@ -69,8 +66,6 @@ export function openArchiveReadCache(directory, freeBytes = diskFreeBytes) {
       const sqlite = await fs.open(file + '.sqlite', 'wx', 0o600);
       await sqlite.close();
     } catch (error) { if (error.code !== 'EEXIST') throw error; }
-    // The OS lock is released on process death. Contention skips this cache
-    // write; it never waits for the source/builder heavy-work admission lock.
     return acquireWorkerLock(file).catch(() => null);
   }
 
@@ -81,8 +76,6 @@ export function openArchiveReadCache(directory, freeBytes = diskFreeBytes) {
       const filename = path.join(directory, name);
       const info = await fs.lstat(filename).catch(missing);
       if (!info) continue;
-      // Unknown files count against the byte bound but are never removed.
-      // An unknown directory prevents a bounded write without traversing it.
       if (info.isDirectory()) return null;
       if (abandonedTemp.test(name) && info.isFile() && privateOwner(info)) {
         await fs.unlink(filename);
@@ -112,7 +105,6 @@ export function openArchiveReadCache(directory, freeBytes = diskFreeBytes) {
       if (!inventory) return;
       const { entries } = inventory;
       let { totalBytes } = inventory;
-      // Recheck under the shared lock; another process may have added files.
       if (await freeBytes(directory) < buildReserve + neededBytes) return;
       const prior = await fs.lstat(target).catch(missing);
       if (prior && (!prior.isFile() || !privateOwner(prior))) return;
@@ -181,8 +173,6 @@ function readAllowance(maximum) {
   };
 }
 
-// Only committed immutable object reads are cached. In particular putBytes,
-// readBytes, capacity writes, and session-bearing reads retain native semantics.
 export function createDriverAuditReadCache({ archive, cacheDirectory, cacheFreeBytes,
   maxConcurrentReads = 4, cacheEnabled = true } = {}) {
   if (typeof archive?.readObject !== 'function' || !Number.isSafeInteger(maxConcurrentReads)
@@ -229,7 +219,6 @@ export function createDriverAuditReadCache({ archive, cacheDirectory, cacheFreeB
         throw Error('Native archive object exceeds its size limit');
       }
       options.signal?.throwIfAborted();
-      // Independent cancellation and transactions must not join another call.
       const shareable = !options.signal && !options.session
         && Object.keys(options).every(name => name === 'maxBytes');
       if (!shareable) return [Buffer.from(await load(key, options, maxBytes))];

@@ -11,8 +11,6 @@ function indexed(directory) {
   return result;
 }
 
-// Only the source's explicit Matter ID joins these directories. Names, emails
-// and phones are retained as observations and never establish a directory join.
 export function combineNutritionAndMatterDirectories(nutrition, api, { observedAt = new Date().toISOString() } = {}) {
   const admin = indexed(nutrition), subscriptions = indexed(api);
   if (!nutrition.report.reconciled || !nutrition.report.fullAdminCustomerDirectory || nutrition.report.sourceCustomerTotal !== admin.size || !api.report.sourcePagesExhausted || !Number.isFinite(Date.parse(observedAt))) throw new Error('Complete source directories are required');
@@ -27,8 +25,6 @@ export function combineNutritionAndMatterDirectories(nutrition, api, { observedA
     const n = admin.get(key), a = subscriptions.get(key), profileObservations = [];
     for (const source of [n,a].filter(Boolean)) {
       const candidates = [{ name:source.name||'', email:source.email||'', phone:source.phone||'' }, ...(source.profileObservations||[])];
-      // Preserve either phone even when a supplied normalized observation list
-      // omitted it; no prefix guessing or scientific-notation conversion.
       for (const phone of [source.telephone,source.whatsappNumber].filter(p=>typeof p==='string'&&p)) candidates.push({name:source.name||'',email:source.email||'',phone});
       for (const p of candidates) if (!profileObservations.some(existing=>JSON.stringify(existing)===JSON.stringify(p))) profileObservations.push(structuredClone(p));
     }
@@ -56,8 +52,6 @@ export function combineNutritionAndMatterDirectories(nutrition, api, { observedA
 }
 
 export async function readMatterCustomerDirectoryWithNutrition({ env=process.env,fetchImpl=fetch,clock=()=>new Date().toISOString(),readNutrition=readNutritionCustomerDirectory,readApi=readMatterCustomerDirectory }={}) {
-  // Wait for both bounded readers even on failure; no partial admin generation
-  // or credential-bearing upstream error is returned to persistence callers.
   const results = await Promise.allSettled([
     Promise.resolve().then(()=>readNutrition({env,fetchImpl,clock})),
     Promise.resolve().then(()=>readApi({env,fetchImpl,clock,includeDetails:true})),

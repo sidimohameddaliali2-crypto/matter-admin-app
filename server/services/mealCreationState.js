@@ -25,7 +25,6 @@ const checkedMeal = (meal, options) => {
   }, options);
 };
 const recoveredMeal = (meal, datedMealType) => checkedMeal(meal, { legacyQuantity: 'repair', datedMealType });
-// Match the existing mealFormat precedence for legacy workbook categories.
 const primarySlot = meal => {
   if (meal.mealKind === 'Main meal') return 1;
   if (meal.mealKind === 'Breakfast') return 0;
@@ -127,8 +126,6 @@ export function changeMealCreationState(current, change, missingOnly = false, { 
       return workbookDayRows(meal, variants.size > 1);
     }) : incoming.meals;
     for (const meal of incomingRows) {
-      // Bootstrap is additive. A stale browser draft cannot reclaim a saved
-      // alias or redirect an existing recipe ID to a different recipe.
       const existingId = missingOnly ? (byId.has(meal.id) ? meal.id : aliasIds.get(meal.id)) : undefined;
       const exactFingerprint = mealFingerprint(meal);
       const exactRecipeId = meal.preserveLibraryId ? undefined : fingerprints.get(exactFingerprint);
@@ -188,8 +185,6 @@ export function changeMealCreationState(current, change, missingOnly = false, { 
         continue;
       }
       if (!missingOnly || !byId.has(meal.id)) {
-        // An import reusing an ID for a different recipe must not replace the
-        // existing dietary variant. Ordinary editor saves still update by ID.
         if (change.skipDuplicates && (byId.has(meal.id) || aliasIds.has(meal.id))) {
           const importedMealId = meal.id, base = `${meal.id}~${createHash('sha256').update(mealFingerprint(meal)).digest('hex').slice(0,12)}`;
           let id = base, suffix = 2; while (byId.has(id) || aliasIds.has(id)) id = `${base}-${suffix++}`;
@@ -203,8 +198,6 @@ export function changeMealCreationState(current, change, missingOnly = false, { 
           && validKitchenQuantityRule(previous, libraryMealKind(meal) === 'Main');
         const savedMeal = keepRecoveredQuantity ? { ...meal, qtyUnit: previous.qtyUnit, gramsPerPiece: previous.gramsPerPiece ?? null } : meal;
         if (previous && fingerprints.get(mealFingerprint(previous)) === meal.id) fingerprints.delete(mealFingerprint(previous));
-        // A quantity edit can make two existing dated recipe links identical.
-        // Keep the edited link independent through later saves and bootstraps.
         const quantityChanged = previous && !change.skipDuplicates && !missingOnly
           && (previous.qtyUnit !== savedMeal.qtyUnit || previous.gramsPerPiece !== savedMeal.gramsPerPiece);
         if (previous && !change.skipDuplicates && !missingOnly) {
@@ -250,13 +243,10 @@ export function changeMealCreationState(current, change, missingOnly = false, { 
   }
   for (const cycle of cycles) cycle.boards = compatibleBoards(rewriteDuplicateBoards(cycle.boards, aliases), catalogue.meals);
   const state = { catalogue, boards: compatibleBoards(rewriteDuplicateBoards(boards, aliases), catalogue.meals), aliases, cycles };
-  // Stay below MongoDB's document limit and return a useful error before writing.
   if (Buffer.byteLength(JSON.stringify(state)) > 8 * 1024 * 1024) fail('The meal library is too large to save. No data was changed.', 413);
   return state;
 }
 
-// Used for initial creation and repair of older shared documents. Saved menus
-// and their items are read, never changed. Newest historical snapshots win.
 export function recoverMealCreationState(menus) {
   const byId = new Map(), boards = {};
   let skippedSnapshots = 0;
@@ -285,8 +275,6 @@ export function recoverMealCreationState(menus) {
   return { catalogue, boards: compatibleBoards(boards, catalogue.meals), cycles, recovery: { meals: byId.size, weeks: Object.keys(boards).length, skippedSnapshots } };
 }
 
-// A one-time migration/repair for older shared documents. Newer recipes and
-// existing (including deliberately empty) weeks always win over saved copies.
 export function repairMealCreationState(current, recovered) {
   const baseline = changeMealCreationState(current, {});
   const repaired = changeMealCreationState(current, { catalogue: recovered.catalogue, boards: recovered.boards }, true);
@@ -316,7 +304,6 @@ export function repairMealCreationState(current, recovered) {
         const saved = target.meals[index];
         const recipeSignatures = [...new Set([...(saved.recipeSignatures || []), ...(mapped.recipeSignatures || [])])];
         if (current.cycles === undefined && !current.catalogue.meals.some(meal => meal.id === mapped.sourceMealId || meal.importedMealId === mapped.sourceMealId)) {
-          // An intact occurrence supersedes source days inferred from old aliases.
           target.meals[index] = mapped;
         }
         if (recipeSignatures.length) target.meals[index].recipeSignatures = recipeSignatures;
@@ -330,8 +317,6 @@ export function repairMealCreationState(current, recovered) {
   return repaired;
 }
 
-// Old per-tab drafts are a one-way, additive migration. An old browser must
-// never replace a newer database recipe or reset an intentionally empty week.
 export function mergeLegacyDraft(current, legacy, missingOnly = true) {
   if (!legacy) return changeMealCreationState(current, {});
   const existingCycles = updateMealCycles(current, current.catalogue, current.aliases || []);
@@ -339,10 +324,7 @@ export function mergeLegacyDraft(current, legacy, missingOnly = true) {
   const merged = changeMealCreationState(current, { catalogue: legacy.catalogue }, missingOnly, { legacyOccurrenceIds });
   const boards = {};
   for (const [key, days] of Object.entries(legacy.boards || {})) {
-    // Global week keys belong to the old combined planner. A matching key
-    // there says nothing about whether this browser's cycle has been saved.
     if (!boardKeys.has(key)) continue;
-    // Keep the original browser draft available if it has unrecoverable IDs.
     try { Object.assign(boards, checkedBoards({ [key]: days }, merged.catalogue.meals, merged.aliases, legacyOccurrenceIds)); }
     catch { continue; }
   }
@@ -352,8 +334,6 @@ export function mergeLegacyDraft(current, legacy, missingOnly = true) {
     if (current.cycles !== undefined) return Object.hasOwn(current.cycles.find(saved => saved.id === cycle.id)?.boards || {}, key);
     if (!Object.hasOwn(current.boards, key)) return false;
     const entries = current.boards[key].flat(2);
-    // An empty legacy combined board was explicitly cleared. Otherwise only
-    // original IDs in that cycle establish ownership, not generated seeds.
     return !entries.length || entries.some(entry => cycle.meals.some(item => item.sourceMealId === entry.mealId));
   };
   for (const cycle of merged.cycles) {
@@ -361,8 +341,6 @@ export function mergeLegacyDraft(current, legacy, missingOnly = true) {
     for (const [key, days] of Object.entries(boards)) {
       const existing = existingCycles.find(saved => saved.id === cycle.id);
       if (missingOnly && existing && hasSavedWeek(existing, key)) continue;
-      // Partition before alias resolution: a recipe shared by two workbooks
-      // does not make their unpublished scheduling choices interchangeable.
       const filtered = sourceCycles.size === 1 ? days : checkedBoards({ [key]: legacy.boards[key].map(groups => groups.map(entries => entries.filter(entry => sourceCycleByMealId.get(entry.mealId) === cycle.id))) }, merged.catalogue.meals, merged.aliases, legacyOccurrenceIds)[key];
       cycle.boards[key] = compatibleBoards({ [key]: filtered }, merged.catalogue.meals)[key];
     }

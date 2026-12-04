@@ -14,8 +14,6 @@ const key = date => new Date(date).toISOString().slice(0, 10);
 const week = () => ({_id: 'week-one', isPublished: true, startDate: '2026-11-17', endDate: '2026-11-21', meals: [],
   breakfastOptionsByDate: new Map([['2026-11-17', [{name: 'EGG Toast'}, {name: ' egg  toast '}]], ['2026-11-19', [{name: 'Egg Toast'}]]])});
 
-// Reads return detached snapshots and updates enforce the same atomic revision
-// predicate as MongoDB, allowing deterministic overlapping-publication tests.
 function breakfastStore(t) {
   const records = [], sources = new Map(), versions = new Map(), state = {conflicts: 0, sourceConflicts: 0, readGate: null};
   const saveSource = menu => {
@@ -148,7 +146,7 @@ test('unpublishing removes only the withdrawn menu contribution and is idempoten
   const first = week();
   await sync(first);
   await sync(nextWeek());
-  first.isPublished = false; // Keep its configured options, as the unpublish API does.
+  first.isPublished = false;
   await sync(first);
   assert.deepEqual(records[0].availableDates.map(key), ['2026-11-24']);
   assert.equal(Object.hasOwn(records[0].menuSelectionDatesByMenu, 'week-one'), false);
@@ -212,7 +210,6 @@ test('canonical breakfast keys have a unique index excluding legacy and manual i
   assert.deepEqual(index[1].partialFilterExpression, {source: 'menu-selection', mealType: 'breakfast', breakfastSyncKey: {$type: 'string'}});
 });
 
-// Pause a single worker without blocking the newer request from completing.
 function pauseNextItemRead(state) {
   let resume, paused;
   const reached = new Promise(resolve => {paused = resolve;});
@@ -226,7 +223,7 @@ test('a delayed publication cannot restore dates after a newer unpublish complet
   await sync(week());
   const pause = pauseNextItemRead(state);
   const olderPublish = sync(week());
-  await pause.reached; // Old transaction has already read the published source.
+  await pause.reached;
   await sync({...week(), isPublished: false});
   pause.resume();
   await olderPublish;
@@ -295,7 +292,6 @@ test('cleanup of a stale withdrawal matches renamed breakfasts using their store
   await sync(week());
   records[0].name = 'Chef breakfast';
   saveSource(week());
-  // Cleanup calls updateSchedule without the source dish key argument.
   await syncMenuSelectionBreakfastsToPartnerMenu({...week(), isPublished: false});
   assert.deepEqual(records[0].availableDates.map(key), ['2026-11-17', '2026-11-19']);
 });

@@ -48,7 +48,6 @@ import {
 } from 'lucide-react';
 import XLSX from 'xlsx-js-style';
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
 
 const STATUS_COLORS = {
   open: 'bg-green-100 text-green-700',
@@ -114,7 +113,6 @@ const buildAssignmentWhatsappMessage = (assignment) => {
   ].join('\n');
 };
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
 
 const Badge = ({ text, colorClass }) => (
   <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium capitalize ${colorClass}`}>
@@ -144,7 +142,6 @@ SHOPIFY_API_VERSION=2024-01`}
   </div>
 );
 
-// ─── Order Detail Modal ────────────────────────────────────────────────────────
 
 const OrderDetailModal = ({ order, onClose }) => {
   const paymentBadge = getPaymentBadge(order?.financial_status);
@@ -262,7 +259,6 @@ const OrderDetailModal = ({ order, onClose }) => {
   );
 };
 
-// ─── Orders View ──────────────────────────────────────────────────────────────
 
 const OrdersView = ({ onViewDetail }) => {
   const dispatch = useDispatch();
@@ -290,7 +286,7 @@ const OrdersView = ({ onViewDetail }) => {
 
   const handleNext = () => {
     if (!ordersPagination.nextPageInfo) return;
-    setPageStack((prev) => [...prev, null]); // track history
+    setPageStack((prev) => [...prev, null]);
     load(ordersPagination.nextPageInfo);
   };
 
@@ -545,7 +541,6 @@ const OrdersView = ({ onViewDetail }) => {
   );
 };
 
-// ─── Products View ────────────────────────────────────────────────────────────
 
 const ProductsView = () => {
   const dispatch = useDispatch();
@@ -656,7 +651,6 @@ const ProductsView = () => {
   );
 };
 
-// ─── Asset Management View ───────────────────────────────────────────────────
 
 const AssetManagementView = () => {
   const dispatch = useDispatch();
@@ -678,7 +672,7 @@ const AssetManagementView = () => {
   const [formError, setFormError] = useState('');
   const [isImportingAssets, setIsImportingAssets] = useState(false);
   const [importError, setImportError] = useState('');
-  const [importSummary, setImportSummary] = useState(null); // { created, errors } | null
+  const [importSummary, setImportSummary] = useState(null);
   const [assetForm, setAssetForm] = useState({
     imageUrl: '',
     itemType: '',
@@ -821,9 +815,6 @@ const AssetManagementView = () => {
     XLSX.writeFile(wb, 'yellowblock_assets_template.xlsx');
   };
 
-  // Matches a header to one of several accepted spellings, same approach as
-  // the Menu Management bulk-upload parser — tolerant of column reordering
-  // and reasonable naming variations.
   const findHeaderIndex = (headerRow, candidates) => {
     const normalized = headerRow.map((h) => String(h || '').trim().toUpperCase());
     for (const candidate of candidates) {
@@ -862,9 +853,6 @@ const AssetManagementView = () => {
         totalCountAvailable: findHeaderIndex(headerRow, ['TOTAL COUNT AVAILABLE', 'TOTAL AVAILABLE', 'AVAILABLE', 'QUANTITY', 'QTY']),
         totalCountUsed: findHeaderIndex(headerRow, ['TOTAL COUNTED USED', 'TOTAL COUNT USED', 'TOTAL USED', 'USED']),
         placeOfStorage: findHeaderIndex(headerRow, ['BOX STORED', 'BOX', 'PLACE OF STORAGE', 'STORAGE']),
-        // TOTAL PRICE is read from the file only to ignore it — the server
-        // always recomputes it from Unit Price x Total Count Available, so
-        // it never drifts from the two numbers it's derived from.
       };
 
       if (idx.itemType === -1) {
@@ -915,9 +903,6 @@ const AssetManagementView = () => {
     dispatch(fetchYellowblockAssetUsageLogs({ assetId: asset._id, limit: 300 }));
   };
 
-  // Distinct materials among the currently-loaded assets, for the Material
-  // filter dropdown — free-text field on the asset itself, so options are
-  // derived rather than a fixed list.
   const materialOptions = useMemo(
     () => Array.from(new Set(assets.map((a) => String(a.material || '').trim()).filter(Boolean))).sort(),
     [assets]
@@ -1336,7 +1321,6 @@ const AssetManagementView = () => {
   );
 };
 
-// ─── Third Party Delivery View ───────────────────────────────────────────────
 
 const ThirdPartyDeliveryView = () => {
   const dispatch = useDispatch();
@@ -1598,7 +1582,6 @@ const ThirdPartyDeliveryView = () => {
   );
 };
 
-// ─── Main Shell ───────────────────────────────────────────────────────────────
 
 const NAV_ITEMS = [
   { key: 'orders', label: 'Orders', icon: ShoppingBag },
@@ -1640,9 +1623,7 @@ const YellowblockApp = () => {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
-      {/* ── Top Nav ── */}
       <header className="bg-[#fbeae2] text-gray-900 flex items-center h-14 px-4 gap-3 shrink-0">
-        {/* Hamburger (mobile) */}
         <button
           className="lg:hidden p-1.5 hover:bg-orange-100 rounded-lg transition"
           onClick={() => setSidebarOpen((v) => !v)}
@@ -1679,7 +1660,6 @@ const YellowblockApp = () => {
       </header>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* ── Sidebar overlay (mobile) ── */}
         {sidebarOpen && (
           <div
             className="fixed inset-0 bg-black bg-opacity-40 z-30 lg:hidden"
@@ -1687,7 +1667,6 @@ const YellowblockApp = () => {
           />
         )}
 
-        {/* ── Sidebar ── */}
         <aside
           className={`
             fixed lg:static top-14 bottom-0 left-0 w-56 bg-[#fbeae2] text-gray-900 z-40
@@ -1730,7 +1709,6 @@ const YellowblockApp = () => {
           </div>
         </aside>
 
-        {/* ── Main Content ── */}
         <main className="flex-1 overflow-auto flex flex-col bg-gray-50">
           {configured === false ? (
             <NotConfigured />
@@ -1748,7 +1726,6 @@ const YellowblockApp = () => {
         </main>
       </div>
 
-      {/* ── Order Detail Modal ── */}
       {(selectedOrder || orderDetailLoading) && (
         <div>
           {orderDetailLoading ? (

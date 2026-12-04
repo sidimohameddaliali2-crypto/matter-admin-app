@@ -1,6 +1,3 @@
-// Issue #4: customer uploads must never change an existing customerId.
-// Runs the real route handlers with the Mongoose statics stubbed (no DB), plus
-// unit tests of the pure classifier.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Customer from '../models/Customer.js';
@@ -19,7 +16,6 @@ const uploadBulk = handlerFor('/upload-bulk', 'post');
 const uploadEmails = handlerFor('/upload-emails', 'post');
 const renameId = handlerFor('/:oldCustomerId/rename-id', 'patch');
 
-// Customer/Delivery stubs over a tiny in-memory "database" of Customer docs.
 async function withDb(customers, fn) {
   const calls = { bulkOps: [], saved: [], deliveryWrites: 0, customerCreated: [] };
   const orig = {
@@ -67,7 +63,6 @@ async function call(handler, body, params = {}) {
 
 const bulkRow = (o) => ({ name: 'Test Person', mealPlan: 'Standard', noOfMeals: 1, ...o });
 
-// ---------- pure rules ----------
 test('classifier: nothing exists -> create', () => {
   assert.equal(classifyUploadRow({ customerId: 'X' }, {}).action, 'create');
 });
@@ -89,7 +84,6 @@ test('classifier: a generated id (legacy emails-only list) just matches by email
   assert.equal(classifyUploadRow({ customerId: 'a_example_com', idGenerated: true }, { byEmail: A, byId: null }).action, 'update');
 });
 
-// ---------- acceptance tests against the real handlers ----------
 test('upload-bulk 1: existing email + new ID is flagged, nothing is written, IDs unchanged', async () => {
   await withDb([A], async (calls) => {
     const r = await call(uploadBulk, { customers: [bulkRow({ customerId: 'CUSTOMER-NEW', email: 'A@Example.com' })] });
@@ -97,7 +91,7 @@ test('upload-bulk 1: existing email + new ID is flagged, nothing is written, IDs
     assert.equal(r.body.conflicts.length, 1);
     assert.equal(r.body.conflicts[0].existingCustomerId, 'CUSTOMER-A');
     assert.equal(r.body.skipped, 1);
-    assert.equal(calls.bulkOps.length, 0); // no customer mutated at all
+    assert.equal(calls.bulkOps.length, 0);
     assert.equal(calls.deliveryWrites, 0);
   });
 });
@@ -157,7 +151,7 @@ test('upload-emails: existing email + new ID is flagged and not renamed; same-ID
     assert.equal(r.body.conflicts.length, 1);
     assert.equal(r.body.updated, 1);
     assert.equal(calls.saved.length, 1);
-    assert.equal(calls.saved[0].customerId, 'CUSTOMER-A'); // never overwritten
+    assert.equal(calls.saved[0].customerId, 'CUSTOMER-A');
   });
 });
 
@@ -166,7 +160,7 @@ test('upload-emails: the legacy emails-only list matches the person by email and
     const r = await call(uploadEmails, { emails: ['a@example.com'] });
     assert.equal(r.body.conflicts, undefined);
     assert.equal(r.body.updated, 1);
-    assert.equal(calls.saved[0].customerId, 'CUSTOMER-A'); // not the generated "a_example_com"
+    assert.equal(calls.saved[0].customerId, 'CUSTOMER-A');
   });
 });
 
@@ -178,12 +172,11 @@ test('rename-id (the audited route) cascades and logs before/after', async () =>
   let lookups = 0;
   Customer.findOne = (filter) => {
     lookups += 1;
-    if (filter._id) return { select: async () => null }; // no clash
+    if (filter._id) return { select: async () => null };
     return Promise.resolve(doc);
   };
   console.info = (...a) => logs.push(a);
   try {
-    // The 9 cascade models run real updateMany against Mongo; stub them out.
     const models = (await Promise.all([
       import('../models/Delivery.js'), import('../models/DeliveryChange.js'), import('../models/DeliveryIssue.js'),
       import('../models/BagNote.js'), import('../models/Bag.js'), import('../models/Communication.js'),

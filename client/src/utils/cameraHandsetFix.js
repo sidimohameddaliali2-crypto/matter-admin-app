@@ -1,5 +1,3 @@
-// Start a one-shot reading at the shutter. A denied or slow location request
-// must still allow the original delivery proof to be submitted.
 export function requestCameraHandsetFix(geolocation, capturedAt) {
   if (!geolocation?.getCurrentPosition) return Promise.resolve(null);
   const shutter = Date.parse(capturedAt);

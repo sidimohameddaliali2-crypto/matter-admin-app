@@ -16,7 +16,6 @@ router.get('/dashboard', protect, async (req, res) => {
   try {
     const { dateRange = 'today' } = req.query;
     
-    // Calculate date ranges
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
@@ -56,7 +55,6 @@ router.get('/dashboard', protect, async (req, res) => {
       status: { $nin: ['cancelled', 'Cancelled', 'CANCELLED'] }
     };
 
-    // Filter to exclude tasks from delivery calculations
     const deliveryOnlyFilter = {
       $or: [
         { type: { $exists: false } },
@@ -77,16 +75,13 @@ router.get('/dashboard', protect, async (req, res) => {
       driverPerformance,
       completedDeliveriesToday
     ] = await Promise.all([
-      // Deliveries scheduled in the selected range (all statuses) - exclude tasks
       Delivery.countDocuments({
         ...dateFilter,
         ...deliveryOnlyFilter
       }),
       
-      // Available bags
       Bag.countDocuments({ status: 'available' }),
       
-      // Late deliveries (delivered only, non-cancelled) - exclude tasks
       Delivery.countDocuments({
         ...nonCancelledFilter,
         ...dateFilter,
@@ -95,13 +90,11 @@ router.get('/dashboard', protect, async (req, res) => {
         lateMinutes: { $gt: 0 }
       }),
       
-      // Active drivers
       User.countDocuments({
         role: 'driver',
         'profile.status': 'available'
       }),
       
-      // Monthly complaints - exclude tasks
       Delivery.countDocuments({
         scheduledTime: {
           $gte: startOfMonth,
@@ -112,14 +105,12 @@ router.get('/dashboard', protect, async (req, res) => {
         'complaint.hasComplaint': true
       }),
       
-      // Total deliveries (non-cancelled) in the range - exclude tasks
       Delivery.countDocuments({
         ...nonCancelledFilter,
         ...dateFilter,
         ...deliveryOnlyFilter
       }),
       
-      // Successful deliveries (delivered on-time, no complaint) - exclude tasks
       Delivery.countDocuments({
         ...nonCancelledFilter,
         ...dateFilter,
@@ -129,7 +120,6 @@ router.get('/dashboard', protect, async (req, res) => {
         'complaint.hasComplaint': { $ne: true }
       }),
       
-      // Late deliveries data for averages - exclude tasks, only delivered
       Delivery.find({
         ...nonCancelledFilter,
         ...dateFilter,
@@ -138,7 +128,6 @@ router.get('/dashboard', protect, async (req, res) => {
         lateMinutes: { $gt: 0 }
       }).select('lateMinutes'),
       
-      // Delivery trends - exclude tasks
       Delivery.aggregate([
         { $match: { ...dateFilter, ...nonCancelledFilter, ...deliveryOnlyFilter } },
         {
@@ -172,7 +161,6 @@ router.get('/dashboard', protect, async (req, res) => {
         { $sort: { _id: 1 } }
       ]),
       
-      // Driver performance
       User.aggregate([
         { $match: { role: 'driver' } },
         {
@@ -231,7 +219,6 @@ router.get('/dashboard', protect, async (req, res) => {
         }
       ]),
       
-      // Completed deliveries today (all delivered regardless of lateness) - exclude tasks
       Delivery.countDocuments({
         ...nonCancelledFilter,
         ...dateFilter,
@@ -242,7 +229,6 @@ router.get('/dashboard', protect, async (req, res) => {
 
     const todayDeliveries = scheduledDeliveriesToday;
 
-    // Calculate derived statistics
     const avgDeliveriesPerAgent = activeDrivers ? Math.round(todayDeliveries / activeDrivers) : 0;
     const accuracyRate = totalDeliveries ? Math.round((successfulDeliveries / totalDeliveries) * 100) : 0;
     const avgLateTime = lateDeliveriesData.length 
@@ -300,7 +286,6 @@ router.get('/', protect, async (req, res) => {
     }
     const { start, endExclusive } = range;
 
-    // Get deliveries in date range
     const deliveries = await Delivery.find({
       scheduledTime: {
         $gte: start,
@@ -308,7 +293,6 @@ router.get('/', protect, async (req, res) => {
       }
     }).populate('driver', 'profile');
 
-    // Calculate metrics
     const totalDeliveries = deliveries.length;
     let deliveredCount = 0;
     let lateDeliveries = 0;
@@ -366,7 +350,6 @@ router.get('/', protect, async (req, res) => {
       }
     });
 
-    // Deliveries by driver
     const deliveriesByDriver = {};
     deliveries.forEach(delivery => {
       if (delivery.driver) {
@@ -375,13 +358,11 @@ router.get('/', protect, async (req, res) => {
       }
     });
 
-    // Deliveries by company
     const deliveriesByCompany = {};
     deliveries.forEach(delivery => {
       deliveriesByCompany[delivery.company] = (deliveriesByCompany[delivery.company] || 0) + 1;
     });
 
-    // Late and early delivery details
     const lateDeliveryDetails = [];
     const earlyDeliveryDetails = [];
     deliveries.forEach(delivery => {
@@ -436,18 +417,15 @@ router.get('/', protect, async (req, res) => {
           startDate: start,
           endDateExclusive: endExclusive
         },
-        // Add all deliveries for detailed view
         allDeliveries: deliveries.map(delivery => ({
           ...delivery.toObject(),
           driverName: delivery.driver ? `${delivery.driver.profile?.firstName || ''} ${delivery.driver.profile?.lastName || ''}`.trim() : 'Unassigned',
           lateMinutes: computeTiming(delivery).lateMinutes,
           earlyMinutes: computeTiming(delivery).earlyMinutes
         })),
-        // Add unique drivers list
         drivers: [...new Set(deliveries
           .filter(d => d.driver)
           .map(d => `${d.driver.profile?.firstName || ''} ${d.driver.profile?.lastName || ''}`.trim()))].sort(),
-        // Add unique areas list
         areas: [...new Set(deliveries
           .map(d => d.area || d.assignedTo?.area || 'Unknown')
           .filter(a => a && a !== 'Unknown'))].sort()

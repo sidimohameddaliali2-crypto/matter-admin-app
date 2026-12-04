@@ -15,9 +15,7 @@ const boundaries = catalog.boundaries
   }));
 
 export function resolveTraceRoute(method, url) {
-  // Keep raw URLs local to matching. Only source-declared templates enter telemetry.
   const pathname = String(url || '').split('?')[0];
-  // Audit and SDK handlers run before the normal Express routers.
   const boundary = boundaries.find((route) => route.matcher.test(pathname));
   if (boundary) return boundary;
   return routes.find(

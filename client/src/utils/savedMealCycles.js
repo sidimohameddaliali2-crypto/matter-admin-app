@@ -1,5 +1,3 @@
-// Recipes are unique library records; workbook IDs and days belong to a cycle.
-// These are view copies so selecting a cycle never edits the shared recipe.
 export function mealsForCycle(meals, cycle, cycles = []) {
   if (!cycle) {
     if (!cycles.length) return meals;

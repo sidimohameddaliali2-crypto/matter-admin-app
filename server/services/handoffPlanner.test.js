@@ -1,7 +1,3 @@
-// Run with: npm test (node --test) from server/.
-// Pure-fixture tests for the van↔bike handoff planner — no DB, no OSRM, no
-// Overpass. Geometry is a synthetic straight-line world at 30 km/h so every
-// expected number is derivable by hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { haversineKm } from './geocoding.js';
@@ -16,15 +12,9 @@ import {
   KITCHEN_RELOAD_DWELL_SECONDS
 } from './handoffPlanner.js';
 
-const SECONDS_PER_KM = 120; // 30 km/h
+const SECONDS_PER_KM = 120;
 const travel = (a, b) => haversineKm(a.lat, a.lng, b.lat, b.lng) * SECONDS_PER_KM;
 
-/**
- * Build a tiny world: depot, a bike route of `bikeStops` stops spaced 0.5 km
- * east of the depot, and a van whose route is [V0 (long dwell), V1 (near the
- * bike's 20th stop), V2]. V0's dwell time is the knob that positions the
- * van's arrival at V1 relative to the bike's readiness time.
- */
 function makeWorld({
   bikeStops = 22, v0Dwell = 11500, vanCapacity = 100, vanShift = 12 * 3600,
   bikeShiftTiming = 'morning', vanShiftTiming = 'morning', vanFarFromBike = false
@@ -36,11 +26,6 @@ function makeWorld({
     ids.push(`B${i}`);
     coords[`B${i}`] = { lat: 25.10, lng: 55.20 + i * 0.005 };
   }
-  // V1 sits ~1 km north of the bike's 20th stop — or of its last stop when
-  // the fixture has fewer than 20, so short-route cases still build. With
-  // `vanFarFromBike`, the whole van route sits well away from the bike
-  // instead — nothing for an old proximity filter to find — so a meeting can
-  // only come from the "detour to wherever the bike is" behavior.
   const anchor = coords[`B${Math.min(bikeStops, BIKE_TRIP_CAPACITY)}`];
   coords.V0 = { lat: 25.13, lng: 55.20 };
   coords.V1 = vanFarFromBike ? { lat: 25.14, lng: 55.20 } : { lat: anchor.lat + 0.009, lng: anchor.lng };
@@ -80,8 +65,6 @@ function makeWorld({
   ];
 
   const fetchTable = async (points) => ({ durations: points.map((a) => points.map((b) => travel(a, b))) });
-  // The meeting point is searched for near the BIKE (its 20th stop / `anchor`),
-  // not near any particular van stop — a van detours to wherever the bike is.
   const fetchPois = async () => [{ lat: anchor.lat + 0.0015, lng: anchor.lng, name: 'Emarat', type: 'fuel', osmId: 'node/1' }];
 
   return { depot, durations, serviceTimes, indexOf, pointOf, routes, drivers, fetchTable, fetchPois, coords, ids, routeDuration };
@@ -120,7 +103,7 @@ test('feasible handoff: van arrives within the wait window, snaps to the fuel PO
   assert.equal(h.bikeDriverId, 'bike1');
   assert.equal(h.vanDriverId, 'van1');
   assert.equal(h.bikeAfterRouteOrder, BIKE_TRIP_CAPACITY - 1);
-  assert.equal(h.vanAfterRouteOrder, 1); // after V1
+  assert.equal(h.vanAfterRouteOrder, 1);
   assert.equal(h.meetingPoint.name, 'Emarat');
   assert.equal(h.meetingPoint.poiType, 'fuel');
   assert.deepEqual(h.deliveryIds, ['B21', 'B22']);
@@ -153,12 +136,10 @@ test('a hub pin on a different van does not change van1\'s meeting point', async
 });
 
 test('van handoff fails outside the wait window, but the bike still gets trip 2 via a kitchen return', async () => {
-  const w = makeWorld({ v0Dwell: 30000 }); // van arrives far too late
+  const w = makeWorld({ v0Dwell: 30000 });
   const out = await findHandoffs({ ...w });
   assert.equal(out.handoffs.length, 0, 'no van handoff committed');
   assert.equal(out.kitchenReturns.length, 1);
-  // The recorded reason must name the actual blocker (the timing window), not
-  // just say a van wasn't used.
   assert.match(out.kitchenReturns[0].vanReason, /minute window/);
   assert.equal(out.unassignedFromTruncation.length, 0, 'nothing dropped — the kitchen return covers it');
   const k = out.kitchenReturns[0];
@@ -172,7 +153,7 @@ test('van handoff fails outside the wait window, but the bike still gets trip 2 
 });
 
 test('van without spare capacity for the extra bags is rejected, but a kitchen return still covers trip 2', async () => {
-  const w = makeWorld({ vanCapacity: 3 }); // 3 own stops + 2 bags > 3
+  const w = makeWorld({ vanCapacity: 3 });
   const out = await findHandoffs({ ...w });
   assert.equal(out.handoffs.length, 0);
   assert.equal(out.kitchenReturns.length, 1);
@@ -188,8 +169,6 @@ test('drivers on different shifts are never paired for a van handoff, but a kitc
 });
 
 test('a simulation-only tripCapacity override moves the second-trip split point', async () => {
-  // Van shift far too small to ever help, regardless of tripCapacity, so this
-  // isolates the split-point behavior from van-matching geometry.
   const w = makeWorld({ bikeStops: 12, vanShift: 1 });
   const out = await findHandoffs({ ...w, tripCapacity: 10 });
   assert.equal(out.handoffs.length, 0);
@@ -201,7 +180,7 @@ test('a simulation-only tripCapacity override moves the second-trip split point'
 
 test('tripCapacity left unset keeps the real BIKE_TRIP_CAPACITY (20) behavior unchanged', async () => {
   const w = makeWorld({ bikeStops: 12 });
-  const out = await findHandoffs({ ...w }); // no tripCapacity passed
+  const out = await findHandoffs({ ...w });
   assert.equal(out.handoffs.length, 0);
   assert.equal(out.kitchenReturns.length, 0);
   assert.equal(out.adjustedRoutes[0].stops.length, 12, '12 <= real 20/trip cap, so no second trip is needed at all');
@@ -209,13 +188,11 @@ test('tripCapacity left unset keeps the real BIKE_TRIP_CAPACITY (20) behavior un
 
 test('no van in the plan at all: the bike still gets its second trip via a kitchen return', async () => {
   const w = makeWorld();
-  const out = await findHandoffs({ ...w, routes: [w.routes[0]], drivers: [w.drivers[0]] }); // drop the van entirely
+  const out = await findHandoffs({ ...w, routes: [w.routes[0]], drivers: [w.drivers[0]] });
   assert.equal(out.handoffs.length, 0);
   assert.equal(out.kitchenReturns.length, 1);
   const k = out.kitchenReturns[0];
   assert.equal(k.bikeDriverId, 'bike1');
-  // A kitchen return is a FALLBACK, so it must always say why no van took it —
-  // otherwise it reads as an unexplained default in the dispatcher's plan.
   assert.match(k.vanReason, /no van in this plan/);
   assert.match(out.diagnostics[0].vanReason, /no van in this plan/);
   assert.deepEqual(k.deliveryIds, ['B21', 'B22']);
@@ -225,7 +202,7 @@ test('no van in the plan at all: the bike still gets its second trip via a kitch
 });
 
 test('when neither a van handoff nor a kitchen return fits the shift, the bike is truncated and the reason names both', async () => {
-  const w = makeWorld({ v0Dwell: 30000 }); // van still rejected on timing, as above
+  const w = makeWorld({ v0Dwell: 30000 });
   const bikeIds = w.ids.filter((id) => id.startsWith('B'));
   const baseDuration = w.routeDuration(bikeIds);
   const p20 = w.coords[bikeIds[BIKE_TRIP_CAPACITY - 1]];
@@ -233,7 +210,6 @@ test('when neither a van handoff nor a kitchen return fits the shift, the bike i
   const kitchenDetour = Math.round(
     travel(w.depot, p20) + KITCHEN_RELOAD_DWELL_SECONDS + travel(w.depot, p21) - travel(p20, p21)
   );
-  // Enough true shift for trip 1+2 alone, not enough once the kitchen detour is added too.
   const trueShift = baseDuration + Math.round(kitchenDetour / 2);
   const routes = [
     { ...w.routes[0], maxDurationSeconds: trueShift - HANDOFF_RESERVE_SECONDS, estimatedDurationSeconds: baseDuration },
@@ -245,7 +221,6 @@ test('when neither a van handoff nor a kitchen return fits the shift, the bike i
   assert.deepEqual(out.unassignedFromTruncation, ['B21', 'B22']);
   assert.match(out.diagnostics[0].reason, /minute window/, 'names why the van handoff failed');
   assert.match(out.diagnostics[0].reason, /kitchen itself would run/, 'names why the kitchen return also failed');
-  // Truncated duration is trip 1 + return to depot, not the full 22-stop figure.
   const bike = out.adjustedRoutes.find((r) => r.driverId === 'bike1');
   assert.equal(bike.estimatedDurationSeconds, w.routeDuration(bike.stops.map((s) => s.deliveryId)));
 });
@@ -264,7 +239,6 @@ test('van is a mobile hub: a meeting is found even though none of the van\'s own
   const out = await findHandoffs({ ...w });
   assert.equal(out.handoffs.length, 1, 'the van detours to the bike instead of falling back to a kitchen return');
   const h = out.handoffs[0];
-  // Meets where the BIKE is working, not anywhere near the van's own route.
   assert.ok(haversineKm(h.meetingPoint.lat, h.meetingPoint.lng, w.coords.B20.lat, w.coords.B20.lng) < 1);
   assert.ok(
     haversineKm(h.meetingPoint.lat, h.meetingPoint.lng, w.coords.V1.lat, w.coords.V1.lng) > 5,
@@ -276,7 +250,6 @@ test('van is a mobile hub: a meeting is found even though none of the van\'s own
 
 test('as many bikes as fit a van\'s capacity — no fixed cap on handoffs per van', async () => {
   const w = makeWorld({ v0Dwell: 11500, vanCapacity: 100 });
-  // Four identical bikes, all wanting the same van.
   const bikeClones = ['bike2', 'bike3', 'bike4'].map((id, i) => ({
     ...w.routes[0], driverId: id, driverName: `Bike ${i + 2}`, stops: w.routes[0].stops.map((s) => ({ ...s }))
   }));
@@ -284,15 +257,13 @@ test('as many bikes as fit a van\'s capacity — no fixed cap on handoffs per va
   const routes = [w.routes[0], ...bikeClones, w.routes[1]];
   const drivers = [...w.drivers, ...driverClones];
   const out = await findHandoffs({ ...w, routes, drivers });
-  // Previously hard-capped at 2 handoffs per van regardless of capacity —
-  // all 4 should now be served by the one (100-capacity) van.
   assert.equal(out.handoffs.length, 4);
   assert.equal(out.kitchenReturns.length, 0);
   assert.equal(new Set(out.handoffs.map((h) => h.vanDriverId)).size, 1, 'all four met the same van');
 });
 
 test('capacity still genuinely limits a van — the real limiter, not an arbitrary count', async () => {
-  const w = makeWorld({ v0Dwell: 11500, vanCapacity: 3 + 2 }); // room for its own 3 stops + exactly 1 bike's 2 bags
+  const w = makeWorld({ v0Dwell: 11500, vanCapacity: 3 + 2 });
   const bike2 = { ...w.routes[0], driverId: 'bike2', driverName: 'Bike Two', stops: w.routes[0].stops.map((s) => ({ ...s })) };
   const routes = [w.routes[0], bike2, w.routes[1]];
   const drivers = [...w.drivers, { _id: 'bike2', profile: { shiftTiming: 'morning', firstName: 'Bike2' } }];
@@ -304,9 +275,6 @@ test('capacity still genuinely limits a van — the real limiter, not an arbitra
 
 test('hub hours: a meeting after hubModeStartSeconds is accepted via the grace window, and the grace usage is reported', async () => {
   const w = makeWorld({ v0Dwell: 11500 });
-  // Tighten van1's shift to just past its own base route — not enough left
-  // for the handoff detour — then grant a grace window comfortably larger
-  // than the shortfall.
   const tightVan = { ...w.routes[1], maxDurationSeconds: w.routes[1].estimatedDurationSeconds + 60 };
   const routesTight = [w.routes[0], tightVan];
 
@@ -319,7 +287,6 @@ test('hub hours: a meeting after hubModeStartSeconds is accepted via the grace w
   assert.equal(withGrace.handoffs.length, 1, 'the grace window covers the shortfall');
   assert.ok(withGrace.handoffs[0].hubGraceUsedSeconds > 0, 'reports that the grace window was actually needed');
 
-  // A meeting scheduled BEFORE the threshold gets no grace at all.
   const tooLate = await findHandoffs({
     ...w, routes: routesTight, hubModeStartSeconds: 999999, hubModeShiftGraceSeconds: 30 * 60
   });
@@ -328,7 +295,6 @@ test('hub hours: a meeting after hubModeStartSeconds is accepted via the grace w
 
 test('two bikes on one van: the second handoff sees the van delayed by the first', async () => {
   const w = makeWorld({ v0Dwell: 11500 });
-  // Clone the bike as a second, identical bike route.
   const bike2 = { ...w.routes[0], driverId: 'bike2', driverName: 'Bike Two', stops: w.routes[0].stops.map((s) => ({ ...s })) };
   const routes = [w.routes[0], bike2, w.routes[1]];
   const drivers = [...w.drivers, { _id: 'bike2', profile: { shiftTiming: 'morning', firstName: 'Bike2' } }];

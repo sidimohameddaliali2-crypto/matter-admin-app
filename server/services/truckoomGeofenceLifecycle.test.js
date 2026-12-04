@@ -5,7 +5,7 @@ import TrackerGeofenceEvent from '../models/TrackerGeofenceEvent.js';
 import truckoom from './truckoomApiService.js';
 import { archiveTrackerEvents, removeExpiredCustomerGeofences } from './truckoomGeofenceLifecycle.js';
 
-const now = new Date('2026-10-23T20:16:00Z'); // 00:16 on 24 October in Dubai
+const now = new Date('2026-10-23T20:16:00Z');
 const key = 'a'.repeat(64);
 const fence = { _id: 'local', businessDate: '2026-10-23', name: `MATTER-20261023-${key.slice(0,24)}`,
   key, truckoomId: 'remote-id' };

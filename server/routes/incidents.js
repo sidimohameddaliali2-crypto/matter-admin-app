@@ -4,7 +4,6 @@ import { protect, authorize } from '../middleware/auth.js';
 
 const router = express.Router();
 
-// GET /api/incidents?startDate=...&endDate=...
 router.get('/', protect, async (req, res) => {
   try {
     const { startDate, endDate, status } = req.query;
@@ -35,7 +34,6 @@ router.get('/', protect, async (req, res) => {
   }
 });
 
-// POST /api/incidents
 router.post('/', protect, async (req, res) => {
   try {
     const { date, vehicleType, incidentType, description } = req.body;
@@ -64,7 +62,6 @@ router.post('/', protect, async (req, res) => {
   }
 });
 
-// PATCH /api/incidents/:id  { status: 'open' | 'resolved' }
 router.patch('/:id', protect, authorize(['super_admin', 'admin', 'manager', 'dispatcher']), async (req, res) => {
   try {
     const { status } = req.body || {};
@@ -82,7 +79,6 @@ router.patch('/:id', protect, authorize(['super_admin', 'admin', 'manager', 'dis
   }
 });
 
-// DELETE /api/incidents/:id
 router.delete('/:id', protect, async (req, res) => {
   try {
     const incident = await Incident.findByIdAndDelete(req.params.id);

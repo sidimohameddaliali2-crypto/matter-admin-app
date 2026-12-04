@@ -1,16 +1,3 @@
-// Read-only report: finds cases where a Matter subscription's manual link
-// (Customer.matterSubscriptionId) points at a bogus/throwaway Customer
-// (created directly from an email prefix or Matter's raw numeric
-// customer_id, e.g. "alex.yacoub" or "1821" — never a proper "CUST-XXXXXX"
-// id) instead of the real, pre-existing Customer with the same name/phone.
-// Because manual link is the highest-priority match in
-// customerMatchService's cascade, the real customer becomes permanently
-// unmatchable for that subscription once this happens — exactly why several
-// customers kept coming up 0/0/0 on macros even after the broader backfill.
-//
-// Makes NO changes — only prints candidates for review.
-//
-// Usage: node scripts/findShadowedRealCustomers.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -33,9 +20,6 @@ const normalizeName = (first, last) => [first, last]
 const normalizePhoneDigits = (value) => String(value || '').replace(/\D/g, '');
 const phoneSuffix = (value, len = 9) => normalizePhoneDigits(value).slice(-len);
 
-// A "real" customerId always looks like CUST-XXXXXX. Anything else (an
-// email prefix, a bare Matter numeric id, etc.) is a throwaway created by
-// the old inline customer-creation paths.
 const looksLikeRealCustomerId = (id) => /^CUST-\d+$/i.test(String(id || ''));
 
 const run = async () => {

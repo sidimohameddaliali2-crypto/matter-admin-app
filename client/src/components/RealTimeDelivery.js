@@ -13,7 +13,6 @@ const RealTimeDelivery = () => {
     const handleDeliveryUpdate = (data) => {
       setUpdates(prev => [data, ...prev.slice(0, 4)]);
       
-      // Auto remove after 5 seconds
       setTimeout(() => {
         setUpdates(prev => prev.filter(update => update.id !== data.id));
       }, 5000);

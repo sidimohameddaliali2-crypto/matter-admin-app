@@ -4,8 +4,6 @@ import User from '../models/User.js';
 import { createVehicleLocationRecorder } from '../services/vehicleLocationCapture.js';
 import { createVehicleLocationCaptureStore } from '../services/vehicleLocationCaptureStore.js';
 
-// A tick records a last-known fleet observation, not every vendor GPS fix.
-// Raw responses and immutable pending batches make capture/retry inspectable.
 const configuredInterval = Number.parseInt(process.env.VEHICLE_LOCATION_RECORD_INTERVAL_MS || '', 10);
 const RECORD_INTERVAL_MS = Number.isSafeInteger(configuredInterval) && configuredInterval >= 60000 ? configuredInterval : 60000;
 
@@ -15,7 +13,6 @@ export function startRecordVehicleLocationsJob(intervalMs = RECORD_INTERVAL_MS) 
     getFleet: () => truckoomApiService.getFleetStatus(),
     getDrivers: () => User.find({ role: 'driver', 'profile.truckoomVehicleNo': { $ne: null } }).select('profile.truckoomVehicleNo').lean(),
     store: createVehicleLocationCaptureStore(),
-    // Log bounded aggregate outcomes only; raw identities/positions remain private.
     onResult: result => console.info('Vehicle location capture', JSON.stringify({
       status: result.status, fleetRows: result.fleetRows, storedRows: result.storedRows,
       rejectedRows: result.rejectedRows, missingFixClock: result.missingFixClock,

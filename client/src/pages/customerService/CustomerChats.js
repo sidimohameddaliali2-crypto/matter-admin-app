@@ -14,8 +14,6 @@ import CustomerContextDrawer from '../../components/customerService/CustomerCont
 import ActionEditor from '../../components/customerService/ActionEditor';
 import {dubaiToday, categoryLabels, errorMessage, filterParams, formatDubai, idOf, prettyStatus, ResourceState, serviceFilterSearch, servicePath, unpack, useServiceResource} from '../../components/customerService/serviceUtils';
 
-// Polling merges by source message identity; opening another contact invalidates
-// every pending response. Older loaded pages keep their own pagination cursor.
 function useInboxPages(path, params, field, epoch) {
   const paramsKey=JSON.stringify(params), identity=`${path}:${paramsKey}`;
   const [state,setState]=useState({identity,rows:[],data:null,loading:!!path,error:'',hasMore:false,nextCursor:null});
@@ -33,8 +31,6 @@ function useInboxPages(path, params, field, epoch) {
       try{
         const data=unpack(await api.get(`${servicePath}${path}`,{params:{...JSON.parse(paramsKey),...(older?{cursor}:{})},signal:controller.signal}))||{};
         if(!live)return;
-        // Compare the full latest payload, including permissions and recovered
-        // context. Unchanged polls must not rebuild the loaded transcript.
         if(!older){
           const signature=JSON.stringify(data);
           if(hasLoaded&&signature===latestSignature){

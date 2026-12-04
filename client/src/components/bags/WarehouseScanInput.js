@@ -2,8 +2,6 @@ import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Camera,QrCode} from 'lucide-react';
 import SimpleQrScanner from '../SimpleQrScanner';
 
-// Owner (2026-10-28): warehouse operators scan labels instead of typing them.
-// A handheld scanner sends its tag followed by Enter; camera scans use the same handler.
 export default function WarehouseScanInput({onScan,disabled=false}){
   const [camera,setCamera]=useState(false),[error,setError]=useState(''),[last,setLast]=useState('');
   const handler=useRef(onScan),recent=useRef({code:'',at:0});handler.current=onScan;

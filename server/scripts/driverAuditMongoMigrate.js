@@ -68,9 +68,6 @@ function archiveFileReference(saved, row, store) {
   return { external: false, reference: ref };
 }
 
-// Previously received objects were already hash-read back by the immutable
-// native writer. Staging checks references and chunk presence without another
-// complete payload scan. It cannot mint a byte-verification or activation proof.
 export async function stageDriverAuditMongoArchiveObjects({ db, archive, objectIndex, readOriginal, fileIndex, objectStoreIdentitySha256 }) {
   const existing = fileIndex ?? await objectFileIndex(db, objectIndex), parts = new Map(), missing = [];
   const store = await objectStoreBinding(db, objectStoreIdentitySha256);
@@ -290,9 +287,6 @@ async function main() {
       === sha(JSON.stringify(after.app._dataAppQueryLoading.queries[historyId]));
     if (!resultsEqual || !identitiesEqual || !historyEqual) throw Error('Original report readback differs');
     await assertCensus();
-    // This inventory proves only its declared objects. It cannot certify that
-    // every historical photo, GPS window and review-snapshot dependency was
-    // included. Never mint an activation parity receipt from this partial check.
     console.log(JSON.stringify({ status: 'staged-data-verified', importSha256: expected,
       documents: original.length, receipts: receiptCount, historical: historicalCount,
       selectedStats, collectorRootsSha256: census.sha256,

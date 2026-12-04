@@ -1,15 +1,3 @@
-// Read-only report: generalizes the Agustin Morales case. Finds every
-// MenuSelectionRecord with no `customer` ref (an "orphan" — created either by
-// the old manual Auto-Assign flow or the auto-populate job when matching
-// missed) whose OWN denormalized name closely matches an existing, properly
-// linked Customer elsewhere in the system. That pattern means the same
-// person has a real account, and the orphan is a duplicate identity that
-// should be deleted (if it's just auto-assigned filler) or reconciled (if it
-// has real self-picked meals), not a genuinely new/unmatched customer.
-//
-// Makes NO changes — only prints candidates for review.
-//
-// Usage: node scripts/findOrphanedRecordDuplicates.js
 
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
@@ -97,16 +85,12 @@ const run = async () => {
       const orphanName = normalizeName(orphan.firstName, orphan.lastName);
       if (!orphanName) continue;
 
-      // Exact match first (cheap), then fall back to fuzzy across all names.
       let matches = customersByNormName.get(orphanName) || [];
       if (matches.length === 0) {
         const closeKey = normNameList.find((k) => isCloseMatch(orphanName, k));
         if (closeKey) matches = customersByNormName.get(closeKey);
       }
 
-      // Exclude a "match" that's actually just this same email already
-      // being the orphan's own (shouldn't happen since orphans have no
-      // customer ref, but keeps this safe if that ever changes).
       matches = matches.filter((m) => String(m.email || '').toLowerCase() !== String(orphan.email || '').toLowerCase());
       if (matches.length === 0) continue;
 

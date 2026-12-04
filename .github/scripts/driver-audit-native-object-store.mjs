@@ -79,8 +79,6 @@ export function proposeNativeObjectStoreEnvironment({ base, before, lookupSha256
   return { after, values };
 }
 
-// Lifecycle is an independently managed bucket setting. A successful object
-// read cannot prove that an enabled expiry rule will retain that object.
 export function validateNativeObjectStoreLifecycle(response, { identitySha256, noConfiguration = false,
   observedAt = new Date().toISOString() } = {}) {
   check(hex(identitySha256) && Number.isFinite(Date.parse(observedAt)) && response && typeof response === 'object'
@@ -118,8 +116,6 @@ export function validateNativeObjectStoreLifecycle(response, { identitySha256, n
     const scope = Object.hasOwn(rule, 'Prefix') ? prefix(rule.Prefix) : Object.hasOwn(rule, 'Filter') ? filterPrefix(rule.Filter) : '';
     const expires = Object.hasOwn(rule, 'Expiration') || Object.hasOwn(rule, 'NoncurrentVersionExpiration');
     if (expires) {
-      // Tags and size predicates cannot establish retention for every existing
-      // or future referenced object. Prefix overlap is therefore conservative.
       check(!retainedPrefixes.some(target => target.startsWith(scope) || scope.startsWith(target)),
         'An enabled bucket expiration may remove retained archive or photo objects');
       unrelatedExpirationRules++;
@@ -286,8 +282,6 @@ export async function externalizeNativeArchive({ db, client, archive, objectStor
         check(same(checked, old), 'A legacy original changed before externalization');
         const bytes = Buffer.concat(await archive.readObject(old._id, { maxBytes: old.reference.size, signal: stop.signal }));
         check(bytes.length === old.reference.size && hash(bytes) === old._id.slice(0, 64), 'Legacy original bytes differ');
-        // The pinned official provider performs the full GET/SHA readback before
-        // returning its frozen reference. Do not repeat that entire read here.
         const reference = await objectStore.putVerifiedObject(old._id, bytes, { signal: stop.signal });
         check(Object.isFrozen(reference), 'External verified reference must be frozen');
         converted[index] = { _id: old._id, externalReference: validateExternalReference(reference,
@@ -416,8 +410,6 @@ export function validateNativeObjectStoreStartupBaseline({ snapshot, baseMtimeMs
   return { kind: 'same-api-startup-supabase-settings', api: snapshot, baseMtimeMs, localMtimeMs,
     liveDriverConnectionProven: false, liveReportBackendBasis: 'clean startup loader; settings older than unchanged API PID/start; unambiguous Supabase launch selection' };
 }
-// Match the read-only diagnostic's credential-free location identity. URI
-// credentials and options never become part of this public control identity.
 export function nativeObjectStoreMongoLocationSha256(uri) {
   check(typeof uri === 'string' && uri.length > 0 && uri.length <= 8192 && !/[\x00-\x20\x7f#]/.test(uri), 'The quota datasource is invalid');
   const match = /^(mongodb(?:\+srv)?):\/\/([^/?#]+)(?:\/([^?#]*))?(?:\?[^#]*)?$/.exec(uri);
@@ -451,8 +443,6 @@ export async function measureNativeObjectStoreClusterHeadroom({ client, targetDa
     return hash(JSON.stringify({ setName: value.setName ?? null, hosts: [...(value.hosts || [])].sort(), msg: value.msg ?? null }));
   };
   const enumerate = async () => {
-    // false requires cluster-wide enumeration privilege; true or omitted can
-    // silently return only the databases visible to a restricted account.
     const result = await command(admin, { listDatabases: 1, nameOnly: true, authorizedDatabases: false });
     check(Array.isArray(result.databases) && result.databases.length > 0 && result.databases.length <= 64
       && !result.partialResultsReturned && !result.cursor, 'The complete cluster database census is unavailable');
@@ -693,8 +683,6 @@ export async function runDriverAuditNativeObjectStore({ operation, sessionId, te
     const journalFile = path.join(folder, 'object-store-externalization-current.private.json'); let journalBytes;
     try { journalBytes = await readNativeObjectStorePrivateFile(journalFile); } catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (!journalBytes) { journalBytes = json(initialNativeExternalizationJournal(hash(planBytes))); await immutable(journalFile, journalBytes); }
-    // This index covers only disposable staging metadata and bounds the orphan
-    // query cost. It contains no evidence payload or permanent per-object log.
     await db.collection('driverAuditNativeFiles').createIndex({ 'reference.chunks.sha256': 1 }, { name: 'native_archive_chunk_references' });
     const result = await externalizeNativeArchive({ db, client, objectStore, validateExternalReference, plan, journal: JSON.parse(journalBytes),
       archive: createDriverAuditMongoArchive({ db, client, capacityBytes }), safety, limits: template.limits,

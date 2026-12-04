@@ -61,8 +61,6 @@ async function immutable(file, bytes, read) {
   } finally { await fs.unlink(temporary); }
 }
 
-// Export only fixed control files selected from the actual import profile.
-// File bodies and host paths leave the server only inside the RSA capsule.
 export async function runDriverAuditNativeControlExport({ operation, sessionId, profileSha256, expectedSha,
   appRoot, recipientPublicKey, qualificationFixtureSha256 }, adapters = {}) {
   let phase = 'checkout', connection, lock;
@@ -200,8 +198,6 @@ export async function runDriverAuditNativeControlExport({ operation, sessionId, 
   }
 }
 
-// Later proof metadata has its own verified encrypted transfer. This operation
-// never changes the original transfer, import profile, datasets or authority.
 export async function runDriverAuditNativeProofs({ operation, sessionId, templateSha256, expectedSha, appRoot }, adapters = {}) {
   let phase = 'checkout', connection, lock;
   const execute = adapters.exec || exec, env = adapters.env || process.env;
@@ -281,7 +277,6 @@ export async function runDriverAuditNativeProofs({ operation, sessionId, templat
         targetSessionId: template.targetSessionId, profileSha256: template.profileSha256, sourceSessionId: sessionId,
         sourceSessionSha256: hash(sourceSessionBytes), sourceReceivedSha256: hash(sourceReceivedBytes),
         input: inputs.find(ref => ref.name === 'activation-template.private.json'), supplementSha256: templateSha256 }, null, 2) + '\n') });
-    // Check the complete destination set before copying any proof.
     for (const item of staged) {
       try { check((await read(path.join(target, item.name), maximumFile)).equals(item.bytes), 'An existing target proof or provenance differs'); }
       catch (error) { if (error.code !== 'ENOENT') throw error; }

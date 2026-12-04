@@ -5,12 +5,12 @@ import { recordActivityChange } from '../../utils/activityCapture';
 
 const DEFAULT_CONFIG = {
   columns: 3,
-  autoFitColumns: true, // New: automatically compute columns that fit per page width
-  rows: 1,  // Number of rows per page (1-6). For 2 cols + 8 items = 4 rows
-  stickerWidth: 100,  // Width in mm
-  stickerHeight: 80,  // Height in mm
-  stickerMargin: 0,   // Margin between stickers in mm
-  paperSize: 'A4',    // Paper size: A4, Letter, A5, Legal
+  autoFitColumns: true,
+  rows: 1,
+  stickerWidth: 100,
+  stickerHeight: 80,
+  stickerMargin: 0,
+  paperSize: 'A4',
   showDeliveryId: true,
   showCustomerId: true,
   showAddress: true,
@@ -30,7 +30,6 @@ const DEFAULT_CONFIG = {
   excludedCompanies: [],
 };
 
-// Paper size dimensions in mm
 const PAPER_SIZES = {
   A4: { width: 210, height: 297, label: 'A4 (210 × 297 mm)' },
   Letter: { width: 216, height: 279, label: 'Letter (8.5 × 11 in)' },
@@ -70,8 +69,6 @@ const formatDateTime = (value) => {
   }
 };
 
-// Deterministic zone color generator so every zone always maps to the same color
-// Generates an HSL color from a stable hash of the zone name and converts to hex
 const hslToHex = (h, s, l) => {
   const sat = s / 100;
   const light = l / 100;
@@ -98,12 +95,10 @@ const getZoneColor = (() => {
     if (!key) return '#6B7280';
     if (cache.has(key)) return cache.get(key);
 
-    // Check if custom color is saved in localStorage
     try {
       const savedColors = localStorage.getItem('zoneColors');
       if (savedColors) {
         const colorMap = JSON.parse(savedColors);
-        // Try exact match first
         const exactMatch = Object.keys(colorMap).find(
           saved => saved.trim().toLowerCase() === key
         );
@@ -117,7 +112,6 @@ const getZoneColor = (() => {
       console.warn('Failed to load saved zone colors:', error);
     }
 
-    // Fallback to deterministic color generation
     const hash = hashZone(key);
     const hue = hash % 360;
     const color = hslToHex(hue, 65, 55);
@@ -170,8 +164,6 @@ const buildStickerData = (delivery) => {
 
   return {
     id: getDeliveryId(delivery) || Math.random().toString(36).slice(2),
-    // The delivery record's own id (not the customer's). A Sunday copy printed
-    // for a Saturday+Sunday customer carries the real Sunday delivery's id.
     deliveryId: String(delivery?.deliveryRecordId || delivery?._id || delivery?.id || ''),
     customerName: delivery?.customerName || 'Unnamed Customer',
     customerId: delivery?.customerId || 'N/A',
@@ -208,7 +200,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
           setSelectedStickerIds(new Set());
           return;
         } catch {
-          // fall back to default
         }
       }
       setConfig(DEFAULT_CONFIG);
@@ -218,14 +209,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
 
     const safeDeliveries = useMemo(() => {
       const list = Array.isArray(deliveries) ? deliveries : [];
-      // A delivery combined with its customer's Sunday delivery (see
-      // applyWeekendCombining server-side — `combinedSunday` on a Saturday
-      // delivery) represents TWO meals handed over in one physical drop-off;
-      // the Sunday record itself is deliberately excluded from list results
-      // so it doesn't look like a separate stop. Print both labels
-      // automatically here instead: the Saturday delivery as-is, plus a
-      // second clone dated for Sunday, so staff never have to separately dig
-      // up and print the hidden Sunday record.
       const expanded = [];
       list.forEach((delivery) => {
         expanded.push(delivery);
@@ -285,7 +268,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
   const filteredDeliveries = useMemo(() => {
     let filtered = safeDeliveries;
 
-    // Apply zone filter
     if (Array.isArray(config.excludedZones) && config.excludedZones.length > 0) {
       const excludedZonesSet = new Set(
         config.excludedZones.map((zone) => zone.trim().toLowerCase())
@@ -296,7 +278,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
       });
     }
 
-    // Apply company filter
     if (Array.isArray(config.excludedCompanies) && config.excludedCompanies.length > 0) {
       const excludedCompaniesSet = new Set(
         config.excludedCompanies.map((company) => company.trim().toLowerCase())
@@ -340,18 +321,10 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
     for (let start = 0; start < list.length; start += chunkSize) {
       const chunk = list.slice(start, start + chunkSize);
       
-      // Create a 2D grid for visual layout
       const grid = Array.from({ length: rowsPerColumn }, () => 
         Array.from({ length: columns }, () => null)
       );
 
-      // Fill COLUMN-BY-COLUMN (top to bottom within each column, left to right across columns)
-      // Input: [A,B,C,D,E,F,G,H] with 2 columns, 4 rows
-      // Results in grid:
-      // [A, E]
-      // [B, F]
-      // [C, G]
-      // [D, H]
       let index = 0;
       for (let col = 0; col < columns; col++) {
         for (let row = 0; row < rowsPerColumn; row++) {
@@ -362,13 +335,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
         }
       }
 
-      // Read ROW-BY-ROW (left to right, top to bottom)
-      // This gives us: [A, E, B, F, C, G, D, H]
-      // CSS grid renders this with 2 columns left-to-right, top-to-bottom:
-      // A | E
-      // B | F
-      // C | G
-      // D | H
       for (let row = 0; row < rowsPerColumn; row++) {
         for (let col = 0; col < columns; col++) {
           const value = grid[row][col];
@@ -384,7 +350,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
     return arranged;
   };
 
-  // Helper to calculate columns and rows based on config and paper size
   const getLayoutDimensions = () => {
     const paperSize = PAPER_SIZES[config.paperSize] || PAPER_SIZES.A4;
     const stickerWidth = config.stickerWidth || 100;
@@ -524,7 +489,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
           )}</span>`
         : `<span class="driver-name">${escapeHtml(data.driverName)}</span>`;
 
-    // Build top section with driver color box on the left and header + customer info on the right
     return `
       <div class="sticker ${config.borderStyle}">
         ${
@@ -595,15 +559,12 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
   };
 
   const buildPrintMarkup = (deliveriesToPrint) => {
-    // Use the same layout dimensions as preview
     const { printColumns, rowsPerColumn } = getLayoutDimensions();
 
-    // Compute page + layout metrics
     const paperSize = PAPER_SIZES[config.paperSize] || PAPER_SIZES.A4;
     const stickerWidth = config.stickerWidth || 100;
     const stickerHeight = config.stickerHeight || 80;
 
-    // Arrange deliveries using the calculated columns and rows
     const orderedDeliveries = arrangeDeliveries(
       deliveriesToPrint,
       printColumns,
@@ -613,7 +574,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
       }
     );
 
-    // Build a single continuous grid so stickers flow naturally across pages
     const allStickersHtml = orderedDeliveries.map(buildStickerHtml).join('');
 
     const borderRadius =
@@ -623,7 +583,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
         ? '32px'
         : '0px';
 
-    // paperSize, stickerWidth, stickerHeight, printColumns already computed above
 
     return `
   <!DOCTYPE html>
@@ -798,9 +757,6 @@ const StickerDesignerModal = forwardRef(({ isOpen, onClose, deliveries = [], ini
     alert('Sticker design saved. It will load automatically next time.');
   };
 
-  // Lets a parent (e.g. PrintConfigModal) trigger printing synchronously from its own
-  // click handler, using this instance's current config, without showing this
-  // component's own designer UI (isOpen can stay false).
   useImperativeHandle(ref, () => ({ print: handlePrint }));
 
   if (!isOpen) return null;

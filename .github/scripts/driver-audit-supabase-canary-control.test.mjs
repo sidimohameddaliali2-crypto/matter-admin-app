@@ -920,8 +920,6 @@ test('the actual public Supabase backend meters the bounded proof GET below the 
   assert(calls.some(value => value.pathname.endsWith('/matter_hosted_app_read_egress_reserve')));
   assert(calls.some(value => value.pathname.endsWith('/matter_hosted_app_read_egress_settle')));
   assert(calls.filter(value => value.pathname.startsWith('/storage/')).every(value => value.method === 'GET'));
-  // Simulate loss of only the tiny local proof. A fresh real backend reuses the
-  // already verified compressed cache object; no second object download occurs.
   await fs.unlink(proof); await f.promote();
   assert.equal(downloads().length, 1); assert.equal(transport.counters.closes, 2);
   assert.equal(sha(await fs.readFile(proof)), f.acceptanceSha256);

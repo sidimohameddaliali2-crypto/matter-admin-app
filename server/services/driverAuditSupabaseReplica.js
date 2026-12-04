@@ -166,9 +166,6 @@ export async function verifyDriverAuditSupabaseServingPackage({ head, archive } 
   }
   const loaded = await loadRemotePreviewPackage({ descriptor: head.descriptor, transport: archive,
     parallelCoreReads: Boolean(head.lightView) });
-  // The existing package loader verifies browser/generation and requires every
-  // deferred-query/GPS reference to be declared. Read ALL declarations here,
-  // including optional files, without retaining their bodies in another map.
   for (const name of Object.keys(descriptor.files)) await loaded.readAsync(name);
   const publication = JSON.parse(loaded.read('publication.private.json'));
   const observedAt = publication?.head?.source?.observedAt ?? null;
@@ -182,8 +179,6 @@ export async function verifyDriverAuditSupabaseServingPackage({ head, archive } 
   return { descriptor, totalBytes: total };
 }
 
-// Canonical Supabase records, reviews and archive objects remain in place.
-// Only this separate CAS document selects the staff-visible, verified package.
 export function createDriverAuditSupabaseReplica({ state, archive } = {}) {
   check(typeof state?.read === 'function' && typeof state?.compareAndSwap === 'function'
     && typeof archive?.readObject === 'function' && typeof archive?.putVerifiedObject === 'function',
@@ -194,7 +189,6 @@ export function createDriverAuditSupabaseReplica({ state, archive } = {}) {
   async function readObject(key, options = {}) {
     check(typeof key === 'string' && /^[a-f0-9]{64}\.gz$/.test(key)
       && positive(options.maxBytes) && options.maxBytes <= chunkLimit, 'Invalid immutable Supabase serving object request');
-    // The supplied archive is already the shared hash-verified read cache.
     return archive.readObject(key, options);
   }
 
@@ -245,8 +239,6 @@ export function createDriverAuditSupabaseReplica({ state, archive } = {}) {
       return receipt;
     },
     async activate({ expected, head } = {}) {
-      // Capture caller metadata before any async work. No caller mutation can
-      // change the verified identities between archive checks and the CAS.
       pointer(head);
       const encoded = JSON.stringify(head);
       check(Buffer.byteLength(encoded) <= pointerLimit, 'Supabase serving pointer exceeds its metadata bound');

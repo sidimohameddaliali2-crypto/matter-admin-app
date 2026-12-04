@@ -33,8 +33,6 @@ const fields = (req, keys) => Object.fromEntries(keys.filter(key => req.body?.[k
 const staffFields = ['userId', 'mode', 'enabled', 'availableMinutes', 'displayName', 'externalAuthorIds', 'availabilityDate', 'reason', 'requestId'];
 router.use(protect, loadServiceAccess);
 router.get('/me', endpoint(req => ({ capabilities: req.serviceCapabilities, profile: req.serviceProfile, ...(workspaceEnabled(req)?{supportWorkspace:true}:{}), ...(req.app.get('supportWorkspaceFixture') === true ? {fictionalWorkspace:true} : {}) })));
-// Initial setup exposes a minimal existing-account selector, never the staff
-// administration document, password fields or arbitrary customer records.
 router.get('/team', endpoint(req => getServiceTeam(actor(req))));
 router.put('/team', endpoint(async req => ({ profile: await configureServiceStaff({ ...fields(req, staffFields), actor: req.user }) })));
 router.post('/setup', endpoint(async req => ({ profile: await configureServiceStaff({ ...fields(req, staffFields), mode: 'supervisor', actor: req.user }) })));

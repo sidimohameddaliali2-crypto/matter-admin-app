@@ -118,8 +118,6 @@ async function stageRuntimeFile(archive, label, value) {
   return { name, ref };
 }
 
-// The source reader has already bound each selected window to its immutable GPS namespace. Open only
-// those exact source files, hash both originals, and preserve the two clocks separately.
 export async function readDriverAuditDeliveryGpsScope({ source, candidate, peers = [], asOf = source?.gpsAsOf,
   complete = false } = {}) {
   const needed = candidate?.inputs?.gps;
@@ -289,8 +287,6 @@ async function projectPolicy({ row, gps, view, original, source, policyScope, re
     return savedHouseholdStop ? related.length > 0 && related.every(match => matchesSavedHouseholdStop(savedHouseholdStop, match, peers))
       : related.length === 0;
   };
-  // Keep an established stop only while both original member bindings and
-  // clocks remain exact. A different pair or arrangement requires joint review.
   requireEvidence(sameHousehold(households, rows),
     'Accepted household changes require joint evidence qualification');
   if (policyScope.householdArrangements.length && changedPeers.length) {
@@ -373,8 +369,6 @@ export async function createDriverAuditDeliveryCaseProjector({ codeRoot, builder
   return input => projectDriverAuditDeliveryCase({ ...defaults, ...input, rules });
 }
 
-// Project one selected case. All source and retained reads are exact case
-// references; the full report builder and compatibility publisher are never run.
 export async function projectDriverAuditDeliveryCase({ source, candidate, prior = null, archive,
   policyScope, gpsScope, codeRoot, builderSha256, rules } = {}) {
   const { key, day, detail, history, summary, inputs } = candidate ?? {};

@@ -38,10 +38,6 @@ const userSchema = new mongoose.Schema({
     assignedZone: String,
     shiftTiming: String,
     vehicleId: String,
-    // Which Truckoom-tracked vehicle (their vehicle_no, e.g. "71591") this
-    // driver's real GPS comes from. Dispatch maintains the managed fleet's
-    // link from confirmed custody; other driver links remain manually set.
-    // Null for drivers with no tracked vehicle.
     truckoomVehicleNo: {
       type: String,
       default: null
@@ -50,9 +46,6 @@ const userSchema = new mongoose.Schema({
       type: String,
       enum: ['bike', 'van', 'car']
     },
-    // Max stops per optimized route for this driver. Optional — when unset,
-    // route optimization falls back to the vehicle-type default (see
-    // VEHICLE_STOP_CAPACITY in services/routeOptimizationService.js).
     stopCapacity: Number,
     vehiclePaper: String,
     baseSalary: Number,
@@ -110,10 +103,6 @@ const userSchema = new mongoose.Schema({
     live_map: { type: Boolean, default: false },
     yellowblock: { type: Boolean, default: false }
   },
-  // false = permissions have never been explicitly set for this user, so page
-  // visibility falls back to the role defaults. true = an admin configured them
-  // in the permissions modal, so the stored object is authoritative (an explicit
-  // `false` genuinely hides that page).
   permissionsConfigured: { type: Boolean, default: false },
   location: {
     latitude: Number,
@@ -128,20 +117,15 @@ const userSchema = new mongoose.Schema({
   }],
   kpi: {
     score: { type: Number, default: 0 },
-    // avgLateTime / accuracyRate: pre-existing field names the UI reads
-    // (Drivers.js, DriverDetail.js) — now hold the current month's Average
-    // Delay (late deliveries only) and On-Time Delivery Rate, computed by
-    // services/driverKpiService.js.
     avgLateTime: { type: Number, default: 0 },
     accuracyRate: { type: Number, default: 0 },
     complaintsCount: { type: Number, default: 0 },
-    // Month-to-date driver scorecard (see services/driverKpiService.js)
     updateRate: { type: Number, default: 0 },
     totalDeliveries: { type: Number, default: 0 },
     onTimeDeliveries: { type: Number, default: 0 },
     lateDeliveries: { type: Number, default: 0 },
     updatedDeliveries: { type: Number, default: 0 },
-    period: { type: String, default: '' }, // 'YYYY-MM' the numbers above reflect
+    period: { type: String, default: '' },
     lastCalculatedAt: { type: Date, default: null }
   },
   dashboardLayout: {
@@ -171,22 +155,14 @@ userSchema.methods.correctPassword = async function(candidatePassword, userPassw
   return await bcrypt.compare(candidatePassword, userPassword);
 };
 
-// Only re-seed permissions from role defaults when the role changed AND the
-// caller didn't also send an explicit permissions object in the same save.
-// (Previously a role change always wiped custom permissions the admin had just
-// set in the modal, because the modal sends role + permissions together.)
 userSchema.pre('save', function(next) {
   if (this.isModified('role') && !this.isModified('permissions')) {
     this.permissions = getDefaultPermissions(this.role);
-    // Role changed on its own — go back to "follows role defaults" mode.
     this.permissionsConfigured = false;
   }
   next();
 });
 
-// Canonical list of page-permission keys. MUST stay in sync with
-// client/src/constants/permissions.js. The trailing group are legacy/non-page
-// keys kept so existing documents and any old checks don't break.
 const PERMISSION_KEYS = [
   'dashboard',
   'deliveries', 'drivers', 'fleet', 'delivery_changes', 'bags', 'reports', 'events', 'complaints',
@@ -197,7 +173,6 @@ const PERMISSION_KEYS = [
   'late_deliveries', 'live_map', 'settings', 'yellowblock',
 ];
 
-// Which keys default to ON for each role. A role missing here gets nothing.
 const ROLE_DEFAULT_KEYS = {
   super_admin: PERMISSION_KEYS,
   admin: [
@@ -229,11 +204,6 @@ function getDefaultPermissions(role) {
   return out;
 }
 
-// The permission set the app should actually enforce for a user:
-// - super_admin always gets everything
-// - unconfigured users fall back entirely to role defaults
-// - configured users: their stored value wins for every key it has (true OR
-//   false); role defaults only fill keys added after they were configured.
 function effectivePermissions(user) {
   if (!user) return {};
   if (user.role === 'super_admin') return getDefaultPermissions('super_admin');

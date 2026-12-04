@@ -1,5 +1,3 @@
-// Retain the original service date through temporary queue/DB failures. The
-// next daily run may add another date, but must not replace a pending retry.
 export function createScheduledImportEnqueuer({ enqueue, setTimer = setTimeout,
   clearTimer = clearTimeout, retryMs = 60000, onError = date => console.error(`[MatterImport] Could not queue ${date}; retrying that date.`) }) {
   const pending = new Map();

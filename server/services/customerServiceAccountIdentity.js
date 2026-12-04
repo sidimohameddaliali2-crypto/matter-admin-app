@@ -3,9 +3,6 @@ import { conversationNavigationLink } from './customerServiceContactLinks.js';
 
 const table = 'gallabox_private.inbox_record';
 
-// A grouped inbox uses its oldest thread as a stable URL. That thread may
-// predate identity reconciliation. Resolve only within the exact native
-// contact/account/channel, and keep every conflicting observation blocking.
 function sourceGroupIdentity(conversation, related) {
   const contactId = conversation?.sourceMetadata?.externalContactId;
   if (conversation?.source !== 'gallabox' || !conversation.scope || !contactId)
@@ -25,8 +22,6 @@ function sourceGroupIdentity(conversation, related) {
   return { customerId, identityConversationId: String(current._id) };
 }
 
-// All records here are internal source observations. This shared pure proof
-// permits batched directory reads without weakening the per-thread account read.
 export function verifiedSourceAccountRecords({ conversation, threads, contacts, navigation }) {
   const identity = sourceGroupIdentity(conversation, threads);
   if (!identity || navigation?.linkOverride !== false || !Array.isArray(contacts) || contacts.length !== 1)

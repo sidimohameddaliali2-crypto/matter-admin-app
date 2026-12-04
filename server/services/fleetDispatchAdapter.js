@@ -14,8 +14,6 @@ export function fleetRequestContext(req) {
   return { actorId, secret, roster: fleetRoster() };
 }
 
-// The URL and ordinary assignment field constrain the signed Dispatch command.
-// A retry carries the exact reviewed command, even after custody has changed.
 export async function saveReviewedFleetEdit(req, { sourceVehicleId, alias, driverId }) {
   const context = fleetRequestContext(req);
   const { roster } = context;

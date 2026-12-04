@@ -24,7 +24,6 @@ function reportFrameUrl(value, viewKey) {
         if (viewParameters.has(name) || name.startsWith('report_')) url.searchParams.set(name, value);
       }
     } catch {
-      // The report can open with default filters if browser storage is unavailable.
     }
   }
   url.searchParams.set('staffFrame', '1');
@@ -95,7 +94,6 @@ export default function DriverReports() {
         const data = await response.json();
         if (!active) return;
         if (attempt.reconnect) {
-          // Renew the cookie without reloading the review and its draft.
           const child = frame.current?.contentWindow;
           if (child && frame.current.contentDocument) {
             child.dispatchEvent(new child.Event('focus'));
@@ -162,7 +160,6 @@ export default function DriverReports() {
           sessionStorage.setItem(viewKey, location.search);
         }
       } catch {
-        // A failed or no-longer same-origin frame has no report filters to retain.
       }
     }
     window.addEventListener('pagehide', saveView);

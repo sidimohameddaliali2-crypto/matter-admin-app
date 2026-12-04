@@ -50,9 +50,6 @@ async function fixture(t, { failure = false, exerciseCollection = false, history
   const enrolled = { version: 1, syncSha256: sha(sync), sourceSha256: sha(source),
     armedAt: new Date(Date.now() - 1000).toISOString() };
   const enrollmentFile = path.join(root, 'launch-verified.private.json');
-  // Only the external runner boundary is replaced here. Real CLI parsing,
-  // complete source/config verification and enrollment reads run in the child;
-  // the actual scheduler/build/CAS path has separate service fixtures.
   const hook = path.join(root, 'runner-boundary.mjs');
   const replacement = `export async function runDriverAuditSupabaseSync(input){
     if (${failure}) throw Error('fictional private failure must not be printed');

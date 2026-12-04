@@ -191,7 +191,6 @@ for (const core of [false, true]) test(`allergies stay blocked through main and 
     { matterInputs: [nutrition] });
   await assign();
   assert.deepEqual(writes.map(meal => meal.mealName), [...Array(core ? 2 : 1).fill('Beef with slaw'), 'Morning eggs']);
-  // The standard rotation needs a main entry to be configured even if it is blocked.
   available = dishes.filter(dish => dish._id !== 'safe-main' && dish._id !== 'safe-breakfast');
   const previousWrites = writes.length;
   const blocked = await assign();
@@ -351,7 +350,6 @@ for (const date of ['2026-10-31', '2026-11-01', '2026-11-19']) {
       reads++;
       assert.equal(filter.itemDate.toISOString().slice(0, 10), date);
       const ingredientQuery = makeQuery(filter);
-      // A real Mongoose Query is a single-execution thenable, unlike a Promise.
       let executed = false;
       t.mock.method(ingredientQuery, 'exec', async () => {
         if (executed) throw new Error('Query was already executed: MenuItem.find');

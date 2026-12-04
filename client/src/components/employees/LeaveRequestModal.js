@@ -61,7 +61,6 @@ const LeaveRequestModal = ({ isOpen, onClose, employee, onSubmit }) => {
       await onSubmit(formData);
       setFormData(emptyForm);
     } catch (err) {
-      // Error handled by Redux
     }
   };
 

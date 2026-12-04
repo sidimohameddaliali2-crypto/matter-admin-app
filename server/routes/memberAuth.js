@@ -25,7 +25,6 @@ const memberResponse = (member, partner) => ({
   }
 });
 
-// GET /api/member/auth/invite/:token — PUBLIC. Resolve an invite link to its partner.
 router.get('/invite/:token', async (req, res) => {
   try {
     const partner = await Partner.findOne({ memberInviteToken: req.params.token });
@@ -46,7 +45,6 @@ router.get('/invite/:token', async (req, res) => {
   }
 });
 
-// POST /api/member/auth/register — PUBLIC. First join OR returning "login".
 router.post('/register', async (req, res) => {
   try {
     const { inviteToken, name, email, dietaryExclusions } = req.body;
@@ -90,7 +88,6 @@ router.post('/register', async (req, res) => {
   }
 });
 
-// POST /api/member/auth/login — PUBLIC. Returning member, no profile creation.
 router.post('/login', async (req, res) => {
   try {
     const { inviteToken, email } = req.body;
@@ -125,7 +122,6 @@ router.post('/login', async (req, res) => {
   }
 });
 
-// GET /api/member/auth/me
 router.get('/me', memberProtect, (req, res) => {
   res.json({ success: true, data: { member: req.member } });
 });

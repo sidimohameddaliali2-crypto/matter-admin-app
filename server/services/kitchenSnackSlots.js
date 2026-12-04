@@ -1,8 +1,5 @@
-// Restart the first/second pool rotation for each food day in a delivery.
 export const coreSnackPoolForSlot = (slot, snacksPerDay) => (slot % snacksPerDay) % 2 === 0 ? 'first' : 'second';
 
-// A failed first slot must not make a saved second-slot snack count as first
-// on the next preparation attempt.
 export function missingCoreSnackSlots(meals, count, eligiblePools, originalPools = eligiblePools, snacksPerDay = count) {
   const occupied = new Set();
   const slots = Array.from({ length: Math.max(0, Math.floor(count)) }, (_, slot) => slot);
@@ -17,10 +14,6 @@ export function missingCoreSnackSlots(meals, count, eligiblePools, originalPools
       }
     } else unnumbered.push(meal);
   }
-  // Preserve legacy saved snacks without rewriting them. Prefer the pool
-  // matching their name among customer-eligible options. If none match, a
-  // unique original pool match preserves the slot of a now-ineligible snack.
-  // Ambiguous or removed legacy names still consume one available slot.
   for (const meal of unnumbered) {
     let first = eligiblePools.first.some(option => name(option.name) === name(meal.mealName));
     let second = eligiblePools.second.some(option => name(option.name) === name(meal.mealName));

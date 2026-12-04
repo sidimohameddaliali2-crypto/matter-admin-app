@@ -1,5 +1,3 @@
-// Explicit loopback-only viewing mode for the local prototype. The destination
-// app's login and staff grants are unchanged. No identity or grant is persisted.
 import fs from 'node:fs';
 import path from 'node:path';
 import Staff from '../models/ServiceStaffProfile.js';
@@ -16,7 +14,6 @@ export function readOnlyPreviewStore(store){
 export async function localReadPreviewIdentity(){
  const profiles=await Staff.find({enabled:true,mode:'supervisor'}).lean();
  const users=await sourceStaffUsers(profiles.map(p=>p.userId));
- // Reuse an existing linked read scope. Prefer its existing reporting access.
  const profile=[...profiles].sort((a,b)=>Number(Boolean(b.grants?.includes('reportingAccess')))-Number(Boolean(a.grants?.includes('reportingAccess')))).find(p=>users.some(u=>String(u._id)===String(p.userId)));
  const source=users.find(u=>String(u._id)===String(profile?.userId));
  if(!source)throw Error('An existing linked supervisor read scope is required for the local preview.');
@@ -28,8 +25,6 @@ export async function installLocalReadPreview(app,{enabled,origin,root,identity}
  if(enabled!==true||url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password)throw Error('Local read preview requires explicit enablement and loopback binding.');
  const {user,profile}=identity||await localReadPreviewIdentity();
  if(!getServiceCapabilities(user,profile).supervise)throw Error('Existing supervisor read access is unavailable.');
- // The loopback gate is the preview's authority. Reuse the existing verified-
- // actor/read-scope machinery without issuing any identity-provider session.
  const verifier=createServiceStaffAuth({supabase:{},resolve:async()=>user,fetchImpl:async()=>Response.json({success:true,data:{user}})});
  const verified=await verifier.authenticate('Bearer cs-matter.local-read-preview');
  const auth={authenticate:async()=>verified};

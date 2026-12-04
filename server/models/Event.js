@@ -32,7 +32,6 @@ const eventSchema = new mongoose.Schema(
     venue: {
       type: {
         type: String,
-        // The event form's Add Venue action supports custom company venue names.
         trim: true,
         required: true
       },
@@ -52,7 +51,7 @@ const eventSchema = new mongoose.Schema(
       longitude: Number
     },
     arrivalTime: {
-      type: String, // HH:mm format (e.g., "15:00" for 3pm)
+      type: String,
       required: [true, 'Arrival time is required']
     },
     pointOfContact: {
@@ -96,7 +95,7 @@ const eventSchema = new mongoose.Schema(
         type: Number,
         default: 1
       },
-      staffNames: [String], // Names of staff attending
+      staffNames: [String],
       specialRequests: {
         type: String,
         default: ''
@@ -147,9 +146,6 @@ const eventSchema = new mongoose.Schema(
       disassemblyTime: String,
       notes: String
     },
-    // Whose driver handles a Yellow Block event: their own ('yellow_block', the
-    // default and the only behaviour before this field existed) or a Matter
-    // driver ('matter'). Only meaningful when companyName is 'Yellow Block'.
     driverProvider: {
       type: String,
       enum: ['yellow_block', 'matter'],

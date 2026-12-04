@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildNewCustomerQueue } from './dispatcherNewCustomerQueue.js';
-const now=new Date('2026-11-22T21:00:00Z'); // 23 November in Dubai.
+const now=new Date('2026-11-22T21:00:00Z');
 const sub=(id,customer,type='new')=>({subscription_id:id,customer_id:customer,customer_type:type});
 const job=(extra={})=>({type:'Delivery',status:'pending',matterCustomerId:'42',matterSubscriptionId:'7',scheduledTime:'2026-11-23T03:00:00Z',...extra});
 const queue=(jobs,sources=[sub(7,42)],customers=[])=>buildNewCustomerQueue(sources,customers,jobs,now);

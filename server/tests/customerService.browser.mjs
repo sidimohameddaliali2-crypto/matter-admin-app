@@ -1,5 +1,4 @@
 import {startGallaboxSync,getGallaboxSyncStatus} from '../services/customerServiceGallaboxSync.js';
-// Remote, isolated QA only. Never imports production server.js or starts its jobs.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -148,7 +147,6 @@ try {
   await adrien.setViewportSize({width:1280,height:800});
   assert.ok(await adrien.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),'No horizontal page overflow');
   console.log('PASS: real browser reviewer queue, claim, draft/reload, review+action transaction, supervisor reassignment/reload, 1440/1280 views.');
-  // Timer, real provider adapter and DB complete without clicking capture.
   conversationCount=5;nativeFixture.messages.push({externalMessageId:'automatic-new',externalConversationId:'thread-4',authorType:'customer',sentAt,type:'text',text:'Automatic source message'});
   providerEnv.CUSTOMER_SERVICE_GALLABOX_SYNC_ENABLED='true';sync=startGallaboxSync({env:providerEnv,fetchImpl:provider,intervalMs:50});
   const deadline=Date.now()+30000;let status;

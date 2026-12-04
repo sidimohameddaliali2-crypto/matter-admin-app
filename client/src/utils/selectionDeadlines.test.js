@@ -14,7 +14,7 @@ test.each([
 });
 
 test('missing legacy rules keep today open using the Dubai date', () => {
-  const now = new Date('2026-10-25T21:00:00Z'); // Monday 01:00 Dubai.
+  const now = new Date('2026-10-25T21:00:00Z');
   expect(isPastSelectionDeadline('2026-10-25', [], now)).toBe(true);
   expect(isPastSelectionDeadline('2026-10-26', [], now)).toBe(false);
 });

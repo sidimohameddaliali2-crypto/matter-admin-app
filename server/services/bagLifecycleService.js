@@ -7,8 +7,6 @@ const fault=(message,statusCode=409)=>Object.assign(new Error(message),{statusCo
 const warehouseRoles=new Set(['super_admin','admin','manager','store_keeper']);
 export const bagCommandFingerprint=(command,actor)=>createHash('sha256').update(JSON.stringify({action:command.action,actor:id(actor._id),driverId:id(command.driverId),deliveryId:id(command.deliveryId),customerId:command.customerId||'',inspected:command.inspected===true})).digest('hex');
 
-// Pure transition policy. The store commits state and the event together in one
-// atomic bag-document update; no transaction-capable Mongo deployment is required.
 export function planBagMovement(bag,command,actor,now=new Date()) {
   const {action}=command;
   const scannedDelivery=action==='deliver'&&actor.role==='driver'&&command.physicalScan===true;
@@ -41,7 +39,6 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
     if(bag.quantity!=null&&bag.quantity!==1)throw fault('This tag represents an unresolved quantity. Reconcile individual physical tags first.');
     set.lifecycleState=bag.condition==='poor'?'quarantined':'received';set.location='warehouse';set.status='maintenance';set.quantity=1;clearAssignment();
   }else if(action==='pack'){
-    // A confirmed dispatcher scan can reconcile recorded custody and pack in one write.
     if(actor.role!=='dispatcher')warehouse();
     if(command.dispatcherHandover===true){
       const blocked=dispatcherStockBlock(bag,command.physicalScan===true);
@@ -81,9 +78,6 @@ export function planBagMovement(bag,command,actor,now=new Date()) {
   }else if(action==='deliver'){
     if(!isDriver||!command.customerId||!command.deliveryId)throw fault('An assigned driver, customer and delivery are required.',403);
     if(state==='with_customer'&&id(bag.currentDelivery)===id(command.deliveryId)&&bag.assignedTo?.customer?.customerId===command.customerId&&ownDriver)return {duplicate:true};
-    // Owner (2026-10-27): the driver's physical delivery scan is authoritative
-    // from every prior state, including collected/retired or another holder.
-    // Keep damage evidence and old custody in history rather than blocking save.
     const scanned=scannedDelivery;
     if(!scanned)requireState('outbound','legacy_unverified');
     if(!scanned&&(bag.isFlagged||bag.condition==='poor'))throw fault('Flagged or damaged bags cannot be delivered.');
@@ -145,8 +139,6 @@ export async function executeBagMovement(repository,bagId,command,actor) {
   if(plan.duplicate)return {bag,duplicate:true};
   if(typeof command.scanCode==='string')plan.event.scanCode=command.scanCode;
   if (command.action === 'deliver' && command.deliveryId) plan.event.deliveryId = command.deliveryId;
-  // Immutable metadata on the first accepted movement. Replays above return
-  // the original event, including a historical event with unknown acquisition.
   if (command.physicalScan === true && command.action === 'deliver' && actor.role === 'driver') {
     if (command.acquisition === 'manual') plan.event.acquisition = 'manual';
     if (command.acquisition === 'qr' && command.scannedAt) {
@@ -156,7 +148,6 @@ export async function executeBagMovement(repository,bagId,command,actor) {
   }
   const updated=createFromScan?await repository.create(bag,plan):await repository.commit(bag,plan);
   if(updated)return {bag:updated,duplicate:false};
-  // Concurrent identical retries may have committed while we were reading.
   const current=await repository.find(normalizeBagId(bagId));
   if(current&&planBagMovement(current,command,actor).duplicate)return {bag:current,duplicate:true};
   throw fault('Concurrent bag movement detected. Refresh and reconcile before retrying.');

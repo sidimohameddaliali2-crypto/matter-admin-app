@@ -1,4 +1,3 @@
-// Mirror of the company-wide policy in server/config/selectionDeadlines.js.
 export const FIXED_SELECTION_DEADLINES = [
   { deliveryDay: 'Monday', daysBefore: 3, deadlineTime: '15:00' },
   { deliveryDay: 'Tuesday', daysBefore: 2, deadlineTime: '00:00' },
@@ -11,8 +10,6 @@ export const FIXED_SELECTION_DEADLINES = [
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DUBAI_OFFSET_MS = 240 * 60 * 1000;
 
-// Both the partner calendar and customer Menu Selection use Dubai wall time,
-// even when the customer is travelling or the browser uses another timezone.
 export const isPastSelectionDeadline = (dateKey, selectionDeadlines, now = new Date()) => {
   if (!dateKey) return false;
   const day = new Date(`${dateKey}T00:00:00Z`);

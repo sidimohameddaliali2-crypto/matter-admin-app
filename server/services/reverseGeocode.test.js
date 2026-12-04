@@ -1,5 +1,3 @@
-// Reverse geocoding (coordinates -> address) for the driver app's reported
-// positions. Google is stubbed; the cache/throttle behaviour is what matters.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import axios from 'axios';
@@ -57,7 +55,7 @@ test('"no address found" and Google failures return null and are remembered brie
   } finally { g.restore(); }
   const g2 = stubGoogle(() => { throw new Error('network down'); });
   try {
-    assert.equal(await reverseGeocode(25.31, 55.41), null); // swallowed, never throws into a request
+    assert.equal(await reverseGeocode(25.31, 55.41), null);
   } finally { g2.restore(); }
 });
 
@@ -88,12 +86,12 @@ test('a moving driver is not re-resolved on every position update (same cell, or
   const g = stubGoogle((latlng) => ok(`Address for ${latlng}`));
   try {
     const first = await addressForDriver('driver-1', 25.12345, 55.22222);
-    const sameCell = await addressForDriver('driver-1', 25.12349, 55.22226); // ~5 m later
-    const movedFar = await addressForDriver('driver-1', 25.2, 55.3); // far, but inside the 5-minute window
+    const sameCell = await addressForDriver('driver-1', 25.12349, 55.22226);
+    const movedFar = await addressForDriver('driver-1', 25.2, 55.3);
     assert.equal(first, sameCell);
-    assert.equal(movedFar, first); // reused: throttled per driver
+    assert.equal(movedFar, first);
     assert.equal(g.calls.length, 1);
-    const other = await addressForDriver('driver-2', 25.2, 55.3); // a different driver still gets their own lookup
+    const other = await addressForDriver('driver-2', 25.2, 55.3);
     assert.notEqual(other, first);
     assert.equal(g.calls.length, 2);
   } finally { g.restore(); }

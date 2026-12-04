@@ -1,25 +1,9 @@
-/**
- * Slow Query Logging Middleware
- * 
- * Monitors MongoDB queries and logs those exceeding a threshold duration.
- * Helps identify performance bottlenecks in the database layer.
- * 
- * Initialize: setupSlowQuerylogging()
- * 
- * Configuration:
- * - SLOW_QUERY_THRESHOLD_MS: milliseconds threshold (default: 100ms)
- * - LOG_SLOW_QUERIES: Enable/disable logging (default: true in development)
- */
 
 import mongoose from 'mongoose';
 
 const SLOW_QUERY_THRESHOLD = parseInt(process.env.SLOW_QUERY_THRESHOLD_MS || '100', 10);
 const ENABLE_SLOW_LOGS = process.env.LOG_SLOW_QUERIES !== '0';
 
-/**
- * Setup slow query logging on Mongoose connection
- * Call after mongoose.connect()
- */
 export const setupSlowQuerylogging = () => {
   if (!ENABLE_SLOW_LOGS) {
     console.log('💤 Slow query logging disabled');
@@ -28,11 +12,9 @@ export const setupSlowQuerylogging = () => {
 
   const db = mongoose.connection;
 
-  // Log query events
   db.on('open', () => {
     console.log(`⏱️  Slow query logging enabled (threshold: ${SLOW_QUERY_THRESHOLD}ms)`);
 
-    // Monitor all query types
     ['find', 'count', 'countDocuments', 'distinct', 'findOneAndUpdate', 'updateOne', 'updateMany', 'deleteOne', 'deleteMany'].forEach((method) => {
       mongoose.Query.prototype.constructor.collection.on('query', function (query) {
         const startTime = Date.now();
@@ -63,10 +45,6 @@ export const setupSlowQuerylogging = () => {
   });
 };
 
-/**
- * Setup slow query logging using low-level MongoDB command monitoring
- * This is more reliable than the Mongoose approach
- */
 export const setupMongooseSlowQueryMonitoring = () => {
   if (!ENABLE_SLOW_LOGS) {
     console.log('💤 Slow query logging disabled');
@@ -82,7 +60,6 @@ export const setupMongooseSlowQueryMonitoring = () => {
     }
 
     mongodbClient.on('commandStarted', (event) => {
-      // Store start time for this command
       event._startTime = Date.now();
     });
 
@@ -94,7 +71,6 @@ export const setupMongooseSlowQueryMonitoring = () => {
           `⏱️  SLOW QUERY (${duration}ms): ${event.commandName} on ${event.databaseName} collection`
         );
         
-        // Log the query details for debugging
         if (process.env.NODE_ENV === 'development') {
           console.warn('   Details:', JSON.stringify(event.command, null, 2).substring(0, 500));
         }

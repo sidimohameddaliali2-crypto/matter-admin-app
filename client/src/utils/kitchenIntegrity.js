@@ -34,9 +34,6 @@ export const kitchenInputErrors = (customer) => {
   if (customer?.nutritionUnits && customer.nutritionUnits !== expectedUnits) errors.push('Nutrition units do not match the customer plan.');
   const raw = customer?.targetMacros || customer?.customerMacros || customer?.macros || customer?.mealMacros || customer || {};
   const macros = raw.total || raw;
-  // Matter Core C/P are food weights, not nutrient targets. Its fat field is
-  // normally null; the approved weight lookup supplies the meal's actual fat.
-  // Ordinary plans still require all three daily nutrient targets.
   const requiredTargets = expectedUnits === 'food-weight-grams' ? ['C', 'P'] : ['C', 'P', 'F'];
   if (!requiredTargets.every((key) => validNumber(macros[key]))) errors.push(expectedUnits === 'food-weight-grams'
     ? 'Complete, finite carbohydrate/protein food weights are required for Matter Core.'
@@ -74,7 +71,6 @@ export const assertKitchenExportReady = (entries) => {
   }
 };
 
-// Loading is explicit: GET /selections never launches unobservable writes.
 export const prepareKitchenSelections = async (api, menuId, dateKey, isCurrent = () => true, options = {}) => {
   if (api.get) {
     const prepared = await loadPreparedKitchenState(api, menuId, dateKey, isCurrent, options);

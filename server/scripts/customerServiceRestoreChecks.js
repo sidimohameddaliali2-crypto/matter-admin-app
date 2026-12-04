@@ -1,4 +1,3 @@
-// Read-only checks of an already isolated restore; never connects to cloud.
 import fs from 'node:fs/promises';import pg from 'pg';import mongoose from 'mongoose';
 import {createCloudStore,decodeCloudRecord,encodeCloudRecord} from '../services/customerServiceCloudStore.js';import {createCloudTransportFromPool} from '../services/customerServiceCloudTransport.js';import {createCloudInboxReader} from '../services/customerServiceCloudInbox.js';
 const [database,output,oldCheckout]=process.argv.slice(2);if(!/^gallabox_restore_\d+$/.test(database||'')||!output)throw Error('Require isolated restore DB and private output');

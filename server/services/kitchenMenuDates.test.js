@@ -12,8 +12,6 @@ test('full-week upload dates remain present when only Monday has customer select
   const week = Array.from({ length: 7 }, (_, i) => `2026-11-${String(i + 9).padStart(2, '0')}`);
   const menu = { startDate: week[0], endDate: week[6] };
   assert.deepEqual(kitchenMenuDates(menu, [week[0]], week), week);
-  // An existing selection must not suppress a different uploaded date or
-  // extend the response to days that have no date source.
   assert.deepEqual(kitchenMenuDates(menu, [week[0]], [week[1], week[1], null, 'invalid']), week.slice(0, 2));
   assert.deepEqual(kitchenMenuDates(menu, [], [week[2]]), [week[2]]);
 });

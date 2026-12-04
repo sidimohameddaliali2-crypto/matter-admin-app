@@ -38,8 +38,6 @@ router.put('/', async (req, res, next) => {
       const rows = await load(req.orderFilter, session);
       const message = validateOrder(rows, deliveryIds, revision);
       if (message) throw Object.assign(new Error(message), { status: 409 });
-      // Handoff positions refer to stop numbers. Preserve those plans until
-      // edited together in the route planner.
       const handoff = await Handoff.exists({ date, status: { $ne: 'cancelled' }, $or: [{ van: driverId }, { bike: driverId }] }).session(session);
       if (handoff) throw Object.assign(new Error('This route has a handoff or kitchen return. Edit its order in the route planner.'), { status: 409 });
       if (deliveryIds.length) await Delivery.bulkWrite(deliveryIds.map((_id, routeOrder) => ({

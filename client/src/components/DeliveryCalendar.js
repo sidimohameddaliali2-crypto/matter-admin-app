@@ -9,9 +9,6 @@ const MONTH_NAMES = [
 ];
 const DELIVERY_SKIP_STATUSES = new Set(['failed', 'cancelled']);
 
-// Dates throughout are plain "YYYY-MM-DD" strings, built from date parts
-// (never `new Date(isoString)` directly) so a user's local timezone can't
-// shift a day forward or backward.
 const toISODateLocal = (date) => {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
@@ -19,7 +16,6 @@ const toISODateLocal = (date) => {
   return `${y}-${m}-${d}`;
 };
 
-// Monday-first weekday index (0=Mon..6=Sun) instead of JS's Sunday-first getDay().
 const mondayFirstWeekday = (year, monthIndex, day = 1) => {
   const jsDay = new Date(year, monthIndex, day).getDay();
   return (jsDay + 6) % 7;

@@ -17,8 +17,6 @@ export const assertPreparedCoverage = (data, date, { allowManualHolds = false } 
     const requiredSnacks = (Number(sub.snacks_per_day) || 0) * multiplier;
     const requiredBreakfasts = core && sub.breakfast_included === true ? multiplier : 0;
     const name = sub.name || sub.email || sub.customer_id;
-    // Keep the customer editable in List after a deliberate deletion. Export
-    // coverage remains strict; a held incomplete date is never a full roster.
     const heldPreview = allowManualHolds && dayHeld(entry, date);
     if (!heldPreview && (!entry || portions('portion') < required)) throw new Error(`${date}: ${name} needs ${required} meal(s), but has ${portions('portion')}. Check active delivery and assignments.`);
     if (core && portions('portion') > required) throw new Error(`${date}: ${name} has ${portions('portion')} Matter Core main meal(s), but entitlement is ${required}. Review excess selections before preparation.`);

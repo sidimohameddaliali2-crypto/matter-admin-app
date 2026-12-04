@@ -55,7 +55,6 @@ async function initializeOutbox() {
       try {
         await ReportingCounter.updateOne({ _id: counterId }, { $setOnInsert: { lastVersion: 0 } }, { upsert: true });
       } catch (error) {
-        // Another app instance can initialize the same counter after startup.
         if (error.code !== 11000 || !await ReportingCounter.exists({ _id: counterId })) throw error;
       }
     })().catch(error => {
@@ -69,8 +68,6 @@ async function initializeOutbox() {
 export async function withReportingEvents(write) {
   if (!reportingCaptureEnabled()) return write(undefined, async () => {});
   await initializeOutbox();
-  // The installed Mongo driver returns the commit response. Callers need the
-  // last successful callback's business result after its transaction commits.
   let result;
   await mongoose.connection.transaction(async session => {
     async function enqueue(eventType, subjectIds, occurredAt) {
@@ -95,8 +92,6 @@ export async function withReportingEvents(write) {
 export async function recordReportingDeliveryChanges(session, enqueue, ids, collection) {
   if (!session || ids.length === 0) return;
   const events = await enqueue('delivery.changed', ids);
-  // An internal source revision is evidence metadata. Keep the real business
-  // updatedAt from the original write and bypass document hooks on this stamp.
   const result = await collection.bulkWrite(events.map(({ subjectId, sourceVersion }) => ({ updateOne: {
     filter: { _id: new mongoose.Types.ObjectId(subjectId) },
     update: { $set: { reportingVersion: sourceVersion } },
@@ -104,8 +99,6 @@ export async function recordReportingDeliveryChanges(session, enqueue, ids, coll
   if (result.matchedCount !== events.length) throw new Error('Reporting delivery version could not be recorded');
 }
 
-// For existing ordered updates with stable membership throughout the batch:
-// ID-only assignments (including repeated IDs) or disjoint guarded updates.
 export function bulkWriteReportingDeliveries(model, operations) {
   if (!reportingCaptureEnabled() || operations.length === 0) return model.bulkWrite(operations);
   return withReportingEvents(async (session, enqueue) => {
@@ -149,8 +142,6 @@ export async function saveReportingDelivery(delivery) {
   }
 }
 
-// The change receipt is persisted after the delivery edit. Wake reporting in
-// that receipt's own transaction so an early read cannot miss the amendment.
 export async function saveAppliedChange(change, deliveries, collection) {
   const ids = [...new Set(deliveries.map(String))];
   if (!ids.length) return change.save();
@@ -283,7 +274,6 @@ async function publishOne(settings) {
     });
     accepted = await isReportingWebhookReceipt(response);
   } catch {
-    // A timeout or lost response can replay the same immutable event ID.
   }
   const state = accepted ? { deliveredAt: new Date() } : { nextAttemptAt: new Date(Date.now() + retryDelay(row.attempts)) };
   await ReportingOutbox.updateOne({ _id: row._id, leaseId }, {
@@ -303,7 +293,6 @@ export function startReportingEmitter(env = process.env) {
     running = true;
     try {
       for (let index = 0; index < batchSize && await publishOne(settings); index++) {
-        // Each event is acknowledged before the next claim.
       }
     } catch {
       console.error('Reporting outbox could not be drained');

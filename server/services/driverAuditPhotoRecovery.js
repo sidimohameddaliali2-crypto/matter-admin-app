@@ -58,9 +58,6 @@ export function createDriverAuditPhotoRecovery(directory) {
   return Object.freeze({ assertReady, preserve, read });
 }
 
-// The existing raw transport is already metered and performs immutable
-// no-upsert writes followed by full-byte readback. Use the original photo key,
-// including its historical .gz suffix; those image bytes are not re-encoded.
 export function createDriverAuditSupabasePhotoRecovery({ archive } = {}) {
   if (!['assertPrivate', 'readObject', 'putVerifiedObject'].every(name => typeof archive?.[name] === 'function')) {
     throw Error('The original private Supabase archive transport is required');
@@ -93,8 +90,6 @@ export function createDriverAuditSupabasePhotoRecovery({ archive } = {}) {
     await assertReady();
     try { return await readVerified(reference); }
     catch (error) {
-      // The existing alias reader may try its prior archive fallback only on
-      // positively missing bytes, never on permission, quota or integrity errors.
       if (error.code === 'storage_not_found') throw Object.assign(Error('Preserved photo is unavailable'), { code: 'ENOENT', cause: error });
       throw error;
     }

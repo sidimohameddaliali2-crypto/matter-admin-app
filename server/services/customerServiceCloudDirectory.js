@@ -5,7 +5,6 @@ import {captureRange} from './customerServiceCaptureFormat.js';
 import {SERVICE_CATEGORY_IDS} from '../config/customerServiceCategories.js';
 import {verifiedSourceAccount,verifiedSourceAccountRecords} from './customerServiceAccountIdentity.js';
 const table='gallabox_private.inbox_record';
-// Only the reconciled MySQL users.id observation establishes the upstream user key.
 export function upstreamUserId(customer) {
  const value = customer.matterCustomerId;
  return typeof value === 'string' && value && customer.customerId === 'matter:' + value &&
@@ -27,8 +26,6 @@ function currentCustomer(store,customerId,snap) {
  return store.query(`SELECT body FROM ${table} WHERE kind='servicecustomers' AND body->>'customerId'=${lit(customerId)} AND body->>'active'='true' AND body->>'generation'=${lit(snap.generation)} LIMIT 1;`);
 }
 
-// Creation can precede the first assignment. This internal lookup returns only
-// the proven ticket key and never authorizes a customer profile read.
 export async function verifiedTicketUserId({store,conversation}) {
  const identity = await verifiedSourceAccount({store,conversation});
  if (!identity) return null;
@@ -40,9 +37,6 @@ export async function verifiedTicketUserId({store,conversation}) {
 }
 
 async function resolvedScope(store,cte,customerId){
- // Recover an older blank anchor only after the ordinary assignment scope has
- // admitted that exact thread. A matching source contact narrows the candidates;
- // the shared source proof still rejects ambiguous, stale or overridden groups.
  const proofFields=alias=>`jsonb_build_object('_id',${alias}.id,'source',${alias}.body->'source','scope',${alias}.body->'scope','customerId',${alias}.body->'customerId',
   'sourceMetadata',jsonb_build_object('externalContactId',${alias}.body#>'{sourceMetadata,externalContactId}',
    'identityMatch',${alias}.body#>'{sourceMetadata,identityMatch}','captureIdentityConflict',${alias}.body#>'{sourceMetadata,captureIdentityConflict}'))`;
@@ -112,8 +106,6 @@ export async function cloudCustomerContext({store,actor,profile,customerId,filte
  const customer=await currentCustomer(store,customerId,snap);
  if(!customer)throw serviceError('Customer not found in the current directory.',404);
  const related=await getScopedServiceIssues({actor,profile,filters,customerId});
- // Reuse the same staff-scoped customer relation. These are captured source
- // observations; a navigation override never grants operational authority.
  const history=await store.query(`${cte} SELECT jsonb_build_object('count',(SELECT count(*) FROM customer_scoped),
   'records',COALESCE((SELECT jsonb_agg(row) FROM (
    SELECT id,body->>'source' AS source,body->>'externalConversationId' AS "externalConversationId",

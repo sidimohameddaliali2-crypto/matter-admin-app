@@ -1,5 +1,3 @@
-// Pure receipt reconstruction from authoritative per-bag movement events.
-// Preparation never counts as acceptance, even when a later physical scan moves a bag.
 export function buildDispatcherHandovers(rows, users = []) {
   const names = new Map(users.map(u => [String(u._id), [u.profile?.firstName, u.profile?.lastName].filter(Boolean).join(' ') || u.name || 'Driver']));
   const receipts = new Map(),
@@ -30,7 +28,6 @@ export function buildDispatcherHandovers(rows, users = []) {
     const preparedEvent = event.before?.pendingHandover?.eventId;
     if (preparedEvent) {
       const prior = movements.get(preparedEvent);
-      // Only the first movement after preparation settles that offer.
       if (!prior || new Date(event.timestamp) < new Date(prior.timestamp)) movements.set(preparedEvent, event);
     }
   }

@@ -1,33 +1,3 @@
-// Read-only report, reverse direction from auditCustomerMatterLinkage.js:
-// starting from every subscription that currently exists in Matter, checks
-// (1) is there an internal Customer profile for it at all, (2) does that
-// profile have BOTH matterCustomerId and matterSubscriptionId stored, and
-// (3) do the shared fields actually agree between Matter and the internal
-// record — name, email, phone, meal plan/frequency, breakfast, snacks,
-// macros, exclusions. Address and GPS coordinates are deliberately never
-// compared (per request) — Matter's customer_addresses are a different
-// concern (resolveDeliveryCoordinatesCached / Customer.gpsLocation) from
-// identity/plan data, and are known to differ in shape/source already.
-//
-// Field mapping (Matter -> internal), confirmed against a live subscription
-// sample before writing this:
-//   name              -> firstName + lastName (case-insensitive, whitespace-collapsed)
-//   email             -> email
-//   phone             -> phone (compared by last-9-digit suffix, formats differ)
-//   plan.meal_frequency -> mealPerDay
-//   breakfast_included  -> breakfastInclude
-//   snacks_per_day      -> snackCount (and snacks_per_day > 0 vs mealSnack)
-//   macros.protein/carbohydrates/fat -> macros.P/C/F
-//   plan.name           -> mealPlan (reported only, not flagged as a hard
-//                          mismatch — Matter's plan names, e.g. "Custom",
-//                          don't correspond 1:1 to the internal enum, so an
-//                          automatic match/mismatch verdict here would be
-//                          noise; shown for a human to judge)
-//   exclusions[].title  -> mealExclusion (comma string, compared as sets)
-//
-// Makes NO changes.
-//
-// Usage: node scripts/auditMatterVsInternalProfiles.js
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';

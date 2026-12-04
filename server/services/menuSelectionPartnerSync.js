@@ -3,10 +3,6 @@ import PartnerMenuItem from '../models/PartnerMenuItem.js';
 import MenuItem from '../models/MenuItem.js';
 import { assignItemToAllActivePartners } from './partnerMenuAssignment.js';
 
-// Owner (2026-10-19): the kitchen's daily chicken/beef/fish main-meal rotation
-// in the customer Menu Selection should also be orderable by partners from the
-// master menu, at these fixed prices per protein type (not per dish).
-// Owner (2026-10-23): selling prices dropped to 28/32/32.
 const PROTEIN_PRICING = {
   chicken: { price: 7, sellingPrice: 28 },
   beef: { price: 11, sellingPrice: 32 },
@@ -47,9 +43,7 @@ export const syncMenuSelectionMainMealsToPartnerMenu = async (weeklyMenu) => {
     isAvailable: true,
   }).select('mealName portionType itemDate').lean();
 
-  // Group by dish name so a dish appearing on several days in this same
-  // save gets one widened window instead of one row per occurrence.
-  const byName = new Map(); // lowercase name -> { name, portionType, dates: Date[] }
+  const byName = new Map();
   items.forEach((item) => {
     const name = (item.mealName || '').trim();
     if (!name) return;
@@ -66,15 +60,11 @@ export const syncMenuSelectionMainMealsToPartnerMenu = async (weeklyMenu) => {
     const from = new Date(Math.min(...dates.map((d) => new Date(d).getTime())));
     const to = new Date(Math.max(...dates.map((d) => new Date(d).getTime())));
 
-    // Shown as the item's category tag in the admin master menu, and doubles
-    // as a category to filter/group by alongside mealType.
     const category = portionType.charAt(0).toUpperCase() + portionType.slice(1);
 
     const existing = await PartnerMenuItem.findOne({ name: partnerMenuNamePattern(name), mealType: 'main', source: 'menu-selection', category }).sort({ _id: 1 });
     let itemId;
     if (existing) {
-      // Widen the window — never narrow it, in case this save only touched
-      // some of the days this dish has previously synced on.
       const nextFrom = existing.availableFrom && existing.availableFrom < from ? existing.availableFrom : from;
       const nextTo = existing.availableTo && existing.availableTo > to ? existing.availableTo : to;
       await PartnerMenuItem.updateOne(
@@ -98,7 +88,6 @@ export const syncMenuSelectionMainMealsToPartnerMenu = async (weeklyMenu) => {
       itemId = doc._id;
       created += 1;
     }
-    // Every partner should be able to order this without a manual Space Setup step.
     await assignItemToAllActivePartners(itemId);
   }
   return { created, updated };

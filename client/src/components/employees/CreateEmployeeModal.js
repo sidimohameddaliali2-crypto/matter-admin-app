@@ -74,7 +74,6 @@ const CreateEmployeeModal = ({ isOpen, onClose, onSubmit }) => {
       });
       setFormData(emptyForm);
     } catch (err) {
-      // Error handled by Redux
     }
   };
 

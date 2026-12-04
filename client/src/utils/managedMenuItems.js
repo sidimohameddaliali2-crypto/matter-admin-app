@@ -6,8 +6,6 @@ export const recipeForDatedCopy = (meal, type) => {
   const isMain = type === 'main';
   if ((qtyUnit === 'KG' && (gramsPerPiece == null || validConversion))
     || (qtyUnit === 'PCS' && isMain === (mealFormat(meal) === 'Main') && (isMain ? validConversion : gramsPerPiece == null))) return meal;
-  // Keep the saved recipe while discarding any legacy quantity metadata that
-  // cannot apply to a new dated item.
   return recipe;
 };
 

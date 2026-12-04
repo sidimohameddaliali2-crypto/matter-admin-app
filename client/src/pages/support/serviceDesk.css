@@ -1,4 +1,3 @@
-/* Shared Matter desk sizing for workspace views and the original service tools. */
 .matter-service-shell {
   --desk-navy:#102447; --desk-line:#dce2e8; --desk-muted:#586675; --desk-green:#bdf477;
   --page-gutter:clamp(16px,2.1vw,34px);

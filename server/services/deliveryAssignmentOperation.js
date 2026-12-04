@@ -30,8 +30,6 @@ export async function withAssignmentReceipt(operationId, request, write, savedOu
   try {
     return await run();
   } catch (error) {
-    // A simultaneous request can claim the same key on different documents.
-    // The losing transaction rolls back before reading the committed receipt.
     if (error.code === 11000 && error.keyValue?._id === operationId) return run();
     throw error;
   }
@@ -45,8 +43,6 @@ export async function runDeliveryAssignment(operationId, request, write) {
   }));
   if (!request) return result;
 
-  // Delivery documents are a current display projection. The smaller saved
-  // outcome stays available even if a delivery is reassigned or removed.
   const assignment = {
     operationId, driverId: request.driverId ?? null, driverName: result.driverName ?? null,
     deliveryIds: result.deliveryIds, selectedCount: result.selectedCount ?? result.deliveryIds.length,

@@ -16,7 +16,6 @@ export async function getGallaboxSyncStatus({env=process.env}={}){
 export async function runGallaboxSyncStep({env=process.env,fetchImpl=fetch,now=new Date(),historyOnly=false,skipDiscovery=false}={}){
  if(!enabled(env))return;
  const scope=scopeOf(env);if(!env.CUSTOMER_SERVICE_GALLABOX_CHANNEL_ID||scope.startsWith(':'))return;
- // Unique scope plus expiring fenced lease protects multiple server processes.
  try{await State.updateOne({scope},{$setOnInsert:{scope}},{upsert:true});}catch(e){if(e.code!==11000)throw e;}
  const token=randomUUID();
  const state=await State.findOneAndUpdate({scope,$or:[{leaseUntil:{$lt:now}},{leaseUntil:{$exists:false}}]},{$set:{leaseToken:token,leaseUntil:new Date(+now+120000),lastAttemptAt:now}},{new:true}).lean();
@@ -29,14 +28,10 @@ export async function runGallaboxSyncStep({env=process.env,fetchImpl=fetch,now=n
    try{
    const {conversations}=await listGallaboxConversations({env,fetchImpl,includeOpen:true});
    await observeServiceContacts({scope,contacts:conversations.map(c=>({...c,externalContactId:c.contactId}))});
-   // The newest native conversation determines the contact's current queue.
-   // Never touch review ownership, classifications, message chronology or history.
    const current=new Map();
    for(const c of [...conversations].sort((a,b)=>(Date.parse(b.updatedAt)||0)-(Date.parse(a.updatedAt)||0)))if(!current.has(c.contactId))current.set(c.contactId,c);
    for(const c of current.values()){
     const state=c.providerInbox;
-    // A discovered open conversation must be visible even before its first
-    // history page is captured. Only provider identities are used here.
     await Conversation.updateOne({source:'gallabox',scope,externalConversationId:c.id},{$setOnInsert:{customerName:c.name,coverageStatus:'partial',sourceRevision:1,'sourceMetadata.externalContactId':c.contactId}},{upsert:true});
     if(state)await Conversation.updateMany({source:'gallabox',scope,'sourceMetadata.externalContactId':c.contactId,$or:[{'sourceMetadata.providerInbox.externalConversationId':{$ne:state.externalConversationId}},{'sourceMetadata.providerInbox.providerUpdatedAt':{$ne:state.providerUpdatedAt}},{'sourceMetadata.providerInbox.status':{$ne:state.status}},{'sourceMetadata.providerInbox.assignment':{$ne:state.assignment}},{'sourceMetadata.providerInbox.assigneeId':{$ne:state.assigneeId}}]},{$set:{'sourceMetadata.providerInbox':{...state,observedAt:now.toISOString()}}});
    }
@@ -56,8 +51,6 @@ export async function runGallaboxSyncStep({env=process.env,fetchImpl=fetch,now=n
    discovered=conversations.length;lastDiscoveryAt=now;nextDiscoveryAttemptAt=null;discoveryFailures=0;
    }catch{discoveryFailures++;nextDiscoveryAttemptAt=new Date(+now+Math.min(3600000,30000*2**Math.min(discoveryFailures-1,7)));error='Gallabox discovery is unavailable; saved pages continue and discovery will retry automatically.';}
   }
-  // Incoming catch-up has its own durable cursor, independent of deep scans.
-  // Run one live page first, then one historical page so both make progress.
   const liveIndex=historyOnly?-1:liveQueue.findIndex(j=>!j.retryAt||new Date(j.retryAt)<=now);
   if(liveIndex>=0){
    const job=liveQueue.splice(liveIndex,1)[0];
@@ -77,7 +70,6 @@ export async function runGallaboxSyncStep({env=process.env,fetchImpl=fetch,now=n
    }catch{liveError='Incoming capture is retrying; saved messages and history progress are retained.';const failures=(job.failures||0)+1;liveQueue.push({...job,error:liveError,failures,retryAt:new Date(+now+Math.min(3600000,30000*2**Math.min(failures-1,7)))});}
   }
   const ready=j=>(!historyOnly||j.history)&&(!j.retryAt||new Date(j.retryAt)<=now);
-  // Keep live discovery and recovery responsive during a large history scan.
   const urgent=(state.pages||0)%4===0?queue.findIndex(j=>ready(j)&&(!j.history||j.error)):-1;
   const index=urgent>=0?urgent:queue.findIndex(ready);
   if(index>=0){
@@ -91,7 +83,6 @@ export async function runGallaboxSyncStep({env=process.env,fetchImpl=fetch,now=n
     if(page.messages.length){
      const prior=await Message.find({source:page.source,scope:page.scope,externalMessageId:{$in:page.messages.map(m=>m.externalMessageId)}}).lean();const saved=new Map(prior.map(m=>[m.externalMessageId,m]));
      for(const m of page.messages){const p=saved.get(m.externalMessageId);if(p&&p.externalConversationId===m.externalConversationId&&p.externalAuthorId===m.externalAuthorId&&p.authorType===m.authorType)m.authorName=p.authorName;}
-     // At-least-once import precedes checkpoint. A crash replays IDs safely.
      const counts=await ingestServiceBatch({source:page.source,scope:page.scope,messages:page.messages,requestId:`gallabox-sync:${randomUUID()}`,actor:null});delta.inserted+=counts.inserted;delta.duplicates+=counts.duplicates;
     }
     delta.pages++;lastSuccessAt=now;
@@ -108,9 +99,6 @@ export async function runGallaboxSyncStep({env=process.env,fetchImpl=fetch,now=n
 }
 export function startGallaboxSync({env=process.env,fetchImpl=fetch,intervalMs=2000,identityEnabled=true}={}){
  if(!enabled(env))return null;const identity=identityEnabled?startServiceIdentityReconciliation({enabled:true}):null;let running=null,stopped=false;
- // Short-lived staff-directory cache avoids doubling provider reads when both
- // lanes are active. Message/discovery responses are never cached. Each worker
- // owns its cache, so credentials/accounts cannot share cached identities.
  let staffCache=null,staffCacheUntil=0;
  const workerFetch=async(url,options)=>{
   if(!url.endsWith('/users'))return fetchImpl(url,options);
@@ -121,7 +109,7 @@ export function startGallaboxSync({env=process.env,fetchImpl=fetch,intervalMs=20
    if(reader)try{
     while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024*1024){void reader.cancel();break;}parts.push(value);}
     if(size<=1024*1024){const rows=JSON.parse(Buffer.concat(parts).toString('utf8'));if(Array.isArray(rows)){staffCache=rows;staffCacheUntil=Date.now()+30000;}}
-   }catch{/* The normal scoped reader reports invalid provider responses. */}finally{reader.releaseLock();}
+   }catch{}finally{reader.releaseLock();}
   }
   return response;
  };
@@ -129,8 +117,6 @@ export function startGallaboxSync({env=process.env,fetchImpl=fetch,intervalMs=20
  const timer=setInterval(run,intervalMs);timer.unref();void run();return {async stop(){stopped=true;clearInterval(timer);await running;await identity?.stop();},run};
 }
 
-// Local/administrative backfill entrypoint. Workbook scope must match configured
-// native account+channel; no names or guessed conversation identities are used.
 export async function queueGallaboxHistory({bytes,from,env=process.env}){
  if(typeof from!=='string'||!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(from)||!Number.isFinite(Date.parse(from)))throw new Error('Historical start requires an explicit ISO timestamp with timezone.');
  const extracted=extractHistoryContactSeeds(bytes,{accountId:env.CUSTOMER_SERVICE_GALLABOX_ACCOUNT_ID,channelId:env.CUSTOMER_SERVICE_GALLABOX_CHANNEL_ID});

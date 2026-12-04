@@ -13,11 +13,11 @@ const BagTagPrintModal = forwardRef(({
   initialGroupBy = null,
   initialPrintDate = null,
 }, ref) => {
-  const [stickerSize, setStickerSize] = useState(() => (initialWidth || initialHeight) ? 'custom' : 'medium'); // 'small' | 'medium' | 'large' | 'custom'
+  const [stickerSize, setStickerSize] = useState(() => (initialWidth || initialHeight) ? 'custom' : 'medium');
   const [customWidth, setCustomWidth] = useState(() => initialWidth || 100);
   const [customHeight, setCustomHeight] = useState(() => initialHeight || 100);
-  const [measurementUnit, setMeasurementUnit] = useState('mm'); // 'mm' | 'inch' | 'cm'
-  const [groupBy, setGroupBy] = useState(() => initialGroupBy || 'driver'); // 'driver' | 'all'
+  const [measurementUnit, setMeasurementUnit] = useState('mm');
+  const [groupBy, setGroupBy] = useState(() => initialGroupBy || 'driver');
   const [previewMode, setPreviewMode] = useState(false);
   const [logoUrl, setLogoUrl] = useState('');
   const [logoPreview, setLogoPreview] = useState('');
@@ -25,7 +25,6 @@ const BagTagPrintModal = forwardRef(({
   const [loadingLogo, setLoadingLogo] = useState(false);
   const [savingLogo, setSavingLogo] = useState(false);
 
-  // Get tomorrow's date as default print date
   const getDefaultPrintDate = () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -42,12 +41,10 @@ const BagTagPrintModal = forwardRef(({
         return new URL(base).origin;
       }
     } catch (err) {
-      // Ignore and fall back
     }
     return window.location.origin;
   };
 
-  // Fallback: try any existing logo file already on the server under /uploads/bag-tags
   const tryLoadLocalLogo = async () => {
     const base = `${getServerOrigin()}/uploads/bag-tags`;
     const exts = ['png', 'jpg', 'jpeg', 'webp', 'svg'];
@@ -61,16 +58,12 @@ const BagTagPrintModal = forwardRef(({
           return true;
         }
       } catch (err) {
-        // Ignore and continue
       }
     }
     return false;
   };
 
   useEffect(() => {
-    // When mounted as a hidden print engine (isOpen=false), the caller's
-    // initialWidth/initialHeight/etc. are the source of truth — don't let a
-    // stale localStorage preference silently override them.
     if (!isOpen) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -124,7 +117,6 @@ const BagTagPrintModal = forwardRef(({
     }
   };
 
-  // Handle logo upload (local preview) + optional server save
   const handleLogoUpload = (e) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -164,25 +156,10 @@ const BagTagPrintModal = forwardRef(({
     }
   };
 
-  // A delivery combined with its customer's Sunday delivery (see
-  // applyWeekendCombining server-side — `combinedSunday` on a Saturday
-  // delivery) represents TWO meals handed over in one physical drop-off; the
-  // Sunday record itself is deliberately excluded from list results so it
-  // doesn't look like a separate stop. Print both bag tags automatically
-  // here too, same as StickerDesignerModal: the Saturday tag as-is, plus a
-  // Sunday-dated clone. Bag tags show a single admin-picked `printDate` on
-  // every tag rather than each delivery's own scheduledTime, so the clone
-  // carries an explicit `_bagTagDate` override the print markup falls back
-  // to instead of `printDate`.
   const expandedDeliveries = useMemo(() => {
     const list = Array.isArray(deliveries) ? deliveries : [];
     const expanded = [];
     list.forEach((delivery) => {
-      // A customer with only a Sunday meal (no Saturday order) is carried
-      // into Saturday's list by the server (`sundayOnlyCarriedOver`) since
-      // there's no separate Sunday route — its own scheduledTime is already
-      // Sunday's real date, so the bag tag just needs to use that instead of
-      // the admin's global printDate.
       if (delivery?.sundayOnlyCarriedOver && delivery?.scheduledTime) {
         expanded.push({ ...delivery, _bagTagDate: delivery.scheduledTime });
         return;
@@ -202,7 +179,6 @@ const BagTagPrintModal = forwardRef(({
     return expanded;
   }, [deliveries]);
 
-  // Get unique drivers from deliveries
   const drivers = useMemo(() => {
     const driverMap = {};
     expandedDeliveries.forEach(d => {
@@ -222,7 +198,6 @@ const BagTagPrintModal = forwardRef(({
     return Object.values(driverMap);
   }, [expandedDeliveries]);
 
-  // Organize deliveries by driver or all
   const organizedDeliveries = useMemo(() => {
     if (groupBy === 'driver') {
       return drivers.map(driver => ({
@@ -231,7 +206,6 @@ const BagTagPrintModal = forwardRef(({
         items: driver.deliveries
       }));
     }
-    // All together
     return [{
       label: 'All Deliveries',
       colorCode: '#6366f1',
@@ -239,7 +213,6 @@ const BagTagPrintModal = forwardRef(({
     }];
   }, [expandedDeliveries, drivers, groupBy]);
 
-  // Sticker dimensions based on measurement unit
   const stickerDimensions = {
     small: { value: 76, padding: 3, fontSize: 'text-xs' },
     medium: { value: 100, padding: 4, fontSize: 'text-sm' },
@@ -250,14 +223,12 @@ const BagTagPrintModal = forwardRef(({
     switch(unit) {
       case 'inch': return value * 25.4;
       case 'cm': return value * 10;
-      default: return value; // mm
+      default: return value;
     }
   };
 
-  // Get dimensions object with fallback for custom
   const dims = stickerDimensions[stickerSize] || stickerDimensions['medium'];
   
-  // Get actual dimensions for printing
   let actualWidth = dims.value;
   let actualHeight = dims.value;
   let actualPadding = dims.padding;
@@ -267,7 +238,6 @@ const BagTagPrintModal = forwardRef(({
     actualWidth = convertToMM(customWidth, measurementUnit);
     actualHeight = convertToMM(customHeight, measurementUnit);
     actualPadding = Math.max(2, Math.round(actualWidth / 30));
-    // Scale font based on custom size (base on medium = 100mm)
     const scale = actualWidth / 100;
     actualFontSize = `${Math.max(6, Math.round(8.5 * scale))}px`;
   }
@@ -289,9 +259,6 @@ const BagTagPrintModal = forwardRef(({
     }
   };
 
-  // Lets a parent (e.g. PrintConfigModal) trigger printing synchronously from its own
-  // click handler, using this instance's current size, without showing this
-  // component's own designer UI (isOpen can stay false).
   useImperativeHandle(ref, () => ({ print: handlePrint }));
 
   const openPrintWindow = (html) => {
@@ -305,9 +272,6 @@ const BagTagPrintModal = forwardRef(({
     printWindow.document.write(html);
     printWindow.document.close();
 
-    // onload doesn't fire reliably for document.write in every browser, so keep the
-    // timeout as a fallback — but guard so print() (and thus the print dialog) only
-    // ever fires once, whichever trigger wins.
     let hasPrinted = false;
     const triggerPrint = () => {
       if (hasPrinted || !printWindow || printWindow.closed) return;
@@ -319,7 +283,6 @@ const BagTagPrintModal = forwardRef(({
     setTimeout(triggerPrint, 500);
   };
 
-  // Generate printable HTML
   const buildPrintHtml = (groups) => {
     let html = `<!DOCTYPE html>
 <html>
@@ -560,7 +523,6 @@ const BagTagPrintModal = forwardRef(({
         const colorCode = group.colorCode || '#6366f1';
         const smartTruncate = (text, maxLen) => {
           if (!text) return '';
-          // Remove URLs (Google Maps links etc.) — not useful on a physical sticker
           const stripped = text.replace(/https?:\/\/[^\s]+/gi, '[link]').trim();
           return stripped.length > maxLen ? stripped.substring(0, maxLen) + '...' : stripped;
         };
@@ -612,7 +574,6 @@ const BagTagPrintModal = forwardRef(({
     return html;
   };
 
-  // Escape HTML special characters
   const escapeHtml = (text) => {
     if (!text) return '';
     return String(text)

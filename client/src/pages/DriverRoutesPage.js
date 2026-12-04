@@ -6,11 +6,6 @@ import RouteOptimizationModal from '../components/RouteOptimizationModal';
 import { fetchDeliveries } from '../store/slices/deliverySlice';
 import { fetchDrivers } from '../store/slices/driverSlice';
 
-// Owner (2026-09-09): "when I click on driver route it should not be a
-// window but another page." Driver Routes used to be a modal opened from
-// DispatcherDesktop; it's now its own route (/dispatcher/driver-routes) so it
-// gets a real URL, a real back button, and isn't fighting a second modal
-// (Optimize Routes) for the same overlay space.
 const getTomorrowDate = () => {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -55,8 +50,6 @@ const DriverRoutesPage = () => {
   }, [selectedDate, setSearchParams]);
 
   return (
-    // DriverRouteMap2GIS itself is h-screen in asPage mode (its own scroll
-    // regions are self-contained) — no extra height wrapper needed here.
     <>
       <DriverRouteMap2GIS
         asPage

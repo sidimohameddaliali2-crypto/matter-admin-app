@@ -10,18 +10,7 @@ import { activityReference, recordActivityChange } from '../utils/activityCaptur
 import { getDeliveryLatLng, haversineKm, MAX_PLAUSIBLE_DISTANCE_KM } from '../utils/deliveryCoords';
 import { formatBusinessTime, formatClockFromSecondsSinceMidnight, toBusinessComponents } from '../utils/businessTime';
 
-// Driver Routes map, rendered with 2GIS MapGL. Shows the day's deliveries grouped
-// by driver, numbered in route order, with a road-following line (2GIS Routing
-// API, live traffic) when a single driver is selected.
 
-// @2gis/mapgl's load() only dedupes *after* its script has finished loading —
-// calling it again while a load is still in flight (exactly what React
-// StrictMode's dev-only mount → cleanup → mount does) injects a second
-// <script> tag, which throws on its own top-level re-execution. That throw
-// surfaces as a content-free "Script error." because the browser treats a
-// cross-origin script's runtime errors as opaque. A module-level singleton
-// promise makes sure load() is only ever actually invoked once per page,
-// regardless of how many times (or how quickly) this effect re-fires.
 let mapglLoadPromise = null;
 function loadMapglOnce() {
   if (!mapglLoadPromise) mapglLoadPromise = load();
@@ -30,8 +19,8 @@ function loadMapglOnce() {
 const API_KEY = process.env.REACT_APP_2GIS_API_KEY || '';
 const ROUTING_URL = 'https://routing.api.2gis.com/routing/7.0.0/global';
 const GEOCODE_2GIS_URL = 'https://catalog.api.2gis.com/3.0/items/geocode';
-const MAX_ROUTING_POINTS = 10; // points per routing request; longer routes are chunked
-const DUBAI_CENTER = [55.2708, 25.2048]; // MapGL uses [lng, lat]
+const MAX_ROUTING_POINTS = 10;
+const DUBAI_CENTER = [55.2708, 25.2048];
 const MAP_ID = 'driver-route-map-2gis';
 const ALL = 'all';
 const UNASSIGNED = 'unassigned';
@@ -40,8 +29,6 @@ const DRIVER_COLORS = [
   '#2563eb', '#dc2626', '#059669', '#d97706', '#7c3aed', '#db2777',
   '#0891b2', '#65a30d', '#ea580c', '#4f46e5', '#0d9488', '#b45309'
 ];
-// Server-resolved coordinates (Maps-link extraction / geocoding) for deliveries
-// with nothing stored — remembered for the session so reopening is instant.
 const resolvedCoordsCache = new Map();
 const RESOLVE_BATCH = 150;
 
@@ -56,7 +43,6 @@ const driverActivityReference = (drivers, id) => {
   return activityReference([driver?.profile?.firstName, driver?.profile?.lastName].filter(Boolean).join(' ') || driver?.name || 'Driver', id);
 };
 
-// Optimized order first (routeOrder), then scheduled time for unoptimized days.
 const stopSort = (a, b) => {
   const ao = a.routeOrder ?? null;
   const bo = b.routeOrder ?? null;
@@ -70,37 +56,29 @@ const stopSort = (a, b) => {
 
 const escapeAttr = (s) => String(s || '').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-// "HH:MM" -> seconds-from-midnight, for the simulation's time inputs.
 const clockToSeconds = (hhmm) => {
   const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim());
   if (!m) return null;
   return Number(m[1]) * 3600 + Number(m[2]) * 60;
 };
 
-// Scheduled delivery time, as seconds since business-timezone midnight — the
-// same basis every pin's color is drawn from, so two drivers' maps use a
-// directly comparable scale.
 const scheduledSecondsOf = (scheduledTime) => {
   const c = toBusinessComponents(scheduledTime);
   return c ? c.hours * 3600 + c.minutes * 60 : null;
 };
 
-// Owner (2026-09-09): "we have 3am,4am,...10am — create a color code for
-// this timing" — a fixed color per delivery HOUR (not a continuous gradient
-// scaled to whatever's on screen), so a given hour reads as the same color
-// every time you open the map, and doubles as this same list's filter chips.
 const HOUR_COLORS = {
-  3: '#1d4ed8',  // blue
-  4: '#0891b2',  // cyan
-  5: '#059669',  // emerald
-  6: '#65a30d',  // lime
-  7: '#ca8a04',  // amber
-  8: '#ea580c',  // orange
-  9: '#dc2626',  // red
-  10: '#db2777'  // pink
+  3: '#1d4ed8',
+  4: '#0891b2',
+  5: '#059669',
+  6: '#65a30d',
+  7: '#ca8a04',
+  8: '#ea580c',
+  9: '#dc2626',
+  10: '#db2777'
 };
 const TIMING_HOURS = [3, 4, 5, 6, 7, 8, 9, 10];
-const OTHER_HOUR_COLOR = '#9ca3af'; // outside 3am-10am, or no scheduled time
+const OTHER_HOUR_COLOR = '#9ca3af';
 const NO_TIME_COLOR = OTHER_HOUR_COLOR;
 
 const hourOf = (seconds) => (seconds == null ? null : Math.floor(seconds / 3600));
@@ -116,10 +94,7 @@ const fmtDuration = (seconds) => {
   return rest ? `${h}h ${rest}m` : `${h}h`;
 };
 
-// Within a minute either way reads as "on time" rather than a spurious "1m early".
 const ON_TIME_TOLERANCE_SECONDS = 60;
-// Server decides the status against the 3-hour window (late = after the
-// scheduled time, early = before the window opens); this only renders it.
 function stopStatusLabel(stopEta) {
   if (!stopEta || !stopEta.status) return null;
   if (stopEta.status === 'late' && stopEta.lateSeconds > ON_TIME_TOLERANCE_SECONDS) {
@@ -131,10 +106,6 @@ function stopStatusLabel(stopEta) {
   return { text: 'on time', className: 'text-emerald-600' };
 }
 
-// `color` may be a hex string or an hsl(...) string (pins are colored by
-// scheduled time, not a fixed per-driver hex palette) — the active-state ring
-// below is drawn as a separate rgba() shadow layer rather than appending an
-// alpha suffix to `color` itself, since that only works for hex.
 const markerHtml = (n, color, active, done, approx, editable) =>
   `<div style="width:28px;height:28px;border-radius:9999px;background:${color};` +
   `border:${editable ? 3 : active ? 3 : 2}px ${editable ? 'dashed #fff' : approx ? 'dashed #fff' : 'solid #fff'};` +
@@ -142,8 +113,6 @@ const markerHtml = (n, color, active, done, approx, editable) =>
   `font:700 12px/${active ? 22 : 24}px system-ui,sans-serif;text-align:center;cursor:${editable ? 'grab' : 'pointer'};user-select:none;` +
   `opacity:${done ? 0.55 : 1}">${n}</div>`;
 
-// Where a bike collects its trip-2 bags from a van (a kitchen return reuses
-// the depot marker instead).
 const meetingHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="width:32px;height:32px;border-radius:9999px;background:#7c3aed;border:2px solid #fff;` +
   `box-shadow:0 1px 4px rgba(0,0,0,.5);font:15px/28px system-ui,sans-serif;text-align:center;color:#fff">🚐</div>`;
@@ -157,10 +126,6 @@ const vehicleGpsHtml = (label) =>
   `<div style="width:26px;height:26px;border-radius:9999px;background:#0f766e;border:2px solid #fff;` +
   `box-shadow:0 1px 4px rgba(0,0,0,.5);font:13px/22px system-ui,sans-serif;text-align:center">🚚</div></div>`;
 
-// A van the dispatcher has marked as a Simulation hub — shown at roughly
-// where that van is/works today, so choosing a hub isn't just picking a name
-// off a list (owner, 2026-09-09: "I should be able to pin his location on
-// the map").
 const hubVanHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="width:34px;height:34px;border-radius:8px;background:#ea580c;border:2px solid #fff;` +
   `box-shadow:0 1px 4px rgba(0,0,0,.5);font:16px/30px system-ui,sans-serif;text-align:center;color:#fff">🚚</div>`;
@@ -169,7 +134,6 @@ const proofLocationHtml = (label) =>
   `<div title="${escapeAttr(label)}" style="width:16px;height:16px;border-radius:9999px;background:#dc2626;border:2px solid #fff;` +
   `box-shadow:0 1px 3px rgba(0,0,0,.5);"></div>`;
 
-// 2GIS returns geometry as WKT "LINESTRING(lng lat, lng lat, …)".
 function parseWkt(selection) {
   if (typeof selection !== 'string') return [];
   const m = selection.match(/LINESTRING\s*\((.*)\)/i);
@@ -180,14 +144,6 @@ function parseWkt(selection) {
     .filter(([lng, lat]) => Number.isFinite(lng) && Number.isFinite(lat));
 }
 
-// Owner (2026-09-13): "add a button ... 2gis geocoding that will call 2gis
-// for geocoding" — a manual fallback for deliveries the server's Google-based
-// resolver couldn't place, using the same public 2GIS key already exposed to
-// the browser for the map itself (2GIS's Catalog geocoder is a plain GET, no
-// server round-trip needed, same pattern as fetchRoadRoute above).
-// `location` biases results toward the depot so a short/ambiguous address
-// (2GIS's Gulf coverage is often better than Google's here, which is why the
-// map itself is on 2GIS) doesn't land in a different city.
 const addressOf = (d) => d.address
   || [d.addressDetails?.building, d.addressDetails?.street, d.addressDetails?.area, d.addressDetails?.city].filter(Boolean).join(', ');
 
@@ -263,14 +219,9 @@ function fitMapTo(map, pts) {
 
 const markerDragCleanups = new WeakMap();
 const safeDestroy = (obj) => {
-  try { markerDragCleanups.get(obj)?.(); obj?.destroy(); } catch (_) { /* already gone */ }
+  try { markerDragCleanups.get(obj)?.(); obj?.destroy(); } catch (_) {  }
 };
 
-// 2GIS's HtmlMarker has no built-in "draggable" option, but it does give us
-// the two primitives needed to build one: setCoordinates on the marker, and
-// map.unproject to turn a pointer's pixel position into a real [lng, lat].
-// Only attached to a marker's own HTML content, so it never fights with the
-// map's own pan/zoom gestures happening elsewhere on the canvas.
 function makeMarkerDraggable(marker, map, container, onDrop, readStart) {
   markerDragCleanups.get(marker)?.();
   const el = marker.getContent();
@@ -339,14 +290,6 @@ function makeMarkerDraggable(marker, map, container, onDrop, readStart) {
   return cleanup;
 }
 
-// Destroying a mapgl.Map shortly after creating it (closing the modal before
-// the map's internal async init — key validation / style load — has settled)
-// leaves that internal promise chain rejecting with a bare `undefined` reason
-// somewhere inside the (minified, third-party) SDK. It's cosmetic — the map
-// itself tears down fine — but an unhandled rejection is still worth not
-// leaving lying around. Scope a listener narrowly to the few hundred ms right
-// after this specific destroy call, and only swallow that exact signature
-// (reason === undefined) so a real bug elsewhere is never masked.
 function destroyMapSuppressingSdkNoise(map) {
   if (!map) return;
   const onRejection = (e) => { if (e.reason === undefined) e.preventDefault(); };
@@ -357,17 +300,14 @@ function destroyMapSuppressingSdkNoise(map) {
 
 function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date, onOptimizeRoutes, asPage = false, onDateChange, onAssigned }) {
   const [selected, setSelected] = useState(ALL);
-  const [depot, setDepot] = useState(null); // null = not loaded, false = not configured
+  const [depot, setDepot] = useState(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState('');
   const [activeId, setActiveId] = useState(null);
   const [route, setRoute] = useState({ status: 'idle' });
-  const [resolved, setResolved] = useState({}); // deliveryId -> { lat, lng, source }
+  const [resolved, setResolved] = useState({});
   const [resolving, setResolving] = useState(0);
-  const [eta, setEta] = useState({ status: 'idle' }); // { status, departure, totals, windowSeconds, byId: { [deliveryId]: stop } }
-  // Manual pin corrections made in this session — {deliveryId: {lat, lng}}.
-  // Takes priority over both the stored location and any geocoded guess, so a
-  // fix is reflected immediately without waiting for a refetch.
+  const [eta, setEta] = useState({ status: 'idle' });
   const [manualOverrides, setManualOverrides] = useState({});
   const latestPins = useRef(manualOverrides);
   latestPins.current = manualOverrides;
@@ -375,25 +315,13 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   const [showVehicleGps, setShowVehicleGps] = useState(false);
   const [vehicleFleet, setVehicleFleet] = useState([]);
   const [savingId, setSavingId] = useState(null);
-  const [saveMsg, setSaveMsg] = useState(null); // { text, error }
-  // A delivery with NO stored location has no marker to drag — instead, the
-  // dispatcher clicks "Place on map" then clicks anywhere on the map itself
-  // (owner, 2026-09-12: "the missed location should be showing in the list
-  // and allow to add them manually").
+  const [saveMsg, setSaveMsg] = useState(null);
   const [placingLocationId, setPlacingLocationId] = useState(null);
 
-  // "2GIS Geocoding" / "Google Geocoding" buttons, and per-selection
-  // geocoding (owner, 2026-09-13: "if I select one delivery I can geocode
-  // only this one, also add a button for google geocoding") — one shared
-  // runner for both providers and both scopes (everything vs. just the
-  // checked stops), so only one geocode operation is ever in flight at once.
-  const [geoRunning, setGeoRunning] = useState(null); // null | '2GIS' | 'Google'
+  const [geoRunning, setGeoRunning] = useState(null);
   const [geoProgress, setGeoProgress] = useState({ done: 0, total: 0 });
-  const [geoMsg, setGeoMsg] = useState(null); // { text, error }
+  const [geoMsg, setGeoMsg] = useState(null);
 
-  // Filter by scheduled-time hour (owner, 2026-09-09) — the same hour buckets
-  // (and colors) the pins/legend use. Empty = show every hour, same "no
-  // filter" convention as DispatcherDesktop's own Timing filter.
   const [timingFilters, setTimingFilters] = useState([]);
   const latestTiming = useRef(timingFilters);
   latestTiming.current = timingFilters;
@@ -403,76 +331,40 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     setTimingFilters(next);
   };
 
-  // Search by customer + filter by area (owner, 2026-09-11). areaFilters is
-  // INCLUSION (only show these zones), empty = show every zone — matching
-  // DispatcherDesktop's own Area filter convention.
   const [customerSearch, setCustomerSearch] = useState('');
   const [areaFilters, setAreaFilters] = useState([]);
   const [areaDropdownOpen, setAreaDropdownOpen] = useState(false);
   const [areaSearchTerm, setAreaSearchTerm] = useState('');
   const areaDropdownRef = useRef(null);
 
-  // Assign straight from Driver Routes (owner, 2026-09-11) — a real write,
-  // so it's deliberately unavailable while viewing a simulated plan.
   const [selectedStopIds, setSelectedStopIds] = useState([]);
   const [assignDriverId, setAssignDriverId] = useState('');
   const [assigning, setAssigning] = useState(false);
-  const [assignMsg, setAssignMsg] = useState(null); // { text, error }
+  const [assignMsg, setAssignMsg] = useState(null);
 
-  // Manual stop ordering (owner, 2026-10-09: "choose which delivery should
-  // be first, which should be last"), for one driver at a time — feeds the
-  // same `routeOrder` field Optimize Routes writes, via the same
-  // /optimize-routes/apply endpoint (no handoffs/kitchenReturns, just driver
-  // + routeOrder per stop), so this list is exactly what the driver app and
-  // this same map's ordering/ETA logic already read.
   const [reorderMode, setReorderMode] = useState(false);
-  const [reorderIds, setReorderIds] = useState([]); // delivery ids, in the order being edited
+  const [reorderIds, setReorderIds] = useState([]);
   const latestOrder = useRef(reorderIds);
   const pendingRoutePlan = useRef(null);
   latestOrder.current = reorderIds;
   const [savingOrder, setSavingOrder] = useState(false);
-  const [reorderMsg, setReorderMsg] = useState(null); // { text, error }
+  const [reorderMsg, setReorderMsg] = useState(null);
 
-  // "What if" simulation (owner, 2026-09-09): set rules — kitchen departure
-  // time, a van as hub with a ready-by time, bike trip capacity — and preview
-  // the resulting plan on this same map. Read-only: it calls the same
-  // never-writes optimizeRoutes the Optimize Routes modal previews with, and
-  // never calls apply — real assignments are untouched either way.
   const [simMode, setSimMode] = useState(false);
-  // The rules panel is a collapsible dropdown so it can be tucked away to see
-  // the whole map (owner, 2026-09-10).
   const [simPanelOpen, setSimPanelOpen] = useState(true);
   const [simDeparture, setSimDeparture] = useState('');
-  // Seconds-from-midnight the last run actually departed at (null = the
-  // normal rule) — so the per-driver ETA panel honours the what-if departure.
   const [simRunDeparture, setSimRunDeparture] = useState(null);
-  // Cap on how much EARLIER than the usual departure the solver may float to
-  // (owner, 2026-09-14: "specify how many [hours] early it['s] allowed, like
-  // it's not allowed to be 3 hours earlier") — an alternative to setting an
-  // exact departure: leave the time floating, but bound how early it can go.
-  // Ignored (server-side) whenever a fixed departure is also set.
   const [simMaxEarlyHours, setSimMaxEarlyHours] = useState('');
-  // { lastDriver, lastSeconds, firstSeconds, count } once computed after a
-  // run — the simulation's own answer to "when do they get back to the
-  // kitchen" (owner, 2026-09-14), not just something you find by clicking
-  // into each driver individually.
   const [simKitchenSummary, setSimKitchenSummary] = useState(null);
   const [simBikeCapacity, setSimBikeCapacity] = useState('');
   const [simHubVanIds, setSimHubVanIds] = useState([]);
-  const [simHubReady, setSimHubReady] = useState({}); // driverId -> 'HH:MM'
-  // Dispatcher-pinned meeting location for a hub van, from dragging its 🚚
-  // pin on the map. driverId -> {lat, lng}. When set, every bike meets that
-  // van HERE instead of near wherever the bike happens to be working.
+  const [simHubReady, setSimHubReady] = useState({});
   const [simHubLocation, setSimHubLocation] = useState({});
-  // Which drivers/areas take part in the run — "excluded" (not "included") so
-  // the default (nothing excluded) means "everyone/everywhere," matching what
-  // the map already shows without the dispatcher having to opt every driver
-  // back in first.
   const [simExcludedDriverIds, setSimExcludedDriverIds] = useState([]);
   const [simExcludedAreas, setSimExcludedAreas] = useState([]);
   const latestSimulation = useRef({ drivers: simExcludedDriverIds, areas: simExcludedAreas, hubs: simHubVanIds, locations: simHubLocation });
   latestSimulation.current = { drivers: simExcludedDriverIds, areas: simExcludedAreas, hubs: simHubVanIds, locations: simHubLocation };
-  const [simStatus, setSimStatus] = useState('idle'); // idle | loading | ok | error
+  const [simStatus, setSimStatus] = useState('idle');
   const [simError, setSimError] = useState('');
   const [simPlan, setSimPlan] = useState(null);
 
@@ -481,15 +373,11 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   const markersRef = useRef([]);
   const vehicleMarkersRef = useRef([]);
   const lineRef = useRef(null);
-  const returnLineRef = useRef(null); // dashed leg back to the kitchen
+  const returnLineRef = useRef(null);
   const etaCacheRef = useRef(new Map());
   const routeCacheRef = useRef(new Map());
   const activeRowRef = useRef(null);
 
-  // deliveryId -> where the simulated plan put it (or nothing, if the sim
-  // left it unassigned/unresolved) — active only while simMode is on AND a
-  // plan has been run, so turning Simulate off always falls straight back to
-  // the real map with no stale overrides.
   const simMetaByDeliveryId = useMemo(() => {
     const m = new Map();
     if (!simMode || !simPlan) return m;
@@ -504,8 +392,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   }, [simMode, simPlan]);
   const simulating = simMode && simPlan != null;
 
-  // Every distinct area/zone across today's deliveries — shared by the
-  // Simulation's "exclude areas" picker and the general Area filter below.
   const areaOptionsForSim = useMemo(() => {
     const zones = new Set();
     deliveries.forEach((d) => { if (d.zone && d.zone.trim()) zones.add(d.zone.trim()); });
@@ -527,9 +413,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => document.removeEventListener('mousedown', onClickAway);
   }, [areaDropdownOpen]);
 
-  // Roughly where each driver is/works today (their first resolvable real
-  // stop) — used only to place the hub-van pin on the map, independent of
-  // whatever the simulation's own result later says.
   const driverAnchorPoint = useMemo(() => {
     const m = new Map();
     for (const d of deliveries) {
@@ -541,22 +424,14 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return m;
   }, [deliveries, manualOverrides, depot, resolved]);
 
-  // Every delivery still missing a location TODAY, independent of the
-  // Timing/Area/search filters above — shown in the "2GIS Geocoding" button's
-  // tooltip so the dispatcher knows how many are genuinely unplaced.
   const missingDeliveries = useMemo(() => (
     deliveries.filter((d) => d?._id && !(manualOverrides[d._id] || getDeliveryLatLng(d, depot || null) || resolved[d._id]))
   ), [deliveries, manualOverrides, depot, resolved]);
 
-  // Owner (2026-09-13): "do it again for all the delivery even the one that
-  // where geocoding before from another api" — the button re-geocodes EVERY
-  // delivery with an address, not just the ones with no location at all, so
-  // a 2GIS result can replace a prior Google/link-extracted one too.
   const allGeocodableDeliveries = useMemo(() => (
     deliveries.filter((d) => d?._id && addressOf(d))
   ), [deliveries]);
 
-  // Group the day's deliveries by driver, splitting out those with no usable location.
   const groups = useMemo(() => {
     const byId = new Map();
     drivers.forEach((d, i) => {
@@ -571,9 +446,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     });
     const unassigned = { id: UNASSIGNED, name: 'Unassigned', vehicleType: '', color: UNASSIGNED_COLOR, stops: [], missing: [] };
 
-    // Filter by timing hour, customer search, and area (owner, 2026-09-09 /
-    // 2026-09-11) — all applied before grouping so marker counts, the driver
-    // dropdown, and the side list all agree.
     const search = customerSearch.trim().toLowerCase();
     const timingFiltered = deliveries.filter((d) => {
       if (timingFilters.length > 0 && !timingFilters.includes(hourOf(scheduledSecondsOf(d.scheduledTime)))) return false;
@@ -583,16 +455,12 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     });
 
     timingFiltered.forEach((d) => {
-      // Simulating overrides who a delivery is "assigned to" and its stop
-      // order with the what-if plan's answer — a delivery the simulation
-      // left unassigned falls into the Unassigned bucket, same as real life.
       const simMeta = simMetaByDeliveryId.get(d._id);
       const driverId = simulating
         ? (simMeta ? simMeta.driverId : null)
         : (d.driver?._id ? String(d.driver._id) : (typeof d.driver === 'string' ? d.driver : null));
       let group = driverId ? byId.get(driverId) : unassigned;
       if (driverId && !group) {
-        // Assigned to a driver not in the current list (e.g. inactive) — still show them.
         group = {
           id: driverId,
           name: driverDisplayName(d.driver),
@@ -614,11 +482,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
           approx: !override && !stored && resolved[d._id]?.source === 'geocoded',
           manuallyPlaced: !!override,
           timeSeconds,
-          // Each pin colored by its own scheduled HOUR (owner, 2026-09-09) —
-          // a fixed color per 3am..10am bucket, not by driver — so timing is
-          // readable at a glance and the same hour always reads the same color.
           timeColor: colorForHour(hourOf(timeSeconds)),
-          // In simulation, order by the WHAT-IF route, not the real stored one.
           routeOrder: simulating ? (simMeta ? simMeta.routeOrder : null) : d.routeOrder
         });
       } else group.missing.push(d);
@@ -642,28 +506,17 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   const singleGroup = selected !== ALL && selected !== UNASSIGNED ? visibleGroups[0] || null : null;
   const listGroup = selected === ALL ? null : visibleGroups[0] || null;
 
-  // Every checkbox-selectable id in the current list — on-map stops AND the
-  // no-location ones below them — for "Select all" (owner, 2026-09-14).
   const allSelectableIds = useMemo(() => (
     listGroup ? [...listGroup.stops.map((s) => s._id), ...listGroup.missing.map((d) => d._id)] : []
   ), [listGroup]);
   const allSelected = allSelectableIds.length > 0 && allSelectableIds.every((id) => selectedStopIds.includes(id));
   const someSelected = selectedStopIds.length > 0 && !allSelected;
 
-  // The clicked-on delivery, for the on-map detail card (owner, 2026-09-13:
-  // "when I click on a delivery I should be able to see the details ...
-  // timing, zone and full address should be visible") — works in every view,
-  // including "All", where clicking a pin previously gave no feedback at all
-  // since that view's side list only shows per-driver summary rows.
   const activeStop = useMemo(() => (
     visibleGroups.flatMap((g) => g.stops).find((s) => s._id === activeId) || null
   ), [visibleGroups, activeId]);
   const activeStopEta = activeStop && eta.status === 'ok' ? eta.byId[activeStop._id] : null;
 
-  // Save a corrected pin — optimistic (the marker has already moved under the
-  // driver's finger by the time this fires), reverted on failure. Reuses the
-  // same endpoint the dispatcher's Map tool already saves manual pins
-  // through, so it also updates the customer's cached geocode for next time.
   const handlePinDrop = useCallback(async (stop, [lng, lat], dragStart) => {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     const old = dragStart === undefined ? latestPins.current[stop._id] || stop.coords || getDeliveryLatLng(stop) : dragStart;
@@ -676,7 +529,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     setSaveMsg(null);
     try {
       await api.post(`/deliveries/${stop._id}/manual-coords`, { lat, lng });
-      // The old route/ETA were computed against the wrong point.
       routeCacheRef.current.clear();
       etaCacheRef.current.clear();
       setSaveMsg({ text: `Saved the corrected location for ${stop.customerName || 'this delivery'}.`, error: false });
@@ -698,23 +550,11 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => clearTimeout(t);
   }, [saveMsg]);
 
-  // One address -> {lat,lng} per provider. 2GIS is called directly from the
-  // browser (same public key the map itself uses); Google's key is
-  // server-only, so that one is a real round trip to the new
-  // /geocode-google endpoint. Both return null for "not found" the same way.
   const geocodeProviders = {
     '2GIS': (address) => geocode2gisAddress(address, depot || null),
     Google: (address) => api.post('/deliveries/geocode-google', { address }).then((r) => r.data?.data || null)
   };
 
-  // Shared runner for "2GIS Geocoding" / "Google Geocoding" (owner,
-  // 2026-09-13: "do it again for all the delivery even the one that where
-  // geocoding before from another api", "also add a button for google
-  // geocoding") and for geocoding just the checked stops ("if I select one
-  // delivery I can geocode only this one"). One address at a time, gently
-  // paced — this is a manual, occasional action, not something to hammer a
-  // geocoder with. A hit still gets the same "must be near the kitchen"
-  // plausibility check the server applies, whichever provider found it.
   const runGeocode = async (providerLabel, targetDeliveries) => {
     if (geoRunning || targetDeliveries.length === 0) return;
     setGeoRunning(providerLabel);
@@ -738,11 +578,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       } else if (depot && haversineKm(point.lat, point.lng, depot.lat, depot.lng) > MAX_PLAUSIBLE_DISTANCE_KM) {
         tooFar += 1;
       } else {
-        // Optimistic, but reverted on a failed save — a provider finding a
-        // point and the save actually persisting are two different things
-        // (e.g. the delivery fails its own validation on save); silently
-        // leaving the pin looking "placed" when it wasn't actually saved is
-        // exactly the bug that made this look broken.
         setManualOverrides((prev) => ({ ...prev, [d._id]: point }));
         try {
           await api.post(`/deliveries/${d._id}/manual-coords`, point);
@@ -773,8 +608,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     setGeoRunning(null);
   };
 
-  // Bulk buttons — every geocodable delivery for the day, with a confirm
-  // first since this can overwrite a lot of real, possibly-correct locations.
   const handleBulkGeocode = (providerLabel) => {
     if (geoRunning || allGeocodableDeliveries.length === 0) return;
     if (!window.confirm(
@@ -784,8 +617,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     runGeocode(providerLabel, allGeocodableDeliveries);
   };
 
-  // Selection buttons — just the checked stop(s), no confirm needed (the
-  // dispatcher already made a deliberate selection, same as "Assign").
   const handleSelectionGeocode = (providerLabel) => {
     const targets = deliveries.filter((d) => selectedStopIds.includes(d._id));
     runGeocode(providerLabel, targets);
@@ -803,15 +634,10 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     ));
   };
 
-  // "Select all" (owner, 2026-09-14) — checks/unchecks every stop currently
-  // in view (on-map + no-location), so bulk assign/geocode doesn't require
-  // clicking each box by hand.
   const toggleSelectAll = () => {
     setSelectedStopIds(allSelected ? [] : allSelectableIds);
   };
 
-  // Assign the checked stops straight from Driver Routes (owner, 2026-09-11)
-  // — the same endpoint the dispatcher table's "Assign to Driver" uses.
   const handleAssignSelected = async () => {
     if (!assignDriverId || selectedStopIds.length === 0) return;
     setAssigning(true);
@@ -869,8 +695,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       setReorderIds(copy);
   };
 
-  // Lets a dispatcher type the exact position they want a stop to land at
-  // (1 = first, N = last) instead of only nudging it up/down one at a time.
   const setStopPosition = (deliveryId, oneBasedPosition) => {
     const prev = latestOrder.current;
       const idx = prev.indexOf(deliveryId);
@@ -912,15 +736,12 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => clearTimeout(t);
   }, [reorderMsg]);
 
-  // A stale selection from a different driver's list is just confusing —
-  // clear it whenever the visible list changes.
   useEffect(() => {
     setSelectedStopIds([]);
     setReorderMode(false);
     setReorderIds([]);
   }, [selected]);
 
-  // If the selected driver drops out of the list (filters changed), fall back to all.
   useEffect(() => {
     if (selected === ALL || selected === UNASSIGNED) return;
     if (!groups.assigned.some((g) => g.id === selected)) setSelected(ALL);
@@ -932,12 +753,10 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return undefined;
   }, [open, selected]);
 
-  // Don't reopen already in edit mode next time.
   useEffect(() => {
     if (!open) { setEditMode(false); setSaveMsg(null); }
   }, [open]);
 
-  // Depot (kitchen) — fetched once per open.
   useEffect(() => {
     if (!open || depot !== null) return undefined;
     let cancelled = false;
@@ -947,12 +766,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => { cancelled = true; };
   }, [open, depot]);
 
-  // Ask the server to locate deliveries with nothing stored — the same resolver
-  // the optimizer uses (Maps-link extraction, then geocoding with a plausibility check).
   useEffect(() => {
-    // Wait until the depot is known (fetched, or confirmed unconfigured) so a
-    // stored-but-implausible pin isn't briefly accepted as-is before the
-    // depot-distance check can reject it.
     if (!open || depot === null) return undefined;
     const fromCache = {};
     const toResolve = [];
@@ -972,12 +786,9 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
         try {
           const res = await api.post('/deliveries/resolve-coords', { deliveryIds: batch });
           const found = res.data?.data?.resolved || {};
-          // Remember misses too (as null) so we don't hammer the geocoder every open;
-          // a page reload retries them.
           batch.forEach((id) => resolvedCoordsCache.set(id, found[id] || null));
           if (!cancelled) setResolved((prev) => ({ ...prev, ...found }));
         } catch (_) {
-          // Leave them listed as "without a location"; nothing else to do here.
         }
         if (!cancelled) setResolving((n) => Math.max(0, n - batch.length));
       }
@@ -985,7 +796,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => { cancelled = true; setResolving(0); };
   }, [open, deliveries, depot]);
 
-  // Create / destroy the MapGL map with the modal.
   useEffect(() => {
     if (!open || !API_KEY) return undefined;
     let cancelled = false;
@@ -1004,7 +814,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
         setMapReady(true);
       })
       .catch((err) => {
-        // A failed load shouldn't be cached forever — let the next open retry.
         mapglLoadPromise = null;
         if (!cancelled) setMapError(err?.message || 'Failed to load the 2GIS map script.');
       });
@@ -1024,7 +833,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     };
   }, [open]);
 
-  // Fetch/poll real vehicle GPS while the overlay is toggled on.
   useEffect(() => {
     if (!open || !showVehicleGps) return undefined;
     let cancelled = false;
@@ -1059,7 +867,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       });
   }, [mapReady, showVehicleGps, vehicleFleet]);
 
-  // Markers: depot + numbered stops for the visible groups.
   useEffect(() => {
     const map = mapRef.current;
     const mapgl = mapglRef.current;
@@ -1076,8 +883,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     visibleGroups.forEach((g) => {
       g.stops.forEach((stop, idx) => {
         const isActive = activeId === stop._id;
-        // The selected customer's 50 m fence uses metres and [lng, lat] in
-        // MapGL; Truckoom creation uses kilometres and [lat, lng].
         if (isActive && (!stop.type || stop.type === 'Delivery')) {
           const visit = stop.trackerVisit;
           markersRef.current.push(new mapgl.Circle(map, {
@@ -1115,8 +920,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       });
     });
 
-    // Where this bike picks up trip 2. A kitchen return already has the depot
-    // marker, so only a van meeting needs its own pin.
     const meet = eta.status === 'ok' && eta.detour?.type === 'van_handoff' ? eta.detour.meetingPoint : null;
     if (meet && Number.isFinite(meet.lat) && Number.isFinite(meet.lng)) {
       markersRef.current.push(new mapgl.HtmlMarker(map, {
@@ -1126,7 +929,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
         zIndex: 6
       }));
     }
-    // Where this van hands bags to bikes.
     if (eta.status === 'ok') {
       (eta.meetingBikes || []).forEach((b) => {
         const p = b.meetingPoint;
@@ -1140,11 +942,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       });
     }
 
-    // Simulation hub-van pins — shown regardless of which driver is
-    // currently selected, so choosing a hub is a map action, not just a
-    // name in a list. Drag one to pin exactly where that van should meet
-    // bikes; the pinned point is then used as the meeting location in the
-    // run.
     if (simMode) {
       simHubVanIds.forEach((driverId) => {
         const van = drivers.find((d) => String(d._id) === driverId);
@@ -1155,9 +952,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
           coordinates: [point.lng, point.lat],
           html: hubVanHtml(`Hub: ${driverDisplayName(van)}${pinned ? ' (pinned — drag to move)' : ' (drag to pin its location)'}`),
           anchor: [17, 17],
-          // Above every delivery pin (which top out at 20 when active) — the
-          // hub pin sits right on top of the van's first stop, so it has to
-          // win the pointer to be draggable.
           zIndex: 30
         });
         marker.getContent().setAttribute('data-hub-van-id', driverId);
@@ -1173,10 +967,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     }
   }, [mapReady, visibleGroups, depot, activeId, eta, editMode, handlePinDrop, simMode, simHubVanIds, simHubLocation, driverAnchorPoint, drivers]);
 
-  // "Place on map" for a delivery with no stored location at all — it has no
-  // marker to drag, so instead the next click ANYWHERE on the map becomes
-  // its pin. Reuses handlePinDrop (same save/undo/cache-clear as dragging an
-  // existing pin) once a spot is picked.
   useEffect(() => {
     const map = mapRef.current;
     const container = document.getElementById(MAP_ID);
@@ -1197,7 +987,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     };
   }, [mapReady, placingLocationId, deliveries, handlePinDrop]);
 
-  // Fit the view when the selection (not the highlighted stop) changes.
   useEffect(() => {
     if (!mapReady) return;
     const pts = [];
@@ -1206,7 +995,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     fitMapTo(mapRef.current, pts);
   }, [mapReady, visibleGroups, depot]);
 
-  // Pan to the highlighted stop and keep its row in view.
   useEffect(() => {
     if (!mapReady || !activeId) return;
     const stop = visibleGroups.flatMap((g) => g.stops).find((s) => s._id === activeId);
@@ -1217,11 +1005,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     activeRowRef.current?.scrollIntoView({ block: 'nearest' });
   }, [mapReady, activeId, visibleGroups]);
 
-  // Drawn road route for a single driver: kitchen → stops in order (solid),
-  // then the leg back to the kitchen (dashed). Purely visual — the km/time
-  // figures shown in the panel come from the server's OSRM-based ETA
-  // calculation so there's one consistent set of numbers. Cached per stop
-  // sequence.
   useEffect(() => {
     safeDestroy(lineRef.current);
     lineRef.current = null;
@@ -1284,9 +1067,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => { cancelled = true; };
   }, [mapReady, singleGroup, depot]);
 
-  // Estimated arrival + early/late per stop for a single driver, via real
-  // OSRM driving legs (server-side — see POST /deliveries/route-eta). Cached
-  // per exact stop sequence, same pattern as the road-route polyline above.
   useEffect(() => {
     if (!singleGroup || singleGroup.stops.length === 0) {
       setEta({ status: 'idle' });
@@ -1305,15 +1085,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     api.post('/deliveries/route-eta', {
       deliveryIds: ids,
       vehicleType: singleGroup.vehicleType,
-      // Lets the server fold this driver's planned second-trip pickup (van
-      // handoff or kitchen return) into the ETAs at the right point — only
-      // meaningful for the REAL assignment; a simulated route has no Handoff
-      // record of its own, so passing driverId here would fold in whatever
-      // that real driver's actual handoff happens to be for this date, which
-      // has nothing to do with the what-if plan being previewed.
       ...(simulating ? {} : { driverId: singleGroup.id }),
-      // In a simulation the ETAs must use the what-if departure, not the
-      // normal 1:00 AM-floored rule.
       ...(simDep != null ? { fixedDepartureSeconds: simDep } : {}),
       date
     })
@@ -1341,12 +1113,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     return () => { cancelled = true; };
   }, [singleGroup, date, simulating, simRunDeparture]);
 
-  // Runs the same read-only optimizeRoutes the Optimize Routes modal previews
-  // with — it never writes anything, so nothing here can ever assign a real
-  // delivery. driverIds/deliveryIds are every driver/delivery currently
-  // loaded for the day (not a checkbox selection — Driver Routes has none),
-  // so the simulation answers "what would the WHOLE day look like" under
-  // these rules, matching what the map is already showing.
   const runSimulation = async () => {
     setSimStatus('loading');
     setSimError('');
@@ -1354,14 +1120,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
     try {
       const fixedDepartureSeconds = simDeparture ? clockToSeconds(simDeparture) : null;
       if (simDeparture && fixedDepartureSeconds == null) throw new Error('Invalid departure time.');
-      // Only meaningful when the departure is left floating — a fixed
-      // departure already pins the exact time, making an early-limit moot.
-      // The validation below is gated the same way the value itself is
-      // (bug fixed 2026-09-14): previously it checked `simMaxEarlyHours`
-      // alone, so a fixed departure — which forces this to null by design —
-      // still failed validation against that forced null, throwing this
-      // error on every run whenever the (now-disabled) field still held a
-      // leftover number, no matter what was typed into it.
       let maxEarlyDepartureSeconds = null;
       if (!simDeparture && simMaxEarlyHours) {
         const parsedMaxEarlyHours = Number(simMaxEarlyHours);
@@ -1374,7 +1132,7 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       if (includedDriverIds.length === 0) throw new Error('At least one active driver must be included.');
       const hubVans = [];
       for (const driverId of simHubVanIds) {
-        if (!includedDriverIds.includes(driverId)) continue; // excluded as a driver — drop its hub designation too
+        if (!includedDriverIds.includes(driverId)) continue;
         const hubReadySeconds = clockToSeconds(simHubReady[driverId]);
         if (hubReadySeconds == null) {
           const van = drivers.find((d) => String(d._id) === driverId);
@@ -1400,10 +1158,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       const res = await api.post('/deliveries/optimize-routes', {
         deliveryIds: includedDeliveryIds,
         driverIds: includedDriverIds,
-        // A fixed departure here is a deliberate what-if override — it is NOT
-        // clamped to the real KITCHEN_EARLIEST_DEPARTURE_TIME (01:00) floor,
-        // by design (owner, 2026-09-09): choosing an earlier time in the
-        // simulation is exactly how you'd test bypassing that rule.
         ...(fixedDepartureSeconds != null ? { fixedDepartureSeconds } : {}),
         ...(maxEarlyDepartureSeconds != null ? { maxEarlyDepartureSeconds } : {}),
         ...(hubVans.length > 0 ? { hubVans } : {}),
@@ -1411,19 +1165,10 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
       });
       const plan = res.data?.data || null;
       setSimPlan(plan);
-      // Remember the departure this run actually used, so the per-driver ETA
-      // panel below honours it too instead of re-applying the 1:00 AM floor.
       setSimRunDeparture(fixedDepartureSeconds);
       setSimStatus('ok');
-      // Tuck the rules away so the result is visible on the full map — expand
-      // again from the ▸ chevron to change anything.
       setSimPanelOpen(false);
 
-      // "Mention when they return to the kitchen" (owner, 2026-09-14) — reuse
-      // the same real /route-eta calculation each driver's own ETA panel
-      // already trusts, once per route with stops, and surface the
-      // earliest/latest across the whole plan so it doesn't take clicking
-      // into every driver one at a time to find out.
       const routesWithStops = (plan?.routes || []).filter((r) => r.stops.length > 0);
       if (routesWithStops.length > 0) {
         const results = await Promise.all(routesWithStops.map(async (r) => {
@@ -1537,22 +1282,10 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
   const assignedTotal = groups.assigned.reduce((n, g) => n + g.stops.length + g.missing.length, 0);
   const hasOptimizedOrder = listGroup ? listGroup.stops.some((s) => s.routeOrder != null) : false;
 
-  // While reordering, show the stops in the order being edited rather than
-  // their stored order — same stop objects (for coords/address/etc.), just
-  // resequenced by reorderIds.
   const displayStops = reorderMode && listGroup
     ? reorderIds.map((id) => listGroup.stops.find((s) => s._id === id)).filter(Boolean)
     : (listGroup?.stops || []);
 
-  // A full page (owner, 2026-09-09: "it should not be a window but another
-  // page") drops the modal overlay/backdrop/centered-card chrome in favor of
-  // a normal full-viewport layout — everything else below is unchanged.
-  //
-  // A real page needs a FIXED height (h-screen), not just a minimum
-  // (min-h-screen) — otherwise the flex chain below has no definite height to
-  // constrain against, so the whole page grows and scrolls instead of just
-  // the customer list scrolling inside its own panel (owner, 2026-09-09:
-  // "fix the scrolling down when I want to see the list of customers").
   return (
     <div className={asPage ? 'h-screen bg-white flex flex-col overflow-hidden' : 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4'}>
       <div className={asPage ? 'flex-1 flex flex-col overflow-hidden min-h-0' : 'bg-white rounded-lg shadow-xl w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden'}>
@@ -1704,12 +1437,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
             {!simPanelOpen && simError ? (
               <p className="text-xs text-red-700 mt-1 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5" />{simError}</p>
             ) : null}
-            {/* Kitchen-return summary: deliberately OUTSIDE the simPanelOpen
-                gate below — the panel auto-collapses right after a run
-                (Phase 17), and this line is computed asynchronously after
-                that, so it must stay visible whether the panel is open or
-                collapsed (owner, 2026-09-14: "mention when they return to
-                the kitchen"). */}
             {simulating && simKitchenSummary ? (
               <p className="text-xs text-indigo-800 mt-1">
                 🏠 Back at the kitchen: everyone in by <strong>{clock(simKitchenSummary.lastSeconds)}</strong>
@@ -1729,9 +1456,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
                   value={simDeparture}
                   onChange={(e) => {
                     setSimDeparture(e.target.value);
-                    // The two are mutually exclusive — clear any leftover
-                    // value in the (now-disabled) Max hours early field so
-                    // it can't silently linger unused.
                     if (e.target.value) setSimMaxEarlyHours('');
                   }}
                   className="border border-indigo-200 rounded-lg px-2 py-1 text-sm bg-white"
@@ -2006,9 +1730,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
                 </div>
               </div>
             ) : null}
-            {/* top-4 left-4, not right-4 — 2GIS renders its own zoom +/- control
-                in the top-right corner, which sits above regular DOM siblings
-                and would swallow clicks on a card placed there. */}
             {activeStop ? (
               <div data-testid="delivery-detail-card" className="absolute top-4 left-4 bg-white rounded-lg shadow-lg border border-gray-200 px-4 py-3 max-w-xs w-full text-sm z-10">
                 <div className="flex items-start justify-between gap-2">
@@ -2352,11 +2073,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
               ) : null}
             </div>
 
-            {/* Manually choose which delivery is first/last for this driver
-                (owner, 2026-10-09) — writes routeOrder via the same
-                /optimize-routes/apply endpoint Optimize Routes itself uses,
-                so this order is exactly what the driver app and this map's
-                own ETA logic read. Real write, so hidden during a simulation. */}
             {listGroup && listGroup.id !== UNASSIGNED && listGroup.stops.length > 1 && !simulating ? (
               <div className="px-4 py-2 border-b border-gray-200 bg-gray-50 space-y-1.5">
                 {!reorderMode ? (
@@ -2398,10 +2114,6 @@ function DriverRouteMap2GIS({ open, onClose, deliveries = [], drivers = [], date
               </div>
             ) : null}
 
-            {/* Assign selected stops straight from Driver Routes (owner,
-                2026-09-11) — a real write, so unavailable while previewing a
-                simulated plan. Sits outside the scrollable list so it's
-                always visible once something's checked. */}
             {listGroup && !simulating ? (
               <div className="px-4 py-2 border-b border-gray-200 bg-gray-50 space-y-1.5">
                 {allSelectableIds.length > 0 ? (

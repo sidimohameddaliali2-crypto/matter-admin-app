@@ -12,7 +12,7 @@ export default function RequestActionForm({request,message,messages=[],definitio
  const baseStorageKey=`matter:action-draft:${actorId}:${conversationId}:${splitParent?'split:':''}${request?._id||(conversationScope?'conversation':message?._id)}`,storageKey=baseStorageKey+(reopen?':reopen':'');
  const legacyReopen=useRef(null);
  const read=()=>{try{const current=JSON.parse(sessionStorage.getItem(storageKey));if(current)return current;if(reopen){const text=sessionStorage.getItem(baseStorageKey),previous=JSON.parse(text);if(previous?.reopen||previous?.fields?.reopenReason||previous?.fields?.reopenMessageId){legacyReopen.current=text;return previous;}}return null;}catch{return null;}};
- const clearDraft=()=>{draftActive.current=false;actionDrafts.current={};try{sessionStorage.removeItem(storageKey);if(legacyReopen.current&&sessionStorage.getItem(baseStorageKey)===legacyReopen.current)sessionStorage.removeItem(baseStorageKey);}catch{/* Storage failure must not reverse a confirmed server save. */}};
+ const clearDraft=()=>{draftActive.current=false;actionDrafts.current={};try{sessionStorage.removeItem(storageKey);if(legacyReopen.current&&sessionStorage.getItem(baseStorageKey)===legacyReopen.current)sessionStorage.removeItem(baseStorageKey);}catch{}};
  const initial=useRef(read());
  const actionDrafts=useRef(initial.current?.actionDrafts||{});
  const draftActive=useRef(Boolean(initial.current));
@@ -67,7 +67,7 @@ export default function RequestActionForm({request,message,messages=[],definitio
  const qaCredit=qaState?.events?.find(e=>e.kind==='credit_posted'),qaReply=qaState?.events?.find(e=>e.kind==='customer_updated');
  const hasUnsaved=Boolean(draftActive.current&&(fields.actionCode||fields.uiMode||!request&&(fields.kind||fields.topic||fields.title)||reopen&&(fields.reopenReason||fields.reopenMessageId)));
  useEffect(()=>{onDraftStateChange?.();},[hasUnsaved,onDraftStateChange]);
- useEffect(()=>{try{if(hasUnsaved)sessionStorage.setItem(storageKey,JSON.stringify({fields,actionDrafts:actionDrafts.current,reopen,version,commandKey,splitKey,issueKey,parentVersion,sourceMessageId:message?._id,requestId:request?._id}));}catch{/* In-memory input remains available. */}},[storageKey,hasUnsaved,fields,version,commandKey,splitKey,issueKey,parentVersion,reopen]);
+ useEffect(()=>{try{if(hasUnsaved)sessionStorage.setItem(storageKey,JSON.stringify({fields,actionDrafts:actionDrafts.current,reopen,version,commandKey,splitKey,issueKey,parentVersion,sourceMessageId:message?._id,requestId:request?._id}));}catch{}},[storageKey,hasUnsaved,fields,version,commandKey,splitKey,issueKey,parentVersion,reopen]);
  const recordDraft=(next,exclude=[])=>recordIssueDraftChanges(fields,next,{definitions,owners,element:formElement.current,exclude});
  const edit=(name,value,custom=false)=>{if(name==='ownerId')ownerTouched.current=true;draftActive.current=true;const update=f=>({...f,[name]:value});if(custom)recordDraft(update(fields));setFields(update);setCommandKey(newRequestId());};
  const detail=(name,value,custom=false)=>{draftActive.current=true;const update=f=>({...f,details:{...f.details,[name]:value}});if(custom)recordDraft(update(fields));setFields(update);setCommandKey(newRequestId());};

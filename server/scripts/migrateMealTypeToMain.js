@@ -3,9 +3,6 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
-// Merges the old 'lunch'/'dinner' mealType values into a single 'main' value
-// across every collection that stores mealType (top-level or nested in an
-// array). Run with --dry-run first to see counts without writing anything.
 
 const DRY_RUN = process.argv.includes('--dry-run');
 

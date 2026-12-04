@@ -1,7 +1,5 @@
 import axios from 'axios';
 
-// Customer links do not need staff authentication or browser storage. In Safari,
-// storage can be unavailable even though the public menu itself is accessible.
 const origin = typeof window !== 'undefined' ? window.location.origin : '';
 const host = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
 const configured = process.env.REACT_APP_API_URL;

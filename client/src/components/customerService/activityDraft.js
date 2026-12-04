@@ -9,8 +9,6 @@ const intent = value => ({ update: 'Update', followup: 'Follow up', resolve: 'Re
 const actionFor = (fields, definitions) => definitions.actions?.[workflowTopic({ kind: fields.kind, topic: fields.topic, subtopic: fields.subtopic }, definitions)]?.find(action => action.code === fields.actionCode);
 const same = (before, after) => JSON.stringify(before ?? '') === JSON.stringify(after ?? '');
 
-// Only user handlers call this helper. Loading a record, recovering a draft and
-// polling establish a baseline; they must not create another staff edit.
 export function recordIssueDraftChanges(before, after, { definitions = {}, owners = [], form = 'Problem action', element, exclude = [], legacy = false } = {}) {
   const topic = fields => definitions.topics?.find(item => item.id === fields.topic);
   const name = value => value ? owners.find(owner => idOf(owner.userId || owner) === String(value))?.displayName || 'Recorded staff' : '';
@@ -40,8 +38,6 @@ export function recordIssueDraftChanges(before, after, { definitions = {}, owner
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (key === 'details' || exclude.includes(key) || same(before[key], after[key])) continue;
     const descriptor = descriptors[key];
-    // Legacy forms also hold private explanatory input and evidence. Retain
-    // their field changes without copying their text or technical identifiers.
     const [field, value, privateValue] = descriptor || [title(key), fields => fields[key] ?? '', true];
     if (['suggestionId', 'suggestionVersion'].includes(key)) continue;
     recordActivityChange({ field, before: value(before), after: value(after), form, element, private: privateValue === true });

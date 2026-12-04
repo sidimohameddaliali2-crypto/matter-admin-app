@@ -77,7 +77,6 @@ export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date(
     const old=await record(tx,'servicemessages',"body->>'source'='gallabox' AND body->>'scope'=$2 AND body->>'externalMessageId'=$3",[page.scope,m.externalMessageId]);
     const c=await conversation(tx,page.scope,m.externalConversationId,m.customerName,m.sourceMetadata?.externalContactId);
     if(old){
-     // Retain saved author display names when a provider profile is renamed.
      const fields=['externalConversationId','externalAuthorId','authorType','text','type'];
      if(fields.some(k=>(old[k]||'')!==(m[k]||''))||+new Date(old.sentAt)!==+m.sentAt||String(old.conversationId)!==String(c._id))throw Error('Saved message conflicts with provider evidence');
      const enriched={...old.sourceMetadata,...m.sourceMetadata};
@@ -90,8 +89,6 @@ export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date(
     c.lastMessageAt=new Date(Math.max(+new Date(c.lastMessageAt||0),+m.sentAt));c.coverageFrom=c.coverageFrom?new Date(Math.min(+new Date(c.coverageFrom),+m.sentAt)):m.sentAt;c.coverageTo=c.lastMessageAt;c.sourceRevision=(c.sourceRevision||1)+1;c.updatedAt=now;
     await put('serviceconversations',c);touched.set(String(c._id),c);
    }
-   // Existing human reviews and classifications are immutable to capture. A
-   // separate source revision exposes stale evidence without deleting judgments.
    for(const c of touched.values()){
     const issue=await record(tx,'serviceissues',"body->>'conversationId'=$2",[String(c._id)]);
     if(issue){
@@ -126,7 +123,6 @@ export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date(
     const [state]=await db.query(`SELECT * FROM ${schema}.worker_scope WHERE scope=$1`,[scope]);
     if(state&&new Date(state.next_discovery_at)<=clock())try{await discover(env);}catch{failure='Discovery failed; checkpoint retained';await db.query(`UPDATE ${schema}.worker_scope SET error=$2,next_discovery_at=now()+interval '1 minute' WHERE scope=$1`,[scope,failure]);}
    }
-   // Live lanes precede historical work, bounded per invocation.
    for(let slot=0;slot<12;slot++){
     const lane=slot<4?'live':'history';
     if(+clock()-+started>budgetMs)break;

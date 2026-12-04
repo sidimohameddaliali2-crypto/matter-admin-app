@@ -11,7 +11,6 @@ import externalRouter from '../routes/externalDeliveryApi.js';
 import { authenticateStaffToken } from '../middleware/auth.js';
 import { authenticateSocket, registerStaffSocket } from '../middleware/socketAuth.js';
 
-// Exercise the complete HTTP middleware chain, with no database or external API.
 test('staff API and socket security boundaries', async (t) => {
   const original = {
     secret: process.env.JWT_SECRET, keys: process.env.DELIVERY_API_KEYS,

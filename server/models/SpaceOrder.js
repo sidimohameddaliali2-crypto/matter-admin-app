@@ -8,8 +8,6 @@ const spaceOrderSchema = new mongoose.Schema({
   status: { type: String, enum: ['draft', 'submitted', 'locked', 'cancelled'], default: 'draft' },
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Partner' },
   submittedAt: Date,
-  // Historical only: acknowledgement was removed on 2026-10-26. Submitted
-  // partner orders go directly to kitchen production.
   acknowledgedAt: Date,
   lockedAt: Date,
   notes: { type: String, default: '' },
@@ -21,16 +19,8 @@ const spaceOrderSchema = new mongoose.Schema({
 spaceOrderSchema.index({ space: 1, deliveryDate: 1 });
 spaceOrderSchema.index({ status: 1, deliveryDate: 1 });
 
-// Owner (2026-10-26): partner/member ordering now locks on the exact same
-// per-weekday schedule as the customer Menu Selection (FIXED_SELECTION_
-// DEADLINES), instead of a flat "2 days before" rule. Mirrors the client's
-// isPastSelectionDeadline (client/.../MenuSelectionLink.jsx) — same table,
-// same day-of-week lookup, same deadlineTime, same :59.999 inclusive cutoff.
-// Calendar dates are stored at UTC midnight; the deadline is Dubai wall time,
-// independently of the server's OS timezone.
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-// Helpers used in routes — export alongside model
 export const lockCutoff = (deliveryDate) => {
   const d = new Date(deliveryDate);
   const rule = FIXED_SELECTION_DEADLINES.find((r) => r.deliveryDay === DAY_NAMES[d.getUTCDay()]);

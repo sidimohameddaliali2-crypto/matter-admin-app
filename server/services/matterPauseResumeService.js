@@ -1,8 +1,6 @@
 import { hasDatedMenuPlans, menuNutritionForDate, menuPausedDeliveryDates, menuPlanDates, menuPlanOwnsDate, menuReservedDates } from './menuPlanSchedule.js';
 import matterApiService, { describeMatterApiError, buildNutritionResult } from './matterApiService.js';
 
-// Menu-link pauses use only resume dates explicitly chosen by the customer.
-// The preview reads availability; it never generates or books resume dates.
 
 const toDayKey = (value) => {
   if (!value) return '';
@@ -28,15 +26,6 @@ export function expandSaturdaySkips(dates, deliveryDates) {
   return [...result].sort();
 }
 
-/**
- * Resolves the customer's CURRENT Matter subscription (customer id wins over
- * a possibly-stale stored subscription id, since the subscription id changes
- * on every renewal but the customer id is permanent) and its delivery calendar
- * plus current pause state. No writes.
- *
- * Returns { subscription, subscriptionId, existingPaused: Set,
- * usedReturn: Set } on success, or { error } when nothing could be resolved.
- */
 export async function resolveSubscriptionContext({ email, matterSubscriptionId, matterCustomerId, date }) {
   let subscription = null;
   try {
@@ -49,13 +38,10 @@ export async function resolveSubscriptionContext({ email, matterSubscriptionId, 
         subscription = detail?.data || null;
         detailData = subscription;
       } catch (err) {
-        // Renewals replace subscription IDs. Retry an exact email lookup on
-        // not-found only; auth errors and outages must keep their real error.
         if (!email || err?.response?.status !== 404) throw err;
       }
     }
     if (!verifiedNutrition && !subscription && email) {
-      // Bypass the nutrition cache: it can still hold the previous cycle's ID.
       const list = await matterApiService.listSubscriptions({ email: String(email).trim().toLowerCase(), pageSize: 10 });
       const rows = list?.data || [];
       subscription = rows.find((row) => row.subscription_status === 'active') || rows[0] || null;
@@ -84,8 +70,6 @@ export async function resolveSubscriptionContext({ email, matterSubscriptionId, 
       existingPaused = new Set([...existingPaused, ...(pauseState?.paused_days || pauseState?.data?.paused_days || []).map(toDayKey)]);
       usedReturn = new Set([...usedReturn, ...(pauseState?.resumed_days || pauseState?.data?.resumed_days || []).map(toDayKey)]);
     } catch (err) {
-      // Non-fatal — we can still validate/apply chosen dates, just can't dedupe
-      // against days Matter already has paused/reserved.
       console.error('resolveSubscriptionContext: failed to read existing pauses:', err.message);
     }
 
@@ -99,8 +83,6 @@ export async function resolveSubscriptionContext({ email, matterSubscriptionId, 
   }
 }
 
-// Validate before saving meals or calling Matter. An unconfirmed skip must
-// never fall through to automatic resume-date selection.
 export function validateRequiredResumeDates({ skippedDateKeys, decisions, alreadyPaused = new Set(), blockedResumeDates = [] }) {
   const byDate = new Map((decisions || []).map((d) => [toDayKey(d.date), d]));
   const used = new Set();
@@ -121,10 +103,6 @@ export function validateRequiredResumeDates({ skippedDateKeys, decisions, alread
   return null;
 }
 
-/**
- * Read-only orchestration for the pre-submit preview the customer sees in the
- * pause-confirmation calendar. Never calls createSubscriptionPause.
- */
 export async function previewSkipPauses({ email, matterSubscriptionId, matterCustomerId, skippedDateKeys, restoredSkipDates = [], existingSkips = [], expandWeekends = true }) {
   const ctx = await resolveSubscriptionContext({ email, matterSubscriptionId, matterCustomerId, date: skippedDateKeys?.[0] });
   if (ctx.error) {
@@ -161,21 +139,8 @@ export async function previewSkipPauses({ email, matterSubscriptionId, matterCus
   };
 }
 
-/**
- * Applies the customer's CONFIRMED decisions — exactly what they saw and
- * approved in the calendar, never a server recompute (the preview already
- * ran; re-deriving here risks showing one date and booking another). Each
- * decision is { date, action: 'pause'|'decline', resumeDate }. A 'decline'
- * never touches Matter. Per-date failures are caught and returned, never
- * thrown — a rejected pause must never fail the customer's whole submission.
- *
- * Returns an array of { date, pauseStatus: 'success'|'already_paused'|
- * 'failed'|'declined', resumeDate, subscriptionId, error }.
- */
 export async function applyConfirmedPauses({ subscriptionId, decisions, matterCustomerId }) {
   const results = [];
-  // Recheck the live schedule at confirmation: a delivery may have been
-  // added after the customer opened the calendar. Never write on lookup failure.
   let activeDates = new Set();
   let pausableDates = new Set();
   let scheduleError = null;

@@ -12,7 +12,6 @@ const router = express.Router();
 router.use(protect);
 router.use(authorize(['super_admin', 'admin', 'yellowblock_user']));
 
-// ─── Shopify helper ────────────────────────────────────────────────────────────
 
 function getShopifyConfig() {
   const domain = process.env.SHOPIFY_STORE_DOMAIN;
@@ -143,7 +142,6 @@ async function fetchProductImageById(productId, shopifyConfig) {
 
   if (httpStatus !== 200 || !body?.product) return '';
 
-  // Prefer featured image first, then first image in gallery.
   return body.product.image?.src || body.product.images?.[0]?.src || '';
 }
 
@@ -223,15 +221,12 @@ function handleShopifyUpstreamError(res, httpStatus, body, fallbackMessage = 'Sh
   });
 }
 
-// ─── Routes ───────────────────────────────────────────────────────────────────
 
-// GET /api/yellowblock/config-status — check if Shopify is configured
 router.get('/config-status', (req, res) => {
   const { configured } = getShopifyConfig();
   res.json({ success: true, configured });
 });
 
-// GET /api/yellowblock/assets
 router.get('/assets', async (req, res) => {
   try {
     const companyName = req.query.companyName || 'Yellow Block';
@@ -256,7 +251,6 @@ router.get('/assets', async (req, res) => {
   }
 });
 
-// POST /api/yellowblock/assets
 router.post('/assets', async (req, res) => {
   try {
     const itemType = String(req.body?.itemType || '').trim();
@@ -295,15 +289,6 @@ router.post('/assets', async (req, res) => {
   }
 });
 
-// POST /api/yellowblock/assets/bulk
-// Bulk-import assets parsed client-side from an uploaded Excel file (see
-// AssetManagementView's "Upload Excel" button). Unlike the single-create
-// route above, this accepts an initial `totalCountUsed` per row — the one
-// place manually entering "already used" makes sense, since bulk import is
-// how existing real-world inventory (which may already have some used) gets
-// digitized in the first place. `totalPrice` is still always recomputed
-// server-side (unitPrice x totalCountAvailable), never trusted from the file,
-// so it can never drift from the two numbers it's derived from.
 router.post('/assets/bulk', async (req, res) => {
   try {
     const { assets } = req.body || {};
@@ -317,7 +302,6 @@ router.post('/assets/bulk', async (req, res) => {
     assets.forEach((row, index) => {
       const itemType = String(row?.itemType || '').trim();
       const dimension = String(row?.dimension || '').trim();
-      // index + 2: header row is row 1, first data row is row 2.
       const rowLabel = `Row ${index + 2}`;
 
       if (!itemType) {
@@ -363,7 +347,6 @@ router.post('/assets/bulk', async (req, res) => {
   }
 });
 
-// PATCH /api/yellowblock/assets/:id
 router.patch('/assets/:id', async (req, res) => {
   try {
     const payload = {
@@ -402,7 +385,6 @@ router.patch('/assets/:id', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/assets/:id/usage-logs
 router.get('/assets/:id/usage-logs', async (req, res) => {
   try {
     const logs = await YellowblockAssetUsage.find({ assetId: req.params.id })
@@ -417,7 +399,6 @@ router.get('/assets/:id/usage-logs', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/assets-usage-stats
 router.get('/assets-usage-stats', async (req, res) => {
   try {
     const companyName = req.query.companyName || 'Yellow Block';
@@ -434,8 +415,6 @@ router.get('/assets-usage-stats', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/orders
-// Query params: status (open|closed|any), limit (max 250), page_info (cursor)
 router.get('/orders', async (req, res) => {
   try {
     const cfg = getShopifyConfig();
@@ -459,7 +438,6 @@ router.get('/orders', async (req, res) => {
       return handleShopifyUpstreamError(res, httpStatus, body, 'Shopify API error');
     }
 
-    // Extract cursor pagination from Link header
     const linkHeader = headers.link || '';
     const nextMatch = linkHeader.match(/<[^>]*page_info=([^&>]+)[^>]*>;\s*rel="next"/);
     const prevMatch = linkHeader.match(/<[^>]*page_info=([^&>]+)[^>]*>;\s*rel="previous"/);
@@ -479,7 +457,6 @@ router.get('/orders', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/orders/:id
 router.get('/orders/:id', async (req, res) => {
   try {
     const cfg = getShopifyConfig();
@@ -531,8 +508,6 @@ router.get('/orders/:id', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/products
-// Query params: limit, page_info, title (search)
 router.get('/products', async (req, res) => {
   try {
     const cfg = getShopifyConfig();
@@ -576,7 +551,6 @@ router.get('/products', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/drivers — return active drivers for assignment dropdown
 router.get('/drivers', async (req, res) => {
   try {
     const drivers = await User.find({ role: 'driver', isActive: true })
@@ -590,7 +564,6 @@ router.get('/drivers', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/third-party-companies
 router.get('/third-party-companies', async (req, res) => {
   try {
     const companies = await ThirdPartyDeliveryCompany.find({})
@@ -604,7 +577,6 @@ router.get('/third-party-companies', async (req, res) => {
   }
 });
 
-// POST /api/yellowblock/third-party-companies
 router.post('/third-party-companies', async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
@@ -637,7 +609,6 @@ router.post('/third-party-companies', async (req, res) => {
   }
 });
 
-// GET /api/yellowblock/third-party-assignments
 router.get('/third-party-assignments', async (req, res) => {
   try {
     const assignments = await ThirdPartyDeliveryAssignment.find({})
@@ -658,7 +629,6 @@ router.get('/third-party-assignments', async (req, res) => {
         const customerPhone = getCustomerPhone({}, shopifyOrder);
         const items = getOrderItems({}, shopifyOrder);
 
-        // Update DB in background-friendly path so next reads are fully populated.
         await ThirdPartyDeliveryAssignment.updateOne(
           { _id: assignment._id },
           {
@@ -687,7 +657,6 @@ router.get('/third-party-assignments', async (req, res) => {
   }
 });
 
-// POST /api/yellowblock/third-party-assignments
 router.post('/third-party-assignments', async (req, res) => {
   try {
     const companyId = String(req.body?.companyId || '').trim();

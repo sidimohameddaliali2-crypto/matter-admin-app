@@ -88,7 +88,6 @@ const tryParseStringDate = (value) => {
     }
   }
 
-  // Attempt manual parsing for formats like DD/MM/YYYY HH:mm:ss AM
   const match = trimmed.match(
     /^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?$/i
   );
@@ -104,7 +103,6 @@ const tryParseStringDate = (value) => {
       year += 2000;
     }
 
-    // Assume format is DD/MM/YYYY unless month would be invalid
     if (month > 12 && day <= 12) {
       [day, month] = [month, day];
     }
@@ -148,8 +146,6 @@ const parseDateTimeValue = (rawValue) => {
   return null;
 };
 
-// Helper function to apply pending changes after delivery creation
-// Enhanced helper function to apply pending changes after delivery creation
 const applyPendingChanges = async (delivery) => {
   try {
     if (!delivery || !delivery.customerId || !delivery.scheduledTime) {
@@ -161,13 +157,11 @@ const applyPendingChanges = async (delivery) => {
       scheduledTime: delivery.scheduledTime
     });
 
-    // Extract just the date part (YYYY-MM-DD) from the scheduledTime
     const scheduledDate = new Date(delivery.scheduledTime);
     const dateString = scheduledDate.toISOString().split('T')[0];
     
     console.log('Formatted date for pending changes search:', dateString);
 
-    // Check for pending changes for this customer and date
     const response = await api.get('/delivery-changes/pending', {
       params: {
         customerId: delivery.customerId,
@@ -184,7 +178,6 @@ const applyPendingChanges = async (delivery) => {
       try {
         console.log('Processing pending change:', change._id, 'for delivery:', delivery._id);
         
-        // Use the apply endpoint instead of direct update
         const applyResponse = await api.post(`/delivery-changes/${change._id}/apply`);
         
         if (applyResponse.data.success) {
@@ -206,11 +199,6 @@ const applyPendingChanges = async (delivery) => {
   }
 };
 
-// The native browser <input type="datetime-local"> time-of-day picker (the
-// scroll-wheel hour/minute/AM-PM widget) is unreliable on mobile — the
-// committed value can end up several hours off from what was actually
-// scrolled to. Hour-only selects sidestep that entirely, and minutes are
-// always forced to :00 since deliveries are never scheduled to the minute.
 const HOUR_OPTIONS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 const splitScheduledTimeLocal = (value) => {
@@ -236,13 +224,6 @@ const SCHEDULED_TIME_INPUT_CLS = 'w-full bg-gray-50 border border-gray-200 round
 const SCHEDULED_TIME_LABEL_CLS = 'block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5';
 
 function ScheduledTimeField({ value, onChange, label, hint, name = 'scheduledTime', required = true }) {
-  // buildScheduledTimeLocal only returns a value once date AND hour are both
-  // set, so picking Hour before Date (or vice versa) produces '' — if this
-  // field just re-derived its displayed values from that '' every render, an
-  // in-progress pick would immediately snap back to blank. Local state keeps
-  // whatever the user picked visible; it's only resynced from the parent
-  // `value` when that prop changes for a reason other than our own emit
-  // (e.g. loading a different delivery, or an external form reset).
   const [local, setLocal] = useState(() => splitScheduledTimeLocal(value));
   const lastEmittedRef = React.useRef(value);
 
@@ -322,7 +303,6 @@ const AddDelivery = () => {
     inProgress: false
   });
   const [pastedData, setPastedData] = useState('');
-  // Applied to any imported row that doesn't specify its own "Location Type" column.
   const [bulkLocationType, setBulkLocationType] = useState('');
   const { user } = useSelector(state => state.auth);
 
@@ -334,9 +314,9 @@ const AddDelivery = () => {
     company: 'Matter',
     otherCompany: '',
     type: 'Delivery',
-    taskType: 'Purchase', // For task tab
-    todoList: [], // For task tab
-    requireProof: true, // For task tab
+    taskType: 'Purchase',
+    todoList: [],
+    requireProof: true,
     address: '',
     addressDetails: { category: '', area: '', street: '', building: '', floor: '', unit: '', additional_details: '', coordinates: { lat: '', lng: '' }, link: '' },
     zone: '',
@@ -394,7 +374,6 @@ const AddDelivery = () => {
 
     setIsSubmitting(true);
     try {
-      // Prepare delivery data based on type
       let deliveryData = {
         customerId: formData.customerId,
         customerName: formData.customerName,
@@ -406,7 +385,6 @@ const AddDelivery = () => {
         type: formData.type
       };
 
-      // Add gpsLocation if provided
       if (activeTab === 'manual') {
         const d = formData.addressDetails;
         const villa = d.category === 'villa';
@@ -422,23 +400,19 @@ const AddDelivery = () => {
         if (activeTab !== 'manual') deliveryData.gpsLocation = formData.gpsLocation;
       }
 
-      // Add driver if selected
       if (formData.driver) {
         deliveryData.driver = formData.driver;
       }
 
-      // Add task-specific fields if type is Task
       if (formData.type === 'Task') {
         deliveryData.taskType = formData.taskType;
         deliveryData.requireProof = formData.requireProof;
         deliveryData.todoList = formData.todoList;
       }
 
-      // Add collection-specific fields if type is Collection
       if (formData.type === 'Collection') {
         const validBagIds = collectionBagIds.map(b => b.trim()).filter(Boolean);
         deliveryData.collectionDetails = { bagIds: validBagIds };
-        // address is optional for collections
         deliveryData.address = formData.address || '';
       }
 
@@ -452,7 +426,6 @@ const AddDelivery = () => {
           console.warn('Create delivery response missing delivery payload:', response.data);
         }
         
-        // Server automatically applies pending changes, no need for client-side application
         
         let successMessage = formData.type === 'Task'
           ? 'Task created successfully!'
@@ -467,7 +440,6 @@ const AddDelivery = () => {
     } catch (error) {
       console.error('Error creating delivery:', error);
       
-      // Better error display
       let errorMessage = 'Failed to create ' + (formData.type === 'Task' ? 'task' : formData.type === 'Collection' ? 'collection' : 'delivery');
       if (error.response?.data?.errors) {
         const validationErrors = error.response.data.errors.map(e => `${e.path}: ${e.msg}`).join('\n');
@@ -519,7 +491,6 @@ const AddDelivery = () => {
       importFileRequest.current += 1;
     }
     setActiveTab(tab);
-    // Set type based on active tab
     if (tab === 'manual') {
       setFormData(prev => ({ ...prev, type: 'Delivery' }));
     } else if (tab === 'task') {
@@ -528,7 +499,6 @@ const AddDelivery = () => {
       setFormData(prev => ({ ...prev, type: 'Delivery' }));
     } else if (tab === 'collection') {
       setFormData(prev => ({ ...prev, type: 'Collection' }));
-      // Pre-load customer list into cache so search is instant
       if (!customerCacheRef.current) {
         api.get('/customers', { params: { limit: 500 } }).then(res => {
           customerCacheRef.current = res?.data?.data || [];
@@ -546,7 +516,6 @@ const AddDelivery = () => {
     }
 
     const runFilter = async () => {
-      // Ensure cache is populated
       if (!customerCacheRef.current) {
         setCustomerSearchLoading(true);
         try {
@@ -590,7 +559,6 @@ const AddDelivery = () => {
     setShowCustomerDropdown(false);
     setCustomerResults([]);
 
-    // Auto-fetch location from most recent delivery for this customer
     if (customer.customerId) {
       api.get(`/customers/${encodeURIComponent(customer.customerId)}/location`)
         .then(res => {
@@ -613,7 +581,7 @@ const AddDelivery = () => {
               : prev.gpsLocation
           }));
         })
-        .catch(() => {}); // non-blocking
+        .catch(() => {});
     }
   };
 
@@ -684,13 +652,9 @@ const AddDelivery = () => {
     reader.readAsArrayBuffer(file);
   };
 
-  // Parses a structured location string like:
-  // "City: DUBAI\nArea: Alkhawaneej 2\nStreet: Alsamr street\nBuilding: House 41\nFloor: 0\nApartment: 41"
-  // Returns an object with named fields, or null if the format is not detected.
   const parseStructuredAddress = (value) => {
     if (!value || typeof value !== 'string') return null;
     const lower = value.toLowerCase();
-    // Must contain at least "city:" and "area:" to be considered structured
     if (!lower.includes('city:') || !lower.includes('area:')) return null;
 
     const extract = (label) => {
@@ -708,9 +672,6 @@ const AddDelivery = () => {
     };
   };
 
-  // Maps free-text "Location Type" cell values to the two categories the
-  // backend accepts. Unrecognized/blank values fall through to the batch-wide
-  // default selected above the upload area.
   const normalizeLocationTypeValue = (value) => {
     const cleaned = String(value || '').trim().toLowerCase();
     if (['villa', 'house', 'townhouse', 'v'].includes(cleaned)) return 'Villa';
@@ -791,11 +752,9 @@ const AddDelivery = () => {
         }
       });
 
-      // Parse structured address from "Location" column if applicable
       if (rowData.address) {
         const structured = parseStructuredAddress(rowData.address);
         if (structured) {
-          // Compose a flat address string from the structured parts
           const parts = [
             structured.building,
             structured.street,
@@ -805,7 +764,6 @@ const AddDelivery = () => {
           ].filter(p => p && p.trim() && p.trim() !== '0');
           rowData.address = parts.join(', ');
           rowData.addressDetails = structured;
-          // Use area as zone for auto-detection
           if (!rowData.zone && structured.area) {
             rowData.zone = structured.area;
           }
@@ -829,7 +787,6 @@ const AddDelivery = () => {
         }
       }
 
-      // Preserve company as provided in sheet; default to Matter when empty
       const rawCompany = rowData.company && rowData.company.trim() ? rowData.company.trim() : '';
       rowData.company = rawCompany || 'Matter';
 
@@ -882,7 +839,6 @@ const AddDelivery = () => {
       if (rowData.address) rowData.address = rowData.address.trim();
       if (rowData.customerName) rowData.customerName = rowData.customerName.trim();
       if (rowData.zone) rowData.zone = rowData.zone.trim();
-      // Blank/unrecognized cell -> '' so the batch-wide default applies at submit time.
       rowData.locationType = normalizeLocationTypeValue(rowData.locationType);
 
       if (rowErrors.length === 0) {
@@ -920,7 +876,6 @@ const AddDelivery = () => {
     });
     setIsSubmitting(true);
     try {
-      // Prepare all deliveries for bulk creation
       const bulkPayload = {
         deliveries: importData.map(delivery => {
           const payload = {
@@ -972,7 +927,6 @@ const AddDelivery = () => {
       console.log(`📦 Starting bulk import of ${importData.length} deliveries...`);
       const startTime = Date.now();
 
-      // Send all deliveries in a single request
       const response = await api.post('/deliveries/bulk', bulkPayload);
 
       const elapsedMs = Date.now() - startTime;
@@ -1005,7 +959,6 @@ const AddDelivery = () => {
         }
         alert(successMessage);
 
-        // Clear import data after successful import
         latestImportRows.current = [];
         setImportData([]);
         setPastedData('');
@@ -1600,7 +1553,6 @@ const AddDelivery = () => {
           )}
         </motion.div>
       ) : activeTab === 'collection' ? (
-        // Collection Tab
         <motion.form
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -1752,7 +1704,6 @@ const AddDelivery = () => {
               />
             </div>
 
-            {/* Location — auto-filled from customer's last delivery, editable */}
             <div className="md:col-span-2 border-t border-gray-100 pt-4">
               <p className="text-sm font-semibold text-gray-700 mb-3">
                 Location <span className="font-normal text-gray-400">(auto-filled from customer's last delivery)</span>
@@ -1844,7 +1795,6 @@ const AddDelivery = () => {
           </div>
         </motion.form>
       ) : (
-        // Task Tab
         <motion.form
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -2096,7 +2046,6 @@ const AddDelivery = () => {
       </div>
       </div>
 
-      {/* Mobile fixed bottom action bar (Single Delivery tab only) */}
       {activeTab === 'manual' && (
         <div className="sm:hidden fixed bottom-0 left-0 w-full bg-white border-t border-gray-200 p-3 shadow-[0_-4px_12px_rgba(0,0,0,0.05)] z-20">
           <button

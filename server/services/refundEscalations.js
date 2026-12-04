@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { refundLinkOrigin } from './collectionRefundLinks.js';
 import { sendPayload } from './collectionRefundEmail.js';
-// Owner-selected recipient, verified in the connected Slack directory.
 export const ADRIAN_SLACK_ID = 'U047RL01DD1';
 export const JANA_REFUND_EMAIL = 'jana@matternutrition.xyz';
 export const REFUND_HOUR_MS = 3600000;

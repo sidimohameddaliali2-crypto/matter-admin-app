@@ -1,7 +1,3 @@
-/* Dashboard "Delivery overview" skin: navy / cream / lime with AT Lang Gothic (font faces
-   live in matterChrome.css). Everything is scoped to .matter-analytics so no other page
-   changes. Palette and layout follow the approved Matter delivery workspace design.
-   Early = blue, on time = green, late = red, missing timing = hatched gray. */
 .matter-analytics{
   --mo-navy:#0b1630;--mo-ink:#17213a;--mo-sky:#2e91f5;--mo-lime:#bdf477;--mo-cream:#f0ede5;--mo-card:#fffef9;--mo-border:#e3e0d6;
   --mo-muted:#626a64;--mo-early:#2e91f5;--mo-on:#add777;--mo-late:#d64b57;--mo-unknown:#a9aca4;
@@ -16,7 +12,6 @@
 }
 .matter-analytics button{font-family:inherit}
 
-/* ---- Layout */
 .mo-ws-layout{max-width:1500px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start;overflow-anchor:none}
 .mo-ws-layout.mo-with-detail{grid-template-columns:minmax(0,1fr) 320px}
 .mo-ws-main{min-width:0;display:grid;gap:14px}
@@ -31,7 +26,6 @@
 .mo-step{width:36px;padding:7px!important}
 .matter-analytics .material-symbols-outlined{font-size:20px;vertical-align:middle}
 
-/* ---- Buttons and links */
 .mo-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--mo-border);background:var(--mo-card);color:var(--mo-ink);border-radius:8px;min-height:36px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;line-height:20px}
 .mo-btn:hover:not(:disabled){background:var(--mo-sky-tint)}
 .mo-btn:disabled{opacity:.5;cursor:not-allowed}
@@ -45,7 +39,6 @@
 .mo-notice{font-size:12px;color:var(--mo-yellow-ink);background:var(--mo-warn-tint);border:1px solid var(--mo-border);border-radius:8px;padding:8px 10px}
 .mo-loading{opacity:.55;transition:opacity .15s}
 
-/* ---- Metric cards + coverage */
 .mo-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .mo-metric{display:flex;align-items:flex-start;gap:10px;background:var(--mo-card);border:1px solid var(--mo-border);border-radius:10px;padding:14px;min-height:96px;width:100%;color:var(--mo-ink);text-align:left;cursor:pointer;box-shadow:0 2px 10px rgba(23,33,58,.03)}
 .mo-metric:hover{border-color:var(--mo-sky)}
@@ -64,7 +57,6 @@
 .mo-coverage>button:disabled{opacity:.5;cursor:not-allowed}
 .mo-coverage>button .material-symbols-outlined{font-size:16px}
 
-/* ---- Panels */
 .mo-panel{box-shadow:0 2px 10px rgba(23,33,58,.03);background:var(--mo-card);border:1px solid var(--mo-border);border-radius:12px;padding:16px;min-width:0}
 .mo-panel-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}
 .matter-analytics .mo-panel-head h2,.matter-analytics .mo-other-ops>h2{font:700 21px/1.3 'Matter Gothic',Arial,sans-serif;letter-spacing:-.3px;color:var(--mo-navy);margin:0;display:flex;align-items:center;gap:8px}
@@ -80,7 +72,6 @@
 .mo-menu-list button:hover:not(:disabled){background:var(--mo-green-tint)}
 .mo-menu-list button:disabled{opacity:.45;cursor:not-allowed}
 
-/* ---- Records table */
 .mo-table-scope{display:flex;align-items:baseline;gap:4px 16px;flex-wrap:wrap;margin:4px 0 6px;font-size:14px;font-variant-numeric:tabular-nums}
 .mo-table-scope>span{font-size:12px;color:var(--mo-muted)}
 .mo-table-context{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-bottom:12px;font-size:12px;color:var(--mo-muted)}
@@ -118,7 +109,6 @@
 .mo-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;text-align:center;padding:25px 10px;color:var(--mo-muted)}
 .mo-empty p{font-size:12px;margin:0}
 
-/* ---- Chart */
 .mo-chart-meta{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
 .mo-chart-meta p{font-size:12px;color:var(--mo-muted);margin:4px 0}
 .mo-chart-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mo-muted);margin:5px 0}
@@ -153,7 +143,6 @@
 .mo-chart-selection>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .mo-chart-selection p{margin:0}
 
-/* ---- Record detail panel */
 .mo-detail{background:var(--mo-card);border:1px solid var(--mo-border);border-radius:12px;position:sticky;top:76px;max-height:calc(100vh - 150px);overflow:auto;padding:18px 18px 20px;min-width:0}
 .mo-detail>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:20px}
 .matter-analytics .mo-detail>header h2,.matter-analytics .mo-modal-head h2{font:700 20px/1.25 'Matter Gothic',Arial,sans-serif;color:var(--mo-navy);margin:0}
@@ -172,7 +161,6 @@
 .mo-unavailable{display:flex;align-items:flex-start;gap:7px;font-size:11px;color:var(--mo-muted);margin:16px 0}
 .mo-unavailable .material-symbols-outlined{font-size:16px}
 
-/* ---- Team updates, bags, data details */
 .mo-other-ops{margin-top:6px}
 .mo-other-ops>h2{margin-bottom:12px!important}
 .mo-team-updates{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -201,7 +189,6 @@
 .mo-impact strong{font-size:14px;color:var(--mo-ink)}
 .mo-impact label{display:flex;align-items:center;gap:5px}
 
-/* ---- Dialogs (all of the Dashboard's modals) */
 .mo-modal-backdrop{position:fixed;inset:0;z-index:200;background:rgba(11,22,48,.45);display:flex;align-items:center;justify-content:center;padding:16px}
 .mo-modal{width:min(980px,100%);max-height:92vh;overflow:auto;background:var(--mo-card);border-radius:16px;padding:20px 22px;font-family:'Matter Gothic',Arial,sans-serif;color:var(--mo-ink)}
 .mo-modal-narrow{width:min(520px,100%)}
@@ -219,7 +206,6 @@
 .mo-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .mo-form{display:grid;gap:12px;margin-top:14px}
 .mo-form-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:4px}
-/* Communications center + its forms keep their Tailwind markup, recolored to the palette. */
 .mo-modal-skin .bg-white{background:var(--mo-card)}
 .mo-modal-skin .border-gray-100,.mo-modal-skin .border-gray-200{border-color:var(--mo-border)}
 .mo-modal-skin .text-gray-900{color:var(--mo-navy)}
@@ -255,7 +241,6 @@
 }
 @media print{.mo-ws-head,.mo-filters,.mo-pagination{display:none}.mo-detail{position:static}}
 
-/* Date navigation portaled into the app's navy top bar. */
 .mo-header-slot{flex:1;min-width:0;display:flex;justify-content:flex-end;margin-right:16px}
 .mo-header-controls.matter-analytics{background:transparent;min-height:0;padding:0;display:block}
 .mo-header-controls .mo-tz{color:rgba(255,255,255,.7)}

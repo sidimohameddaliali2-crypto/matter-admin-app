@@ -6,7 +6,6 @@ const guardId = 'assignment-writers';
 const guardCollection = () => mongoose.connection.db.collection('fleet_assignment_guards');
 
 export async function initializeFleetAssignmentGuard() {
-  // Creates the guard without needing a schema change or a production backfill.
   try {
     await guardCollection().updateOne({ _id: guardId }, { $setOnInsert: { version: 0 } }, { upsert: true });
   } catch (error) {
@@ -16,7 +15,6 @@ export async function initializeFleetAssignmentGuard() {
 
 export async function lockFleetAssignments(session) {
   if (!session?.inTransaction()) throw fleetUnavailable();
-  // Write before reading ownership so concurrent transactions use fresh state.
   const result = await guardCollection().updateOne({ _id: guardId }, { $inc: { version: 1 } }, { session });
   if (result.matchedCount !== 1) throw fleetUnavailable();
 }

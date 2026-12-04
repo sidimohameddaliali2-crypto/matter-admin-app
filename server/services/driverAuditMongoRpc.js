@@ -57,7 +57,6 @@ function jsonObject(text,limit=maxTextBytes){
   return value;
 }
 function requestHash(key,request){
-  // Existing photo receipts validate this exact PostgreSQL jsonb array text.
   return hash('['+JSON.stringify(key)+', '+JSON.stringify(request)+']');
 }
 function boundReviewRequest(request,revision){
@@ -119,7 +118,6 @@ export function createDriverAuditMongoRpc({db,client,objects}){
         await session.withTransaction(async()=>{result=await operation(session);},options);
         return result;
       }catch(error){
-        // Concurrent first inserts can collide before MongoDB labels a retry.
         if(error.code!==11000||attempt===2)throw error;
       }finally{await session.endSession();}
     }
@@ -172,8 +170,6 @@ export function createDriverAuditMongoRpc({db,client,objects}){
     }
     const current=await documents.findOne({_id:key},{session});
     if((current?.revision??0)!==args.p_expected)throw failure('Native reporting revision conflict');
-    // A staged import proof describes exact saved heads. A new state commit
-    // must invalidate that proof and conflict with a concurrent activation.
     await db.collection('driverAuditNativeControl').updateOne({_id:'authority',status:'staging'},
       {$inc:{writeFence:1}},{session});
     const revision=args.p_expected+1,body_sha256=hash(args.p_body_text),event_sha256=hash(args.p_event_text);

@@ -1,7 +1,5 @@
 import mongoose from 'mongoose';
 const projection=Object.fromEntries(['_id','customerId','firstName','lastName','email','phone','matterCustomerId','matterSubscriptionId','planStartDate','cycleDuration','updatedAt'].map(k=>[k,1]));
-// This client is independent of the application's Mongoose connection. Only
-// countDocuments and projected find queries are issued to the remote database.
 export async function readRemoteCustomerDirectory({env=process.env,pageSize=250,maxPages=1000,maxRecords=100000,
  clientFactory=(uri,options)=>new mongoose.mongo.MongoClient(uri,options),clock=()=>new Date()}={}){
  const uri=env.CUSTOMER_SERVICE_REMOTE_MONGODB_URI,database=env.CUSTOMER_SERVICE_REMOTE_MONGODB_DATABASE;
@@ -32,5 +30,5 @@ export async function readRemoteCustomerDirectory({env=process.env,pageSize=250,
   const observedAt=new Date(clock()).toISOString();
   return{customers,count,observedAt,report:{source:'remote_customer_collection',observedAt,pagesRead,countBefore:count,countAfter:count,uniqueSourceRecords:recordIds.size,uniqueCustomerIds:customerIds.size,reconciled:true,atomicSnapshot:false,limitations:['Count and unique identities reconcile; concurrent updates are not an atomic database snapshot.']}};
  }catch{throw new Error('Remote customer directory read failed; previous local directory must be retained.');}
- finally{if(client)try{await client.close();}catch{/* No credential-bearing driver errors are exposed. */}}
+ finally{if(client)try{await client.close();}catch{}}
 }

@@ -315,7 +315,6 @@ const Customers = () => {
   const [matterRefreshError, setMatterRefreshError] = useState(null);
   const [customers, setCustomers] = useState([]);
   const [filteredCustomers, setFilteredCustomers] = useState([]);
-  // The Dashboard's "Find account" link passes a name via router state.
   const [searchTerm, setSearchTerm] = useState(location.state?.search || '');
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -324,7 +323,7 @@ const Customers = () => {
   const [isLoadingDeliveries, setIsLoadingDeliveries] = useState(false);
   const [deliveriesError, setDeliveriesError] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
-  const [customerProfile, setCustomerProfile] = useState(null); // Athleat profile data
+  const [customerProfile, setCustomerProfile] = useState(null);
   const [filemakerLayoutsData, setFilemakerLayoutsData] = useState(null);
   const [filemakerLayoutsLoading, setFilemakerLayoutsLoading] = useState(false);
   const [filemakerLayoutsError, setFilemakerLayoutsError] = useState(null);
@@ -417,11 +416,6 @@ const Customers = () => {
         return;
       }
 
-      // Rename first, on the OLD customerId — cascades to every other
-      // collection that stores it as a string (see PATCH .../rename-id).
-      // Done before the regular field PATCH below so a rename failure
-      // (e.g. that ID is already taken) stops here instead of silently
-      // saving the other fields under a mismatched ID.
       let activeCustomerId = selectedCustomer.customerId;
       if (trimmedCustomerId !== selectedCustomer.customerId) {
         await api.patch(`/customers/${selectedCustomer.customerId}/rename-id`, {
@@ -468,7 +462,6 @@ const Customers = () => {
     }
   };
 
-  // Extract unique customers from all deliveries
   const fetchCustomers = useCallback(async () => {
     try {
       setIsLoading(true);
@@ -483,11 +476,9 @@ const Customers = () => {
         }
       }
 
-      // Fetch all customers from database (includes imported ones)
       const customersResponse = await api.get('/customers', { params: { limit: 10000 } });
       const dbCustomers = customersResponse.data?.data || [];
 
-      // Fetch customers from deliveries
       const deliveriesResponse = await api.get('/deliveries', {
         params: {
           page: 1,
@@ -501,10 +492,8 @@ const Customers = () => {
 
       const deliveries = deliveriesResponse.data?.data?.deliveries || [];
       
-      // Create a map of customers from both sources
       const customerMap = new Map();
 
-      // Add customers from database first (includes imported customers)
       dbCustomers.forEach(dbCustomer => {
         const customerId = dbCustomer.customerId || dbCustomer._id;
         customerMap.set(customerId, {
@@ -534,14 +523,10 @@ const Customers = () => {
         });
       });
 
-      // Add/update customers from deliveries
       deliveries.forEach(delivery => {
         if (delivery.customerId) {
           const existing = customerMap.get(delivery.customerId);
           if (existing) {
-            // The Customer record is the source of truth (kept current via uploads/edits).
-            // Only fill in fields it didn't already provide — don't let stale info
-            // snapshotted on old delivery records override a customer's current details.
             if (existing.customerName === 'Unknown' && delivery.customerName) existing.customerName = delivery.customerName;
             if (existing.company === 'N/A' && delivery.company) existing.company = delivery.company;
             if (existing.address === 'N/A' && delivery.address) existing.address = delivery.address;
@@ -566,7 +551,6 @@ const Customers = () => {
         }
       });
 
-      // Calculate statistics from deliveries (cancelled deliveries do not count toward totalDeliveries)
       deliveries.forEach(delivery => {
         const customer = customerMap.get(delivery.customerId);
         if (customer) {
@@ -603,13 +587,11 @@ const Customers = () => {
     }
   }, [canRefreshMatter]);
 
-  // Fetch deliveries for selected customer
   const fetchCustomerDeliveries = useCallback(async (customerId, customerEmail) => {
     try {
       setIsLoadingDeliveries(true);
       setDeliveriesError(null);
 
-      // Fetch only this customer's deliveries server-side (avoids 500-record global cap)
       const deliveriesResponse = await api.get('/deliveries', {
         params: {
           customerId,
@@ -625,7 +607,6 @@ const Customers = () => {
       const filtered = deliveriesResponse.data?.data?.deliveries || [];
       setCustomerDeliveries(filtered);
 
-      // Fetch customer profile from Athleat (with email for sync)
       try {
         const profileUrl = customerEmail && customerEmail !== 'N/A'
           ? `/menus/customers/${customerId}/meal-profile?email=${encodeURIComponent(customerEmail)}`
@@ -637,7 +618,6 @@ const Customers = () => {
         }
       } catch (profileError) {
         console.error('Error fetching customer profile:', profileError);
-        // Don't fail if profile fetch fails
         setCustomerProfile(null);
       }
     } catch (error) {
@@ -652,7 +632,6 @@ const Customers = () => {
     fetchCustomers();
   }, [fetchCustomers]);
 
-  // Filter customers based on search, active filter, and plan filter
   useEffect(() => {
     let filtered = customers;
 
@@ -735,14 +714,12 @@ const Customers = () => {
     try {
       setEmailSaveLoading(true);
 
-      // Update customer profile with new email
       const response = await api.post(
         `/menus/customers/${selectedCustomer.customerId}/meal-profile`,
         { email: editEmailValue }
       );
 
       if (response.data?.success) {
-        // Refresh customer profile to get synced data
         const profileUrl = `/menus/customers/${selectedCustomer.customerId}/meal-profile?email=${encodeURIComponent(editEmailValue)}`;
         const profileResponse = await api.get(profileUrl);
         
@@ -856,20 +833,15 @@ const Customers = () => {
     }
   };
 
-  // Parse combined customer Excel/CSV (13 columns)
   const parseExcelCustomers = async (file) => {
     return new Promise((resolve, reject) => {
       const fileExtension = file.name.split('.').pop().toLowerCase();
       
-      // Handle XLSX/XLS files
       if (['xlsx', 'xls'].includes(fileExtension)) {
         const reader = new FileReader();
         reader.onload = (e) => {
           try {
             const data = new Uint8Array(e.target.result);
-            // Do NOT use cellDates — Excel's locale may already misinterpret MM/DD.
-            // Instead use raw:false + dateNF so SheetJS formats every date cell as
-            // "MM/DD/YYYY" text regardless of Excel's regional settings.
             const workbook = XLSX.read(data, { type: 'array' });
             const worksheet = workbook.Sheets[workbook.SheetNames[0]];
 
@@ -878,8 +850,6 @@ const Customers = () => {
               return;
             }
 
-            // raw:false formats all cell values as their display text.
-            // dateNF forces date cells to output as MM/DD/YYYY strings.
             const rows = XLSX.utils.sheet_to_json(worksheet, {
               header: 1,
               raw: false,
@@ -908,13 +878,11 @@ const Customers = () => {
               const customerId = String(cells[0] ?? '').trim();
               const name       = String(cells[1] ?? '').trim();
 
-              // Date comes as "MM/DD/YYYY" string thanks to dateNF above
               const starterDate = String(cells[3] ?? '').trim();
 
               const macroC       = String(cells[4] ?? '0').trim();
               const macroP       = String(cells[5] ?? '0').trim();
               const macroF       = String(cells[6] ?? '0').trim();
-              // Derive meal plan from macros; fall back to the spreadsheet column value
               const mealPlan = getMealPlanFromMacros(macroC, macroP, macroF)
                              || String(cells[2] ?? 'Standard').trim() || 'Standard';
               const exclusions   = String(cells[7] ?? '').trim();
@@ -966,7 +934,6 @@ const Customers = () => {
         return;
       }
       
-      // Handle CSV/TXT files
       if (['csv', 'txt'].includes(fileExtension)) {
         const reader = new FileReader();
         reader.onload = (e) => {
@@ -985,8 +952,6 @@ const Customers = () => {
       reject(new Error(`Unsupported file type: ${fileExtension}. Please use CSV, TXT, XLSX, or XLS`));
     });
     
-    // Columns: Customer ID, Name, Meal Plan, Starter Date, C, P, F, Exclusion,
-    //          No. Meal, Breakfast, Phone, Email, Cycle Duration, Amount Paid, Discount, Snack Count
     function parseCSVData(csvData, reject, resolve) {
       try {
         const lines = csvData.split(/\r?\n/).filter(line => line.trim());
@@ -1027,7 +992,6 @@ const Customers = () => {
           const macroC        = cells[4]?.trim() || '0';
           const macroP        = cells[5]?.trim() || '0';
           const macroF        = cells[6]?.trim() || '0';
-          // Derive meal plan from macros; fall back to the spreadsheet column value
           const mealPlan = getMealPlanFromMacros(macroC, macroP, macroF)
                          || cells[2]?.trim() || 'Standard';
           const exclusions    = cells[7]?.trim() || '';
@@ -1079,7 +1043,6 @@ const Customers = () => {
 
 
   
-  // Handle Excel file upload
   const handleEmailsUpload = async (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -1090,14 +1053,12 @@ const Customers = () => {
       setUploadProgress(0);
       setUploadStatus('Reading file...');
 
-      // Validate file type
       const fileExtension = file.name.split('.').pop().toLowerCase();
       if (!['csv', 'txt', 'xlsx', 'xls'].includes(fileExtension)) {
         setUploadError('Invalid file type. Please upload a CSV, TXT, XLSX, or XLS file');
         return;
       }
 
-      // Parse customers from Excel/CSV
       setUploadProgress(20);
       const parseResult = await parseExcelCustomers(file);
       const { customers, errors } = parseResult;
@@ -1113,7 +1074,6 @@ const Customers = () => {
       setUploadProgress(40);
       setUploadStatus(`Parsed ${customers.length} customers. Uploading...`);
 
-      // Send to backend with new endpoint
       const response = await api.post('/customers/upload-bulk', {
         customers: customers
       });
@@ -1139,7 +1099,6 @@ const Customers = () => {
         
         alert(resultMsg);
         
-        // Refresh customers list
         setTimeout(() => {
           fetchCustomers();
           setUploadProgress(0);
@@ -1154,7 +1113,6 @@ const Customers = () => {
       setUploadError(errorMessage);
     } finally {
       setIsUploadingEmails(false);
-      // Reset file input
       if (event.target) {
         event.target.value = '';
       }
@@ -1162,7 +1120,6 @@ const Customers = () => {
   };
 
   const downloadReport = (customer) => {
-    // Prepare CSV data
     const headers = ['Delivery ID', 'Customer Name', 'Customer ID', 'Company', 'Status', 'Scheduled Time', 'Delivered Time', 'Late Minutes', 'Proof'];
     const rows = customerDeliveries.map(delivery => [
       delivery._id || 'N/A',
@@ -1176,7 +1133,6 @@ const Customers = () => {
       delivery.proof?.images?.length > 0 ? 'Yes' : 'No'
     ]);
 
-    // Create CSV content
     const csvContent = [
       [`Report for Customer: ${customer.customerName} (${customer.customerId})`],
       [`Report Date: ${new Date().toLocaleString()}`],
@@ -1189,7 +1145,6 @@ const Customers = () => {
       ...rows.map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
     ].join('\n');
 
-    // Create blob and download
     const blob = new Blob([csvContent], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1629,7 +1584,6 @@ const Customers = () => {
                   </div>
                 </div>
                 <div className="border border-gray-200 rounded-xl overflow-hidden">
-                  {/* Header row — always visible, click to toggle */}
                   <button
                     onClick={() => setShowCycleCalendar(v => !v)}
                     className="w-full flex items-center justify-between px-4 py-2.5 bg-white hover:bg-gray-50 transition-colors"
@@ -1656,7 +1610,6 @@ const Customers = () => {
                     </div>
                   </button>
 
-                  {/* Edit date — shown when editing */}
                   {isEditingPlanStart && (
                     <div className="px-4 py-2 bg-indigo-50 border-t border-indigo-100 flex items-center gap-2 flex-wrap">
                       <input

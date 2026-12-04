@@ -13,29 +13,12 @@ const fromKey = (key) => {
 };
 const monthLabel = (date) => date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-/**
- * Pure, presentational month-grid calendar. Marks a `kind: 'skip'` date with
- * a filled red circle and a `kind: 'resume'` date with a filled green
- * circle, so a customer can see every day they're pausing and every day
- * their deliveries resume on in one place, however many dates are involved —
- * no per-date modal. Owns its own "which month is showing" state so a parent
- * re-render never resets navigation — EXCEPT when `jumpToMonth` changes (see
- * below), which is how the parent steers the view to wherever it's relevant
- * right now (e.g. a resume date that's in a different month than the skip
- * date sitting right next to it in the list).
- */
 const PauseCalendarGrid = ({ initialMonth, markers = [], selectedDate = null, selectedDates = [], onSelectDate, minSelectableDate = null, jumpToMonth = null, blockedDates = [], weekendEnabled = true }) => {
   const [viewMonth, setViewMonth] = useState(() => {
     const anchor = initialMonth ? fromKey(initialMonth) : new Date();
     return new Date(anchor.getFullYear(), anchor.getMonth(), 1);
   });
 
-  // A skip date and its resume date are often in
-  // different months (resume dates are placed after the subscription's
-  // cycle end, which can be weeks away) — without this, picking a new row to
-  // edit left its current/suggested resume date off-screen in a month the
-  // customer had to guess to navigate to, which read as "the resume date
-  // isn't shown at all".
   useEffect(() => {
     if (!jumpToMonth) return;
     const anchor = fromKey(jumpToMonth);
@@ -108,8 +91,6 @@ const PauseCalendarGrid = ({ initialMonth, markers = [], selectedDate = null, se
           const weekday = fromKey(key).getDay();
           const isBlocked = isSkip || isWebsite || isActive || blockedDates.includes(key) || (!weekendEnabled && (weekday === 0 || weekday === 6));
           const selectable = !!onSelectDate && !isPast && !isBelowMin && !isBlocked;
-          // Existing website pauses/resumes stay red even when Matter also
-          // lists a reserved resume day as an active delivery.
           const markerColor = isSkip || isWebsite ? '#DC2626' : isActive ? '#2F80FF' : isResume ? '#16A34A' : null;
           return (
             <button

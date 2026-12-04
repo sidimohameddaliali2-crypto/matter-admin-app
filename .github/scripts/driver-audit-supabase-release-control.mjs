@@ -211,8 +211,6 @@ async function exportInputs(context, controls, args) {
     originalGenerationProvenanceRequired: true, exportIsGenerationExecution: false, networkRequests: 0, databaseWrites: false,
     artifacts: artifacts.map((file, index) => {
       const row = { name: names[index], path: file.path, sha256: file.sha256, bytes: file.bytes, dataBase64: file.data.toString('base64') };
-      // Compress before base64 so repeated SHA filenames and values retain
-      // their lossless compression. The raw byte identity never changes.
       if (['retainedCandidateManifest', 'generatedCurrentManifest'].includes(row.name)) {
         need(file.bytes > 0 && file.bytes <= 4 * 1024 ** 2);
         const packed = gzipSync(file.data, { level: 9 }); need(packed.length > 0 && packed.length <= 2 * 1024 ** 2);
@@ -320,8 +318,6 @@ async function stagePack(context, controls, args) {
     const staged = await stageDriverAuditSourceProof({ root: config.root, compressed: packed, expectedSha256: args.releasePackSha256 });
     need(staged.status === 'proof-staged' && staged.proofRoot === root && staged.files === 10 && staged.envelopeSha256 === args.releasePackSha256);
   } else {
-    // The ordinary application stager keeps its36KiB compressed bound. This
-    // fixed-alias handoff envelope has its own separately reviewed limits.
     await h.mkdirPrivate(root);
     for (const [name, file] of decoded.files) await h.writeOnce(path.join(root, name), file.data);
   }
@@ -394,8 +390,6 @@ async function runSource(context, controls, args) {
   const shell = { ...controls.shell, ...context.env, DRIVER_AUDIT_DEPLOY_SHA: context.p.release,
     DRIVER_AUDIT_SOURCE_MANIFEST: context.p.source, DRIVER_AUDIT_SOURCE_NODE: context.node.executable,
     DRIVER_AUDIT_SOURCE_RELEASE_FILE: release.reference.path, DRIVER_AUDIT_SOURCE_RELEASE_SHA256: release.reference.sha256 };
-  // The real SourceDeploy control owns the deployment lock, and its held host
-  // verification must be able to start the real Sync under the heavy-work lease.
   await controls.releaseNewExclusion();
   controls.attemptedSource = true;
   const action = before.source?.pm2_env.status === 'stopped' ? 'audit-source-resume' : 'audit-source-start';
@@ -594,7 +588,7 @@ export async function runDriverAuditSupabaseReleaseControl(args = {}, adapters =
         metadataSha256: sha(raw), metadataGzipBase64: gzipSync(raw).toString('base64') });
       Object.defineProperty(failure, 'supabaseControlStopped', { value: { status: 'supabase-control-stopped', applicationCommit: context.p.base,
         operatorPhase: phase, metadataSha256: sha(raw), capsule } });
-    } catch { /* No plaintext diagnostics escape a failed private sealer. */ }
+    } catch {  }
     throw failure;
   } finally {
     const stopForCancellation = async () => {
@@ -606,8 +600,6 @@ export async function runDriverAuditSupabaseReleaseControl(args = {}, adapters =
     if (failure) await controls?.stopOwned();
     for (;;) {
       await stopForCancellation();
-      // Abort may have arrived after that async helper checked its signal but
-      // before this continuation. Do not remove the guard or accept success.
       if (signal.aborted && !failure) continue;
       if (!locks.size) break;
       const [name, lease] = [...locks].at(-1);

@@ -43,7 +43,7 @@ test('single and bulk HTTP create routes remove reserved import keys before thei
     ...Object.fromEntries(MATTER_IMPORT_IDENTITIES.map(([field]) => [field, 'forged-key'])) };
   for (const [path, payload] of [['', body], ['/bulk', { deliveries: [body] }]]) {
     const response = await fetch(base + path, { method: 'POST', headers, body: JSON.stringify(payload) });
-    assert.equal(response.status, 500); // Deliberately stop before persistence/side effects.
+    assert.equal(response.status, 500);
     assert.equal(writes.length, path ? 2 : 1);
     for (const [field] of MATTER_IMPORT_IDENTITIES) assert.equal(writes.at(-1)[field], undefined);
     assert.equal(writes.at(-1).customerId, 'MANUAL');

@@ -38,7 +38,6 @@ test('opens directly in multiple selection, requires all dates, and submits the 
   click(day('2099-11-04'));
   expect(button('Confirm').disabled).toBe(false);
   expect(day('2099-11-04').getAttribute('aria-pressed')).toBe('true');
-  // A third date cannot exceed the number of skipped days.
   click(day('2099-11-08'));
   expect(container.textContent).toContain('2 of 2 resume dates selected');
   click(day('2099-11-04'));

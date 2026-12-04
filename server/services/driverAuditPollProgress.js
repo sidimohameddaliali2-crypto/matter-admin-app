@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto';
 
-// Only scheduling and retry metadata belongs here. Evidence and its source
-// clocks remain in the immutable archive and protected collector publication.
 const maxBytes = 1024 * 1024;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const matches = (pattern, value) => typeof value === 'string' && pattern.test(value);
@@ -117,8 +115,6 @@ export function isDriverAuditPollProgressKey(key) {
 export function validateDriverAuditPollProgressBody(key, body) {
   need(isDriverAuditPollProgressKey(key));
   const value = json(body), gps = key !== 'native-progress:delivery';
-  // Store only the typed JSON itself; duplicate properties must not hide raw
-  // evidence in bytes that JSON.parse would silently discard.
   need(body === JSON.stringify(value));
   if (key === 'native-progress:validation') {
     shape(value, ['version', 'kind', 'lastPoll', 'lastSuccessfulPollAt', 'lastDataChangeAt',

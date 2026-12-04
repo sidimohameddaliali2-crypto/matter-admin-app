@@ -42,7 +42,6 @@ router.post('/standardize-deliveries', protect, authorize(['admin', 'super_admin
   }
 });
 
-// List subscriptions (filterable, paginated)
 router.get('/subscriptions', protect, async (req, res) => {
   try {
     const { page, page_size: pageSize, email, customer_id: customerId, updated_since: updatedSince } = req.query;
@@ -55,7 +54,6 @@ router.get('/subscriptions', protect, async (req, res) => {
   }
 });
 
-// Fresh, read-only kitchen input contract; no cache fallback or customer relinking.
 router.get('/subscriptions/kitchen-inputs', protect, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const { subscriptionId, customerId, email } = req.query;
@@ -72,7 +70,6 @@ router.get('/subscriptions/kitchen-inputs', protect, async (req, res) => {
   }
 });
 
-// Look up a subscription's macros/calories by customer email (used by Kitchen List)
 router.get('/subscriptions/nutrition-by-email', protect, async (req, res) => {
   try {
     const { email } = req.query;
@@ -88,18 +85,12 @@ router.get('/subscriptions/nutrition-by-email', protect, async (req, res) => {
   }
 });
 
-// Same as nutrition-by-email, but keyed by Matter subscription_id — for
-// customers whose internal Customer.email doesn't match their Matter
-// subscription's email (linked instead via Customer.matterSubscriptionId in
-// Customer Management's "Internal Customer Match" panel).
 router.get('/subscriptions/nutrition-by-subscription-id', protect, async (req, res) => {
   try {
     const { subscriptionId, customerId, email } = req.query;
     if (!subscriptionId && !customerId) {
       return res.status(400).json({ success: false, message: 'subscriptionId or customerId is required' });
     }
-    // customerId (Matter's permanent id) is tried first, then the subscription
-    // id, then email; whatever is found is saved back onto the Customer.
     const data = await getNutritionForCustomerLink({
       matterCustomerId: customerId,
       matterSubscriptionId: subscriptionId,
@@ -113,10 +104,6 @@ router.get('/subscriptions/nutrition-by-subscription-id', protect, async (req, r
   }
 });
 
-// Find active, non-cycle-ended subscriptions with a scheduled delivery on a
-// given date, or across a date range when dateTo is also passed (per their
-// own delivery_schedule). Expensive — checks every active/paused
-// subscription's full detail — meant to be triggered on demand.
 router.get('/subscriptions/delivery-on-date', protect, async (req, res) => {
   try {
     const { date, dateTo } = req.query;
@@ -128,14 +115,6 @@ router.get('/subscriptions/delivery-on-date', protect, async (req, res) => {
     }
     const rows = await matterApiService.findSubscriptionsWithDeliveryInRange(date, dateTo || date);
 
-    // Owner (2026-10-21): "add the driver gps location and the internal gps
-    // location and the matter api gps location" to the delivery-sheet
-    // download — three separate sources, so a dispatcher can see at a
-    // glance whether they agree: Matter's own saved address coordinates,
-    // our system's resolved/corrected pin for that delivery, and (once
-    // delivered) where the driver's phone actually was. Matched by
-    // matterSubscriptionId + the delivery's business day, since one
-    // subscription can have a different delivery per day across the range.
     const subscriptionIds = [...new Set(rows.map((s) => String(s.subscription_id)).filter(Boolean))];
     const deliveriesByKey = new Map();
     if (subscriptionIds.length > 0) {
@@ -147,15 +126,11 @@ router.get('/subscriptions/delivery-on-date', protect, async (req, res) => {
       }).select('matterSubscriptionId scheduledTime gpsLocation proof.location').lean();
 
       matchingDeliveries.forEach((d) => {
-        // One key per (subscription, business day) — matches s.delivery_date
-        // below, which is already a business-date "YYYY-MM-DD" string.
         const dayKey = toBusinessDateKey(d.scheduledTime);
         deliveriesByKey.set(`${d.matterSubscriptionId}|${dayKey}`, d);
       });
     }
 
-    // Zone isn't a Matter field — derive it the same way the Matter delivery
-    // import does (saved address's own area, else detect from the address text).
     const data = rows.map((s) => {
       const match = deliveriesByKey.get(`${s.subscription_id}|${s.delivery_date || date}`);
       return {
@@ -174,16 +149,6 @@ router.get('/subscriptions/delivery-on-date', protect, async (req, res) => {
   }
 });
 
-// Manually trigger the Matter delivery import for a specific date — the
-// on-demand counterpart to jobs/importMatterDeliveries.js (which only runs
-// automatically when MATTER_IMPORT_ENABLED=1, off by default; see that
-// file's comment). Owner (2026-10-11): "I want the delivery for Monday to
-// be fetch[ed] from the matter api." Idempotent/safe to re-run — see
-// importMatterDeliveriesForDate's own comment (skips subscriptions already
-// imported or already delivered another way, and now also skips any
-// subscription with no address flagged current_delivery_address rather than
-// guessing one).
-// @route   POST /api/matter/import-deliveries   body: { date: "YYYY-MM-DD" }
 router.post('/import-deliveries', protect, authorize(['admin', 'super_admin', 'dispatcher', 'manager']), async (req, res) => {
   try {
     const { date } = req.body || {};
@@ -213,9 +178,6 @@ router.get('/import-deliveries/jobs/:id', protect, authorize(['admin', 'super_ad
   } catch { res.status(503).json({ success: false, message: 'Import progress is temporarily unavailable.' }); }
 });
 
-// Every subscription (list-level fields only — status, plan name, cycle/renewal
-// dates), paged through internally. Used for the subscriptions list's status
-// tabs and the Reports view's counts/plan breakdown.
 router.get('/subscriptions/all', protect, async (req, res) => {
   try {
     const data = await matterApiService.listAllSubscriptions();
@@ -227,9 +189,6 @@ router.get('/subscriptions/all', protect, async (req, res) => {
   }
 });
 
-// Per-active-subscription financial fields (amount paid, currency), for the
-// Subscription & Sales dashboard. Expensive — fetches full detail for every
-// active subscription — meant to be triggered on demand.
 router.get('/subscriptions/financials', protect, async (req, res) => {
   try {
     const data = await matterApiService.listActiveSubscriptionFinancials();
@@ -241,9 +200,6 @@ router.get('/subscriptions/financials', protect, async (req, res) => {
   }
 });
 
-// Per-active-subscription analytics fields (plan, created date, delivery
-// zone), for the Customer Analytics & Reports page. Expensive — fetches full
-// detail for every active subscription — meant to be triggered on demand.
 router.get('/subscriptions/analytics', protect, async (req, res) => {
   try {
     const data = await matterApiService.listActiveSubscriptionAnalytics();
@@ -255,9 +211,6 @@ router.get('/subscriptions/analytics', protect, async (req, res) => {
   }
 });
 
-// All active customers' contact info (name/email/phone/address), for export.
-// Expensive — fetches full detail for every active subscription — meant to
-// be triggered on demand.
 router.get('/subscriptions/active-contacts', protect, async (req, res) => {
   try {
     const data = await matterApiService.listActiveCustomerContacts();
@@ -269,8 +222,6 @@ router.get('/subscriptions/active-contacts', protect, async (req, res) => {
   }
 });
 
-// Bounded, read-only review for a single exact subscription and service day.
-// No relinking, import, pin propagation or correction is performed by this GET.
 router.get('/subscriptions/:id/delivery-comparison', protect, authorize(['dispatcher', 'manager', 'admin', 'super_admin']), async (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (!isDateKey(req.query.date)) return res.status(400).json({ success: false, message: 'date must be YYYY-MM-DD' });
@@ -304,7 +255,6 @@ router.get('/subscriptions/:id/delivery-comparison', protect, authorize(['dispat
   }
 });
 
-// Get a single subscription
 router.get('/subscriptions/:id', protect, async (req, res) => {
   try {
     const data = await matterApiService.getSubscription(req.params.id);
@@ -316,7 +266,6 @@ router.get('/subscriptions/:id', protect, async (req, res) => {
   }
 });
 
-// Get a subscription's pause state
 router.get('/subscriptions/:id/pauses', protect, async (req, res) => {
   try {
     const data = await matterApiService.getSubscriptionPauses(req.params.id);
@@ -328,8 +277,6 @@ router.get('/subscriptions/:id/pauses', protect, async (req, res) => {
   }
 });
 
-// Pause/reschedule deliveries for a subscription — actually mutates a real
-// customer's real delivery schedule.
 router.post('/subscriptions/:id/pauses', protect, async (req, res) => {
   try {
     const { paused_days: pausedDays, chosen_days: chosenDays, reason } = req.body || {};

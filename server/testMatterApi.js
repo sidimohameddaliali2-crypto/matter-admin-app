@@ -7,8 +7,6 @@ const baseURL = process.env.MATTER_API_BASE_URL;
 const token = process.env.MATTER_API_TOKEN;
 const testSubscriptionId = process.env.MATTER_TEST_SUBSCRIPTION_ID;
 
-// Pass --write to also exercise the POST /pauses endpoint. Off by default
-// because it mutates a real subscription's delivery schedule.
 const shouldTestWrite = process.argv.includes('--write');
 
 function validateEnv() {

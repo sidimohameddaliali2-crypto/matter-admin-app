@@ -33,12 +33,7 @@ const adminOrKitchen = authorize(['admin', 'super_admin', 'kitchen']);
 const router = express.Router();
 router.use(protect, adminOrKitchen);
 
-// NOTE: All literal routes are defined before /:id parameterized routes to
-// prevent Express matching "menu", "costs", "orders", etc. as an id param.
 
-// ════════════════════════════════════════════════════════════════════════
-// MASTER MENU ITEMS
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/menu', async (req, res) => {
   try {
@@ -56,8 +51,6 @@ router.post('/menu', async (req, res) => {
       return res.status(400).json({ success: false, message: 'name, mealType and price are required' });
     }
     const item = await PartnerMenuItem.create({ name, mealType, description, price, sellingPrice: sellingPrice === '' || sellingPrice == null ? null : Number(sellingPrice), isAvailable, category, sortOrder, availableFrom: null, availableTo: null, ingredients: Array.isArray(ingredients) ? ingredients : [] });
-    // Owner (2026-10-23): every master-menu item is available to every
-    // partner by default — no manual Space Setup step needed anymore.
     await assignItemToAllActivePartners(item._id);
     res.status(201).json({ success: true, data: item });
   } catch (err) {
@@ -92,9 +85,6 @@ router.delete('/menu/:itemId', admin, async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// ITEM COSTS (COGS) — never exposed to partners
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/costs', async (req, res) => {
   try {
@@ -125,9 +115,6 @@ router.post('/costs', async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// PRICES — set per-space sell price
-// ════════════════════════════════════════════════════════════════════════
 
 router.patch('/prices', async (req, res) => {
   try {
@@ -142,9 +129,6 @@ router.patch('/prices', async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// ORDERS
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/orders/all', async (req, res) => {
   try {
@@ -211,7 +195,6 @@ router.patch('/orders/:orderId/status', admin, async (req, res) => {
   }
 });
 
-// Lock order and generate both partner invoice + matter statement
 router.patch('/orders/:orderId/lock', admin, async (req, res) => {
   try {
     const order = await SpaceOrder.findById(req.params.orderId).populate('space');
@@ -229,7 +212,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
 
     const spaceObjId = new mongoose.Types.ObjectId(String(order.space._id));
 
-    // Current sell prices for this space
     const prices = await SpacePrice.aggregate([
       { $match: { space: spaceObjId, effectiveFrom: { $lte: new Date() } } },
       { $sort: { menuItem: 1, effectiveFrom: -1 } },
@@ -238,7 +220,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
     const priceMap = {};
     prices.forEach(p => { priceMap[String(p._id)] = p.price; });
 
-    // Current COGS
     const itemIds = lines.map(l => new mongoose.Types.ObjectId(String(l.menuItem._id)));
     const costs = await ItemCost.aggregate([
       { $match: { menuItem: { $in: itemIds }, effectiveFrom: { $lte: new Date() } } },
@@ -248,7 +229,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
     const costMap = {};
     costs.forEach(c => { costMap[String(c._id)] = c.cost; });
 
-    // Build snapshots
     let totalRevenue = 0, totalCost = 0;
     const snapshots = lines.map(l => {
       const unitPrice = priceMap[String(l.menuItem._id)] ?? l.menuItem.sellingPrice ?? l.menuItem.price ?? 0;
@@ -260,7 +240,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
       return { menuItem: l.menuItem._id, itemName: l.menuItem.name, quantity: l.quantity, unitPrice, unitCost, lineRevenue, lineCost, lineMargin: lineRevenue - lineCost };
     });
 
-    // Partner invoice (no cost info)
     let partnerInv = await Invoice.findOne({ order: order._id, type: 'partner' });
     if (partnerInv) {
       await InvoiceLine.deleteMany({ invoice: partnerInv._id });
@@ -273,7 +252,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
     }
     await InvoiceLine.insertMany(snapshots.map(s => ({ invoice: partnerInv._id, menuItem: s.menuItem, itemName: s.itemName, quantity: s.quantity, unitPrice: s.unitPrice, unitCost: 0, lineRevenue: s.lineRevenue, lineCost: 0, lineMargin: 0 })));
 
-    // Matter statement (with COGS + margin)
     let matterInv = await Invoice.findOne({ order: order._id, type: 'matter' });
     if (matterInv) {
       await InvoiceLine.deleteMany({ invoice: matterInv._id });
@@ -288,8 +266,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
     }
     await InvoiceLine.insertMany(snapshots.map(s => ({ invoice: matterInv._id, ...s })));
 
-    // Set the invoiced state only after both sets of snapshots exist. Failed
-    // writes can be retried, including for old auto-locked orders.
     order.status = 'locked';
     order.lockedAt = new Date();
     await order.save();
@@ -301,9 +277,6 @@ router.patch('/orders/:orderId/lock', admin, async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// INVOICES
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/invoices/all', async (req, res) => {
   try {
@@ -334,9 +307,6 @@ router.get('/invoices/:id', async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// WASTE
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/waste/all', async (req, res) => {
   try {
@@ -380,9 +350,6 @@ router.post('/waste', admin, async (req, res) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// REPORTS
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/reports/consolidated', async (req, res) => {
   try {
@@ -469,15 +436,6 @@ router.get('/reports/space/:spaceId', async (req, res) => {
   }
 });
 
-// ── Partner profile picture upload ──────────────────────────────────────────
-// Not scoped to :id — the picture can be chosen while still filling in the
-// "Add Space" form, before the partner exists. The client uploads first and
-// attaches the returned URL to the create/update payload as `profilePicture`.
-//
-// Uses the raw S3 client + an explicit public-read ACL (same as
-// /api/upload/delivery-photo) rather than config/spaces.js's getUploadToSpaces
-// (multer-s3), which never sets an ACL — objects it uploads land private, so
-// the public CDN URL 403s and the picture never displays.
 const partnerPicturesDir = path.join(process.cwd(), 'uploads', 'partners');
 const ensurePartnerPicturesDir = () => {
   if (!fs.existsSync(partnerPicturesDir)) fs.mkdirSync(partnerPicturesDir, { recursive: true });
@@ -564,9 +522,6 @@ router.post('/upload-picture', admin, (req, res, next) => {
   }
 });
 
-// ════════════════════════════════════════════════════════════════════════
-// PARTNERS (Spaces) — literal routes above, parameterized below
-// ════════════════════════════════════════════════════════════════════════
 
 router.get('/', async (req, res) => {
   try {
@@ -601,8 +556,6 @@ router.post('/', admin, async (req, res) => {
       ownerContact: req.body.ownerContact
     });
     partner.password = undefined;
-    // New partner should already have every master-menu item, not just
-    // whatever's been manually assigned since.
     assignAllMasterItemsToPartner(partner._id)
       .catch((err) => console.error('[partner-menu assignment] new-partner assign failed:', err.message));
     res.status(201).json({ success: true, data: partner });
@@ -634,7 +587,6 @@ router.patch('/:id', admin, async (req, res) => {
       if (!contact || typeof contact !== 'object' || Array.isArray(contact)) {
         return res.status(400).json({ success: false, message: `${role} must contain contact fields` });
       }
-      // Updating one contact field must retain the other saved contact details.
       for (const field of ['fullName', 'email', 'phone']) {
         if (contact[field] !== undefined) updates[`${role}.${field}`] = contact[field];
       }
@@ -658,7 +610,6 @@ router.delete('/:id', admin, async (req, res) => {
   }
 });
 
-// GET /:id/menu — items assigned to this space with prices + COGS
 router.get('/:id/menu', async (req, res) => {
   try {
     const spaceObjId = new mongoose.Types.ObjectId(req.params.id);
@@ -695,7 +646,6 @@ router.get('/:id/menu', async (req, res) => {
   }
 });
 
-// POST /:id/menu — assign item to space, optionally set price + COGS
 router.post('/:id/menu', async (req, res) => {
   try {
     const { menuItemId, price, cost } = req.body;
@@ -718,7 +668,6 @@ router.post('/:id/menu', async (req, res) => {
   }
 });
 
-// DELETE /:id/menu/:menuItemId — remove item from space (soft)
 router.delete('/:id/menu/:menuItemId', async (req, res) => {
   try {
     await SpaceMenu.findOneAndUpdate(
@@ -731,7 +680,6 @@ router.delete('/:id/menu/:menuItemId', async (req, res) => {
   }
 });
 
-// GET /:id/orders
 router.get('/:id/orders', async (req, res) => {
   try {
     const orders = await SpaceOrder.find({ space: req.params.id }).sort({ deliveryDate: -1 });
@@ -741,7 +689,6 @@ router.get('/:id/orders', async (req, res) => {
   }
 });
 
-// GET /api/admin/partners/:id/members — members of a partner + their order counts
 router.get('/:id/members', async (req, res) => {
   try {
     const members = await Member.find({ partner: req.params.id }).sort({ createdAt: -1 });
@@ -760,7 +707,6 @@ router.get('/:id/members', async (req, res) => {
   }
 });
 
-// PATCH /api/admin/partners/:id/members/:memberId — activate / deactivate a member
 router.patch('/:id/members/:memberId', admin, async (req, res) => {
   try {
     const { isActive } = req.body;

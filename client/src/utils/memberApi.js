@@ -40,7 +40,6 @@ memberApi.interceptors.response.use(
       if (isAuthFailure) {
         localStorage.removeItem('memberToken');
         localStorage.removeItem('memberUser');
-        // No member login page — fall back to the join link if we have one, else home.
         window.location.href = localStorage.getItem('memberInvitePath') || '/';
       }
     }

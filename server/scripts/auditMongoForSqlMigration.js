@@ -1,15 +1,3 @@
-// Read-only pre-migration audit: finds data that a SQL schema (foreign keys,
-// unique constraints, enums/CHECKs, NOT NULLs, numeric columns) would reject
-// but MongoDB tolerated. Uses only find/aggregate/distinct/count — makes NO
-// changes.
-//
-// Severity:
-//   BLOCKER  a constraint we plan to add would fail on this data as-is
-//   WARN     loads fine but is almost certainly a data bug / needs a decision
-//   INFO     sizing or context for the migration
-//
-// Usage: node scripts/auditMongoForSqlMigration.js
-// Output: console summary + scripts/output/mongo-sql-audit.json
 
 import '../loadEnv.js';
 import mongoose from 'mongoose';
@@ -61,7 +49,6 @@ const countIn = async (coll, field, values) => {
   return total;
 };
 
-// Every value in coll.field must exist as target.targetField.
 const refCheck = async ({ coll, field, target, targetField = '_id', severity = 'BLOCKER', note = '', breakdownBy }) => {
   if (!has(coll) || !has(target)) return;
   const values = await valuesOf(coll, field);
@@ -85,7 +72,6 @@ const refCheck = async ({ coll, field, target, targetField = '_id', severity = '
   add(severity, 'dangling reference', coll, detail, docs, orphans);
 };
 
-// Values that must be unique once the constraint exists (case-insensitive when `ci`).
 const dupCheck = async ({ coll, label, key, match, severity = 'BLOCKER' }) => {
   if (!has(coll)) return;
   const [res] = await db.collection(coll).aggregate([
@@ -159,7 +145,6 @@ const run = async () => {
 
   console.log('Connected (read-only audit). Running checks...\n');
 
-  // ---- Sizing ---------------------------------------------------------
   const sizes = [];
   for (const name of [...existing].sort()) sizes.push([name, await db.collection(name).estimatedDocumentCount()]);
   findings.push({ severity: 'INFO', check: 'collection sizes', collection: '*', detail: sizes.map(([n, c]) => `${n}=${c}`).join(', '), count: sizes.length, samples: [] });
@@ -173,7 +158,6 @@ const run = async () => {
   await arraySizes('users', 'pushTokens');
   await arraySizes('events', 'logistics.assetsUsed');
 
-  // ---- Business-key duplicates (unique constraints) ---------------------
   await dupCheck({ coll: 'customers', label: 'customerId', key: '$customerId', match: nonEmpty('customerId') });
   await dupCheck({ coll: 'customers', label: 'lower(email)', key: lowerTrim('email'), match: { email: { $type: 'string', $ne: '' } } });
   await dupCheck({ coll: 'customers', label: 'matterSubscriptionId', key: '$matterSubscriptionId', match: nonEmpty('matterSubscriptionId') });
@@ -195,7 +179,6 @@ const run = async () => {
   await dupCheck({ coll: 'memberorderlines', label: '(order, menuItem)', key: { o: '$order', m: '$menuItem' }, match: { order: { $type: 'objectId' } } });
   await dupCheck({ coll: 'spacemenus', label: '(space, menuItem)', key: { s: '$space', m: '$menuItem' }, match: { space: { $type: 'objectId' } } });
 
-  // ---- Customer linkage (customers.customer_id NOT NULL on selections) ----
   if (has('menuselectionrecords')) {
     const noCustomer = await db.collection('menuselectionrecords').countDocuments({ $or: [{ customer: { $exists: false } }, { customer: null }] });
     add('BLOCKER', 'selection has no customer link (planned NOT NULL FK)', 'menuselectionrecords', 'customer', noCustomer);
@@ -207,7 +190,6 @@ const run = async () => {
     add('WARN', 'customer has neither email nor Matter subscription id (hard to ever match)', 'customers', 'email + matterSubscriptionId', noEmailNoSub);
   }
 
-  // ---- String business-key joins -> customers.customerId ---------------
   await refCheck({ coll: 'deliveries', field: 'customerId', target: 'customers', targetField: 'customerId', breakdownBy: 'type', note: 'decide: nullable FK + snapshot columns, or backfill missing customers' });
   await refCheck({ coll: 'deliveryissues', field: 'customerId', target: 'customers', targetField: 'customerId' });
   await refCheck({ coll: 'bagnotes', field: 'customerId', target: 'customers', targetField: 'customerId' });
@@ -216,7 +198,6 @@ const run = async () => {
   await refCheck({ coll: 'bags', field: 'assignedTo.customer.customerId', target: 'customers', targetField: 'customerId', severity: 'WARN' });
   await refCheck({ coll: 'storekeeperscans', field: 'bagId', target: 'bags', targetField: 'bagId', severity: 'INFO', note: 'scans of unknown bags are expected; keep bag_code as text' });
 
-  // ---- ObjectId references (foreign keys) --------------------------------
   const refs = [
     ['deliveries', 'driver', 'users'], ['deliveries', 'handoff', 'handoffs'], ['deliveries', 'bagAssignment.assignedBy', 'users'],
     ['deliveries', 'changeFlag.acknowledgedBy', 'users'],
@@ -249,7 +230,6 @@ const run = async () => {
     await refCheck({ coll, field, target });
   }
 
-  // ---- Enum / CHECK values -----------------------------------------------
   await enumCheck('deliveries', 'status', ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed', 'collected']);
   await enumCheck('deliveries', 'type', ['Delivery', 'Task', 'Collection']);
   await enumCheck('deliveries', 'taskType', ['Bag Collection', 'Purchase', 'Inspection']);
@@ -293,7 +273,6 @@ const run = async () => {
   await enumCheck('wastelogs', 'party', ['partner', 'matter']);
   await enumCheck('events', 'emirate', ['Dubai', 'Abu Dhabi', 'Sharjah', 'Ajman', 'Umm Al Quwain', 'Ras Al Khaimah', 'Fujairah']);
 
-  // ---- NOT NULL candidates ------------------------------------------------
   await requiredCheck('deliveries', ['customerId', 'customerName', 'scheduledTime', 'company']);
   await requiredCheck('customers', ['customerId']);
   await requiredCheck('menuselectionrecords', ['email', 'weeklyMenuId']);
@@ -306,7 +285,6 @@ const run = async () => {
   await requiredCheck('partnermenuitems', ['name', 'mealType', 'price']);
   await requiredCheck('invoices', ['order', 'space', 'type']);
 
-  // ---- Type drift / numeric strings ----------------------------------------
   await numericStringCheck('customers', ['amountPaid', 'discount']);
   await numericStringCheck('menuitems', ['carbs']);
   await numericStringCheck('communications', ['price', 'deliveryFee', 'bagDeposit', 'discountRate']);
@@ -322,7 +300,6 @@ const run = async () => {
     add('WARN', 'email has uppercase/whitespace (will be normalised for citext)', 'customers', 'email', upperEmail);
   }
 
-  // ---- Report -----------------------------------------------------------------
   const order = { BLOCKER: 0, WARN: 1, INFO: 2 };
   findings.sort((a, b) => order[a.severity] - order[b.severity]);
   const outDir = path.join(__dirname, 'output');

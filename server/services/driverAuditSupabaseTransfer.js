@@ -8,7 +8,7 @@ const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const integer = value => Number.isSafeInteger(value) && value >= 0;
 const check = (condition, message) => { if (!condition) throw Error(message); };
 function headerBytes(headers) {
-  let count = 2048; // Conservative framing allowance; not a claim about compressed wire headers.
+  let count = 2048;
   for (const [key, value] of headers) count += Buffer.byteLength(key) + Buffer.byteLength(value) + 4;
   check(count <= headerLimit, 'Supabase transfer header bound exceeded');
   return count;
@@ -63,8 +63,6 @@ export function validateDriverAuditTransferUsage(value) {
     result[key] = { period: row.period, usedBytes: row.usedBytes, reservedBytes: row.reservedBytes, limitBytes: row.limitBytes };
   }
   for (const key of ['activeReservations', 'uncertainReservations']) {
-    // Uncertain counts survive pruning of retry rows, across two retained
-    // months. Each admission already consumes at least 8192 bytes of its cap.
     const maximum = key === 'activeReservations' ? 4 : 2 * 8 * 1024 ** 3 / 8192;
     check(integer(value[key]) && value[key] <= maximum, 'Supabase transfer reservation summary is invalid');
     result[key] = value[key];
@@ -73,9 +71,6 @@ export function validateDriverAuditTransferUsage(value) {
   return result;
 }
 
-// Meter the actual HTTP transport below the immutable disk cache. The control
-// RPC is intentionally unwrapped: its bounded reserve/settle overhead is charged
-// by the database policy, without recursively creating accounting requests.
 export function createDriverAuditSupabaseTransfer({ controlRpc, fetchImpl = fetch, requestId = randomUUID } = {}) {
   check(typeof controlRpc === 'function' && typeof fetchImpl === 'function' && typeof requestId === 'function',
     'Supabase transfer dependencies are required');
@@ -119,8 +114,6 @@ export function createDriverAuditSupabaseTransfer({ controlRpc, fetchImpl = fetc
         check(reservation.id === id && /^\d{4}-\d{2}$/.test(reservation.period)
           && reservation.requestBytes === requestBytes && reservation.responseBytes === responseBound,
         'Supabase transfer reservation differs');
-        // A rejected request, cancellation, truncation or failed settlement keeps
-        // the full admitted bound. No timeout guesses that bytes were not sent.
         response = await fetchImpl(destination.href, { ...options, headers, redirect: 'error', signal });
         check(!response.redirected, 'Supabase transfer destination redirected');
         const responseHeaders = headerBytes(response.headers);

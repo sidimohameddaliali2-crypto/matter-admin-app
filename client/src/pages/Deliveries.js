@@ -34,11 +34,6 @@ const TYPE_STYLES = {
   Collection: 'bg-amber-50 text-amber-700',
 };
 
-// Matter's own `emirate` field (addressDetails.city, populated by the
-// Matter delivery import) sometimes carries a sub-area suffix ("Abu Dhabi -
-// Al Dana", "Abu Dhabi - Khalifa City") and inconsistent casing ("DUBAI" vs
-// "Dubai") — collapse to the real emirate name so the filter has one clean
-// entry per emirate instead of a dozen near-duplicates.
 const normalizeEmirateLabel = (city) => {
   if (!city) return '';
   const base = city.split(' - ')[0].trim();
@@ -53,10 +48,6 @@ const getTimingInfo = delivery => {
   return { text: '—', cls: 'text-gray-300', band: 'bg-gray-300' };
 };
 
-// scheduledTime is a business-local (Dubai) instant — render it via the
-// fixed business offset rather than the viewer's own device timezone, which
-// otherwise makes the displayed time drift depending on where the viewer's
-// machine is set.
 const formatDate = (dateString) => {
   if (dateString == null || dateString === '') return { date: 'Date not set', time: '' };
   const c = toBusinessComponents(dateString);
@@ -113,19 +104,12 @@ const Deliveries = () => {
   const [allDrivers, setAllDrivers] = useState([]);
   const [driverLookupState, setDriverLookupState] = useState('loading');
   const [isPrintConfigOpen, setIsPrintConfigOpen] = useState(false);
-  // Keep receipts above the loading/error branches that can unmount the control.
   const handledMatterImportJobs = React.useRef(new Set());
   const [isSatoPrintOpen, setIsSatoPrintOpen] = useState(false);
   const [isDeletingSelected, setIsDeletingSelected] = useState(false);
-  // Owner (2026-10-10): clicking a delivery opens its details in a modal,
-  // in place, instead of navigating to a separate page — closing it must
-  // NOT refetch the whole table (no fetchDeliveries() call on close).
   const [activeDeliveryId, setActiveDeliveryId] = useState(null);
   const MAX_FETCH_LIMIT = 2000;
 
-  // Fetch every delivery for the selected date (all statuses) — status/type/area/timing/
-  // driver/search are all applied client-side below, so the 5 stat cards always reflect
-  // the whole day regardless of which table filters are active.
   const fetchDeliveries = useCallback(async (quiet = false) => {
     quiet = quiet === true;
     const requestId = ++deliveryRequestId.current;
@@ -171,8 +155,6 @@ const Deliveries = () => {
       if (!isLatest()) return;
       console.error('Error fetching deliveries:', err);
       if (quiet) {
-        // A failed background read is not evidence that stored rows vanished.
-        // Keep the sheet, selections and import recovery controls mounted.
         setRowRefreshError(err.response?.data?.message || 'Failed to refresh delivery rows');
         return;
       }
@@ -182,8 +164,6 @@ const Deliveries = () => {
       const foreground = foregroundDeliveryRequest.current;
       if (selectedDateRef.current === selectedDate && foreground?.date === selectedDate
         && ((!quiet && foreground.id === requestId) || (quiet && isLatest()))) {
-        // Loading ownership is separate from response ordering: a newer quiet
-        // read may finish while the superseded foreground request is pending.
         foregroundDeliveryRequest.current = null;
         setIsLoading(false);
       }
@@ -193,8 +173,6 @@ const Deliveries = () => {
   const onMatterImportComplete = useCallback(job => {
     if (!job?.id || job.date !== selectedDateRef.current || handledMatterImportJobs.current.has(job.id)) return;
     handledMatterImportJobs.current.add(job.id);
-    // Refresh only rows. A terminal import must not trigger the page-loading
-    // branch or another standardization run and remount its own polling control.
     fetchDeliveries(true);
   }, [fetchDeliveries]);
 
@@ -215,19 +193,8 @@ const Deliveries = () => {
     return () => { cancelled = true; };
   }, [fetchDeliveries, selectedDate, role, refreshVersion]);
 
-  // Owner (2026-10-10): "auto refresh whenever someone completes the
-  // delivery, and a popup that goes away after 2s" — later refined to "top
-  // of the page, driver name, customer name, delivered." Completion fires
-  // over Socket.IO as either 'delivery:statusUpdate' (the driver app's own
-  // complete/collect-delivery flow) or 'delivery:updated' (bulk/other
-  // update paths) — both are broadcast server-wide, not scoped to a room,
-  // so this page gets them regardless of who triggered the completion.
   const { socket } = useSocket();
   const [completionToast, setCompletionToast] = useState(null);
-  // The emitted delivery's `driver` field is just an id (the server doesn't
-  // populate it before emitting), so the driver's name is looked up here
-  // against the already-loaded driver list. Kept in a ref so the socket
-  // listener below doesn't need to re-subscribe every time allDrivers loads.
   const allDriversRef = React.useRef([]);
   useEffect(() => { allDriversRef.current = allDrivers; }, [allDrivers]);
 
@@ -286,9 +253,6 @@ const Deliveries = () => {
     if (areaFilter !== 'all' && !areaOptions.includes(areaFilter)) setAreaFilter('all');
   }, [areaOptions, areaFilter]);
 
-  // Only Matter-imported deliveries have addressDetails.city populated
-  // today, so this list is empty (and the filter hidden) until at least one
-  // such delivery is on the selected date.
   const emirateOptions = useMemo(() => {
     const emirates = new Set();
     deliveries.forEach((d) => {
@@ -337,11 +301,6 @@ const Deliveries = () => {
     if (timingFilter === 'late') filtered = filtered.filter((d) => deliveryWindow(d).status === 'late');
     else if (timingFilter === 'early') filtered = filtered.filter((d) => deliveryWindow(d).status === 'early');
 
-    // Owner (2026-10-10): always arrange by the driver's ACTUAL delivery
-    // time (earliest to latest) — with or without a driver filter applied —
-    // not by scheduled time. Deliveries with no actual time yet (still
-    // pending) have nothing to sort by, so they're pushed to the end,
-    // ordered among themselves by scheduled time.
     filtered = [...filtered].sort((a, b) => {
       const at = getActualDeliveryTime(a);
       const bt = getActualDeliveryTime(b);
@@ -445,8 +404,6 @@ const Deliveries = () => {
     ? filteredDeliveries.filter((d) => selectedDeliveries.has(d._id))
     : filteredDeliveries);
 
-  // Excel delivery sheet: the selected rows, or everything currently shown.
-  // Times are rendered in Dubai time (same helper as the table), not the device's.
   const handleDownloadExcel = () => {
     const rows = getPrintTargets().map((d) => {
       const scheduled = d.scheduledTime ? formatDate(d.scheduledTime) : null;

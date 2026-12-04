@@ -117,10 +117,6 @@ const Layout = ({ children }) => {
     return () => { if (document.title === inboxTitle) document.title = previousTitle; };
   }, [compactInbox]);
 
-  // Check if a nav item should be visible for the current user.
-  // Permission wins: a page keyed with `permission` shows iff that permission is
-  // explicitly granted (server sends the effective set). Items with no permission
-  // key (e.g. Store Keeper) fall back to their `roles` list.
   const isNavItemVisible = (item) => {
     if (item.activityHistory) return user?.canViewActivityHistory === true;
     if (user?.role === 'super_admin') return true;
@@ -156,7 +152,6 @@ const Layout = ({ children }) => {
   const currentPageName = navigationGroups
     .flatMap((group) => group.items)
     .find(isNavItemActive)?.name;
-  // The Dashboard is the delivery operations view, so its top-bar label is "Operations".
   const headerLabel = section ? workspaceLinks.find(([key]) => key === section)?.[1] : currentPageName === 'Dashboard' ? 'Operations' : currentPageName;
 
   const renderGroups = (onLinkClick) => (
@@ -192,7 +187,6 @@ const Layout = ({ children }) => {
                   );
                   const Icon = item.icon;
                   const isActive = isNavItemActive(item);
-                  // A document boundary lets the review frame protect drafts on exit and Back.
                   const reloadDocument = driverReports || item.href === '/driver-reports';
                   return (
                     <Link
@@ -246,7 +240,6 @@ const Layout = ({ children }) => {
         </div>
       </div>
 
-      {/* A separate mobile dialog keeps native modality out of the desktop sidebar. */}
       <dialog
         ref={mobileNavigation}
         id="mobile-navigation"
@@ -304,7 +297,6 @@ const Layout = ({ children }) => {
             )}
           </div>
 
-          {/* Pages can portal their controls here (the Dashboard puts its date navigation in it). */}
           <div id="mo-header-slot" className="mo-header-slot" />
 
           <div className="flex items-center space-x-4">

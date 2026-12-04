@@ -17,8 +17,6 @@ export function configuredActivityReaders({ file = activityReadersFile() } = {})
   } catch { return []; }
 }
 
-// Membership comes only from the private release configuration. Roles, email,
-// browser flags and editable permission fields never grant history access.
 export function hasActivityHistoryAccess(user, options) {
   if (!user || user.isActive !== true) return false;
   const id = String(user._id || user.id || '');

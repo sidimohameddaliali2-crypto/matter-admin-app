@@ -1,8 +1,5 @@
 import mongoose from 'mongoose';
 
-// A snack item's own fixed macro value (e.g. "Almonds" -> C10 P5 F8), used
-// directly wherever that name is assigned — never divided by snacksPerDay,
-// unlike the per-date Snack Rotation list's C/P/F (see kitchenListCalculations.js).
 const snackPresetEntrySchema = new mongoose.Schema({
   snackName: { type: String, default: '' },
   C: { type: Number, default: 0 },

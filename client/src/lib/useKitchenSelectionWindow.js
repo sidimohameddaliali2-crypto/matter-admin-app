@@ -22,7 +22,6 @@ export default function useKitchenSelectionWindow(menu, date) {
   const window = kitchenSelectionWindow(menu, date);
   useEffect(() => {
     if (!window.deadlineAt || window.canAutoAssign) return undefined;
-    // Wake at the cutoff rather than re-rendering hundreds of cards each second.
     const timer = setTimeout(() => refresh(value => value + 1), Math.min(2147483647, Math.max(1, Date.parse(window.deadlineAt) - Date.now() + 1)));
     return () => clearTimeout(timer);
   }, [menu, date, window.deadlineAt, window.canAutoAssign, tick]);

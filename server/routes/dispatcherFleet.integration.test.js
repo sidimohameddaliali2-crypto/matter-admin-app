@@ -288,8 +288,8 @@ test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced
   const linkingCommand = command('assign', [first, van]);
   const { phase: _linkPhase, ...linkingReview } = await review(linkingCommand, adminHeaders);
   const edit = { assignedDriver: first, fleetAssignment: linkingReview };
-  assert.equal((await editFleet(van, edit)).code, 403); // Actor header, in addition to the Fleet role.
-  assert.equal((await editFleet(van, edit, staffHeaders(actor))).code, 403); // Dispatch operator alone cannot edit Fleet.
+  assert.equal((await editFleet(van, edit)).code, 403);
+  assert.equal((await editFleet(van, edit, staffHeaders(actor))).code, 403);
   assert.equal((await editFleet(van, { ...edit, notes: 'mixed edit' }, adminHeaders)).code, 422);
   assert.equal((await editFleet(van, { ...edit, assignedDriver: third }, adminHeaders)).code, 422);
   assert.equal((await updateTracker(privateBikeAlias, first, linkingReview, adminHeaders)).code, 422);
@@ -303,7 +303,6 @@ test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced
 
   const setter = 'profile.truckoomVehicleNo';
   for (const holder of [inactiveHolder, otherRoleHolder]) {
-    // Insert an isolated anomaly after review to exercise the transactional check.
     await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(holder) }, { $set: { [setter]: '\u00a0' + privateVanAlias + '\t' } });
     assert.equal((await editFleet(van, edit, adminHeaders)).code, 409, 'Conflicting holder ' + holder);
     assert.equal((await driverMapping(holder)).truckoomVehicleNo, '\u00a0' + privateVanAlias + '\t');
@@ -406,8 +405,6 @@ test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced
     })).code, 409);
     assert.equal(await readReportingWatermark(), base + 7);
 
-    // Fleet can hold two ordinary vehicles for the same driver. Releasing
-    // one must preserve the other, its notes and the separate tracker link.
     const createVehicle = label => request(vehicles, 'post', '/', { headers: bearer(admin), body: {
       vehicleId: label, plateNumber: label, type: 'car', assignedDriver: owner, notes: 'Original fixture note',
     } });
@@ -421,8 +418,6 @@ test('the authorized Dispatch save powers Fleet, Live Tracking and the sequenced
     assert.deepEqual(await Vehicle.collection.findOne({ _id: vehicleB.body.data._id }), peerBefore);
     assert.equal((await driverMapping(owner)).truckoomVehicleNo, alias);
 
-    // BSON numeric provider IDs predate the String schema. The same tracker
-    // identity must match on both reads and conditional writes.
     const fixtureUserId = new mongoose.Types.ObjectId(next);
     await User.collection.updateOne({ _id: fixtureUserId }, { $set: { [setter]: 90471, 'profile.phone': 'fixture-phone' } });
     const beforeLegacy = await User.collection.findOne({ _id: fixtureUserId });

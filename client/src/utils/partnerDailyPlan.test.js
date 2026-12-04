@@ -83,7 +83,6 @@ test.each(['populated', 'raw'])('retry reconciles removed and changed draft item
     })),
     post: jest.fn(async (path, body) => {
       if (path === '/partner/orders') {
-        // Match the real server: omitted items are retained; only zero deletes.
         body.lines.forEach(line => line.quantity === 0
           ? stored.delete(line.menuItemId)
           : stored.set(line.menuItemId, line.quantity));

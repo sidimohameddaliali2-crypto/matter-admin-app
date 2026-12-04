@@ -20,8 +20,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
   const [formData, setFormData] = useState({});
   const [expandedSection, setExpandedSection] = useState('overview');
   const [exclusionSearch, setExclusionSearch] = useState('');
-  // Menu Selection Partners — only fetched once editing starts (the "link to
-  // a partner" dropdown is the only thing that needs the list).
   const [partners, setPartners] = useState([]);
 
   useEffect(() => {
@@ -42,8 +40,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
   const fetchMealProfile = async () => {
     try {
       setLoading(true);
-      // Pass email as query parameter if available to trigger Athleat sync
-      // _t param busts any browser or HTTP cache
       const base = customerEmail && customerEmail !== 'N/A'
         ? `/menus/customers/${customerId}/meal-profile?email=${encodeURIComponent(customerEmail)}`
         : `/menus/customers/${customerId}/meal-profile`;
@@ -86,7 +82,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
         payload
       );
       if (response.data?.success) {
-        // Update display state directly from what we just saved — no re-fetch needed
         const updated = { ...mealProfile, ...payload };
         setMealProfile(updated);
         setFormData(updated);
@@ -157,7 +152,6 @@ const MealPreferences = ({ customerId, customerEmail }) => {
   };
   const mealPlanOptions = Object.keys(mealPlanBadgeColors);
 
-  // Derive the plan from macros; fall back to whatever is stored
   const derivedPlan = getMealPlanFromMacros(
     mealProfile.macros?.C, mealProfile.macros?.P, mealProfile.macros?.F
   ) || mealProfile.mealPlan || 'Not Set';

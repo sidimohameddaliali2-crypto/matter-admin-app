@@ -3,15 +3,6 @@ import matterApiService from './matterApiService.js';
 
 const isNotFound = (error) => error?.response?.status === 404;
 
-/**
- * Re-points the internal Customer record(s) at what Matter currently has:
- *  - matterCustomerId is always saved (it's permanent in Matter).
- *  - matterSubscriptionId is replaced only when the record was empty or still
- *    held the old, now-dead id we just looked up — never when it points at a
- *    different live subscription, and never when the unique index objects
- *    (another record already holds that subscription id).
- * Best effort: a failure here must never break the lookup that called it.
- */
 async function persistMatterLink(nutrition, { matterCustomerId, matterSubscriptionId }) {
   try {
     const newCustomerId = nutrition?.customer_id != null ? String(nutrition.customer_id) : null;
@@ -36,8 +27,6 @@ async function persistMatterLink(nutrition, { matterCustomerId, matterSubscripti
           console.log(`Relinked customer ${doc._id} to Matter subscription ${set.matterSubscriptionId} (was ${currentSub || 'empty'})`);
         }
       } catch (error) {
-        // Most likely the unique index on matterSubscriptionId — keep the
-        // permanent customer id anyway.
         if (set.matterSubscriptionId && set.matterCustomerId) {
           await Customer.updateOne({ _id: doc._id }, { $set: { matterCustomerId: set.matterCustomerId } }).catch(() => {});
         }
@@ -49,16 +38,6 @@ async function persistMatterLink(nutrition, { matterCustomerId, matterSubscripti
   }
 }
 
-/**
- * The Matter subscription for an internal customer, found through whichever
- * link still works:
- *   1. Matter customer id — permanent; follows the customer across renewals.
- *   2. Matter subscription id — the older manual link; dies on renewal.
- *   3. Email — last resort, and only finds anything when the internal and
- *      Matter emails agree.
- * Whatever is found is written back onto the Customer (see persistMatterLink),
- * so the next lookup goes straight through the permanent id.
- */
 export async function getNutritionForCustomerLink({ matterCustomerId, matterSubscriptionId, email } = {}) {
   let nutrition = null;
 
@@ -86,7 +65,6 @@ export async function getNutritionForCustomerLink({ matterCustomerId, matterSubs
   return nutrition;
 }
 
-// Kept for callers that only know a subscription id and an email.
 export async function getNutritionForLinkedSubscription(subscriptionId, email) {
   return getNutritionForCustomerLink({ matterSubscriptionId: subscriptionId, email });
 }
