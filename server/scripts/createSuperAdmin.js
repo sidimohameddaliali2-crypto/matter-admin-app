@@ -1,14 +1,20 @@
 import mongoose from 'mongoose';
 import User from '../models/User.js';
-import bcrypt from 'bcryptjs';
 
 const createSuperAdmin = async () => {
   try {
+    const password = process.env.MATTER_SUPER_ADMIN_PASSWORD;
+    if (!password?.trim()) {
+      console.error('MATTER_SUPER_ADMIN_PASSWORD must be supplied before provisioning.');
+      process.exitCode = 1;
+      return;
+    }
+
     await mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/matter-delivery');
     
     const superAdmin = new User({
       email: 'superadmin@matter.com',
-      password: 'admin123', // Change this to a secure password
+      password,
       role: 'super_admin',
       profile: {
         firstName: 'Super',
@@ -21,8 +27,8 @@ const createSuperAdmin = async () => {
     await superAdmin.save();
     console.log('Super admin created successfully:', superAdmin.email);
     process.exit(0);
-  } catch (error) {
-    console.error('Error creating super admin:', error);
+  } catch {
+    console.error('Super admin provisioning failed.');
     process.exit(1);
   }
 };

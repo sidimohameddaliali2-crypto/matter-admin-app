@@ -20,7 +20,7 @@ Server (from `server/`):
 - `npm start`: production start (this is what PM2 runs).
 - `npm test`: `node --test`, which picks up `services/*.test.js` (handoffPlanner, matterApiService, matterDeliveryImportService, poiService, routeOptimizationService). The tests are pure fixtures, with no DB or network.
 - Run one test file: `node --test services/handoffPlanner.test.js`
-- `npm run create-admin`: seeds an admin user. `scripts/createSuperAdmin.js` seeds a super admin.
+- `npm run create-admin`: seeds an admin user. `scripts/createSuperAdmin.js` seeds a super admin. Supply the corresponding password privately through `MATTER_ADMIN_PASSWORD` or `MATTER_SUPER_ADMIN_PASSWORD` before running the command.
 
 Client (from `client/`):
 - `npm start`: CRA dev server on port 3000. `utils/api.js` targets `http://localhost:5000/api` when the host is localhost, and otherwise `${origin}/api`. `REACT_APP_API_URL` overrides this.
