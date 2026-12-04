@@ -1,16 +1,13 @@
 import express from 'express';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import Customer from '../models/Customer.js';
 import matter from '../services/matterApiService.js';
 import { createGallaboxSubscriptionLookup, normalizeLookupPhone } from '../services/gallaboxSubscriptionLookup.js';
 
 const hash = value => createHash('sha256').update(value).digest();
 const messages = {
   INVALID_PHONE: 'Provide one international phone number.',
-  CUSTOMER_NOT_FOUND: 'No delivery-system customer matches this phone.',
+  CUSTOMER_NOT_FOUND: 'No customer phone matches in the verified MATTER subscription directory.',
   AMBIGUOUS_CUSTOMER: 'Multiple customer matches require staff review.',
-  CUSTOMER_LINK_UNAVAILABLE: 'No verified MATTER lookup reference is available.',
-  SUBSCRIPTION_NOT_FOUND: 'MATTER returned no subscriptions for the saved reference.',
   IDENTITY_UNVERIFIED: 'The phone and MATTER customer link could not be verified.',
   AMBIGUOUS_SUBSCRIPTION: 'Multiple subscription candidates require staff review.',
   CURRENT_SUBSCRIPTION_UNVERIFIED: 'Current subscription dates could not be verified.',
@@ -18,15 +15,13 @@ const messages = {
   LOOKUP_LIMIT_EXCEEDED: 'Lookup exceeds the bounded read limit.',
   UPSTREAM_INVALID_RESPONSE: 'MATTER lookup could not be verified.',
   UPSTREAM_CHANGED: 'MATTER changed during lookup. Retry later.',
+  LOOKUP_TIMEOUT: 'MATTER lookup timed out. Retry later.',
 };
 
-export function createGallaboxSubscriptionLookupRouter({ env = process.env, clock = () => Date.now(), lookup, timeoutMs = 10000 } = {}) {
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000) throw Error('Invalid lookup deadline');
+export function createGallaboxSubscriptionLookupRouter({ env = process.env, clock = () => Date.now(), lookup, timeoutMs = 30000 } = {}) {
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000) throw Error('Invalid lookup deadline');
   const router = express.Router();
-  const resolve = lookup || createGallaboxSubscriptionLookup({
-    findCustomers: pattern => Customer.find({ phone: pattern }).select('phone email matterCustomerId matterSubscriptionId').limit(3).maxTimeMS(1500).lean(),
-    matter,
-  });
+  const resolve = lookup || createGallaboxSubscriptionLookup({ matter });
   let windowStart = 0, used = 0, active = 0;
   router.use((req, res, next) => {
     res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
