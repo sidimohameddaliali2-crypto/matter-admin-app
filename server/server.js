@@ -1,4 +1,6 @@
 import './loadEnv.js';
+import './instrument.js';
+import { captureFatal, errorTrackingMiddleware } from './observability/errorTracking.js';
 import './observability/installActivity.js';
 import { registerDriverWorklist } from './services/driverWorklistSync.js';
 import { startActivityHistory, activityJournal } from './observability/activityStore.js';
@@ -328,6 +330,8 @@ app.get('*', (req, res, next) => {
   });
 });
 
+app.use(errorTrackingMiddleware());
+
 app.use((err, req, res, next) => {
   console.error('🚨 Global error handler:', err.stack);
   
@@ -452,15 +456,17 @@ if (process.env.ENABLE_FLAGGED_ALERTS === '1') {
 process.on('unhandledRejection', (err, promise) => {
   console.log('🚨 Unhandled Promise Rejection:', err.message);
   console.log(err.stack);
-  server.close(() => {
-    process.exit(1);
+  void captureFatal(err, 'unhandledRejection').finally(() => {
+    server.close(() => {
+      process.exit(1);
+    });
   });
 });
 
 process.on('uncaughtException', (err) => {
   console.log('🚨 Uncaught Exception:', err.message);
   console.log(err.stack);
-  process.exit(1);
+  void captureFatal(err, 'uncaughtException').finally(() => process.exit(1));
 });
 
 export { io };
