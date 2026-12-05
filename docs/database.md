@@ -1,0 +1,103 @@
+# Database (PostgreSQL)
+
+This is the target relational schema for the move from MongoDB to the DigitalOcean Postgres 18 cluster. The migrations in `server/db/migrations/` are the single source of truth. This page explains why the schema is shaped the way it is, so a constraint is never relaxed without knowing what it protects.
+
+Status: designed and checked in CI, not yet applied to any live database. Modules switch from Mongo to Postgres one at a time (order at the end).
+
+## Changing the schema
+
+1. Add a new file `server/db/migrations/<YYYYMMDDHHMMSS>_<what>.sql`. Never edit a migration that has been applied anywhere.
+2. Update this page in the same pull request: the diagram if tables or links change, and the business-rules table for any new or changed constraint.
+3. Add or adjust a check in `server/db/tests/` when you add a rule.
+4. CI (`Database schema checks`) applies every migration to an empty Postgres 18 and runs the checks. It also fails a PR that changes a migration without changing this page.
+
+Run the same check locally against an empty, throwaway database:
+
+```sh
+DATABASE_URL=postgresql://postgres@localhost:5432/scratch server/db/check-migrations.sh
+```
+
+Rolling back: until a module is switched over, Mongo remains its live source, so switching that module back is a flag change. After a module is live on Postgres, a fix is a new forward migration. Each migration that cannot be reversed says so in its header.
+
+## Core entities
+
+```mermaid
+erDiagram
+  customers ||--o{ subscriptions : "is on"
+  customers ||--o{ customer_addresses : "delivers to"
+  subscriptions ||--o{ subscription_days : "owes, day by day"
+  subscriptions ||--o{ subscription_events : "history"
+  subscriptions ||--o{ subscription_address_periods : "address from a date"
+  customers ||--o{ deliveries : "receives"
+  subscriptions ||--o{ deliveries : "fulfilled by"
+  deliveries ||--o{ delivery_events : "timeline"
+  deliveries ||--o{ delivery_bags : "uses"
+  bags ||--o{ bag_events : "history"
+  customers ||--o{ bag_deposit_ledger : "deposits"
+  customers ||--o{ menu_selections : "chooses meals"
+  weekly_menus ||--o{ menu_selections : "for week"
+  users ||--o{ deliveries : "drives"
+  users ||--o| employees : "pay and leave"
+```
+
+`users` are our staff and drivers (people who sign in). `customers` are the people we feed. They are separate tables on purpose: different sign-in, permissions, privacy rules and lifecycle. The upstream platform keeps them apart too (`users` for customers, `admins` for staff).
+
+## Business rules and the constraint behind each
+
+| Rule | Why | Enforced by |
+|---|---|---|
+| Customers, deliveries, bags and invoices are never hard-deleted | History, disputes and accounting need them (owner decision, 2026-12-05) | `forbid_delete()` trigger; `archived_at` |
+| Every Matter delivery belongs to a known customer | 3,521 deliveries in Mongo pointed at no customer | `deliveries.customer_id` FK + CHECK for company `Matter` |
+| A customer's code can change; linked records follow | Codes change on merge; links use the permanent id | FKs on `customers.id`, code is a label |
+| The upstream user id identifies a customer | It is the shared identity across systems (owner decision) | `customers.matter_user_id` UNIQUE; required unless `identity_source` is `legacy` or `manual` |
+| A subscription is the meal plan for one cycle | Plan history must survive renewals | `subscriptions`, one row per upstream subscription, `replaces_matter_subscription_id` chain |
+| A subscription, delivery or selection carries the same upstream user as its customer | Stops a plan or delivery being attached to the wrong person | composite FK `(customer_id, matter_user_id)` → `customers(id, matter_user_id)`, ON UPDATE CASCADE |
+| `subscription_days` is what the customer is owed; deliveries fulfil it | Delivery jobs drifted from the plan in Mongo | separate tables; deliveries never replace day records |
+| "Won't renew" and "stopped" are different | Upstream uses one ambiguous "cancelled" | `subscriptions.renews` vs `status = 'terminated'` + `terminated_at` |
+| A missing upstream record never means cancelled | 404s and empty responses were read as "no subscription" | `subscriptions.sync_state` (`missing_upstream`), status left unchanged |
+| Addresses change on a date, as a whole | Text, structure and pin drifted apart; past days lost their address | `customer_addresses` (new row per change), `subscription_address_periods` |
+| One delivery per subscription, day and slot | Re-running an import must not duplicate | unique `(matter_subscription_id, service_date, slot)` |
+| A delivered job keeps its subscription cycle | A sync once re-pointed completed deliveries to newer renewals | `keep_delivery_lineage()` trigger |
+| Offline replays cannot overwrite newer changes | Driver and offline updates overwrote each other | `deliveries.version` (optimistic lock) |
+| Deposits are a ledger | A stored balance cannot be audited | `bag_deposit_ledger`, append-only, signed amounts |
+| History and money rows are append-only | Audit | `forbid_change()` on `subscription_events`, `bag_deposit_ledger` |
+| A bag's `lifecycle_state` is its source of truth | Owner decision | `bags.lifecycle_state` CHECK |
+| Pay and leave live on one employee record | Owner decision | `employees` |
+| Raw GPS points kept 60 days; daily route summaries forever | Owner decision; storage | `vehicle_location_points`, `vehicle_daily_routes` |
+| Audit log holds human actions only | Owner decision | application rule in `server/observability/` (not a constraint) |
+
+## The upstream platform (Matter Nutrition, built by Hellotree)
+
+Customer accounts and subscriptions are created in an external MySQL platform built by outside developers (Hellotree). We cannot change it, so we treat it as an untrusted upstream:
+
+- Every payload lands unchanged in `upstream_inbox` first, with a unique `dedupe_key`. A translator maps it into our tables. Its schema never leaks into ours.
+- Upstream ids are unique columns (`matter_user_id`, `matter_subscription_id`), never our primary keys.
+- `source_updated_at` on synced rows: an update older than what we have is recorded as `stale` and skipped.
+- A periodic full roster read reconciles what pushes missed.
+
+Known upstream design problems (from its schema captured on 2026-11-01) and how we guard against each:
+
+| Upstream problem | Our guard |
+|---|---|
+| `subscription.user_id` is nullable with no foreign key; draft checkouts create owner-less subscriptions | `matter_user_id` required on upstream subscriptions; owner-less drafts are not imported |
+| Only 49 foreign keys across 120 tables | Declared FKs on every link |
+| Money in `double`, `int` and even `varchar` | `numeric(12,2)` everywhere, currency column |
+| Card tokens stored on subscription rows | We store no payment secrets |
+| Phone and profile fields repeated on users, subscriptions and imports | Contact lives once, on `customers` |
+| "Cancelled" flag, status id and termination time can contradict each other | `renews`, `status`, `terminated_at` with CHECKs |
+| Day overrides record the admin as free text with a date only | `subscription_days.changed_by_user_id` + `changed_at` (upstream text kept separately) |
+| Two "current address" pointers that disagree; API gives no effective date | Dated `subscription_address_periods` |
+| `valid_till_date` and the API's cycle end disagree | One `cycle_end_date`, reconciled and flagged as `conflict` when sources disagree |
+| Several overlapping change-request tables | One `subscription_events` history: requested vs effective vs failed |
+| Stored balances next to their ledgers | Balances are sums of ledger rows |
+
+## Conventions
+
+- Primary keys keep the Mongo `_id` (24 hex, domain `object_id`), because the Android app and stored links use it. New rows get the same shape from `new_object_id()`.
+- Fixed value lists are `text` + CHECK. Times are `timestamptz`; business days (Asia/Dubai) are `date`.
+- jsonb only where the shape is genuinely free (evidence, raw payloads, UI blobs), never for anything we filter or join on.
+- Every table with `updated_at` has a touch trigger.
+
+## Module switch order
+
+Staff and fleet → customers (and subscriptions) → menus and selections → partners → deliveries → bags and refunds → events → operational, GPS and audit. Each step: load the module's tables from the Mongo copy, fix its data problems, switch its code behind a flag, then remove its Mongo code.
