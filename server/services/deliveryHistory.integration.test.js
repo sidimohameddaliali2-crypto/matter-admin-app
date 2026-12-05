@@ -503,7 +503,7 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.ok(history.events.every(event => event.kind === 'delivered' && !Object.hasOwn(event, 'proof')));
     assert.equal(history.currentEvidence.proof.photoUrl, 'https://example.invalid/replacement.jpg');
   });
-  await t.test('driver failed-stop reason and note reach the record and staff history once', async () => {
+  await t.test('driver failed-stop reason and note reach the record and staff history once and stay as the last report', async () => {
     const row = await create({ driver: driverA, status: 'assigned' });
     const report = () => request(`${route(row)}/status`, {
       method: 'PATCH', subject: driverA, body: {
@@ -526,7 +526,7 @@ test('delivery history through authorized routes on a disposable replica databas
       method: 'PATCH', subject: driverA, body: { status: 'delivered', operationId: 'after-failure', proof: { photoUrl: 'https://example.invalid/later.jpg' } },
     });
     assert.equal(delivered.status, 200, JSON.stringify(delivered.json));
-    assert.equal((await Delivery.collection.findOne({ _id: row._id })).failedStop, undefined);
+    assert.equal((await Delivery.collection.findOne({ _id: row._id })).failedStop.reason, 'kitchen');
     const kept = (await readHistory(row)).events.find(event => event.kind === 'cancelled');
     assert.equal(kept.notes, 'Failed stop: No meal in the kitchen. Driver note: Kitchen had no bag for this order');
   });

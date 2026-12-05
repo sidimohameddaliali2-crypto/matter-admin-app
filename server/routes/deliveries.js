@@ -2401,7 +2401,6 @@ router.patch('/:id/status', async (req, res) => {
 
       const failureReport = ['cancelled', 'failed'].includes(status) ? failedStopReport(proof, req.user) : null;
       if (failureReport) delivery.failedStop = failureReport;
-      else if (['delivered', 'completed', 'collected'].includes(status)) delivery.failedStop = undefined;
 
       delivery.timeline.push(deliveryHistoryEvent(status, {
         actor: req.user, operationId,
