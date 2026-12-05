@@ -178,7 +178,7 @@
     "server/routes/webhooks.js": "f7ad7ac00c0261df0d6dddc8e362949e06bd2f4860a51efd6ee46c13b6879a81",
     "server/routes/xero.js": "2d0d2f2f78460e8e42013a4a75110739fa785f71cae67dba0762018851079fda",
     "server/routes/yellowblock.js": "c7f9d60f0b442798eb694d39183ce7a2ad73e91137bdd61bf3b381027acca129",
-    "server/server.js": "28e317965563a9b22905aa3519ec8c8e750d16b05a8cc860fbfab93033505114",
+    "server/server.js": "f8d971bfb7ffaf5163ec1f88c206c4a626460aff3523fffddece84aed051d13f",
     "server/services/customerServiceAdminMount.js": "ce874f9f42f0b827fe2185edc98c4184add0fbbe853ffef47ceba6dd24d86db1",
     "server/services/driverAuditIntegration.js": "6663b54b98285a7e99e4bd7edac33af0f9f3cb905257f4282593207f79898453",
     "server/vendor/driver-audits/integration/cloud/cloud-http.mjs": "b4daaedf7f9b2a8df9ea5fa9660b98f8291e880723843730e8d1f22b0f69017a"
@@ -13060,7 +13060,7 @@
     {
       "id": "089abcb7620e7ade",
       "method": "GET",
-      "source": "server/server.js:274",
+      "source": "server/server.js:276",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13090,7 +13090,7 @@
     {
       "id": "c29a469271fd28ce",
       "method": "HEAD",
-      "source": "server/server.js:286",
+      "source": "server/server.js:288",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13114,7 +13114,7 @@
     {
       "id": "6d60c150d6a24c0b",
       "method": "GET",
-      "source": "server/server.js:290",
+      "source": "server/server.js:292",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13140,7 +13140,7 @@
     {
       "id": "eafb4524ecc7b522",
       "method": "GET",
-      "source": "server/server.js:298",
+      "source": "server/server.js:300",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13168,7 +13168,7 @@
     {
       "id": "710f3d0488501add",
       "method": "GET",
-      "source": "server/server.js:316",
+      "source": "server/server.js:318",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -14119,12 +14119,12 @@
     {
       "event": "connection",
       "direction": "on",
-      "source": "server/server.js:306"
+      "source": "server/server.js:308"
     },
     {
       "event": "disconnect",
       "direction": "on",
-      "source": "server/server.js:311"
+      "source": "server/server.js:313"
     },
     {
       "event": "driver:join",
