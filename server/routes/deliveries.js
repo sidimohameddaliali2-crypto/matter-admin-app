@@ -1,4 +1,5 @@
 import { rememberAssignedServiceDate } from '../services/collectionPickup.js';
+import { failedStopHistoryNote, failedStopReport } from '../services/failedStopReport.js';
 import { invalidateDriverWorklist } from '../services/driverWorklistSync.js';
 import { collectionCompletionResponse } from '../services/driverCollectionCompletion.js';
 import { driverScheduleFilter } from '../services/driverScheduleVisibility.js';
@@ -2398,9 +2399,13 @@ router.patch('/:id/status', async (req, res) => {
         if (delivery.fleetProofReceipt) delivery.fleetProofReceipt = null;
       }
 
+      const failureReport = ['cancelled', 'failed'].includes(status) ? failedStopReport(proof, req.user) : null;
+      if (failureReport) delivery.failedStop = failureReport;
+      else if (['delivered', 'completed', 'collected'].includes(status)) delivery.failedStop = undefined;
+
       delivery.timeline.push(deliveryHistoryEvent(status, {
         actor: req.user, operationId,
-        notes: bagId ? `Delivery completed with bag ${bagId}` : undefined,
+        notes: failedStopHistoryNote(failureReport) || (bagId ? `Delivery completed with bag ${bagId}` : undefined),
       }));
 
       await delivery.save({ session: transaction.session });

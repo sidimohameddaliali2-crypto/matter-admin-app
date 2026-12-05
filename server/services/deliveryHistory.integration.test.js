@@ -503,6 +503,33 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.ok(history.events.every(event => event.kind === 'delivered' && !Object.hasOwn(event, 'proof')));
     assert.equal(history.currentEvidence.proof.photoUrl, 'https://example.invalid/replacement.jpg');
   });
+  await t.test('driver failed-stop reason and note reach the record and staff history once', async () => {
+    const row = await create({ driver: driverA, status: 'assigned' });
+    const report = () => request(`${route(row)}/status`, {
+      method: 'PATCH', subject: driverA, body: {
+        status: 'cancelled', operationId: 'failed-stop-1',
+        proof: { timestamp: schedule.toISOString(), failReason: 'kitchen', note: 'Kitchen had no bag for this order' },
+      },
+    });
+    const first = await report();
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.equal((await report()).status, 200);
+    const stored = await Delivery.collection.findOne({ _id: row._id });
+    assert.equal(stored.status, 'cancelled');
+    assert.equal(stored.failedStop.reason, 'kitchen');
+    assert.equal(stored.failedStop.note, 'Kitchen had no bag for this order');
+    assert.equal(String(stored.failedStop.reportedBy), String(driverA));
+    const history = await readHistory(row);
+    assert.equal(history.events.length, 1);
+    assert.equal(history.events[0].notes, 'Failed stop: No meal in the kitchen. Driver note: Kitchen had no bag for this order');
+    const delivered = await request(`${route(row)}/status`, {
+      method: 'PATCH', subject: driverA, body: { status: 'delivered', operationId: 'after-failure', proof: { photoUrl: 'https://example.invalid/later.jpg' } },
+    });
+    assert.equal(delivered.status, 200, JSON.stringify(delivered.json));
+    assert.equal((await Delivery.collection.findOne({ _id: row._id })).failedStop, undefined);
+    const kept = (await readHistory(row)).events.find(event => event.kind === 'cancelled');
+    assert.equal(kept.notes, 'Failed stop: No meal in the kitchen. Driver note: Kitchen had no bag for this order');
+  });
   await t.test('each completion path binds the original camera and preserves custody through photo replacement', async () => {
     for (const [index, path] of ['status', 'bag-assignment', 'complete'].entries()) {
       const bagId = 'BAG-00998' + index;

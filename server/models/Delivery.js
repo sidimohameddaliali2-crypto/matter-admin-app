@@ -160,6 +160,13 @@ const deliverySchema = new mongoose.Schema({
       ref: 'User'
     }
   },
+  failedStop: {
+    reason: { type: String, enum: ['kitchen', 'location', 'other'] },
+    reasonLabel: String,
+    note: { type: String, maxlength: 1000 },
+    reportedAt: Date,
+    reportedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  },
   status: {
     type: String,
     enum: ['pending', 'assigned', 'on_route', 'picked_up', 'delivered', 'failed', 'completed', 'collected', 'cancelled'],
