@@ -170,7 +170,7 @@
     "server/routes/partnerPortal.js": "22d707f6a224142f8f14692491c89a6cde01d33c881ccd889326f19bebe958a7",
     "server/routes/reports.js": "d9683787a566a8ae0e6709c0629f5b6e040cd6eef444e88b4ec737726d3e357f",
     "server/routes/storeKeeperScans.js": "53ccdc75bc154610453ecf5890598e70c1a972351e580e1c496ff3fe2c9f0e31",
-    "server/routes/traceability.js": "18848404a780bbce9df4331d4ea7923edb6b9d98d4739644ac8e7972fc6d3831",
+    "server/routes/traceability.js": "afeb6392bdde5b387dd695a423e6caa4191459f5f2d697dad6fdd2ccbee7a1a1",
     "server/routes/truckoomApi.js": "630e1af94afadc2821e9b66499c06a9774e95047e2242341cb873c7f88212e35",
     "server/routes/upload.js": "8386c832b1c7a89c515dd27bdcbd47c023d59cb4473f01b7671aee5c131ce3ad",
     "server/routes/users.js": "88fc56012cf92b46171fd1cecba2bd61c5b194044a58e2ec826532a2a4bdfff1",
@@ -1428,7 +1428,7 @@
     {
       "id": "d67b016178283bfd",
       "method": "POST",
-      "source": "server/routes/traceability.js:61",
+      "source": "server/routes/traceability.js:67",
       "description": null,
       "handlerGuards": [
         "captureAuthenticate",
@@ -1444,7 +1444,7 @@
     {
       "id": "2a7e4819491fe6e1",
       "method": "POST",
-      "source": "server/routes/traceability.js:62",
+      "source": "server/routes/traceability.js:68",
       "description": null,
       "handlerGuards": [
         "partnerProtect",
@@ -1460,7 +1460,7 @@
     {
       "id": "8a931bc6133b4922",
       "method": "POST",
-      "source": "server/routes/traceability.js:63",
+      "source": "server/routes/traceability.js:69",
       "description": null,
       "handlerGuards": [
         "memberProtect",
@@ -1476,7 +1476,7 @@
     {
       "id": "97eebef97977208e",
       "method": "GET",
-      "source": "server/routes/traceability.js:65",
+      "source": "server/routes/traceability.js:71",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -1504,7 +1504,7 @@
     {
       "id": "5717e0752a0dcc37",
       "method": "GET",
-      "source": "server/routes/traceability.js:97",
+      "source": "server/routes/traceability.js:103",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -1523,7 +1523,7 @@
     {
       "id": "d425cd79464544d1",
       "method": "GET",
-      "source": "server/routes/traceability.js:98",
+      "source": "server/routes/traceability.js:104",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],

@@ -48,6 +48,12 @@ export function createTraceabilityRouter({
           message: 'Some form activity could not be understood.',
         });
       }
+      // Typing and submit clicks are not stored: the saved change (or the failed
+      // request) is the entry. Only a blocked submit is worth keeping.
+      if (event.stage !== 'form_validation_failed') {
+        accepted.push(input.eventId);
+        continue;
+      }
       if (!(await activityWriter(event)))
         return res.status(503).json({
           success: false,

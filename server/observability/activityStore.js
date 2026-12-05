@@ -6,20 +6,22 @@ import { createActivityJournal, provisionalStages, terminalStages } from './acti
 import { activityActor, safeChanges } from './activityPolicy.js';
 import { describeActivity } from './activityLanguage.js';
 import { isAutomaticDriverLocation } from './activityScope.js';
+import { isPersonActor } from './activityDatabase.js';
 
 const defaultDirectory = fileURLToPath(new URL('../.activity-journal', import.meta.url));
 const collection = () => mongoose.connection.db.collection('activity_audit_events');
 const connected = () => mongoose.connection.readyState === 1;
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const save = (event) =>
+  collection().updateOne(
+    { _id: event.eventId },
+    { $setOnInsert: event },
+    { upsert: true, writeConcern: { w: 'majority' } },
+  );
 export const activityJournal = createActivityJournal({
   directory: path.resolve(process.env.MATTER_ACTIVITY_JOURNAL_DIR || defaultDirectory),
   connected,
-  persist: (event) =>
-    collection().updateOne(
-      { _id: event.eventId },
-      { $setOnInsert: event },
-      { upsert: true, writeConcern: { w: 'majority' } },
-    ),
+  persist: save,
   resolveOperations: async (ids) => ids.length ? (await collection().find({ operationId: { $in: ids }, stage: { $in: terminalStages } }, { projection: { operationId: 1 } }).toArray()).map(event => event.operationId) : [],
   list: async ({ limit, q, issues, before, completedOperations = [] }) => {
     const filter = {};
@@ -85,11 +87,7 @@ export async function recordActivity(event) {
   } catch {
     if (connected()) {
       try {
-        await collection().updateOne(
-          { _id: value.eventId },
-          { $setOnInsert: value },
-          { upsert: true, writeConcern: { w: 'majority' } },
-        );
+        await save(value);
         return value;
       } catch {
       }
@@ -149,15 +147,13 @@ export function startActivityHistory() {
 
 export async function recordRequestActivity(req, res, { route, disconnected, context }) {
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-  if (
-    (!write &&
-      res.statusCode < 400 &&
-      !res.locals.traceOutcome &&
-      !res.locals.activityResponseFailed &&
-      !res.locals.activityResponsePartial) ||
-    route.path.startsWith('/api/traceability')
-  )
-    return;
+  const succeeded = !disconnected && res.statusCode < 400 && !res.locals.traceOutcome &&
+    !res.locals.activityResponseFailed && !res.locals.activityResponsePartial;
+  // Only changes attempted by a signed-in person are history. Reads are not.
+  if (!write || route.path.startsWith('/api/traceability')) return;
+  if (!isPersonActor(activityActor(req))) return;
+  // A successful write that already saved a record entry needs no second entry.
+  if (write && succeeded && context?.activityRecorded) return;
   if (!route.path.startsWith('/api/')) return;
   if (isAutomaticDriverLocation(req) && !disconnected && res.statusCode < 400 &&
     !res.locals.activityResponseFailed && !res.locals.activityResponsePartial && !res.locals.traceOutcome) return;

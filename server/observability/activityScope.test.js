@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate } from './activityScope.js';
 import { installActivityDatabase, createActivityPlugin } from './activityDatabase.js';
+import { inTraceContext } from './telemetry.js';
 
 test('owning GPS evidence and coordination collections are not duplicated as staff activity', () => {
   for (const name of ['VehicleLocationHistory', 'VehicleLocationCaptureBatch', 'TrackerSyncLease', 'TruckoomGpsReceipt', 'TruckoomTrackHistory', 'TrackerGeofenceEvent', 'TruckoomLiveSnapshot']) assert.equal(shouldAuditModel(name), false);
@@ -19,8 +20,11 @@ test('model hooks and bulk writes both preserve the owning observation path with
   assert.equal(result.insertedCount, 1);
   assert.equal(originalCalls, 1);
   assert.equal(events.length, 0);
+  const staff = { request: { method: 'POST', activityActor: { id: 'staff-1', name: 'Sam', role: 'admin', kind: 'staff' } } };
+  await inTraceContext(staff, () => fake.Model.bulkWrite.call({ modelName: 'Delivery', schema: { options: {} } }, [{ insertOne: { document: { status: 'pending' } } }]));
+  assert.deepEqual(events.map(event => event.stage), ['record_saved']);
   await fake.Model.bulkWrite.call({ modelName: 'Delivery', schema: { options: {} } }, [{ insertOne: { document: { status: 'pending' } } }]);
-  assert.ok(events.some(event => event.stage === 'record_saved'));
+  assert.equal(events.length, 1, 'background bulk writes are not activity');
 });
 test('only a driver automatic self-location observation is excluded; explicit actions remain', () => {
   const req = { method: 'PUT', activityRoute: { path: '/api/users/drivers/:id/location' }, params: { id: 'own-driver' }, activityActor: { id: 'own-driver', role: 'driver' } };

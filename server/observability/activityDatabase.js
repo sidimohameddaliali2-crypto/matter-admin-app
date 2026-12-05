@@ -1,23 +1,22 @@
-import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { activityActor, safeChanges, privateValue, fieldLabel } from './activityPolicy.js';
 import { traceContext } from './telemetry.js';
 import { describeActivity } from './activityLanguage.js';
-import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate, isAutomaticTrackerVisit } from './activityScope.js';
+import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate } from './activityScope.js';
 
-function isRepeatTrackerCheck(before, update, filter) {
-  const previous = before.trackerVisit;
-  const next = update.$set.trackerVisit;
-  if (!before._id || !previous?.status || !previous.checkedAt || !(next.checkedAt instanceof Date)
-    || !isDeepStrictEqual(filter['trackerVisit.checkedAt'], previous.checkedAt)
-    || !isDeepStrictEqual(filter._id, before._id)
-    || Object.keys(update.$set).some(key => !['trackerVisit', 'updatedAt'].includes(key))
-    || next.errorStage || next.errorCode || ['verification_error', 'tracker_error'].includes(next.status)) return false;
-
-  const evidence = visit => Object.fromEntries(Object.entries(visit)
-    .filter(([key, value]) => key !== 'checkedAt' && value !== undefined));
-  return isDeepStrictEqual(evidence(previous), evidence(next));
-}
+// Activity history answers "which signed-in person changed what". Timers, syncs
+// and background jobs have no request and are left to their own telemetry.
+// Only the final outcome is kept: one entry per saved change, not a
+// started/pending/saved trail.
+export const isPersonActor = actor => Boolean(actor?.id) && !['system', 'anonymous'].includes(actor.kind);
+const personContext = () => {
+  const request = traceContext()?.request;
+  return Boolean(request) && isPersonActor(activityActor(request));
+};
+const markRecorded = () => {
+  const context = traceContext();
+  if (context) context.activityRecorded = true;
+};
 
 const pendingWrites = Symbol('activity-pending-writes');
 const wrappedSession = Symbol('activity-wrapped-session');
@@ -152,15 +151,7 @@ export function wrapActivitySession(session, write) {
   const start = session.startTransaction.bind(session);
   session.startTransaction = function (...args) {
     const result = start(...args);
-    for (const event of session[pendingWrites].splice(0))
-      void write({
-        ...event,
-        eventId: randomUUID(),
-        stage: 'record_not_saved',
-        outcome: 'uncertain',
-        summary: `${event.actor.name} had a transaction attempt replaced by a retry.`,
-        issue: 'The earlier attempt was not confirmed. Only the completed retry can confirm saved changes.',
-      });
+    session[pendingWrites].splice(0);
     return result;
   };
   const commit = session.commitTransaction.bind(session);
@@ -194,15 +185,8 @@ export function wrapActivitySession(session, write) {
   return session;
 }
 async function complete(event, session, write) {
+  markRecorded();
   if (session?.inTransaction()) {
-    const pending = {
-      ...event,
-      stage: 'record_waiting_for_commit',
-      outcome: 'pending',
-      summary: `${event.actor.name} prepared a change. The database transaction has not been confirmed.`,
-      issue: null,
-    };
-    await write({ ...pending, eventId: randomUUID() });
     if (session[wrappedSession]) session[pendingWrites].push(event);
     return;
   }
@@ -213,6 +197,7 @@ export function createActivityPlugin({ write }) {
   return function activityPlugin(schema) {
     if (schema.options.activityAudit === false) return;
     schema.pre('save', async function () {
+      if (!personContext()) return;
       if (!this.constructor.modelName || !shouldAuditModel(this.constructor.modelName)) return;
       const after = plain(this);
       let before = {};
@@ -234,15 +219,6 @@ export function createActivityPlugin({ write }) {
       event.previousValuesObserved = !this.isNew;
       this.$locals.activityEvent = event;
       this.$locals.activityWasNew = this.isNew;
-      if (event.changes.length || this.isNew)
-        await write({
-          ...event,
-          eventId: randomUUID(),
-          stage: 'record_change_started',
-          outcome: 'pending',
-          summary: `${event.actor.name} started saving ${event.action.toLowerCase().replace(/^(add|update) /, '')}.`,
-          issue: null,
-        });
     });
     schema.post('save', async function (document) {
       const event = document.$locals.activityEvent;
@@ -264,7 +240,7 @@ export function createActivityPlugin({ write }) {
       'findOneAndDelete',
     ]) {
       schema.pre(operation, { query: true, document: false }, async function () {
-        if (!shouldAuditModel(this.model.modelName)) return;
+        if (!personContext() || !shouldAuditModel(this.model.modelName)) return;
         const proposed = this.getUpdate?.() || {};
         if (this.model.modelName === 'User' && isAutomaticDriverLocation(traceContext()?.request) && isLocationOnlyUpdate(proposed)) return;
         let before = {};
@@ -314,37 +290,12 @@ export function createActivityPlugin({ write }) {
         event.confirmation =
           'Previous values were observed before the write. Submitted values can be affected by concurrent edits and database update operators.';
         this.activityEvent = event;
-        this.activityStartedDeferred = isAutomaticTrackerVisit(traceContext(), this.model.modelName, operation, proposed, this.getOptions());
-        this.activityRepeatTrackerCheck = this.activityStartedDeferred && isRepeatTrackerCheck(before, proposed, this.getFilter());
-        if (!this.activityStartedDeferred) await write({
-          ...event,
-          eventId: randomUUID(),
-          stage: 'record_change_started',
-          outcome: 'pending',
-          summary: `${event.actor.name} started changing ${modelNames[this.model.modelName] || 'an app record'}.`,
-          issue: null,
-        });
       });
       schema.post(operation, { query: true, document: false }, async function (result) {
         if (!this.activityEvent) return;
         const count = result?.modifiedCount ?? result?.deletedCount ?? result?.lastErrorObject?.n;
         const changed = count > 0 || result?.upsertedCount > 0 || result?._id || result?.value?._id;
-        if (!changed) {
-          await write({
-            ...this.activityEvent,
-            eventId: randomUUID(),
-            occurredAt: new Date().toISOString(),
-            stage: 'record_not_changed',
-            outcome: 'accepted',
-            summary:
-              this.activityEvent.actor.name +
-              ' submitted a change, but no matching records were changed.',
-            issue: null,
-          });
-          return;
-        }
-        if (this.activityRepeatTrackerCheck && result?.acknowledged === true
-          && result.matchedCount === 1 && result.modifiedCount === 1) return;
+        if (!changed) return;
         await complete(
           {
             ...this.activityEvent,
@@ -370,19 +321,9 @@ export function createActivityPlugin({ write }) {
           write,
         );
       });
-      if (operation === 'updateOne') schema.post(operation, { query: true, document: false }, function (error, _result, next) {
-        if (!this.activityStartedDeferred || !this.activityEvent) return next(error);
-        Promise.resolve().then(() => write({
-          ...this.activityEvent,
-          eventId: randomUUID(), occurredAt: new Date().toISOString(),
-          stage: 'record_not_saved', outcome: 'uncertain',
-          summary: 'The automated tracker verdict update was not confirmed.',
-          issue: 'The tracker write failed or its audit confirmation failed. Retain the evidence and retry; no saved outcome is inferred.'
-        })).then(() => next(error), () => next(error));
-      });
     }
     schema.post('insertMany', function (error, documents, next) {
-      if (!shouldAuditModel(this.modelName)) return next(error);
+      if (!personContext() || !shouldAuditModel(this.modelName)) return next(error);
       const recordInserted = async () => {
         for (const document of error.insertedDocs || []) {
           await complete(
@@ -398,7 +339,7 @@ export function createActivityPlugin({ write }) {
       );
     });
     schema.post('insertMany', async function (documents) {
-      if (!shouldAuditModel(this.modelName)) return;
+      if (!personContext() || !shouldAuditModel(this.modelName)) return;
       for (const doc of documents)
         await complete(
           makeRecordActivity(this.modelName, true, {}, plain(doc), 'save'),
@@ -417,7 +358,7 @@ export function installActivityDatabase(mongoose, write) {
   };
   const bulkWrite = mongoose.Model.bulkWrite;
   mongoose.Model.bulkWrite = async function (operations, options, ...args) {
-    if (this.schema?.options.activityAudit === false || !shouldAuditModel(this.modelName))
+    if (!personContext() || this.schema?.options.activityAudit === false || !shouldAuditModel(this.modelName))
       return bulkWrite.call(this, operations, options, ...args);
     const context = traceContext();
     const actor = activityActor(context?.request);
@@ -430,19 +371,17 @@ export function installActivityDatabase(mongoose, write) {
       area: 'App records',
       action: 'Change several records',
       summary: `${actor.name} submitted changes to several ${modelNames[this.modelName] || 'app records'}.`,
-      stage: 'record_change_started',
-      outcome: 'pending',
       requestId: context?.request_id,
       actionId: context?.actionId,
       changes: [],
       record: { type: this.modelName },
       submittedOperations: operations.length,
     };
-    await write(event);
     let result;
     try {
       result = await bulkWrite.call(this, operations, options, ...args);
     } catch (error) {
+      markRecorded();
       await write({
         ...event,
         eventId: randomUUID(),

@@ -348,6 +348,8 @@ Record each result and unresolved gap. A report displaying only its pre-activati
 
 ## Operational tracker activity volume (2026-11-21)
 
+> Superseded 2026-12-05: activity history now records only signed-in people's changes, so automated `customer-tracker-visits` writes are no longer written to `activity_audit_events` at all. Tracker/GPS evidence paths are unchanged. See [Activity history](../traceability/README.md).
+
 The generic Mongoose activity producer is
 [`activityDatabase.js`](../../server/observability/activityDatabase.js), with
 the narrow predicate in [`activityScope.js`](../../server/observability/activityScope.js).
