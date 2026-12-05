@@ -174,7 +174,7 @@ CREATE TABLE vehicle_location_points (
   ignition               text,
   tracker_status         text,
   location_source        text,
-  fix_age_ms             integer,
+  fix_age_ms             bigint,
   quality_flags          text[],
   driver_mapping_state   text,
   capture_batch_id       text,
@@ -537,8 +537,9 @@ CREATE TABLE subscriptions (
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK (status <> 'terminated' OR terminated_at IS NOT NULL),
   CHECK (source <> 'matter' OR (matter_subscription_id IS NOT NULL AND matter_user_id IS NOT NULL)),
-  CHECK (replaces_matter_subscription_id IS DISTINCT FROM matter_subscription_id),
+  CHECK (replaces_matter_subscription_id IS NULL OR replaces_matter_subscription_id <> matter_subscription_id),
   CHECK (cycle_end_date IS NULL OR cycle_end_date >= start_date),
+  UNIQUE (customer_id, matter_subscription_id),
   FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE
 );
 CREATE INDEX subscriptions_customer_idx ON subscriptions (customer_id, start_date DESC);
@@ -760,7 +761,8 @@ CREATE TABLE menu_selections (
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
   UNIQUE (weekly_menu_id, customer_id),
-  FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE
+  FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE,
+  FOREIGN KEY (customer_id, matter_subscription_id) REFERENCES subscriptions(customer_id, matter_subscription_id) ON UPDATE CASCADE
 );
 CREATE INDEX menu_selections_customer_idx ON menu_selections (customer_id);
 
@@ -909,12 +911,14 @@ CREATE TABLE deliveries (
   change_flag_note       text,
   change_flag_ack_at     timestamptz,
   change_flag_ack_by     object_id REFERENCES users(id) ON DELETE SET NULL,
+  archived_at            timestamptz,
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK ((lat IS NULL) = (lng IS NULL)),
   CHECK (task_type IS NULL OR type = 'Task'),
   CHECK (customer_id IS NOT NULL OR company <> 'Matter'),
-  FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE
+  FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE,
+  FOREIGN KEY (customer_id, matter_subscription_id) REFERENCES subscriptions(customer_id, matter_subscription_id) ON UPDATE CASCADE
 );
 CREATE INDEX deliveries_scheduled_idx        ON deliveries (scheduled_time);
 CREATE INDEX deliveries_status_scheduled_idx ON deliveries (status, scheduled_time);

@@ -48,6 +48,17 @@ SELECT pg_temp.expect_error($$UPDATE deliveries SET service_date = '2026-12-03' 
   'a delivered job keeps its subscription and service date');
 SELECT pg_temp.expect_error($$UPDATE subscriptions SET status = 'terminated' WHERE id = 'dddddddddddddddddddddddd'$$,
   'termination needs a termination time');
+SELECT pg_temp.expect_error($$INSERT INTO deliveries (customer_id, customer_code, customer_name, matter_subscription_id, service_date, scheduled_time, company, address)
+  VALUES ('bbbbbbbbbbbbbbbbbbbbbbbb', 'CUST-000000002', 'Test', '55', '2026-12-04', now(), 'Matter', 'x')$$,
+  'a delivery uses a subscription of its own customer');
+INSERT INTO weekly_menus (id, title, start_date, end_date, selection_deadlines)
+  VALUES ('ffffffffffffffffffffffff', 'Synthetic week', '2026-12-07', '2026-12-13', '{}');
+SELECT pg_temp.expect_error($$INSERT INTO menu_selections (weekly_menu_id, customer_id, email, matter_subscription_id)
+  VALUES ('ffffffffffffffffffffffff', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'x@example.test', '55')$$,
+  'a meal selection uses a subscription of its own customer');
+INSERT INTO subscriptions (customer_id, source, status, plan_name, start_date)
+  VALUES ('cccccccccccccccccccccccc', 'manual', 'active', 'Manual plan', '2026-12-01');
+UPDATE deliveries SET archived_at = now() WHERE id = 'eeeeeeeeeeeeeeeeeeeeeeee';
 SELECT pg_temp.expect_error($$INSERT INTO bag_deposit_ledger (customer_id, kind, amount) VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'refund', 155)$$,
   'refunds are negative ledger rows');
 

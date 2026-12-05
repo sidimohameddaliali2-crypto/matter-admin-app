@@ -52,6 +52,8 @@ erDiagram
 | The upstream user id identifies a customer | It is the shared identity across systems (owner decision) | `customers.matter_user_id` UNIQUE; required unless `identity_source` is `legacy` or `manual` |
 | A subscription is the meal plan for one cycle | Plan history must survive renewals | `subscriptions`, one row per upstream subscription, `replaces_matter_subscription_id` chain |
 | A subscription, delivery or selection carries the same upstream user as its customer | Stops a plan or delivery being attached to the wrong person | composite FK `(customer_id, matter_user_id)` → `customers(id, matter_user_id)`, ON UPDATE CASCADE |
+| A delivery or meal selection only uses a subscription of its own customer | Stops one customer's plan being fulfilled for another, including manual customers without an upstream id | composite FK `(customer_id, matter_subscription_id)` → `subscriptions(customer_id, matter_subscription_id)` |
+| Manual and legacy subscriptions need no upstream ids | Not every plan came from the upstream platform | `matter_subscription_id`, `matter_user_id` and `replaces_matter_subscription_id` are nullable unless `source = 'matter'` |
 | `subscription_days` is what the customer is owed; deliveries fulfil it | Delivery jobs drifted from the plan in Mongo | separate tables; deliveries never replace day records |
 | "Won't renew" and "stopped" are different | Upstream uses one ambiguous "cancelled" | `subscriptions.renews` vs `status = 'terminated'` + `terminated_at` |
 | A missing upstream record never means cancelled | 404s and empty responses were read as "no subscription" | `subscriptions.sync_state` (`missing_upstream`), status left unchanged |
@@ -63,7 +65,7 @@ erDiagram
 | History and money rows are append-only | Audit | `forbid_change()` on `subscription_events`, `bag_deposit_ledger` |
 | A bag's `lifecycle_state` is its source of truth | Owner decision | `bags.lifecycle_state` CHECK |
 | Pay and leave live on one employee record | Owner decision | `employees` |
-| Raw GPS points kept 60 days; daily route summaries forever | Owner decision; storage | `vehicle_location_points`, `vehicle_daily_routes` |
+| Raw GPS points kept 60 days; daily route summaries forever | Owner decision; storage | `vehicle_location_points` (`fix_age_ms` is `bigint`: a stale fix can be weeks old), `vehicle_daily_routes` |
 | Audit log holds human actions only | Owner decision | application rule in `server/observability/` (not a constraint) |
 
 ## The upstream platform (Matter Nutrition, built by Hellotree)
