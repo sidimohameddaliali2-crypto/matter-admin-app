@@ -24,6 +24,7 @@ module.exports = {
     env_production: {
       NODE_ENV: 'production',
       MOBILE_ANDROID_MIN_BUILD: '0',
+      MOBILE_ANDROID_UPDATE_URL: '',
       MOBILE_UPDATE_MESSAGE: 'Update Delivery Driver to continue.',
       PORT: 5000,
       MONGODB_URI: 'your-mongodb-uri',

@@ -15,3 +15,10 @@ test('message can be configured and is bounded', () => {
   assert.equal(mobileUpdatePolicy({ MOBILE_UPDATE_MESSAGE: 'New release available' }).android.message, 'New release available');
   assert.equal(mobileUpdatePolicy({ MOBILE_UPDATE_MESSAGE: 'x'.repeat(800) }).android.message.length, 500);
 });
+test('download link is optional and must be https', () => {
+  assert.equal(mobileUpdatePolicy({}).android.updateUrl, null);
+  assert.equal(mobileUpdatePolicy({ MOBILE_ANDROID_UPDATE_URL: 'https://example.invalid/driver.apk' }).android.updateUrl, 'https://example.invalid/driver.apk');
+  for (const value of ['http://example.invalid/a.apk', 'javascript:alert(1)', 'not a url', 'https://example.invalid/' + 'x'.repeat(600)]) {
+    assert.equal(mobileUpdatePolicy({ MOBILE_ANDROID_UPDATE_URL: value }).android.updateUrl, null);
+  }
+});
