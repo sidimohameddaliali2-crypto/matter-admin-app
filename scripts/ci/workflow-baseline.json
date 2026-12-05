@@ -1,0 +1,46 @@
+{
+  "audit-sync-status.yml": [
+    "job-timeout",
+    "pinned-actions"
+  ],
+  "collection-job-repair.yml": [
+    "node-cache"
+  ],
+  "comment-lint.yml": [
+    "node-cache",
+    "pr-scope"
+  ],
+  "deploy-digitalocean.yml": [
+    "job-timeout",
+    "pinned-actions"
+  ],
+  "driver-audit-native-handoff.yml": [
+    "job-timeout",
+    "pinned-actions"
+  ],
+  "driver-mobile-sync-checks.yml": [
+    "node-cache"
+  ],
+  "driver-reports-worker.yml": [
+    "node-cache"
+  ],
+  "matter-import-worker-checks.yml": [
+    "node-cache"
+  ],
+  "reporting-vercel-identity-checks.yml": [
+    "node-cache"
+  ],
+  "repository-contracts.yml": [
+    "node-cache",
+    "pr-scope"
+  ],
+  "staff-provisioning.yml": [
+    "node-cache"
+  ],
+  "website-release-checks.yml": [
+    "job-timeout",
+    "node-cache",
+    "pinned-actions",
+    "pr-concurrency"
+  ]
+}
