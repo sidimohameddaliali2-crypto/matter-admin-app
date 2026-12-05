@@ -73,9 +73,9 @@ is transferred with an exact digest rather than depending on the old checkout.
 1. Run `inspect`. Verify exactly one legacy owner, its PID/PM2 registration,
    current source fingerprint and job hash, and the settled web release. Review
    the printed source manifest/configuration hashes and executable/cwd/interpreter
-   identity. The full private snapshot (including args/environment) is saved at
-   `.api/collection-job-inspections/<inspectionId>.private.json`; secret values
-   never enter workflow output. Review this host-private receipt as needed.
+   identity. The host-private receipt under `.api/collection-job-inspections/`
+   records the process identity and fingerprints of the effective environment,
+   startup configuration and source.
    Review the **actual legacy source**, startup configuration and report/import/GPS job
    behavior before approving its restart. The source fingerprint excludes
    dependencies, runtime/private data, environment files and ecosystem config;
@@ -85,15 +85,17 @@ is transferred with an exact digest rather than depending on the old checkout.
    imports, reporting emission, provider calls and other in-flight work have
    drained. This is an operational prerequisite: API readiness, no OS child
    process and a typed window reference do **not** prove async jobs drained.
-   Only a direct server or the expected npm → shell → Node startup chain is
-   eligible. Additional child work blocks the repair. The restart interrupts this single job owner briefly and runs its ordinary
+   The production PM2 launcher runs `/usr/bin/npm start --prefix server` from the app root.
+   The shell and Node child run in its real `server/` directory. The repair checks both working directories and targets the mover under that child directory.
+   The original server-directory launch is also supported. Additional child work blocks the repair. The restart interrupts this single job owner briefly and runs its ordinary
    startup hooks. Keep source/builder controls and original evidence unchanged.
 3. Immediately run `apply` with that exact `inspectionSha256` and the quiet-window
    reference. Drift in the process, source/configuration or gateway requires a
    fresh inspection/review. The gateway must serve a healthy managed web release
    with no traffic left on port 5000. A pending handoff or retirement blocks repair.
-4. The operator saves and verifies a private source backup, the configuration
-   files and PM2 snapshot under `.api/collection-job-repairs/<backupId>/`. It
+4. The operator backs up and verifies the original mover file under
+   `.api/collection-job-repairs/<backupId>/`. Its receipt records hashes for
+   the remaining source, configuration and PM2 startup settings. It
    replaces only `server/jobs/moveUncollectedCollections.js` with compatible
    disabled exports, preserving its permissions, then rechecks other source
    bytes, process/configuration and gateway. Only the captured PM2 registration
