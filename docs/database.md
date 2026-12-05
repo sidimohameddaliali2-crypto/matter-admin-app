@@ -55,6 +55,7 @@ Rolling back: until a module is switched over, Mongo remains its live source, so
 | Migration | Reversible? |
 |---|---|
 | `20261205160000_initial_schema` | Yes while no module uses Postgres: drop the database and switch the flag back |
+| `20261205190000_data_exceptions` | Yes: drop `data_exceptions` and the `customers_code_is_real` constraint |
 
 ## Core entities
 
@@ -105,6 +106,8 @@ erDiagram
 | Pay and leave live on one employee record | Owner decision | `employees` |
 | Raw GPS points kept 60 days; daily route summaries forever | Owner decision; storage | A scheduled purge job (not a constraint) using the BRIN index on `recorded_at`; `vehicle_daily_routes` kept |
 | Audit log holds human actions only | Owner decision | application rule in `server/observability/` (not a constraint) |
+| A customer code names one real customer | 97 Mongo deliveries for 22 different people sat under the bare code `CUST-`, the Add Delivery form's default | `customers_code_is_real` CHECK (no blank or bare `CUST-`) |
+| Data we cannot reconcile is tracked, not parked in files | Customers with no upstream account, ambiguous upstream matches and shared or broken codes need an owner and an outcome | `data_exceptions`: one open row per problem, closing needs `resolved_by`, `resolution`, `resolved_at`; never deleted |
 
 ## The upstream platform (Matter Nutrition, built by Hellotree)
 
@@ -130,6 +133,22 @@ Known upstream design problems (from its schema captured on 2026-11-01) and how 
 | `valid_till_date` and the API's cycle end disagree | One `cycle_end_date`, reconciled and flagged as `conflict` when sources disagree |
 | Several overlapping change-request tables | One `subscription_events` history: requested vs effective vs failed |
 | Stored balances next to their ledgers | Balances are sums of ledger rows |
+
+### Customers the upstream platform does not know
+
+Some customers predate the upstream platform (the February 2026 Excel import) or were added by hand. They are real customers and stay in `customers` with `identity_source` `legacy` or `manual`, which is the only case where `matter_user_id` may be empty. A customer who stops ordering is archived (`archived_at`), never deleted.
+
+Anything we cannot settle automatically goes into `data_exceptions` instead of a spreadsheet:
+
+| `kind` | Example |
+|---|---|
+| `no_upstream_account` | An active customer with no upstream user, kept as `legacy` until someone confirms |
+| `ambiguous_upstream_match` | Email and phone point at different upstream users |
+| `shared_customer_code` | One code used for several people (the `CUST-` bucket) |
+| `bad_customer_code` | A code made from an email address |
+| `unknown_customer` | A delivery whose customer code matches no customer |
+
+`status` is `open`, `resolved` (fixed) or `accepted` (left as is on purpose, with the reason in `resolution`).
 
 Field mapping from the upstream schema into `subscriptions`:
 
