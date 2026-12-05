@@ -8,7 +8,7 @@ if [ "$(psql "$DATABASE_URL" -XAtc "SELECT count(*) FROM pg_tables WHERE scheman
 fi
 for file in migrations/*.sql; do
   echo "Applying $file"
-  psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$file"
+  psql "$DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$file"
 done
 for file in tests/*.sql; do
   echo "Checking $file"

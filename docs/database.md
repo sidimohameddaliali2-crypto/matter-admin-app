@@ -17,7 +17,11 @@ Run the same check locally against an empty, throwaway database:
 DATABASE_URL=postgresql://postgres@localhost:5432/scratch server/db/check-migrations.sh
 ```
 
-Rolling back: until a module is switched over, Mongo remains its live source, so switching that module back is a flag change. After a module is live on Postgres, a fix is a new forward migration. Each migration that cannot be reversed says so in its header.
+Rolling back: until a module is switched over, Mongo remains its live source, so switching that module back is a flag change. After a module is live on Postgres, a fix is a new forward migration. Each migration is applied in one transaction (`psql -1`), so a failed apply leaves nothing behind. Code comments are not allowed in this repo, so a migration that cannot be reversed is listed here instead:
+
+| Migration | Reversible? |
+|---|---|
+| `20261205160000_initial_schema` | Yes while no module uses Postgres: drop the database and switch the flag back |
 
 ## Core entities
 
@@ -46,13 +50,13 @@ erDiagram
 
 | Rule | Why | Enforced by |
 |---|---|---|
-| Customers, deliveries, bags and invoices are never hard-deleted | History, disputes and accounting need them (owner decision, 2026-12-05) | `forbid_delete()` trigger; `archived_at` |
-| Every Matter delivery belongs to a known customer | 3,521 deliveries in Mongo pointed at no customer | `deliveries.customer_id` FK + CHECK for company `Matter` |
+| Customers, deliveries, bags and invoices are never hard-deleted | History, disputes and accounting need them (owner decision, 2026-12-05) | `forbid_delete()` row and TRUNCATE triggers; `archived_at` |
+| Every Matter delivery belongs to a known customer | 3,521 deliveries in Mongo pointed at no customer | `deliveries.customer_id` FK + CHECK for company `Matter` (any letter case) |
 | A customer's code can change; linked records follow | Codes change on merge; links use the permanent id | FKs on `customers.id`, code is a label |
 | The upstream user id identifies a customer | It is the shared identity across systems (owner decision) | `customers.matter_user_id` UNIQUE; required unless `identity_source` is `legacy` or `manual` |
 | A subscription is the meal plan for one cycle | Plan history must survive renewals | `subscriptions`, one row per upstream subscription, `replaces_matter_subscription_id` chain |
 | A subscription, delivery or selection carries the same upstream user as its customer | Stops a plan or delivery being attached to the wrong person | composite FK `(customer_id, matter_user_id)` → `customers(id, matter_user_id)`, ON UPDATE CASCADE |
-| A delivery or meal selection only uses a subscription of its own customer | Stops one customer's plan being fulfilled for another, including manual customers without an upstream id | composite FK `(customer_id, matter_subscription_id)` → `subscriptions(customer_id, matter_subscription_id)` |
+| A delivery or meal selection only uses a subscription of its own customer | Stops one customer's plan being fulfilled for another. Known gap: manual and legacy subscriptions have no `matter_subscription_id`, so deliveries cannot link to them yet | composite FK `(customer_id, matter_subscription_id)` → `subscriptions(customer_id, matter_subscription_id)` |
 | Only tasks and bag collections carry a task type | Collections created by the app are `Collection` + `Bag Collection` | `deliveries` CHECK on `task_type` |
 | Manual and legacy subscriptions need no upstream ids | Not every plan came from the upstream platform | `matter_subscription_id`, `matter_user_id` and `replaces_matter_subscription_id` are nullable unless `source = 'matter'` |
 | `subscription_days` is what the customer is owed; deliveries fulfil it | Delivery jobs drifted from the plan in Mongo | separate tables; deliveries never replace day records |
@@ -63,10 +67,10 @@ erDiagram
 | A delivered job keeps its subscription cycle | A sync once re-pointed completed deliveries to newer renewals | `keep_delivery_lineage()` trigger |
 | Offline replays cannot overwrite newer changes | Driver and offline updates overwrote each other | `deliveries.version` (optimistic lock) |
 | Deposits are a ledger | A stored balance cannot be audited | `bag_deposit_ledger`, append-only, signed amounts |
-| History and money rows are append-only | Audit | `forbid_change()` on `subscription_events`, `bag_deposit_ledger` |
-| A bag's `lifecycle_state` is its source of truth | Owner decision | `bags.lifecycle_state` CHECK |
+| History and money rows are append-only | Audit | `forbid_change()` row and TRUNCATE triggers on `subscription_events`, `bag_deposit_ledger` |
+| A bag's `lifecycle_state` is its source of truth | Owner decision | `bags.lifecycle_state` CHECK (nullable until the backfill; then NOT NULL in a later migration) |
 | Pay and leave live on one employee record | Owner decision | `employees` |
-| Raw GPS points kept 60 days; daily route summaries forever | Owner decision; storage | `vehicle_location_points` (`fix_age_ms` is `bigint`: a stale fix can be weeks old), `vehicle_daily_routes` |
+| Raw GPS points kept 60 days; daily route summaries forever | Owner decision; storage | A scheduled purge job (not a constraint) using the BRIN index on `recorded_at`; `vehicle_daily_routes` kept |
 | Audit log holds human actions only | Owner decision | application rule in `server/observability/` (not a constraint) |
 
 ## The upstream platform (Matter Nutrition, built by Hellotree)
@@ -83,7 +87,7 @@ Known upstream design problems (from its schema captured on 2026-11-01) and how 
 | Upstream problem | Our guard |
 |---|---|
 | `subscription.user_id` is nullable with no foreign key; draft checkouts create owner-less subscriptions | `matter_user_id` required on upstream subscriptions; owner-less drafts are not imported |
-| Only 49 foreign keys across 120 tables | Declared FKs on every link |
+| Only 49 foreign keys across 120 tables | Declared FKs on every link between core entities (a few legacy text references, such as `delivery_bags.bag_code`, stay labels) |
 | Money in `double`, `int` and even `varchar` | `numeric(12,2)` everywhere, currency column |
 | Card tokens stored on subscription rows | We store no payment secrets |
 | Phone and profile fields repeated on users, subscriptions and imports | Contact lives once, on `customers` |
@@ -115,7 +119,11 @@ Not copied: card tokens, coupon internals, `pending_renewal_payload`, repeated p
 - Fixed value lists are `text` + CHECK. Times are `timestamptz`; business days (Asia/Dubai) are `date`.
 - jsonb only where the shape is genuinely free (evidence, raw payloads, UI blobs), never for anything we filter or join on.
 - Every table with `updated_at` has a touch trigger.
+- Archiving a delivery frees its subscription day and slot for a replacement.
+- Single-document state (such as `MealCreationState`, `MatterSalesSnapshot`) lives in `app_state`; TTL caches (such as `KitchenProductionSnapshot`) in `cache_entries`. Customer Service and driver-audit tables stay in Supabase.
 
 ## Module switch order
 
 Staff and fleet → customers (and subscriptions) → menus and selections → partners → deliveries → bags and refunds → events → operational, GPS and audit. Each step: load the module's tables from the Mongo copy, fix its data problems, switch its code behind a flag, then remove its Mongo code.
+
+Before loading customers: merge customers that share one `matterCustomerId` (Mongo allows it; `matter_user_id` here is unique) and check every id matches `^[1-9][0-9]*$`. Before switching deliveries: replace `Delivery.deleteMany` in `routes/deliveries.js` with archiving, because deletes are rejected. Correcting a subscription id is blocked once one of its deliveries is done, by design.

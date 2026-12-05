@@ -36,11 +36,17 @@ jobs:
         run: server/db/check-migrations.sh
         env:
           DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/schema_check
-      - name: Require a docs update with every migration
+      - name: Require a docs update with every migration and keep applied migrations unchanged
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          edited="$(git diff --diff-filter=MDR --name-only "$BASE" HEAD -- server/db/migrations/)"
+          if [ -n "$edited" ]; then
+            echo "Applied migrations are never edited, renamed or removed; add a new migration instead:" >&2
+            echo "$edited" >&2
+            exit 1
+          fi
           changed="$(git diff --name-only "$BASE" HEAD)"
           if echo "$changed" | grep -q '^server/db/migrations/' && ! echo "$changed" | grep -qx 'docs/database.md'; then
             echo "A migration changed but docs/database.md did not. Record the business rule behind the change." >&2

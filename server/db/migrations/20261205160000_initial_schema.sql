@@ -182,6 +182,7 @@ CREATE TABLE vehicle_location_points (
 );
 CREATE INDEX vehicle_location_points_vehicle_idx ON vehicle_location_points (vehicle_no, recorded_at);
 CREATE INDEX vehicle_location_points_driver_idx  ON vehicle_location_points (driver_id, recorded_at);
+CREATE INDEX vehicle_location_points_recorded_idx ON vehicle_location_points USING brin (recorded_at);
 
 CREATE TABLE vehicle_daily_routes (
   vehicle_no             text NOT NULL,
@@ -916,7 +917,7 @@ CREATE TABLE deliveries (
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK ((lat IS NULL) = (lng IS NULL)),
   CHECK (task_type IS NULL OR type = 'Task' OR (type = 'Collection' AND task_type = 'Bag Collection')),
-  CHECK (customer_id IS NOT NULL OR company <> 'Matter'),
+  CHECK (customer_id IS NOT NULL OR lower(company) <> 'matter'),
   FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE,
   FOREIGN KEY (customer_id, matter_subscription_id) REFERENCES subscriptions(customer_id, matter_subscription_id) ON UPDATE CASCADE
 );
@@ -930,7 +931,8 @@ CREATE INDEX deliveries_company_zone_idx     ON deliveries (company, zone);
 CREATE INDEX deliveries_matter_sub_idx       ON deliveries (matter_subscription_id) WHERE matter_subscription_id IS NOT NULL;
 CREATE INDEX deliveries_matter_user_idx      ON deliveries (matter_user_id) WHERE matter_user_id IS NOT NULL;
 CREATE UNIQUE INDEX deliveries_sub_day_slot_uq ON deliveries (matter_subscription_id, service_date, slot)
-  WHERE matter_subscription_id IS NOT NULL AND service_date IS NOT NULL AND status <> 'cancelled';
+  WHERE matter_subscription_id IS NOT NULL AND service_date IS NOT NULL AND status <> 'cancelled' AND archived_at IS NULL;
+CREATE INDEX deliveries_address_ref_idx      ON deliveries (address_ref_id) WHERE address_ref_id IS NOT NULL;
 CREATE INDEX deliveries_handoff_idx          ON deliveries (handoff_id) WHERE handoff_id IS NOT NULL;
 CREATE UNIQUE INDEX deliveries_import_key_uq          ON deliveries (matter_import_key) WHERE matter_import_key IS NOT NULL;
 CREATE UNIQUE INDEX deliveries_import_customer_key_uq ON deliveries (matter_import_customer_key) WHERE matter_import_customer_key IS NOT NULL;
@@ -1222,6 +1224,7 @@ CREATE TABLE bags (
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
+CREATE INDEX bags_assigned_customer_idx ON bags (assigned_customer_id) WHERE assigned_customer_id IS NOT NULL;
 CREATE INDEX bags_status_idx ON bags (status) WHERE is_active;
 CREATE INDEX bags_location_idx ON bags (location);
 CREATE INDEX bags_driver_idx ON bags (assigned_driver_id) WHERE assigned_driver_id IS NOT NULL;
@@ -1768,7 +1771,7 @@ CREATE INDEX mcp_oauth_records_expiry_idx ON mcp_oauth_records (expires_at) WHER
 
 DO $$ DECLARE t text; BEGIN
   FOR t IN SELECT table_name FROM information_schema.columns
-           WHERE table_schema = 'public' AND column_name = 'updated_at' AND table_name NOT IN ('app_state','integration_tokens','flagged_alerts')
+           WHERE table_schema = 'public' AND column_name = 'updated_at'
   LOOP EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION touch_updated_at()', t || '_touch', t);
   END LOOP;
 END $$;
@@ -1782,6 +1785,7 @@ DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['customers','deliveries','bags','invoices'] LOOP
     EXECUTE format('CREATE TRIGGER %I BEFORE DELETE ON %I FOR EACH ROW EXECUTE FUNCTION forbid_delete()', t || '_no_delete', t);
+    EXECUTE format('CREATE TRIGGER %I BEFORE TRUNCATE ON %I FOR EACH STATEMENT EXECUTE FUNCTION forbid_delete()', t || '_no_truncate', t);
   END LOOP;
 END $$;
 
@@ -1824,6 +1828,10 @@ CREATE TRIGGER subscription_events_append_only BEFORE UPDATE OR DELETE ON subscr
   FOR EACH ROW EXECUTE FUNCTION forbid_change();
 CREATE TRIGGER bag_deposit_ledger_append_only BEFORE UPDATE OR DELETE ON bag_deposit_ledger
   FOR EACH ROW EXECUTE FUNCTION forbid_change();
+CREATE TRIGGER subscription_events_no_truncate BEFORE TRUNCATE ON subscription_events
+  FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
+CREATE TRIGGER bag_deposit_ledger_no_truncate BEFORE TRUNCATE ON bag_deposit_ledger
+  FOR EACH STATEMENT EXECUTE FUNCTION forbid_change();
 
 CREATE FUNCTION keep_delivery_lineage() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
