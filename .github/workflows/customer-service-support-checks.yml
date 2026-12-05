@@ -266,7 +266,7 @@ jobs:
 
   support-server:
     needs: [changes, server-unit, server-capacity]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -278,7 +278,7 @@ jobs:
 
   support-client:
     needs: [changes, database-journeys, client-unit, client-build, browser-journeys]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
