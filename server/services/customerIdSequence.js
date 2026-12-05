@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 
+export const isBareCustomerPrefix = (id) => String(id ?? '').trim().toUpperCase() === 'CUST-';
+
 export const isEmailDerivedCustomerId = (id, email) => {
   const value = String(id || '').trim().toLowerCase();
   const address = String(email || '').trim().toLowerCase();
