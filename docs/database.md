@@ -4,6 +4,39 @@ This is the target relational schema for the move from MongoDB to the DigitalOce
 
 Status: designed and checked in CI, not yet applied to any live database. Modules switch from Mongo to Postgres one at a time (order at the end).
 
+## The big picture
+
+```mermaid
+flowchart LR
+  HT["Hellotree platform<br/>(user id, subscription id)"]
+  C["Customer"]
+  A["Address"]
+  S["Subscription<br/>(the meal plan for one cycle)"]
+  SD["Plan day<br/>(what we owe that day)"]
+  D["Delivery"]
+  DR["Driver<br/>(staff who sign in)"]
+  V["Vehicle"]
+  B["Bag"]
+  L["Deposit ledger"]
+  ST["Other staff<br/>(admins, kitchen, ops)"]
+
+  HT -- "gives each customer one user id" --> C
+  HT -- "gives each plan a subscription id" --> S
+  C -- "has many addresses, each from a date" --> A
+  C -- "has many subscriptions" --> S
+  S -- "renews into the next one" --> S
+  S -- "owes one plan day per date" --> SD
+  SD -- "is fulfilled by a delivery" --> D
+  D -- "goes to one address" --> A
+  DR -- "drives many deliveries" --> D
+  DR -- "is assigned a vehicle" --> V
+  D -- "carries bags" --> B
+  C -- "pays and gets back deposits" --> L
+  ST -- "changes plans and deliveries (logged)" --> S
+```
+
+Read it left to right: Hellotree creates the customer and the plan; the plan says what we owe each day; a delivery fulfils that day, a driver carries it, and bags and deposits are tracked on their own. Drivers and other staff share one `users` table, kept separate from customers.
+
 ## Changing the schema
 
 1. Add a new file `server/db/migrations/<YYYYMMDDHHMMSS>_<what>.sql`. Never edit a migration that has been applied anywhere.
