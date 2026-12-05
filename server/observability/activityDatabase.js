@@ -9,9 +9,14 @@ import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate } fro
 // Only the final outcome is kept: one entry per saved change, not a
 // started/pending/saved trail.
 export const isPersonActor = actor => Boolean(actor?.id) && !['system', 'anonymous'].includes(actor.kind);
-const personContext = () => {
+// Customers pick meals from public links without signing in. Those saves are
+// still a person's change, so they are kept even though the actor is unnamed.
+export const customerSelfServiceModels = new Set(['WeeklyMenu', 'MenuSelectionRecord']);
+const personContext = (modelName) => {
   const request = traceContext()?.request;
-  return Boolean(request) && isPersonActor(activityActor(request));
+  if (!request) return false;
+  const actor = activityActor(request);
+  return isPersonActor(actor) || (actor.kind === 'anonymous' && customerSelfServiceModels.has(modelName));
 };
 const markRecorded = () => {
   const context = traceContext();
@@ -197,7 +202,7 @@ export function createActivityPlugin({ write }) {
   return function activityPlugin(schema) {
     if (schema.options.activityAudit === false) return;
     schema.pre('save', async function () {
-      if (!personContext()) return;
+      if (!personContext(this.constructor.modelName)) return;
       if (!this.constructor.modelName || !shouldAuditModel(this.constructor.modelName)) return;
       const after = plain(this);
       let before = {};
@@ -240,7 +245,7 @@ export function createActivityPlugin({ write }) {
       'findOneAndDelete',
     ]) {
       schema.pre(operation, { query: true, document: false }, async function () {
-        if (!personContext() || !shouldAuditModel(this.model.modelName)) return;
+        if (!personContext(this.model.modelName) || !shouldAuditModel(this.model.modelName)) return;
         const proposed = this.getUpdate?.() || {};
         if (this.model.modelName === 'User' && isAutomaticDriverLocation(traceContext()?.request) && isLocationOnlyUpdate(proposed)) return;
         let before = {};
@@ -323,7 +328,7 @@ export function createActivityPlugin({ write }) {
       });
     }
     schema.post('insertMany', function (error, documents, next) {
-      if (!personContext() || !shouldAuditModel(this.modelName)) return next(error);
+      if (!personContext(this.modelName) || !shouldAuditModel(this.modelName)) return next(error);
       const recordInserted = async () => {
         for (const document of error.insertedDocs || []) {
           await complete(
@@ -339,7 +344,7 @@ export function createActivityPlugin({ write }) {
       );
     });
     schema.post('insertMany', async function (documents) {
-      if (!personContext() || !shouldAuditModel(this.modelName)) return;
+      if (!personContext(this.modelName) || !shouldAuditModel(this.modelName)) return;
       for (const doc of documents)
         await complete(
           makeRecordActivity(this.modelName, true, {}, plain(doc), 'save'),
@@ -358,7 +363,7 @@ export function installActivityDatabase(mongoose, write) {
   };
   const bulkWrite = mongoose.Model.bulkWrite;
   mongoose.Model.bulkWrite = async function (operations, options, ...args) {
-    if (!personContext() || this.schema?.options.activityAudit === false || !shouldAuditModel(this.modelName))
+    if (!personContext(this.modelName) || this.schema?.options.activityAudit === false || !shouldAuditModel(this.modelName))
       return bulkWrite.call(this, operations, options, ...args);
     const context = traceContext();
     const actor = activityActor(context?.request);

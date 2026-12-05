@@ -57,3 +57,11 @@ test('only named, signed-in accounts count as people', () => {
   assert.equal(isPersonActor({ id: null, kind: 'anonymous' }), false);
   assert.equal(isPersonActor(undefined), false);
 });
+
+test('a customer picking meals from a public link is kept; other anonymous saves are not', async () => {
+  const f = fixture();
+  f.query.model.modelName = 'MenuSelectionRecord';
+  await run(anonymous, f, { modifiedCount: 1 });
+  assert.equal(f.events.length, 1);
+  assert.equal(f.events[0].stage, 'record_saved');
+});

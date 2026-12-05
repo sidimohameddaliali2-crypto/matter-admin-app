@@ -1,6 +1,6 @@
 // One-time cleanup: keep only activity entries for changes made by signed-in
-// people and delete everything else (timers, syncs, background jobs,
-// anonymous calls, started/pending/no-change steps, form typing).
+// people (plus customers' meal picks) and delete everything else (timers,
+// syncs, background jobs, other anonymous calls, started/pending/no-change steps, form typing).
 //
 //   node scripts/activityHistoryCleanup.js            # dry run: counts only
 //   node scripts/activityHistoryCleanup.js --apply    # deletes, in batches
@@ -11,8 +11,13 @@ import mongoose from 'mongoose';
 
 export const personKinds = ['staff', 'partner', 'member'];
 export const keptStages = ['record_saved', 'record_not_saved', 'record_batch_result', 'action_response', 'form_validation_failed'];
+// Customers' meal picks from public links are kept even though unnamed.
+export const customerSelfServiceModels = ['WeeklyMenu', 'MenuSelectionRecord'];
 export const deleteFilter = {
-  $nor: [{ 'actor.kind': { $in: personKinds }, stage: { $in: keptStages } }],
+  $nor: [
+    { 'actor.kind': { $in: personKinds }, stage: { $in: keptStages } },
+    { 'actor.kind': 'anonymous', stage: 'record_saved', 'record.type': { $in: customerSelfServiceModels } },
+  ],
 };
 
 const apply = process.argv.includes('--apply');
