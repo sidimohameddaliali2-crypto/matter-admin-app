@@ -90,6 +90,15 @@ function parseArgs(argv) {
   return { command, options };
 }
 
+export function threshold(options, name, max = Infinity) {
+  if (options[name] === undefined) return 0;
+  const value = Number(options[name]);
+  if (options[name] === '' || options[name] === 'true' || !Number.isFinite(value) || value < 0 || value > max) {
+    throw new Error(`--${name} must be a number from 0 to ${max}`);
+  }
+  return value;
+}
+
 async function withMongo(uri, database, work) {
   if (!/^mongodb(\+srv)?:\/\//.test(uri || '')) throw new Error('A mongodb:// or mongodb+srv:// URI is required.');
   const { default: mongoose } = await import('mongoose');
@@ -138,13 +147,14 @@ export async function main(argv = process.argv.slice(2), env = process.env, log 
   }
   if (command === 'verify') {
     if (!options.manifest) throw new Error('--manifest <file> is required');
+    for (const [name, max] of [['tolerance', 1], ['min-slack'], ['max-lag-minutes']]) threshold(options, name, max);
     const source = JSON.parse(await fs.readFile(options.manifest, 'utf8'));
     if (source.version !== MANIFEST_VERSION) throw new Error(`Unsupported manifest version ${source.version}`);
     const restored = await readManifest(source.store, options, env);
     const result = compareManifests(source, restored, {
-      tolerance: Number(options.tolerance ?? 0),
-      minSlack: Number(options['min-slack'] ?? 0),
-      maxLagMinutes: Number(options['max-lag-minutes'] ?? 0),
+      tolerance: threshold(options, 'tolerance', 1),
+      minSlack: threshold(options, 'min-slack'),
+      maxLagMinutes: threshold(options, 'max-lag-minutes'),
     });
     const items = Object.keys(restored.collections || restored.tables).length;
     log(JSON.stringify({ store: source.store, manifestTakenAt: source.takenAt, restoredItems: items, ...result }, null, 2));

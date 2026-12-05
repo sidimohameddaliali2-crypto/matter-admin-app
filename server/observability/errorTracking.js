@@ -1,7 +1,7 @@
 import * as SentrySdk from '@sentry/node';
 
 const sensitiveKey = /pass|secret|token|auth|cookie|session|key|otp|pin|signature|credential|email|phone|mobile|address|iban|card/i;
-const emailPattern = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const emailPattern = /[A-Z0-9._%+-]+(?:@|%40)[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const phonePattern = /\+?\d[\d\s().-]{7,}\d/g;
 const keptHeaders = new Set(['user-agent', 'content-type', 'content-length', 'x-request-id']);
 const REDACTED = '[redacted]';
@@ -11,6 +11,10 @@ let sentry = null;
 export function redactText(value) {
   if (typeof value !== 'string') return value;
   return value.replace(emailPattern, '[email]').replace(phonePattern, '[number]');
+}
+
+export function stripQuery(value) {
+  return typeof value === 'string' ? value.replace(/((?:[a-z][a-z0-9+.-]*:\/\/|\/)[^\s?#]*)[?#][^\s]*/gi, '$1') : value;
 }
 
 export function redactValue(value, depth = 0) {
@@ -34,7 +38,6 @@ export function scrubEvent(event) {
     }
     event.request = {
       method: event.request.method,
-      url: typeof event.request.url === 'string' ? event.request.url.split('?')[0] : undefined,
       headers,
     };
   }
@@ -50,8 +53,14 @@ export function scrubEvent(event) {
     }
   }
   for (const crumb of event.breadcrumbs || []) {
-    crumb.message = redactText(crumb.message);
-    if (crumb.data) crumb.data = redactValue(crumb.data);
+    crumb.message = redactText(stripQuery(crumb.message));
+    if (crumb.data) {
+      const data = { ...crumb.data };
+      delete data['http.query'];
+      delete data['http.fragment'];
+      for (const key of ['url', 'from', 'to']) if (typeof data[key] === 'string') data[key] = stripQuery(data[key]);
+      crumb.data = redactValue(data);
+    }
   }
   if (event.extra) event.extra = redactValue(event.extra);
   if (event.contexts) event.contexts = redactValue(event.contexts);

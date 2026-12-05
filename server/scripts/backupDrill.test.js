@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { compareManifests, main, mongoManifest, postgresManifest } from './backupDrill.js';
+import { compareManifests, main, mongoManifest, postgresManifest, threshold } from './backupDrill.js';
 
 const mongo = (collections) => ({ store: 'mongodb', collections });
 
@@ -112,4 +112,19 @@ test('the command line rejects unknown commands and manifests from another versi
   await fs.writeFile(file, JSON.stringify({ version: 99, store: 'mongodb' }));
   await assert.rejects(main(['verify', '--manifest', file], {}, () => {}), /Unsupported manifest version 99/);
   await assert.rejects(main(['manifest', '--store', 'mongodb', '--out', file], {}, () => {}), /mongodb:\/\/ or mongodb\+srv/);
+});
+
+test('malformed thresholds are rejected instead of silently disabling the check', async (t) => {
+  assert.equal(threshold({}, 'tolerance', 1), 0);
+  assert.equal(threshold({ tolerance: '0.001' }, 'tolerance', 1), 0.001);
+  for (const bad of ['true', '', 'abc', '-1', '2', 'NaN', 'Infinity']) {
+    assert.throws(() => threshold({ tolerance: bad }, 'tolerance', 1), /--tolerance must be a number/);
+  }
+  assert.throws(() => threshold({ 'min-slack': 'x' }, 'min-slack'), /--min-slack must be a number/);
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'backup-drill-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'm.json');
+  await fs.writeFile(file, JSON.stringify({ version: 1, store: 'mongodb', collections: {} }));
+  await assert.rejects(main(['verify', '--manifest', file, '--tolerance'], {}, () => {}), /--tolerance must be a number/);
+  await assert.rejects(main(['verify', '--manifest', file, '--max-lag-minutes', 'soon'], {}, () => {}), /--max-lag-minutes must be a number/);
 });

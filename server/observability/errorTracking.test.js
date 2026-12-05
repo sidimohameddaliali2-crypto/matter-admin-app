@@ -82,13 +82,29 @@ test('scrubs request bodies, secrets and contact details from events', () => {
   }
   assert.deepEqual(event.request, {
     method: 'POST',
-    url: 'https://matterapp.online/api/auth/login',
     headers: { 'User-Agent': 'okhttp', 'X-Request-ID': 'r1' },
   });
   assert.deepEqual(event.user, { id: '42' });
   assert.equal(event.extra.customer.name, 'Jane');
   assert.equal(event.breadcrumbs[0].data.url, '/x');
   assert.equal(event.exception.values[0].stacktrace.frames[0].vars, undefined);
+});
+
+test('drops concrete request paths and strips query strings from outgoing call breadcrumbs', () => {
+  const event = scrubEvent({
+    request: { method: 'GET', url: 'https://matterapp.online/api/customers/email/jane%40example.com', headers: {} },
+    breadcrumbs: [
+      { category: 'http', message: 'GET https://maps.googleapis.com/maps/api/geocode/json?address=Villa%2012&key=AIzaSecret failed. Why?', data: { url: 'https://maps.googleapis.com/maps/api/geocode/json?address=Villa%2012&key=AIzaSecret', 'http.query': 'address=Villa%2012&key=AIzaSecret', 'http.fragment': 'x', method: 'GET' } },
+      { category: 'navigation', data: { from: '/api/member/auth/invite/abc?token=t1', to: '/x#frag' } },
+    ],
+    message: 'Lookup /api/customers/email/jane%40example.com failed',
+  });
+  const serialized = JSON.stringify(event);
+  for (const secret of ['AIzaSecret', 'Villa', 'jane%40example.com', 'token=t1', 'frag']) assert.ok(!serialized.includes(secret), `leaked ${secret}`);
+  assert.deepEqual(event.request, { method: 'GET', headers: {} });
+  assert.equal(event.breadcrumbs[0].data.url, 'https://maps.googleapis.com/maps/api/geocode/json');
+  assert.equal(event.breadcrumbs[0].message, 'GET https://maps.googleapis.com/maps/api/geocode/json failed. Why?');
+  assert.deepEqual(event.breadcrumbs[1].data, { from: '/api/member/auth/invite/abc', to: '/x' });
 });
 
 test('leaves ordinary text alone', () => {

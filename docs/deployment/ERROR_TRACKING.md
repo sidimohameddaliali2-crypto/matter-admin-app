@@ -10,7 +10,7 @@ The API reports server errors to Sentry when `SENTRY_DSN` is set. Without it, no
 
 ## What is never sent
 
-`sendDefaultPii` is off and `beforeSend` scrubs every event: request bodies, cookies, query strings and all headers except `user-agent`, `content-type`, `content-length` and `x-request-id` are dropped; user data is reduced to an id; email addresses and phone numbers are masked in messages, exception values, breadcrumbs and source context; keys that look like passwords, tokens, keys, emails, phones or addresses are redacted; local variables are never captured; console breadcrumbs are dropped because existing logs print emails.
+`sendDefaultPii` is off and `beforeSend` scrubs every event: the concrete request URL (paths can hold emails and invite tokens; only the route pattern tag is kept), request bodies, cookies, query strings and all headers except `user-agent`, `content-type`, `content-length` and `x-request-id` are dropped; user data is reduced to an id; query strings and fragments are stripped from outgoing-call breadcrumb URLs (geocoding calls carry API keys and addresses there); email addresses (including percent-encoded ones) and phone numbers are masked in messages, exception values, breadcrumbs and source context; keys that look like passwords, tokens, keys, emails, phones or addresses are redacted; local variables are never captured; console breadcrumbs are dropped because existing logs print emails.
 
 ## Configuration
 
