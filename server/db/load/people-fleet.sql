@@ -71,7 +71,9 @@ WHERE mongo_raw.num(u.p->'baseSalary') IS NOT NULL
    OR mongo_raw.ts(u.p->'joiningDate') IS NOT NULL
    OR coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(u.p->'deductions') = 'array' THEN u.p->'deductions' END), 0) > 0
    OR coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(u.p->'vacation'->'history') = 'array' THEN u.p->'vacation'->'history' END), 0) > 0
-   OR coalesce(mongo_raw.num(u.p->'vacation'->'usedDays'), 0) > 0;
+   OR coalesce(mongo_raw.num(u.p->'vacation'->'usedDays'), 0) > 0
+   OR coalesce(mongo_raw.num(u.p->'vacation'->'allowanceDays'), 30) <> 30
+   OR coalesce(mongo_raw.txt(u.p->'contractType'), 'full_time') <> 'full_time';
 
 INSERT INTO employees (id, user_id, first_name, last_name, email, phone, position, department, hire_date, status,
                        base_salary, contract_type, balance_year, vacation_allocated, vacation_used,

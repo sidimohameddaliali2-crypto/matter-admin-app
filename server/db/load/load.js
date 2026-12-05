@@ -109,9 +109,9 @@ async function main(argv, env) {
   }
   const source = new pg.Client({ ...sourceConfig, application_name: 'matter_load_source' });
   const target = new pg.Client({ ...targetConfig, application_name: 'matter_load_target' });
-  await source.connect();
-  await target.connect();
   try {
+    await source.connect();
+    await target.connect();
     await source.query('SET default_transaction_read_only = on');
     const report = await loadModule({ source, target, module, log: (line) => console.log(line) });
     console.table(report.checks);

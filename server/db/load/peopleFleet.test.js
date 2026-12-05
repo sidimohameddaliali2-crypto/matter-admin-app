@@ -10,7 +10,7 @@ const date = (iso) => ({ $date: { $numberLong: String(Date.parse(iso)) } });
 const int = (n) => ({ $numberInt: String(n) });
 const dbl = (n) => ({ $numberDouble: String(n) });
 
-const ADMIN = 1, DRIVER = 2, CLERK = 3, GONE = 99, EMPLOYEE_DOC = 50, VAN = 70, BIKE = 71;
+const ADMIN = 1, DRIVER = 2, CLERK = 3, KEEPER = 4, GONE = 99, EMPLOYEE_DOC = 50, VAN = 70, BIKE = 71;
 
 const users = [
   {
@@ -48,6 +48,12 @@ const users = [
     _id: oid(CLERK), email: 'clerk@example.test', password: 'hash-c', role: 'kitchen', isActive: false,
     profile: { firstName: 'Cy', contractType: 'part_time' }, dashboardLayout: null,
     createdAt: date('2026-02-01T00:00:00Z'), updatedAt: date('2026-02-01T00:00:00Z'),
+  },
+  {
+    _id: oid(KEEPER), email: 'keeper@example.test', password: 'hash-k', role: 'store_keeper',
+    profile: { firstName: 'Kay', lastName: 'Keeper', contractType: 'full_time',
+      vacation: { allowanceDays: int(25), usedDays: int(0), history: [] }, deductions: [] },
+    createdAt: date('2026-03-01T00:00:00Z'), updatedAt: date('2026-03-01T00:00:00Z'),
   },
 ];
 
@@ -154,6 +160,8 @@ test('pay and leave merge into one employee record per person', { skip: skipWith
   assert.deepEqual(rows, [
     { id: hex(DRIVER), user_id: hex(DRIVER), first_name: 'Dee', last_name: 'Driver', base_salary: '4000.00', contract_type: 'full_time',
       hire_date: '2026-01-10', vacation_allocated: '30.0', vacation_used: '3.0', sick_used: '0.0', status: 'active' },
+    { id: hex(KEEPER), user_id: hex(KEEPER), first_name: 'Kay', last_name: 'Keeper', base_salary: null, contract_type: 'full_time',
+      hire_date: null, vacation_allocated: '25.0', vacation_used: '0.0', sick_used: '0.0', status: 'active' },
     { id: hex(EMPLOYEE_DOC), user_id: hex(CLERK), first_name: 'Cy', last_name: 'Clerk', base_salary: null, contract_type: 'part_time',
       hire_date: '2026-02-01', vacation_allocated: '21.0', vacation_used: '2.0', sick_used: '1.0', status: 'active' },
   ]);
@@ -185,7 +193,7 @@ test('fleet records keep their links and amounts', { skip: skipWithoutPostgres }
 });
 
 test('a second load into a database that already has the data is refused', { skip: skipWithoutPostgres }, async () => {
-  await assert.rejects(loadModule({ source: source.client, target: target.client, module: 'people-fleet' }), /already has 3 rows/);
+  await assert.rejects(loadModule({ source: source.client, target: target.client, module: 'people-fleet' }), /already has 4 rows/);
 });
 
 test('a fuel log for an unknown vehicle stops the whole load and leaves nothing behind', { skip: skipWithoutPostgres }, async () => {
