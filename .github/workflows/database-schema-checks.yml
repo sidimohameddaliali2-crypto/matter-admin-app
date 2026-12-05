@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'server/db/**'
+      - 'server/config/postgresConnection*.js'
       - 'docs/database.md'
       - '.github/workflows/database-schema-checks.yml'
 
@@ -32,10 +33,19 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
       - name: Apply migrations to an empty database and check business rules
         run: server/db/check-migrations.sh
         env:
           DATABASE_URL: postgresql://postgres:ci-only@localhost:5432/schema_check
+      - name: Test the migration runner, the Postgres layer and the module loads
+        working-directory: server
+        run: node --test config/postgresConnection.test.js db/*.test.js db/load/*.test.js
+        env:
+          TEST_PG_ADMIN_URL: postgresql://postgres:ci-only@localhost:5432/postgres
       - name: Require a docs update with every migration and keep applied migrations unchanged
         if: github.event_name == 'pull_request'
         env:
