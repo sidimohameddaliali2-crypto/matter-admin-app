@@ -45,7 +45,7 @@ export async function cloudWorkflowTransaction(operation){
   if(state.writes){await tx(`UPDATE gallabox_private.inbox_head SET revision=${state.revision},committed_at=now() WHERE singleton; INSERT INTO gallabox_private.inbox_commit(run_id,revision,records,captured_at) VALUES(${lit('workflow:'+randomUUID())},${state.revision},${state.writes},now());`);}
   return result;
  });
- if(isPersonRequest(traceContext()?.request)&&audit.length){for(const event of audit)await recordActivity({...event,occurredAt:new Date().toISOString(),stage:'record_saved',outcome:'saved',issue:null});markRecorded();}
+ if(isPersonRequest(traceContext()?.request))for(const event of audit)if(await recordActivity({...event,occurredAt:new Date().toISOString(),stage:'record_saved',outcome:'saved',issue:null}))markRecorded();
  return result;
 }
 async function persist(model,document){

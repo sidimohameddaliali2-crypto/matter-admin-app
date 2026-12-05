@@ -4,15 +4,8 @@ import { traceContext } from './telemetry.js';
 import { describeActivity } from './activityLanguage.js';
 import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate } from './activityScope.js';
 
-// Activity history answers "which signed-in person changed what". Timers, syncs
-// and background jobs have no request and are left to their own telemetry.
-// Only the final outcome is kept: one entry per saved change, not a
-// started/pending/saved trail.
 export const isPersonActor = actor => Boolean(actor?.id) && !['system', 'anonymous'].includes(actor.kind);
-// Customers pick meals from public links without signing in. Those saves are
-// still a person's change, so they are kept even though the actor is unnamed.
 export const customerSelfServiceModels = new Set(['WeeklyMenu', 'MenuSelectionRecord']);
-// Partner systems calling with an API key are named clients, not robots of ours.
 export const isPersonRequest = (request, modelName) => {
   if (!request) return false;
   if (request.apiClient) return true;
@@ -166,42 +159,37 @@ export function wrapActivitySession(session, write) {
     const result = await commit(...args);
     const events = session[pendingWrites].splice(0);
     for (const event of events)
-      await write({
+      if (await write({
         ...event,
         occurredAt: new Date().toISOString(),
         stage: 'record_saved',
         outcome: 'saved',
         issue: null,
-      });
+      })) markRecorded();
     return result;
   };
   const abort = session.abortTransaction.bind(session);
   session.abortTransaction = async function (...args) {
     const result = await abort(...args);
     for (const event of session[pendingWrites].splice(0))
-      await write({
+      if (await write({
         ...event,
         eventId: randomUUID(),
         stage: 'record_not_saved',
         outcome: 'rejected',
         summary: `${event.actor.name} made a change that was rolled back.`,
         issue: 'The database transaction was cancelled, so this change was not saved.',
-      });
+      })) markRecorded();
     return result;
   };
   return session;
 }
 async function complete(event, session, write) {
   if (session?.inTransaction()) {
-    // An unwrapped session cannot confirm its commit here; the request's own
-    // entry records the action instead.
-    if (!session[wrappedSession]) return;
-    session[pendingWrites].push(event);
-    markRecorded();
+    if (session[wrappedSession]) session[pendingWrites].push(event);
     return;
   }
-  await write(event);
-  markRecorded();
+  if (await write(event)) markRecorded();
 }
 
 export function createActivityPlugin({ write }) {
@@ -392,7 +380,6 @@ export function installActivityDatabase(mongoose, write) {
     try {
       result = await bulkWrite.call(this, operations, options, ...args);
     } catch (error) {
-      markRecorded();
       await write({
         ...event,
         eventId: randomUUID(),

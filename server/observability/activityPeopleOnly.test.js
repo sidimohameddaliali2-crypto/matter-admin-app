@@ -9,7 +9,7 @@ const job = { job: 'matter-import-worker', run_id: 'synthetic-run' };
 
 function fixture() {
   const events = []; const pre = {}; const post = {};
-  createActivityPlugin({ write: async event => { events.push(event); } })({ options: {},
+  createActivityPlugin({ write: async event => { events.push(event); return event; } })({ options: {},
     pre(name, ...args) { pre[name] = args.at(-1); },
     post(name, ...args) { const hook = args.at(-1); if (hook.length !== 3) post[name] = hook; },
   });
@@ -81,5 +81,15 @@ test('a change inside an unconfirmable transaction leaves the request entry to r
   const document = { isNew: true, constructor: { modelName: 'Delivery' }, $locals: {}, $session: () => session, toObject: () => ({ _id: 'd1' }) };
   await inTraceContext(context, async () => { await pre.save.call(document); await post.save.call(document, document); });
   assert.equal(events.length, 0);
+  assert.equal(context.activityRecorded, undefined);
+});
+
+test('a change whose history entry could not be stored keeps the request entry', async () => {
+  const pre = {}; const post = {};
+  createActivityPlugin({ write: async () => null })({ options: {},
+    pre(name, ...args) { pre[name] = args.at(-1); }, post(name, ...args) { const hook = args.at(-1); if (hook.length !== 3) post[name] = hook; } });
+  const query = fixture().query;
+  const context = { request: staff.request };
+  await inTraceContext(context, async () => { await pre.updateOne.call(query); await post.updateOne.call(query, { modifiedCount: 1 }); });
   assert.equal(context.activityRecorded, undefined);
 });

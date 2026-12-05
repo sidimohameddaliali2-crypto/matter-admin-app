@@ -1,21 +1,8 @@
-// One-time cleanup: keep only activity entries for changes made by signed-in
-// people (plus customers' meal picks) and delete everything else (timers,
-// syncs, background jobs, other anonymous calls, started/pending/no-change steps, form typing).
-//
-//   node scripts/activityHistoryCleanup.js            # dry run: counts only
-//   node scripts/activityHistoryCleanup.js --apply    # deletes, in batches
-//
-// Take a backup first. Deletion cannot be undone.
-// Older rows may keep both a record_saved and a successful action_response for
-// the same request; those duplicates are left as they are.
-// After the people-only release is deployed, run the dry run again: events
-// queued in a server's on-disk journal before the release can still arrive.
 import '../loadEnv.js';
 import mongoose from 'mongoose';
 
 export const personKinds = ['staff', 'partner', 'member'];
 export const keptStages = ['record_saved', 'record_not_saved', 'record_batch_result', 'action_response', 'form_validation_failed'];
-// Customers' meal picks from public links are kept even though unnamed.
 export const customerSelfServiceModels = ['WeeklyMenu', 'MenuSelectionRecord'];
 export const deleteFilter = {
   $nor: [
