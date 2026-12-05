@@ -77,16 +77,20 @@ function healthyOwner(body) {
   return body.database === 'connected' && body.deployment?.role === 'legacy-jobs'
     && body.deployment.backgroundJobs === true && body.deployment.socketBusReady === true && body.deployment.ready === true;
 }
-export function qualifiesStartup({ script, args, sourceRoot, startCommand, execMode, instances }) {
+export function qualifiesStartup({ script, args, sourceRoot, launchCwd = sourceRoot, startCommand, execMode, instances }) {
   if (!['fork', 'fork_mode'].includes(execMode) || Number(instances || 1) !== 1) return false;
-  if (script === path.join(sourceRoot, 'server.js')) return true;
   const argumentsList = Array.isArray(args) ? args : typeof args === 'string' ? args.trim().split(/\s+/) : [];
+  if (launchCwd !== sourceRoot) {
+    return path.join(launchCwd, 'server') === sourceRoot && script === '/usr/bin/npm' && startCommand === 'node server.js'
+      && argumentsList.length === 3 && argumentsList[0] === 'start' && argumentsList[1] === '--prefix' && argumentsList[2] === 'server';
+  }
+  if (script === path.join(sourceRoot, 'server.js')) return true;
   return ['npm', 'npm-cli.js'].includes(path.basename(script || ''))
     && argumentsList.length === 1 && argumentsList[0] === 'start' && startCommand === 'node server.js';
 }
-export async function qualifiedProcessTree(ownerPid, npmStartup, sourceRoot, readProcess) {
+export async function qualifiedProcessTree(ownerPid, npmStartup, sourceRoot, readProcess, launchCwd = sourceRoot) {
   const root = await readProcess(ownerPid), nodes = [root];
-  requireThat(root.cwd === sourceRoot, 'Actual owner working directory differs');
+  requireThat(root.cwd === launchCwd && (launchCwd === sourceRoot || (npmStartup && path.join(launchCwd, 'server') === sourceRoot)), 'Actual owner working directory differs');
   if (!npmStartup) {
     requireThat(root.children.length === 0, 'Legacy server has child work');
     return { applicationPid: ownerPid, nodes };
@@ -153,10 +157,11 @@ export async function hostOperations(appRoot) {
     const owners = processes.filter(p => p.name === 'matter-delivery-api');
     requireThat(owners.length === 1 && owners[0].pm2_env.status === 'online' && owners[0].pid > 0, 'Exactly one online legacy job owner is required');
     const owner = owners[0], env = owner.pm2_env;
-    const sourceRoot = await fs.realpath(env.pm_cwd);
+    const launchCwd = await fs.realpath(env.pm_cwd);
+    const sourceRoot = await fs.realpath(path.join(appRoot, 'server'));
     requireThat(sourceRoot === path.join(appRoot, 'server'), 'Unexpected legacy checkout');
     const packageJson = await readJson(path.join(sourceRoot, 'package.json'));
-    requireThat(qualifiesStartup({ script: env.pm_exec_path, args: env.args, sourceRoot,
+    requireThat(qualifiesStartup({ script: env.pm_exec_path, args: env.args, sourceRoot, launchCwd,
       startCommand: packageJson.scripts?.start, execMode: env.exec_mode, instances: env.instances }), 'Unqualified legacy startup path');
     const files = await sourceFiles(sourceRoot);
     const configuration = {};
@@ -164,7 +169,7 @@ export async function hostOperations(appRoot) {
       const file = path.join(sourceRoot, name), stat = await fs.lstat(file).catch(absent);
       if (stat) { requireThat(stat.isFile() && !stat.isSymbolicLink(), 'Unsafe legacy configuration'); configuration[name] = hash(await fs.readFile(file)); }
     }
-    const tree = await qualifiedProcessTree(owner.pid, ['npm', 'npm-cli.js'].includes(path.basename(env.pm_exec_path)), sourceRoot, readProcess);
+    const tree = await qualifiedProcessTree(owner.pid, ['npm', 'npm-cli.js'].includes(path.basename(env.pm_exec_path)), sourceRoot, readProcess, launchCwd);
     const startTicks = tree.nodes[0].startTicks;
     const ownerHealth = await health(5000), webHealth = await health(gateway.port);
     requireThat(healthyOwner(ownerHealth), 'Legacy job owner is not ready');
@@ -176,9 +181,9 @@ export async function hostOperations(appRoot) {
     const processIdentity = { pmId: owner.pm_id, pid: owner.pid, startTicks, runtimeSha256: digest(runtime) };
     const identity = { owner: processIdentity, processTreeSha256: digest(tree), sourceSha256: digest(files), configurationSha256: digest(configuration),
       gateway: { instanceId: gateway.instanceId, sha256: gateway.sha256, port: gateway.port }, webRelease: current.candidate.releaseId };
-    return { identity, files, configuration, sourceRoot, processes, runtime, ownerHealth, summary: {
+    return { identity, files, configuration, sourceRoot, ownerHealth, summary: {
       pid: owner.pid, pmId: owner.pm_id, sourceSha256: identity.sourceSha256,
-      cwd: runtime.cwd, executable: runtime.script, interpreter: runtime.interpreter, argsSha256: digest(runtime.args),
+      cwd: runtime.cwd, sourceRoot, executable: runtime.script, interpreter: runtime.interpreter, argsSha256: digest(runtime.args),
       startTicks, applicationPid: tree.applicationPid, runtimeSha256: processIdentity.runtimeSha256, sourceManifest: files, configurationHashes: configuration,
       jobSha256: files.find(row => row.name === jobPath).sha256, disabledJobSha256: hash(disabledJob),
       webRelease: identity.webRelease, quietRestartWindowRequired: true
@@ -190,7 +195,7 @@ export async function hostOperations(appRoot) {
       const parent = path.join(root, 'collection-job-inspections'); await privateDirectory(parent);
       const id = randomUUID();
       await privateJson(path.join(parent, `${id}.private.json`), { identity: before.identity, files: before.files,
-        configuration: before.configuration, runtime: before.runtime, observedAt: new Date().toISOString() });
+        configuration: before.configuration, observedAt: new Date().toISOString() });
       return id;
     },
     backup: async (before, quietWindowReference) => {
@@ -198,18 +203,13 @@ export async function hostOperations(appRoot) {
       const id = randomUUID(), directory = path.join(parent, id); await privateDirectory(directory);
       backup = { id, directory };
       await privateJson(path.join(directory, 'before.private.json'), { identity: before.identity, files: before.files, configuration: before.configuration, quietWindowReference, recordedAt: new Date().toISOString() });
-      await privateJson(path.join(directory, 'pm2.private.json'), before.processes);
-      for (const row of before.files) {
-        const bytes = await fs.readFile(path.join(before.sourceRoot, row.name));
-        requireThat(hash(bytes) === row.sha256, 'Source changed during backup');
-        const file = path.join(directory, 'source', row.name); await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-        await fs.writeFile(file, bytes, { mode: 0o600, flag: 'wx' });
-        requireThat(hash(await fs.readFile(file)) === row.sha256, 'Backup verification failed');
-      }
-      for (const [name, sha256] of Object.entries(before.configuration)) {
-        const bytes = await fs.readFile(path.join(before.sourceRoot, name)); requireThat(hash(bytes) === sha256, 'Configuration changed');
-        await fs.writeFile(path.join(directory, name), bytes, { mode: 0o600, flag: 'wx' });
-      }
+      const row = before.files.find(file => file.name === jobPath);
+      const bytes = await fs.readFile(path.join(before.sourceRoot, jobPath));
+      requireThat(hash(bytes) === row.sha256, 'Job source changed during backup');
+      const file = path.join(directory, 'source', jobPath);
+      await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
+      await fs.writeFile(file, bytes, { mode: 0o600, flag: 'wx' });
+      requireThat(hash(await fs.readFile(file)) === row.sha256, 'Backup verification failed');
       return backup;
     },
     disable: before => disableLegacyJob(before.sourceRoot, before.files),
@@ -241,7 +241,6 @@ export async function hostOperations(appRoot) {
       }
     },
     complete: async (saved, before, after) => {
-      await pm2(['save']);
       await privateJson(path.join(saved.directory, 'completed.private.json'), { previous: before.identity, current: after.identity, completedAt: new Date().toISOString(), jobSha256: hash(disabledJob) });
     }
   };

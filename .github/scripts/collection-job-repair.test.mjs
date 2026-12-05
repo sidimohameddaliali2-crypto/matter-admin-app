@@ -56,6 +56,33 @@ test('the normal npm → shell → node launch chain is eligible, but extra appl
   await assert.rejects(qualifiedProcessTree(1, true, root, read), /Unexpected server/);
 });
 
+test('root npm start --prefix server may launch only the verified server child in the server directory', async () => {
+  const launchCwd = '/app', sourceRoot = '/app/server';
+  const startup = { launchCwd, sourceRoot, script: '/usr/bin/npm', args: ['start', '--prefix', 'server'],
+    startCommand: 'node server.js', execMode: 'fork_mode', instances: 1 };
+  assert.equal(qualifiesStartup(startup), true);
+  for (const change of [{ args: ['start'] }, { args: ['start', '--prefix', '../server'] }, { args: [...startup.args, '--silent'] },
+    { launchCwd: '/other' }, { launchCwd: sourceRoot }, { script: '/tmp/npm' }, { script: '/app/server/server.js' },
+    { startCommand: 'node other.js' }, { instances: 2 }, { execMode: 'cluster_mode' }]) {
+    assert.equal(qualifiesStartup({ ...startup, ...change }), false);
+  }
+  const processes = {
+    1: { pid: 1, cwd: launchCwd, argv: ['npm start'], children: [2] },
+    2: { pid: 2, cwd: sourceRoot, argv: ['sh', '-c', 'node server.js'], children: [3] },
+    3: { pid: 3, cwd: sourceRoot, argv: ['node', 'server.js'], children: [] },
+  };
+  const read = async pid => processes[pid];
+  const check = () => qualifiedProcessTree(1, true, sourceRoot, read, launchCwd);
+  assert.equal((await check()).applicationPid, 3);
+  for (const [id, change] of [[1, { cwd: sourceRoot }], [1, { children: [2, 4] }],
+    [2, { cwd: launchCwd }], [3, { cwd: launchCwd }], [3, { argv: ['node', 'other.js'] }], [3, { children: [4] }]]) {
+    const original = processes[id];
+    processes[id] = { ...original, ...change };
+    await assert.rejects(check);
+    processes[id] = original;
+  }
+});
+
 test('inspection never changes source or restarts any process', async () => {
   const f = fixture(); const result = await repairCollectionJob({ mode: 'inspect', ops: f.ops });
   assert.equal(result.inspectionSha256, f.expectedInspection); assert.equal(result.inspectionId, 'private-inspection'); assert.deepEqual(f.calls, ['inspect', 'record-inspection']);
