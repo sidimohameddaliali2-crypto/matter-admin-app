@@ -145,12 +145,12 @@ test(
     assert.equal(driverInfo.data.user.canViewActivityHistory, false);
     const gps = await fetch(origin + '/api/drivers/' + driver._id + '/location', {
       method: 'PUT', headers: { Authorization: 'Bearer ' + driverToken, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ latitude: 25.2, longitude: 55.3 }),
+      body: JSON.stringify({ latitude: 25.2, longitude: 55.3, recordedAt: new Date().toISOString() }),
     });
     assert.equal(gps.status, 200);
     assert.ok(!(await readActivity(500)).events.some(event => event.requestId === gps.headers.get('x-request-id')), 'Real timestamped driver GPS does not duplicate native observations into staff history');
     const explicitLocation = await fetch(origin + '/api/drivers/' + driver._id + '/location', {
-      method: 'PUT', headers, body: JSON.stringify({ latitude: 25.21, longitude: 55.31 }),
+      method: 'PUT', headers, body: JSON.stringify({ latitude: 25.21, longitude: 55.31, recordedAt: new Date(Date.now() + 1000).toISOString() }),
     });
     assert.equal(explicitLocation.status, 200);
     assert.ok((await readActivity(500)).events.some(event => event.stage === 'record_saved' && event.requestId === explicitLocation.headers.get('x-request-id')), 'Explicit staff location changes remain captured');
@@ -161,7 +161,7 @@ test(
       body: JSON.stringify({ events: [{ eventId: randomUUID(), actionId: randomUUID(), stage: 'form_edited', page: '/driver-mobile', form: { title: 'Driver tasks', field: 'Status' }, changes: [{ field: 'Status', before: 'Waiting', after: 'Ready' }] }] }),
     });
     assert.equal(capture.status, 202, 'Drivers can capture their own forms without Customer Service access');
-    assert.ok((await readActivity(100)).events.some(event => event.stage === 'form_edited' && event.actor.id === driver._id && event.actor.name === 'Fixture driver'));
+    assert.ok(!(await readActivity(100)).events.some(event => event.stage === 'form_edited'), 'Typing in a form is accepted but not stored');
     const record = (await readActivity(100)).events.find(
       (event) => event.stage === 'record_saved' && event.record?.id === driver._id && event.summary === 'Osman added a driver.',
     );
@@ -192,7 +192,7 @@ test(
       (entry) => entry.stage === 'record_saved' && entry.record?.id === delivery._id.toString(),
     );
     assert.ok(
-      assignments.some((entry) => entry.summary === 'Osman assigned a delivery to Fixture driver.'),
+      assignments.some((entry) => entry.summary === 'Osman assigned deliveries to a driver.'),
     );
     assert.ok(
       assignments.some((entry) =>
@@ -225,7 +225,7 @@ test(
     assert.ok(
       assignments.some(
         (entry) =>
-          entry.summary === 'Osman assigned a delivery to Replacement.' &&
+          entry.summary === 'Osman assigned deliveries to a driver.' &&
           entry.changes.some(
             (change) =>
               change.field === 'Assigned driver' &&
@@ -248,8 +248,8 @@ test(
       ),
     );
     const context = { request: { user: owner }, request_id: 'fixture-request' };
-    await inTraceContext(context, () =>
-      User.updateOne(
+    await inTraceContext(context, async () =>
+      await User.updateOne(
         { _id: driver._id },
         { $set: { 'profile.status': 'online', password: 'PRIVATE_UPDATE_PASSWORD' } },
       ),

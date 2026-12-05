@@ -348,6 +348,8 @@ Record each result and unresolved gap. A report displaying only its pre-activati
 
 ## Operational tracker activity volume (2026-11-21)
 
+> Superseded 2026-12-05: activity history now records only signed-in people's changes, so automated `customer-tracker-visits` writes are no longer written to `activity_audit_events` at all. Tracker/GPS evidence paths are unchanged. See [Activity history](../traceability/README.md).
+
 The generic Mongoose activity producer is
 [`activityDatabase.js`](../../server/observability/activityDatabase.js), with
 the narrow predicate in [`activityScope.js`](../../server/observability/activityScope.js).
@@ -368,12 +370,7 @@ delivery proof/status, original report evidence, Supabase reviews, source and
 builder controls are unchanged. No private source export or serving package
 needs replacement for this generic operational activity change.
 
-Local acceptance: `activityTrackerVisit.test.js` covers exact predicate
-boundaries, saved/unchanged/uncertain outcomes, original error propagation and
-real Mongoose writes in disposable MongoDB. Run the existing activity scope,
-transaction, journal, vehicle capture/store and Truckoom visit tests too.
-The optional integration uses `TRACKER_AUDIT_TEST_MONGO_URI` and refuses
-non-loopback/non-test databases; it drops only its synthetic database.
+Local acceptance: `activityPeopleOnly.test.js` covers that automated jobs, including tracker visits, record no activity, and that a person's change records one saved entry.
 
 Production acceptance remains pending: verify actual serving SHA and sample
 tracker write outcomes plus continuing operational GPS capture after a separately

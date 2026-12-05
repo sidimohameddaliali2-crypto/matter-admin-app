@@ -44,7 +44,7 @@ case "${1:-}" in
       services/reportingOutbox.test.js services/reportingOutbox.integration.test.js \
       services/retainedVehiclePlayback.test.js services/truckoomHistoryService.test.js \
       services/matterDeliveryInsert.test.js services/truckoomVisitSync.test.js services/truckoomVisitRules.test.js \
-      services/truckoomLiveData.test.js services/vehicleLocationCapture.test.js observability/activityTrackerVisit.test.js \
+      services/truckoomLiveData.test.js services/vehicleLocationCapture.test.js observability/activityPeopleOnly.test.js \
       routes/dispatcherFleet.integration.test.js services/deliveryHistory.test.js services/deliveryHistory.integration.test.js \
       services/bagMovementStore.test.js utils/businessDate.test.js routes/deliveryChangeDates.test.js routes/timeEdit.test.js services/deliveryTimingHistory.test.js \
       routes/dispatcherAssignment.test.js routes/dispatcherHandovers.test.js services/routeOptimizationService.test.js \

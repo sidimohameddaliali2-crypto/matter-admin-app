@@ -53,7 +53,7 @@ on:
       - 'server/routes/dispatcherHandovers.test.js'
       - 'server/services/deliveryOrder*.js'
       - 'server/observability/activityScope.js'
-      - 'server/observability/activityTrackerVisit.test.js'
+      - 'server/observability/activityPeopleOnly.test.js'
       - 'server/services/vehicleLocationCapture*.js'
       - 'server/services/vehicleLocationView.js'
       - 'server/services/matterDeliveryImportService.js'

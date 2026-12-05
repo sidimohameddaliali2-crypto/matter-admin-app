@@ -48,6 +48,10 @@ export function createTraceabilityRouter({
           message: 'Some form activity could not be understood.',
         });
       }
+      if (event.stage !== 'form_validation_failed') {
+        accepted.push(input.eventId);
+        continue;
+      }
       if (!(await activityWriter(event)))
         return res.status(503).json({
           success: false,

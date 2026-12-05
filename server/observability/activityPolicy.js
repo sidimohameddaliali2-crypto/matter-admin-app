@@ -76,6 +76,8 @@ export function safeChanges(before = {}, after = {}, keys = Object.keys(after)) 
 
 export function activityActor(request) {
   if (request?.activityActor) return { ...request.activityActor };
+  if (request?.apiClient && !request.user)
+    return { kind: 'api_client', id: String(request.apiClient), name: activityText(`Partner system ${request.apiClient}`, 100), role: 'api_client' };
   const user =
     request?.user || request?.activityVerifiedLogin || request?.member || request?.partner;
   if (!user)
