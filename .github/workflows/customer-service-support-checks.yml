@@ -2,17 +2,78 @@ name: Customer Service support checks
 
 on:
   pull_request:
-    types: [opened, reopened, synchronize, edited]
+    types: [opened, reopened, synchronize, ready_for_review]
   merge_group:
     branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  support-server:
+  changes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      server: ${{ steps.scope.outputs.server }}
+      client: ${{ steps.scope.outputs.client }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the change detector
+        run: node --test scripts/ci/affected.test.mjs
+      - name: Decide which Customer Service checks this change needs
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo 'server=true' >> "$GITHUB_OUTPUT"
+            echo 'client=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          count=$(wc -l < "$RUNNER_TEMP/changed.txt")
+          if [ "$count" -ge 3000 ]; then
+            server=true
+          else
+            server=$(node scripts/ci/affected.mjs --changed "$RUNNER_TEMP/changed.txt" \
+              --entry 'server/services/customerService*.test.js' \
+              --entry 'server/scripts/customerService*.test.js' \
+              --entry 'server/tests/customerService*.test.js' \
+              --entry 'server/tests/customerService*.mjs' \
+              --entry 'server/tests/supportWorkspace*.mjs' \
+              --entry 'server/tests/supportWorkspace*.test.js' \
+              --always server/package.json \
+              --always server/package-lock.json \
+              --always server/migrations/ \
+              --always supabase/migrations/ \
+              --always scripts/ci/ \
+              --always .github/workflows/customer-service-support-checks.yml)
+          fi
+          client=$server
+          if grep -q '^client/' "$RUNNER_TEMP/changed.txt"; then client=true; fi
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "client=$client" >> "$GITHUB_OUTPUT"
+          echo "Customer Service checks: server=$server client=$client ($count changed files)" >> "$GITHUB_STEP_SUMMARY"
+
+  server-unit:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -20,16 +81,69 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
       - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
       - name: Check Customer Service server behavior and preview isolation
-        run: >-
-          node --test --test-concurrency=2 server/services/customerService*.test.js
-          server/scripts/customerService*.test.js server/tests/customerServicePresentation.test.js
-          server/tests/supportWorkspaceLocalPreview.test.js
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(ls server/services/customerService*.test.js server/scripts/customerService*.test.js \
+            server/tests/customerServicePresentation.test.js server/tests/supportWorkspaceLocalPreview.test.js \
+            | grep -v 'Capacity\.test\.js$')
+          node --test --test-concurrency=2 "${files[@]}"
 
-  support-client:
+  server-capacity:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+      - name: Check large inbox reads stay linear
+        run: node --test server/services/customerService*Capacity.test.js
+
+  database-journeys:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --prefix server --ignore-scripts --no-audit --no-fund
+      - name: Start PostgreSQL on loopback and an isolated MongoDB replica
+        run: scripts/ci/start-support-databases.sh
+      - name: Verify atomic customer directory publication and rollback
+        if: matrix.shard == 1
+        run: node server/tests/customerServiceDirectoryPublication.postgres.mjs
+      - name: Run Customer Service database journeys
+        run: >-
+          node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3
+          server/tests/customerService*.integration.test.js
+
+  client-unit:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
     defaults:
       run:
         working-directory: client
@@ -40,6 +154,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
       - run: npm ci --no-audit --no-fund
       - name: Check the Matter shell and all Customer Service client suites
         env:
@@ -48,15 +164,67 @@ jobs:
           npm test -- --watchAll=false --runInBand --runTestsByPath
           src/components/Layout*.test.js src/pages/support/*.test.js
           src/pages/customerService/*.test.js src/components/customerService/*.test.js
+
+  client-build:
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reuse an identical workspace build
+        id: build-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: client/build
+          key: support-client-build-${{ hashFiles('client/package-lock.json', 'client/package.json', 'client/public/**', 'client/src/**', '.github/workflows/customer-service-support-checks.yml') }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - if: steps.build-cache.outputs.cache-hit != 'true'
+        working-directory: client
+        run: npm ci --no-audit --no-fund
       - name: Build with the workspace enabled
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        working-directory: client
         env:
           CI: 'false'
+          GENERATE_SOURCEMAP: 'false'
           REACT_APP_SUPPORT_WORKSPACE: 'true'
           REACT_APP_API_URL: /api
           REACT_APP_SOCKET_URL: /
         run: npm run build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: support-client-build
+          path: client/build
+          if-no-files-found: error
+          retention-days: 1
+
+  browser-journeys:
+    needs: [changes, client-build]
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: support-client-build
+          path: client/build
       - name: Install the server and browser test dependencies
-        working-directory: .
         run: |
           npm ci --prefix server --ignore-scripts --no-audit --no-fund
           npm install --prefix "$RUNNER_TEMP/support-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
@@ -64,51 +232,28 @@ jobs:
           echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
       - name: Start PostgreSQL on loopback and an isolated MongoDB replica
         id: fixtures
-        run: |
-          pg_bin="$(pg_config --bindir)"
-          pg_data="$RUNNER_TEMP/support-postgres"
-          "$pg_bin/initdb" -D "$pg_data" -U gallabox_test --auth=trust
-          "$pg_bin/pg_ctl" -D "$pg_data" -l "$RUNNER_TEMP/support-postgres.log" -o "-p 65436 -h 127.0.0.1 -k $RUNNER_TEMP" -w start
-          psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 65436 -U gallabox_test -d postgres -c 'CREATE ROLE anon; CREATE ROLE authenticated;'
-          echo 'CUSTOMER_SERVICE_TEST_ISOLATED=true' >> "$GITHUB_ENV"
-          echo 'CUSTOMER_SERVICE_CLOUD_TEST=true' >> "$GITHUB_ENV"
-          echo 'CUSTOMER_SERVICE_TEST_MONGODB_URI=mongodb://127.0.0.1:27017/matter_service_test?replicaSet=support-ci' >> "$GITHUB_ENV"
-          docker run -d --name support-mongo -p 127.0.0.1:27017:27017 mongo:7 mongod --replSet support-ci --bind_ip_all
-          timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "db.adminCommand({ping:1}).ok" >/dev/null 2>&1; do sleep 2; done'
-          docker exec support-mongo mongosh --quiet --eval 'rs.initiate({_id:"support-ci",members:[{_id:0,host:"127.0.0.1:27017"}]})'
-          timeout 90 bash -c 'until docker exec support-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 2; done'
-      - name: Verify atomic customer directory publication and rollback
-        working-directory: .
-        run: node server/tests/customerServiceDirectoryPublication.postgres.mjs
-      - name: Run Customer Service database journeys
-        working-directory: .
-        run: node --test --test-concurrency=1 server/tests/customerService*.integration.test.js
+        run: scripts/ci/start-support-databases.sh
       - name: Exercise the compiled support workspace with default synthetic data
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        working-directory: .
         env:
           SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens/default
         run: node server/tests/supportWorkspace.browser.mjs
       - name: Exercise the compiled support workspace with dense synthetic data on desktop and mobile
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        working-directory: .
         env:
           SUPPORT_PREVIEW_SCENARIO: dense
           SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
         run: node server/tests/supportWorkspace.browser.mjs
       - name: Exercise the original staff inbox, review, reporting and follow-up workflows
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        working-directory: .
         env:
           SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
         run: node server/tests/customerService.browser.mjs
       - name: Check media presentation
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        working-directory: .
         run: node server/tests/customerServiceMedia.browser.mjs
       - name: Check service-worker isolation
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        working-directory: .
         run: node server/tests/customerServiceCache.browser.mjs
       - name: Retain fictional workspace screenshots
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
@@ -118,3 +263,27 @@ jobs:
           path: ${{ runner.temp }}/support-screens
           if-no-files-found: ignore
           retention-days: 7
+
+  support-server:
+    needs: [changes, server-unit, server-capacity]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every server check that ran to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'to_entries | map(.value.result) | all(. == "success" or . == "skipped")'
+
+  support-client:
+    needs: [changes, database-journeys, client-unit, client-build, browser-journeys]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every client and database check that ran to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -e 'to_entries | map(.value.result) | all(. == "success" or . == "skipped")'
