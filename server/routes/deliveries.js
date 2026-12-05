@@ -21,6 +21,7 @@ import deliveryOrderRouter from './deliveryOrder.js';
 import express from 'express';
 import { protectMatterImportIdentityInput } from '../middleware/matterImportIdentityInput.js';
 import { structuredDeliveryAddress } from '../services/deliveryAddress.js';
+import { isBareCustomerPrefix } from '../services/customerIdSequence.js';
 import mongoose from 'mongoose';
 import axios from 'axios';
 import { body, validationResult } from 'express-validator';
@@ -1338,7 +1339,7 @@ router.get('/:id', async (req, res) => {
 // @route   POST /api/deliveries
 // @access  Private/Admin
 router.post('/', [
-  body('customerId').notEmpty(),
+  body('customerId').notEmpty().not().custom(isBareCustomerPrefix).withMessage('customerId must be a full customer code, not just CUST-'),
   body('customerName').notEmpty(),
   body('scheduledTime').isISO8601(),
   body('driver').optional({ nullable: true, checkFalsy: true }).isMongoId(),
@@ -1482,6 +1483,7 @@ router.post('/', [
 router.post('/bulk', [
   body('deliveries').isArray({ min: 1 }).withMessage('deliveries array is required and must have at least 1 item'),
   body('deliveries.*.customerId').notEmpty().withMessage('customerId is required'),
+  body('deliveries.*.customerId').not().custom(isBareCustomerPrefix).withMessage('customerId must be a full customer code, not just CUST-'),
   body('deliveries.*.customerName').notEmpty().withMessage('customerName is required'),
   body('deliveries.*.scheduledTime').isISO8601().withMessage('scheduledTime must be ISO8601 date'),
   body('deliveries.*.company').optional({ checkFalsy: true }).isString().trim().isLength({ max: 100 }).withMessage('company must be a string'),

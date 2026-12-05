@@ -12,7 +12,7 @@ import SlackLog from '../models/SlackLog.js';
 import MenuSelectionRecord from '../models/MenuSelectionRecord.js';
 import { resolveCustomerMatch, resolveCustomerMatchBulk } from '../services/customerMatchService.js';
 import { classifyUploadRow } from '../services/customerUploadIdentity.js';
-import { nextCustomerId, isEmailDerivedCustomerId } from '../services/customerIdSequence.js';
+import { nextCustomerId, isEmailDerivedCustomerId, isBareCustomerPrefix } from '../services/customerIdSequence.js';
 import { relinkSubscription, LinkTargetNotFoundError } from '../services/subscriptionLink.js';
 import { parsePinInput, isPlausibleCoordinate } from '../services/geocoding.js';
 import { protect, authorize } from '../middleware/auth.js';
@@ -479,7 +479,7 @@ router.post('/', async (req, res) => {
     }
 
     const newCustomer = new Customer({
-      customerId: !customerId || customerId === 'CUST-' || isEmailDerivedCustomerId(customerId, email) ? await nextCustomerId() : customerId.trim(),
+      customerId: !customerId || isBareCustomerPrefix(customerId) || isEmailDerivedCustomerId(customerId, email) ? await nextCustomerId() : customerId.trim(),
       firstName: firstName.trim(),
       lastName: lastName?.trim() || '',
       email: email.trim(),

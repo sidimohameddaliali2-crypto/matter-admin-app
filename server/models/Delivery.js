@@ -3,6 +3,7 @@ import { driverScheduleFilter } from '../services/driverScheduleVisibility.js';
 import { MATTER_IMPORT_IDENTITIES } from '../config/matterImportIdentity.js';
 import { sanitizeDeliveryAddressEdit } from '../services/deliveryAddressEdit.js';
 import { completionTiming } from '../utils/businessDate.js';
+import { isBareCustomerPrefix } from '../services/customerIdSequence.js';
 import { saveReportingDelivery } from '../services/reportingOutbox.js';
 import { applyZoneRules, isAbuDhabiEmirate, ABU_DHABI_ZONE } from '../config/zoneRules.js';
 
@@ -25,7 +26,11 @@ const deliverySchema = new mongoose.Schema({
   
   customerId: {
     type: String,
-    required: true
+    required: true,
+    validate: {
+      validator(value) { return !this.isNew || !isBareCustomerPrefix(value); },
+      message: 'customerId must be a full customer code, not just CUST-'
+    }
   },
   customerName: {
     type: String,
