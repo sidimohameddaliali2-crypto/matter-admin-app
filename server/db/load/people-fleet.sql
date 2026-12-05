@@ -8,9 +8,11 @@ SELECT u.id,
        lower(btrim(u.doc->>'email')),
        u.doc->>'password',
        coalesce(mongo_raw.txt(u.doc->'role'), 'viewer'),
-       CASE WHEN coalesce(mongo_raw.bool(u.doc->'permissionsConfigured'), false)
-            THEN ARRAY(SELECT key FROM jsonb_each(coalesce(u.doc->'permissions', '{}'::jsonb))
-                       WHERE value = 'true'::jsonb ORDER BY key) END,
+       CASE WHEN coalesce(mongo_raw.bool(u.doc->'permissionsConfigured'), false) AND u.doc->>'role' IS DISTINCT FROM 'super_admin'
+            THEN ARRAY(SELECT d.key FROM role_permission_defaults d
+                       WHERE d.role = coalesce(mongo_raw.txt(u.doc->'role'), 'viewer')
+                         AND coalesce(mongo_raw.bool(u.doc->'permissions'->d.key), d.granted)
+                       ORDER BY d.key) END,
        mongo_raw.txt(u.p->'firstName'),
        mongo_raw.txt(u.p->'lastName'),
        mongo_raw.txt(u.p->'phone'),

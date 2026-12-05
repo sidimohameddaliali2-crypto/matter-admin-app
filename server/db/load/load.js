@@ -69,6 +69,7 @@ export async function loadModule({ source, target, module, log = () => {} }) {
   const notes = [];
   await target.query('BEGIN');
   try {
+    if (definition.prepare) await definition.prepare(target);
     await target.query(transform);
     for (const check of definition.checks) {
       const expected = await scalar(target, check.source);
@@ -92,7 +93,8 @@ export async function loadModule({ source, target, module, log = () => {} }) {
 
 function describe(config) {
   const url = new URL(config.connectionString);
-  return `${url.hostname || 'local socket'} / ${url.pathname.slice(1)}`;
+  const host = url.searchParams.get('host') || url.hostname || 'local socket';
+  return `${host}:${url.port || '5432'} / ${decodeURIComponent(url.pathname.slice(1))}`;
 }
 
 async function main(argv, env) {

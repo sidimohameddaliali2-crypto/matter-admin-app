@@ -1,3 +1,5 @@
+import { PERMISSION_KEYS, getDefaultPermissions } from '../../models/User.js';
+
 const arrayOf = (path) => `CASE WHEN jsonb_typeof(${path}) = 'array' THEN ${path} ELSE '[]'::jsonb END`;
 const missingUser = (collection, field) => `SELECT count(*) FROM mongo_raw.${collection} x
   WHERE x.doc ? '${field}' AND jsonb_typeof(x.doc->'${field}') <> 'null'
@@ -6,6 +8,16 @@ const missingUser = (collection, field) => `SELECT count(*) FROM mongo_raw.${col
 export const LOAD_DEFINITIONS = Object.freeze({
   'people-fleet': {
     sqlFile: 'people-fleet.sql',
+    async prepare(client) {
+      await client.query('CREATE TEMP TABLE role_permission_defaults (role text, key text, granted boolean) ON COMMIT DROP');
+      const { rows } = await client.query(`SELECT DISTINCT coalesce(doc->>'role', 'viewer') AS role FROM mongo_raw.users`);
+      const entries = rows.flatMap(({ role }) => {
+        const defaults = getDefaultPermissions(role);
+        return PERMISSION_KEYS.map((key) => [role, key, defaults[key]]);
+      });
+      await client.query('INSERT INTO role_permission_defaults SELECT * FROM unnest($1::text[], $2::text[], $3::boolean[])',
+        [entries.map((e) => e[0]), entries.map((e) => e[1]), entries.map((e) => e[2])]);
+    },
     collections: ['users', 'employees', 'leaverequests', 'vehicles', 'fuellogs', 'incidents'],
     tables: ['users', 'driver_profiles', 'user_push_tokens', 'employees', 'employee_deductions',
       'leave_requests', 'vehicles', 'fuel_logs', 'incidents'],

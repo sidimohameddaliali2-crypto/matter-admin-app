@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { migrate } from '../migrate.js';
 import { createDatabase, skipWithoutPostgres } from '../testDatabase.js';
+import { effectivePermissions, getDefaultPermissions } from '../../models/User.js';
 import { loadModule } from './load.js';
 
 const oid = (n) => ({ $oid: n.toString(16).padStart(24, '0') });
@@ -127,7 +128,9 @@ test('users keep their id, sign-in data and permission choices', { skip: skipWit
   const admin = await one('SELECT * FROM users WHERE id = $1', [hex(ADMIN)]);
   assert.equal(admin.email, 'boss@example.test');
   assert.equal(admin.password_hash, users[0].password);
-  assert.deepEqual(admin.permissions, ['dashboard', 'fleet']);
+  const adminDefaults = Object.keys(getDefaultPermissions('admin')).filter((key) => getDefaultPermissions('admin')[key]);
+  assert.deepEqual(admin.permissions, adminDefaults.filter((key) => key !== 'users').sort());
+  assert.ok(admin.permissions.includes('deliveries'));
   assert.equal(admin.created_by, null);
   assert.equal(admin.created_at.toISOString(), '2025-11-03T08:00:00.000Z');
   assert.deepEqual(admin.dashboard_layout, { widgets: [{ id: 'deliveries', w: 4, since: '2026-11-01T00:00:00.000Z' }] });
@@ -137,6 +140,17 @@ test('users keep their id, sign-in data and permission choices', { skip: skipWit
   assert.equal(driver.created_by, hex(ADMIN));
   const clerk = await one('SELECT is_active, dashboard_layout FROM users WHERE id = $1', [hex(CLERK)]);
   assert.deepEqual(clerk, { is_active: false, dashboard_layout: null });
+});
+
+test('every user keeps exactly the access they have today', { skip: skipWithoutPostgres }, async () => {
+  const { rows } = await target.client.query('SELECT id, role, permissions FROM users ORDER BY id');
+  for (const row of rows) {
+    const source = users.find((user) => user._id.$oid === row.id);
+    const before = effectivePermissions({ role: source.role, permissionsConfigured: source.permissionsConfigured, permissions: source.permissions });
+    const granted = row.permissions ?? Object.keys(getDefaultPermissions(row.role)).filter((key) => getDefaultPermissions(row.role)[key]);
+    const after = Object.fromEntries(Object.keys(before).map((key) => [key, granted.includes(key)]));
+    assert.deepEqual(after, before, row.id);
+  }
 });
 
 test('drivers get a profile with their last known location', { skip: skipWithoutPostgres }, async () => {
