@@ -66,6 +66,14 @@ SELECT pg_temp.expect_error($$INSERT INTO deliveries (customer_code, customer_na
   VALUES ('CUST-404', 'Nobody', now(), 'matter', 'x')$$,
   'a Matter delivery needs a customer whatever the company spelling');
 UPDATE deliveries SET archived_at = now() WHERE id = 'eeeeeeeeeeeeeeeeeeeeeeee';
+INSERT INTO deliveries (id, customer_id, customer_code, customer_name, scheduled_time, company, address, matter_import_key)
+  VALUES ('abababababababababababab', 'aaaaaaaaaaaaaaaaaaaaaaaa', 'CUST-000000001', 'Test', now(), 'Matter', 'x', 'synthetic-import-1');
+SELECT pg_temp.expect_error($$INSERT INTO deliveries (customer_id, customer_code, customer_name, scheduled_time, company, address, matter_import_key)
+  VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'CUST-000000001', 'Test', now(), 'Matter', 'x', 'synthetic-import-1')$$,
+  'an import key is used once among live deliveries');
+UPDATE deliveries SET archived_at = now() WHERE id = 'abababababababababababab';
+INSERT INTO deliveries (customer_id, customer_code, customer_name, scheduled_time, company, address, matter_import_key)
+  VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'CUST-000000001', 'Test', now(), 'Matter', 'x', 'synthetic-import-1');
 INSERT INTO deliveries (customer_id, customer_code, customer_name, matter_user_id, matter_subscription_id, service_date, scheduled_time, company, address)
   VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'CUST-000000001', 'Test', '1010', '55', '2026-12-02', now(), 'Matter', 'x');
 INSERT INTO deliveries (customer_id, customer_code, customer_name, type, task_type, scheduled_time, company, address)

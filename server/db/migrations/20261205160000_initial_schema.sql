@@ -934,9 +934,9 @@ CREATE UNIQUE INDEX deliveries_sub_day_slot_uq ON deliveries (matter_subscriptio
   WHERE matter_subscription_id IS NOT NULL AND service_date IS NOT NULL AND status <> 'cancelled' AND archived_at IS NULL;
 CREATE INDEX deliveries_address_ref_idx      ON deliveries (address_ref_id) WHERE address_ref_id IS NOT NULL;
 CREATE INDEX deliveries_handoff_idx          ON deliveries (handoff_id) WHERE handoff_id IS NOT NULL;
-CREATE UNIQUE INDEX deliveries_import_key_uq          ON deliveries (matter_import_key) WHERE matter_import_key IS NOT NULL;
-CREATE UNIQUE INDEX deliveries_import_customer_key_uq ON deliveries (matter_import_customer_key) WHERE matter_import_customer_key IS NOT NULL;
-CREATE UNIQUE INDEX deliveries_import_source_key_uq   ON deliveries (matter_import_source_customer_key) WHERE matter_import_source_customer_key IS NOT NULL;
+CREATE UNIQUE INDEX deliveries_import_key_uq          ON deliveries (matter_import_key) WHERE matter_import_key IS NOT NULL AND archived_at IS NULL;
+CREATE UNIQUE INDEX deliveries_import_customer_key_uq ON deliveries (matter_import_customer_key) WHERE matter_import_customer_key IS NOT NULL AND archived_at IS NULL;
+CREATE UNIQUE INDEX deliveries_import_source_key_uq   ON deliveries (matter_import_source_customer_key) WHERE matter_import_source_customer_key IS NOT NULL AND archived_at IS NULL;
 
 CREATE TABLE delivery_events (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),

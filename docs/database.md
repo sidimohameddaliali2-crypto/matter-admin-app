@@ -152,7 +152,7 @@ Not copied: card tokens, coupon internals, `pending_renewal_payload`, repeated p
 - Fixed value lists are `text` + CHECK. Times are `timestamptz`; business days (Asia/Dubai) are `date`.
 - jsonb only where the shape is genuinely free (evidence, raw payloads, UI blobs), never for anything we filter or join on.
 - Every table with `updated_at` has a touch trigger.
-- Archiving a delivery frees its subscription day and slot for a replacement.
+- Archiving a delivery frees its subscription day and slot, and its import keys, for a replacement (as deleting it did in Mongo).
 - Single-document state (such as `MealCreationState`, `MatterSalesSnapshot`) lives in `app_state`; TTL caches (such as `KitchenProductionSnapshot`) in `cache_entries`. Customer Service and driver-audit tables stay in Supabase.
 
 ## Module switch order
