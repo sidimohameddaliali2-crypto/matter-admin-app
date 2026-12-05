@@ -8,6 +8,7 @@ export const deleteFilter = {
   $nor: [
     { 'actor.kind': { $in: personKinds }, stage: { $in: keptStages } },
     { 'actor.kind': 'anonymous', stage: 'record_saved', 'record.type': { $in: customerSelfServiceModels } },
+    { 'actor.kind': 'anonymous', stage: 'action_response', outcome: { $ne: 'accepted' }, 'source.route': { $regex: '^/api/(auth|menus/customers)/' } },
   ],
 };
 
