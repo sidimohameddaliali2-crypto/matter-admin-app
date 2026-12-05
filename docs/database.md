@@ -2,7 +2,7 @@
 
 This is the target relational schema for the move from MongoDB to the DigitalOcean Postgres 18 cluster. The migrations in `server/db/migrations/` are the single source of truth. This page explains why the schema is shaped the way it is, so a constraint is never relaxed without knowing what it protects.
 
-Status: designed and checked in CI, not yet applied to any live database. Modules switch from Mongo to Postgres one at a time (order at the end).
+Status: designed and checked in CI, not yet applied to any live database. Modules switch from Mongo to Postgres one at a time (order, loading and switching at the end).
 
 ## The big picture
 
@@ -48,7 +48,10 @@ Run the same check locally against an empty, throwaway database:
 
 ```sh
 DATABASE_URL=postgresql://postgres@localhost:5432/scratch server/db/check-migrations.sh
+TEST_PG_ADMIN_URL=postgresql://postgres@localhost:5432/postgres node --test server/db/*.test.js server/db/load/*.test.js
 ```
+
+Applying migrations to a real database: `node server/db/migrate.js` (from `server/`, with `MATTER_DATABASE_URL` and `MATTER_DATABASE_CA_FILE`). It records each applied file and its SHA-256 in `schema_migrations`, applies only new files, each in its own transaction, and refuses to run if an applied file was edited or removed, or if the database already has tables but no `schema_migrations` (so it can never be pointed at the raw Mongo copy by mistake). `--status` lists what is pending without changing anything. `schema_migrations` is the runner's own bookkeeping, created by the runner, not by a migration.
 
 Rolling back: until a module is switched over, Mongo remains its live source, so switching that module back is a flag change. After a module is live on Postgres, a fix is a new forward migration. Each migration is applied in one transaction (`psql -1`), so a failed apply leaves nothing behind. Code comments are not allowed in this repo, so a migration that cannot be reversed is listed here instead:
 
@@ -176,6 +179,51 @@ Not copied: card tokens, coupon internals, `pending_renewal_payload`, repeated p
 
 ## Module switch order
 
-Staff and fleet → customers (and subscriptions) → menus and selections → partners → deliveries → bags and refunds → events → operational, GPS and audit. Each step: load the module's tables from the Mongo copy, fix its data problems, switch its code behind a flag, then remove its Mongo code.
+Mongo stays the live source for a module until that module is switched. There are no dual writes: until the switch, Postgres holds a rehearsal copy that can be rebuilt at any time. Modules move in this order, so a module only references tables that are already in Postgres:
 
-Before loading customers: merge customers that share one `matterCustomerId` (Mongo allows it; `matter_user_id` here is unique) and check every id matches `^[1-9][0-9]*$`. Before switching deliveries: replace `Delivery.deleteMany` in `routes/deliveries.js` with archiving, because deletes are rejected. Correcting a subscription id is blocked once one of its deliveries is done, by design.
+| Module (`PG_MODULES` name) | Tables | Before it can switch |
+|---|---|---|
+| `people-fleet` | `users`, `driver_profiles`, `user_push_tokens`, `employees`, `employee_deductions`, `leave_requests`, `vehicles`, `fuel_logs`, `incidents` | Every reader of the User model (about 86 files, including `populate('driver')` and friends) reads through the new module code; a home for driver KPIs (see below) |
+| customers | customers, addresses, subscriptions and their child tables | Merge customers that share one `matterCustomerId`, link plans made outside Hellotree, load the `CUST-` bucket as `LEGACY-UNSPLIT` with a `data_exceptions` row, keep pre-Hellotree customers as `identity_source` `legacy` |
+| menus | menu items, weekly menus, presets, selections | |
+| partners | partners, spaces, members, invoices | |
+| deliveries | deliveries and their child tables, handoffs | `Delivery.deleteMany` in `routes/deliveries.js` becomes archiving |
+| bags | bags, events, refunds, stock counts | |
+| events | events, Yellowblock | |
+| operations | GPS, audit log, outbox, jobs, leases, caches | |
+
+Then Mongoose is removed, a final Mongo export is archived, and Atlas is shut down.
+
+Customer ids must match `^[1-9][0-9]*$` before the customers load. Correcting a subscription id is blocked once one of its deliveries is done, by design.
+
+### Loading a module
+
+`node server/db/load/load.js <module> --yes` reads the raw Mongo copy (`LOAD_SOURCE_URL`, the `matter_prod` database: one table per collection, `id` + `doc` jsonb in canonical Extended JSON) and writes the real tables in `LOAD_TARGET_URL` (both TLS-verified with `LOAD_CA_FILE`). Without `--yes` it only prints which databases it would use. It:
+
+1. refuses unless the target's migrations are current and the module's tables are empty;
+2. copies the module's collections into the `mongo_raw` schema of the target, with helper functions that read Extended JSON (`mongo_raw.oid`, `ts`, `day`, `num`, `txt`, `bool`, `plain`);
+3. runs `server/db/load/<module>.sql` and the module's checks (row counts and totals, in `load/definitions.js`) in one transaction, and rolls everything back if any check or constraint fails.
+
+Business dates (licence expiry, hire date, deduction date) are the Asia/Dubai day of the Mongo timestamp. A reference to a staff member who no longer exists becomes empty, as `ON DELETE SET NULL` would have done, and the loader prints how many. Drop the `mongo_raw` schema once the whole move is done.
+
+What `people-fleet` does not carry over, and why:
+
+- `kpi` on users: a cache the KPI job recomputes. The module's code change adds a place for it.
+- The `drivers` collection: one 2025 record from a model that no longer exists.
+- `profile.vehicleId`: unused; `vehicles.assigned_driver_id` is the link.
+- `location.receivedAt`, and `location.lastUpdated` when `recordedAt` exists.
+- Repeated push tokens: one row per user and token, keeping the newest.
+- Permissions: a user whose permissions were never customised gets `NULL` (role defaults); otherwise the list of permissions that were on.
+- Pay and leave on the user (`profile.baseSalary`, `joiningDate`, `deductions`, `vacation`) move to that person's `employees` row, created from the user (same id) if they had none.
+
+### Switching a module
+
+The code for a module merges with its switch off, so production does not change. The switch, with the owner's go-ahead:
+
+1. Stop the server (a downtime window is acceptable).
+2. Re-copy the module's collections from Mongo into `matter_prod`, then load into the production database.
+3. Add the module to `PG_MODULES`, start the server and spot-check.
+
+Rolling back: before reopening, remove the module from `PG_MODULES` and restart; Mongo was not touched. After reopening, Mongo misses the writes made since, so rolling back also needs those rows copied back into Mongo, which needs the owner's go-ahead.
+
+The app connects with `MATTER_DATABASE_URL` (no TLS settings in the URL) and `MATTER_DATABASE_CA_FILE`, the cluster's CA certificate; certificates are always verified. Local databases may skip TLS.
