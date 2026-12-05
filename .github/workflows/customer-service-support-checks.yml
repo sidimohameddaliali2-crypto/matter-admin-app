@@ -118,7 +118,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        group: [actions, others]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -132,12 +132,20 @@ jobs:
       - name: Start PostgreSQL on loopback and an isolated MongoDB replica
         run: scripts/ci/start-support-databases.sh
       - name: Verify atomic customer directory publication and rollback
-        if: matrix.shard == 1
+        if: matrix.group == 'others'
         run: node server/tests/customerServiceDirectoryPublication.postgres.mjs
       - name: Run Customer Service database journeys
-        run: >-
-          node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3
-          server/tests/customerService*.integration.test.js
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          actions=server/tests/customerServiceActions.integration.test.js
+          if [ "$GROUP" = actions ]; then
+            files=("$actions")
+          else
+            mapfile -t files < <(ls server/tests/customerService*.integration.test.js | grep -vxF "$actions")
+          fi
+          node --test --test-concurrency=1 "${files[@]}"
 
   client-unit:
     needs: changes
@@ -165,11 +173,15 @@ jobs:
           src/components/Layout*.test.js src/pages/support/*.test.js
           src/pages/customerService/*.test.js src/components/customerService/*.test.js
 
-  client-build:
+  browser-journeys:
     needs: changes
     if: needs.changes.outputs.client == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [workspace, staff]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -181,85 +193,64 @@ jobs:
           path: client/build
           key: support-client-build-${{ hashFiles('client/**', '!client/build/**', '!client/node_modules/**', '.github/workflows/customer-service-support-checks.yml') }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        if: steps.build-cache.outputs.cache-hit != 'true'
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: client/package-lock.json
-      - if: steps.build-cache.outputs.cache-hit != 'true'
-        working-directory: client
-        run: npm ci --no-audit --no-fund
-      - name: Build with the workspace enabled
-        if: steps.build-cache.outputs.cache-hit != 'true'
-        working-directory: client
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+      - name: Start the databases while installing and building the workspace
+        id: fixtures
         env:
+          BUILD_CACHED: ${{ steps.build-cache.outputs.cache-hit }}
           CI: 'false'
           GENERATE_SOURCEMAP: 'false'
           REACT_APP_SUPPORT_WORKSPACE: 'true'
           REACT_APP_API_URL: /api
           REACT_APP_SOCKET_URL: /
-        run: npm run build
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: support-client-build
-          path: client/build
-          if-no-files-found: error
-          retention-days: 1
-
-  browser-journeys:
-    needs: [changes, client-build]
-    if: needs.changes.outputs.client == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: support-client-build
-          path: client/build
-      - name: Install the server and browser test dependencies
         run: |
+          set -euo pipefail
+          scripts/ci/start-support-databases.sh > "$RUNNER_TEMP/support-databases.log" 2>&1 &
+          databases=$!
           npm ci --prefix server --ignore-scripts --no-audit --no-fund
           npm install --prefix "$RUNNER_TEMP/support-browser" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
           echo "PLAYWRIGHT_MODULE=$RUNNER_TEMP/support-browser/node_modules/playwright-core/index.mjs" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Start PostgreSQL on loopback and an isolated MongoDB replica
-        id: fixtures
-        run: scripts/ci/start-support-databases.sh
+          if [ "$BUILD_CACHED" != true ]; then
+            npm ci --prefix client --no-audit --no-fund
+            npm run build --prefix client
+          fi
+          if ! wait "$databases"; then
+            cat "$RUNNER_TEMP/support-databases.log"
+            exit 1
+          fi
       - name: Exercise the compiled support workspace with default synthetic data
-        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success' && matrix.group == 'workspace'
         env:
           SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens/default
         run: node server/tests/supportWorkspace.browser.mjs
+      - name: Check media presentation
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success' && matrix.group == 'workspace'
+        run: node server/tests/customerServiceMedia.browser.mjs
+      - name: Check service-worker isolation
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success' && matrix.group == 'workspace'
+        run: node server/tests/customerServiceCache.browser.mjs
       - name: Exercise the compiled support workspace with dense synthetic data on desktop and mobile
-        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success' && matrix.group == 'staff'
         env:
           SUPPORT_PREVIEW_SCENARIO: dense
           SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
         run: node server/tests/supportWorkspace.browser.mjs
       - name: Exercise the original staff inbox, review, reporting and follow-up workflows
-        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
+        if: always() && !cancelled() && steps.fixtures.outcome == 'success' && matrix.group == 'staff'
         env:
           SUPPORT_SCREENSHOT_DIR: ${{ runner.temp }}/support-screens
         run: node server/tests/customerService.browser.mjs
-      - name: Check media presentation
-        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        run: node server/tests/customerServiceMedia.browser.mjs
-      - name: Check service-worker isolation
-        if: always() && !cancelled() && steps.fixtures.outcome == 'success'
-        run: node server/tests/customerServiceCache.browser.mjs
       - name: Retain fictional workspace screenshots
         if: always() && !cancelled() && steps.fixtures.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: customer-service-browser
+          name: customer-service-browser-${{ matrix.group }}
           path: ${{ runner.temp }}/support-screens
           if-no-files-found: ignore
           retention-days: 7
@@ -277,7 +268,7 @@ jobs:
           echo "$RESULTS" | jq -e 'to_entries | map(.value.result) | all(. == "success" or . == "skipped")'
 
   support-client:
-    needs: [changes, database-journeys, client-unit, client-build, browser-journeys]
+    needs: [changes, database-journeys, client-unit, browser-journeys]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 2
