@@ -16,7 +16,7 @@ CREATE TABLE data_exceptions (
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK ((status = 'open') = (resolved_at IS NULL)),
-  CHECK (status = 'open' OR (resolved_by IS NOT NULL AND resolution ~ '\S'))
+  CHECK (status = 'open' OR (resolved_by IS NOT NULL AND resolution IS NOT NULL AND resolution ~ '\S'))
 );
 CREATE UNIQUE INDEX data_exceptions_one_open_uq ON data_exceptions (kind, entity_type, entity_ref) WHERE status = 'open';
 CREATE INDEX data_exceptions_open_idx ON data_exceptions (created_at) WHERE status = 'open';

@@ -33,6 +33,8 @@ SELECT pg_temp.expect_error($$UPDATE data_exceptions SET status = 'resolved', re
   'a closed exception names who closed it and how');
 SELECT pg_temp.expect_error($$UPDATE data_exceptions SET status = 'resolved', resolved_by = 'ffffffffffffffffffffffff', resolution = 'split'$$,
   'a closed exception records when');
+SELECT pg_temp.expect_error($$UPDATE data_exceptions SET status = 'accepted', resolved_by = 'ffffffffffffffffffffffff', resolved_at = now()$$,
+  'a closed exception says how it was closed');
 UPDATE data_exceptions SET status = 'resolved', resolved_by = 'ffffffffffffffffffffffff',
   resolution = 'split into own customers', resolved_at = now();
 INSERT INTO data_exceptions (kind, entity_type, entity_ref, reason)
