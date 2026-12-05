@@ -915,7 +915,7 @@ CREATE TABLE deliveries (
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK ((lat IS NULL) = (lng IS NULL)),
-  CHECK (task_type IS NULL OR type = 'Task'),
+  CHECK (task_type IS NULL OR type = 'Task' OR (type = 'Collection' AND task_type = 'Bag Collection')),
   CHECK (customer_id IS NOT NULL OR company <> 'Matter'),
   FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE,
   FOREIGN KEY (customer_id, matter_subscription_id) REFERENCES subscriptions(customer_id, matter_subscription_id) ON UPDATE CASCADE

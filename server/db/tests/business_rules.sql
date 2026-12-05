@@ -59,6 +59,11 @@ SELECT pg_temp.expect_error($$INSERT INTO menu_selections (weekly_menu_id, custo
 INSERT INTO subscriptions (customer_id, source, status, plan_name, start_date)
   VALUES ('cccccccccccccccccccccccc', 'manual', 'active', 'Manual plan', '2026-12-01');
 UPDATE deliveries SET archived_at = now() WHERE id = 'eeeeeeeeeeeeeeeeeeeeeeee';
+INSERT INTO deliveries (customer_id, customer_code, customer_name, type, task_type, scheduled_time, company, address)
+  VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'CUST-000000001', 'Test', 'Collection', 'Bag Collection', now(), 'Matter', 'x');
+SELECT pg_temp.expect_error($$INSERT INTO deliveries (customer_id, customer_code, customer_name, type, task_type, scheduled_time, company, address)
+  VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'CUST-000000001', 'Test', 'Delivery', 'Bag Collection', now(), 'Matter', 'x')$$,
+  'a plain delivery has no task type');
 SELECT pg_temp.expect_error($$INSERT INTO bag_deposit_ledger (customer_id, kind, amount) VALUES ('aaaaaaaaaaaaaaaaaaaaaaaa', 'refund', 155)$$,
   'refunds are negative ledger rows');
 

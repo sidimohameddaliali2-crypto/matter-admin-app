@@ -53,6 +53,7 @@ erDiagram
 | A subscription is the meal plan for one cycle | Plan history must survive renewals | `subscriptions`, one row per upstream subscription, `replaces_matter_subscription_id` chain |
 | A subscription, delivery or selection carries the same upstream user as its customer | Stops a plan or delivery being attached to the wrong person | composite FK `(customer_id, matter_user_id)` → `customers(id, matter_user_id)`, ON UPDATE CASCADE |
 | A delivery or meal selection only uses a subscription of its own customer | Stops one customer's plan being fulfilled for another, including manual customers without an upstream id | composite FK `(customer_id, matter_subscription_id)` → `subscriptions(customer_id, matter_subscription_id)` |
+| Only tasks and bag collections carry a task type | Collections created by the app are `Collection` + `Bag Collection` | `deliveries` CHECK on `task_type` |
 | Manual and legacy subscriptions need no upstream ids | Not every plan came from the upstream platform | `matter_subscription_id`, `matter_user_id` and `replaces_matter_subscription_id` are nullable unless `source = 'matter'` |
 | `subscription_days` is what the customer is owed; deliveries fulfil it | Delivery jobs drifted from the plan in Mongo | separate tables; deliveries never replace day records |
 | "Won't renew" and "stopped" are different | Upstream uses one ambiguous "cancelled" | `subscriptions.renews` vs `status = 'terminated'` + `terminated_at` |
