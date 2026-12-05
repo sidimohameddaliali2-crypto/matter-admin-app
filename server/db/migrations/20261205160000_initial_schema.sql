@@ -1,20 +1,3 @@
--- Target relational schema for matter-admin-app (DigitalOcean Postgres 18).
--- First migration: the full target schema. Applies cleanly to an empty database.
---
--- Conventions
---  * Every row keeps its Mongo _id as its primary key: id object_id (24 lowercase hex).
---    The Android app, the web client and stored URLs keep working unchanged, and
---    no ObjectId -> new-id mapping table is needed. New rows get an ObjectId-shaped
---    id from new_object_id() (time-ordered like Mongo's).
---  * Embedded sub-documents that had their own _id keep it; ones that did not get one.
---  * Enumerations are text + CHECK (easy to extend; Postgres ENUM values cannot be dropped).
---  * Times are timestamptz. Business days ("2026-12-05" strings in Mongo) are date.
---  * Money is numeric(12,2) AED unless a model already used integer minor units.
---  * jsonb only for payloads with no stable shape (provider receipts, evidence snapshots,
---    UI layout, audit before/after). Never for anything the app filters or joins on.
---  * FK columns are indexed. ON DELETE is RESTRICT unless a child is owned by its parent
---    (then CASCADE) or the link is optional history (then SET NULL).
-
 CREATE EXTENSION IF NOT EXISTS citext;
 
 CREATE DOMAIN object_id AS text CHECK (VALUE ~ '^[0-9a-f]{24}$');
@@ -31,22 +14,20 @@ CREATE TABLE meal_plans (code text PRIMARY KEY);
 INSERT INTO meal_plans VALUES ('Standard'),('Customized'),('Premium'),('Vegan'),('Keto'),('Paleo'),
   ('Bodybuilder'),('Lean 2 Meal'),('Lean 3 Meal'),('Thrive 2 Meal'),('Thrive 3 Meal'),('Perform 2 Meal'),('Perform 3 Meal');
 
--- ─────────────────────────────── Staff, drivers, fleet ───────────────────────────────
-
 CREATE TABLE users (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   email                  citext NOT NULL UNIQUE,
   password_hash          text NOT NULL,
   role                   text NOT NULL DEFAULT 'viewer' CHECK (role IN
     ('super_admin','admin','manager','dispatcher','driver','store_keeper','viewer','yellowblock_user','kitchen')),
-  permissions            text[],              -- NULL = role defaults; else the granted permission keys
+  permissions            text[],
   first_name             text,
   last_name              text,
   phone                  text,
   picture_url            text,
   department             text,
   position               text,
-  dashboard_layout       jsonb,               -- UI preference blob
+  dashboard_layout       jsonb,
   is_active              boolean NOT NULL DEFAULT true,
   last_login_at          timestamptz,
   created_by             object_id REFERENCES users(id) ON DELETE SET NULL,
@@ -55,7 +36,7 @@ CREATE TABLE users (
 );
 CREATE INDEX users_role_idx ON users (role) WHERE is_active;
 
-CREATE TABLE driver_profiles (               -- users.profile driver fields (1:1, drivers only)
+CREATE TABLE driver_profiles (
   user_id                object_id PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   status                 text NOT NULL DEFAULT 'offline',
   color_code             text NOT NULL DEFAULT '#000000',
@@ -68,7 +49,7 @@ CREATE TABLE driver_profiles (               -- users.profile driver fields (1:1
   truckoom_vehicle_no    text,
   stop_capacity          integer CHECK (stop_capacity >= 0),
   vehicle_paper_url      text,
-  last_lat               double precision,    -- users.location (latest ping)
+  last_lat               double precision,
   last_lng               double precision,
   last_location_at       timestamptz,
   last_location_address  text
@@ -94,7 +75,7 @@ CREATE TABLE employees (
   department             text,
   hire_date              date,
   status                 text NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
-  base_salary            numeric(12,2),       -- from users.profile.baseSalary
+  base_salary            numeric(12,2),
   contract_type          text CHECK (contract_type IN ('full_time','part_time','contract','temporary')),
   balance_year           integer NOT NULL,
   vacation_allocated     numeric(5,1) NOT NULL DEFAULT 21,
@@ -128,7 +109,7 @@ CREATE TABLE leave_requests (
 );
 CREATE INDEX leave_requests_employee_idx ON leave_requests (employee_id, start_date DESC);
 
-CREATE TABLE employee_deductions (            -- users.profile.deductions[]
+CREATE TABLE employee_deductions (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   employee_id            object_id NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
   category               text NOT NULL DEFAULT 'other' CHECK (category IN ('fine','damage','other')),
@@ -180,8 +161,6 @@ CREATE TABLE incidents (
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
 
--- GPS: one row per vehicle ping (largest table). Raw provider fields kept as columns;
--- the per-row sourceReceipt blob is dropped (the batch keeps it once).
 CREATE TABLE vehicle_location_points (
   id                     object_id PRIMARY KEY,
   vehicle_no             text NOT NULL,
@@ -204,9 +183,6 @@ CREATE TABLE vehicle_location_points (
 CREATE INDEX vehicle_location_points_vehicle_idx ON vehicle_location_points (vehicle_no, recorded_at);
 CREATE INDEX vehicle_location_points_driver_idx  ON vehicle_location_points (driver_id, recorded_at);
 
--- GPS retention (decided 2026-12-05): raw pings stay 60 days, then a nightly job
--- writes vehicle_daily_routes and deletes the old points (optionally after
--- exporting the month to DO Spaces as a compressed file). Summaries are kept forever.
 CREATE TABLE vehicle_daily_routes (
   vehicle_no             text NOT NULL,
   business_date          date NOT NULL,
@@ -216,15 +192,15 @@ CREATE TABLE vehicle_daily_routes (
   point_count            integer NOT NULL CHECK (point_count > 0),
   distance_km            numeric(8,2) NOT NULL CHECK (distance_km >= 0),
   moving_minutes         integer,
-  route_polyline         text,                -- simplified path, encoded polyline
-  archive_object_key     text,                -- Spaces key of the raw pings, if archived
+  route_polyline         text,
+  archive_object_key     text,
   created_at             timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (vehicle_no, business_date),
   CHECK (last_point_at >= first_point_at)
 );
 
-CREATE TABLE driver_location_points (         -- phone GPS from the driver app
-  id                     text PRIMARY KEY,    -- deterministic hash id from the app
+CREATE TABLE driver_location_points (
+  id                     text PRIMARY KEY,
   driver_id              object_id NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   client_id              text NOT NULL,
   run_id                 text NOT NULL,
@@ -238,8 +214,6 @@ CREATE TABLE driver_location_points (         -- phone GPS from the driver app
   fingerprint            text NOT NULL
 );
 CREATE INDEX driver_location_points_driver_idx ON driver_location_points (driver_id, recorded_at);
-
--- ─────────────────────────────── Partners (B2B spaces) ───────────────────────────────
 
 CREATE TABLE partners (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
@@ -266,7 +240,7 @@ CREATE TABLE partners (
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE partner_contacts (               -- pointOfContact / financeContact / ownerContact
+CREATE TABLE partner_contacts (
   partner_id             object_id NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
   role                   text NOT NULL CHECK (role IN ('point_of_contact','finance','owner')),
   full_name              text NOT NULL DEFAULT '',
@@ -298,14 +272,14 @@ CREATE INDEX partner_menu_items_type_idx ON partner_menu_items (meal_type, sort_
 CREATE UNIQUE INDEX partner_menu_items_breakfast_sync_uq ON partner_menu_items (breakfast_sync_key)
   WHERE source = 'menu-selection' AND meal_type = 'breakfast' AND breakfast_sync_key IS NOT NULL;
 
-CREATE TABLE partner_menu_item_dates (        -- availableDates[] and menuSelectionDatesByMenu{}
+CREATE TABLE partner_menu_item_dates (
   menu_item_id           object_id NOT NULL REFERENCES partner_menu_items(id) ON DELETE CASCADE,
   available_on           date NOT NULL,
-  weekly_menu_id         object_id,           -- NULL = plain availableDates entry (FK added below)
+  weekly_menu_id         object_id,
   UNIQUE NULLS NOT DISTINCT (menu_item_id, available_on, weekly_menu_id)
 );
 
-CREATE TABLE space_menu_items (               -- SpaceMenu: which items a partner can order
+CREATE TABLE space_menu_items (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   partner_id             object_id NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
   menu_item_id           object_id NOT NULL REFERENCES partner_menu_items(id) ON DELETE CASCADE,
@@ -315,7 +289,7 @@ CREATE TABLE space_menu_items (               -- SpaceMenu: which items a partne
   UNIQUE (partner_id, menu_item_id)
 );
 
-CREATE TABLE space_prices (                   -- price history per partner + item
+CREATE TABLE space_prices (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   partner_id             object_id NOT NULL REFERENCES partners(id) ON DELETE CASCADE,
   menu_item_id           object_id NOT NULL REFERENCES partner_menu_items(id) ON DELETE CASCADE,
@@ -355,7 +329,7 @@ CREATE TABLE space_orders (
 CREATE INDEX space_orders_partner_date_idx ON space_orders (partner_id, delivery_date);
 CREATE INDEX space_orders_status_date_idx  ON space_orders (status, delivery_date);
 
-CREATE TABLE space_order_lines (              -- OrderLine
+CREATE TABLE space_order_lines (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   order_id               object_id NOT NULL REFERENCES space_orders(id) ON DELETE CASCADE,
   menu_item_id           object_id NOT NULL REFERENCES partner_menu_items(id) ON DELETE RESTRICT,
@@ -368,12 +342,12 @@ CREATE INDEX space_order_lines_item_idx ON space_order_lines (menu_item_id);
 
 CREATE TABLE invoices (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
-  archived_at            timestamptz,          -- soft delete only: rows are never removed (Jacob, 2026-12-05)
+  archived_at            timestamptz,
   order_id               object_id NOT NULL REFERENCES space_orders(id) ON DELETE RESTRICT,
   partner_id             object_id NOT NULL REFERENCES partners(id) ON DELETE RESTRICT,
   type                   text NOT NULL CHECK (type IN ('partner','matter')),
   status                 text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','locked')),
-  invoice_number         text NOT NULL UNIQUE, -- allocated from invoice_number_seq, not countDocuments()+1
+  invoice_number         text NOT NULL UNIQUE,
   total_revenue          numeric(12,2) NOT NULL DEFAULT 0,
   total_cost             numeric(12,2) NOT NULL DEFAULT 0,
   total_margin           numeric(12,2) NOT NULL DEFAULT 0,
@@ -411,7 +385,7 @@ CREATE TABLE waste_logs (
   party                  text NOT NULL CHECK (party IN ('partner','matter')),
   reason                 text NOT NULL CHECK (reason IN ('over-order','spoilage','returns','prep-error')),
   note                   text NOT NULL DEFAULT '',
-  created_by_user_id     object_id REFERENCES users(id) ON DELETE SET NULL,     -- was createdById + createdByModel
+  created_by_user_id     object_id REFERENCES users(id) ON DELETE SET NULL,
   created_by_partner_id  object_id REFERENCES partners(id) ON DELETE SET NULL,
   logged_at              timestamptz NOT NULL DEFAULT now(),
   created_at             timestamptz NOT NULL DEFAULT now(),
@@ -460,12 +434,10 @@ CREATE TABLE member_order_lines (
   UNIQUE (order_id, menu_item_id)
 );
 
--- ─────────────────────────────── Customers ───────────────────────────────
-
 CREATE TABLE customers (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
-  archived_at            timestamptz,          -- soft delete only: rows are never removed (Jacob, 2026-12-05)
-  customer_code          text NOT NULL UNIQUE,  -- Customer.customerId, the code deliveries use
+  archived_at            timestamptz,
+  customer_code          text NOT NULL UNIQUE,
   email                  citext UNIQUE CHECK (email <> ''),
   cpf                    text,
   first_name             text,
@@ -473,15 +445,13 @@ CREATE TABLE customers (
   phone                  text,
   company                text,
   address                text,
-  -- users.id in the upstream Matter Nutrition platform (MySQL, built by Hellotree;
-  -- its API calls it customer_id). The customer's identity across systems.
   matter_user_id         text UNIQUE CHECK (matter_user_id ~ '^[1-9][0-9]*$'),
   identity_source        text NOT NULL DEFAULT 'matter'
                            CHECK (identity_source IN ('matter','legacy','manual')),
-  matter_metadata        jsonb,               -- cached Matter API snapshot (tags, upcoming plan)
+  matter_metadata        jsonb,
   matter_fetched_at      timestamptz,
   partner_id             object_id REFERENCES partners(id) ON DELETE SET NULL,
-  meal_exclusion         text NOT NULL DEFAULT '',  -- the person's dislikes; the plan lives in subscriptions
+  meal_exclusion         text NOT NULL DEFAULT '',
   allergies              text[] NOT NULL DEFAULT '{}',
   dietary_restrictions   text[] NOT NULL DEFAULT '{}',
   preferences            text,
@@ -500,18 +470,14 @@ CREATE TABLE customers (
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK ((gps_lat IS NULL) = (gps_lng IS NULL)),
-  -- New customers come from Matter and must carry its user id. Only records
-  -- created before the Matter link (legacy) or walk-ins (manual) may lack it.
   CHECK (matter_user_id IS NOT NULL OR identity_source <> 'matter'),
-  UNIQUE (id, matter_user_id)          -- lets child rows prove their user id agrees
+  UNIQUE (id, matter_user_id)
 );
 
--- A delivery destination. Text, structured fields and pin are one unit: a change
--- is a new row, never an in-place edit, so past deliveries keep their address.
 CREATE TABLE customer_addresses (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   customer_id            object_id NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
-  upstream_address_id    text,                -- upstream user_addresses.id
+  upstream_address_id    text,
   label                  text,
   category               text,
   city                   text,
@@ -531,13 +497,6 @@ CREATE TABLE customer_addresses (
 CREATE INDEX customer_addresses_customer_idx ON customer_addresses (customer_id);
 CREATE INDEX customer_addresses_upstream_idx ON customer_addresses (upstream_address_id) WHERE upstream_address_id IS NOT NULL;
 
--- Built from the upstream (Hellotree) MySQL schema (captured 2026-11-01) and its API. Kept:
--- the ids, plan, macros, dates, status and money. Not copied: card tokens,
--- coupon internals, pending_renewal_payload, duplicated phone numbers and body
--- metrics (height, weight, date of birth), which deliveries do not need.
--- A subscription is the meal plan a customer is on, for one cycle. The upstream owns
--- it (keyed by its subscription_id); a renewal is a new row that points at the
--- one it replaces. Plan fields live here, not on customers, so history is kept.
 CREATE TABLE subscriptions (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   customer_id            object_id NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
@@ -545,17 +504,14 @@ CREATE TABLE subscriptions (
   matter_user_id         text,
   source                 text NOT NULL DEFAULT 'matter' CHECK (source IN ('matter','manual','legacy')),
   replaces_matter_subscription_id text REFERENCES subscriptions(matter_subscription_id) ON UPDATE CASCADE,
-  -- 'cancelled' upstream means two different things; we keep them apart:
-  -- renews = false is "won't renew" (service continues to cycle end);
-  -- status 'terminated' + terminated_at is "service stopped early".
   status                 text NOT NULL CHECK (status IN ('scheduled','active','paused','ended','terminated')),
   renews                 boolean NOT NULL DEFAULT true,
   non_renewal_requested_at timestamptz,
-  plan_name              text NOT NULL,       -- upstream plans.title (API plan.name), e.g. Standard, Keto
-  preset_plan_name       text,                -- upstream preset_plans.title, when a preset was picked
-  plan_length_days       smallint CHECK (plan_length_days > 0),  -- upstream plan_days.number
+  plan_name              text NOT NULL,
+  preset_plan_name       text,
+  plan_length_days       smallint CHECK (plan_length_days > 0),
   days_per_week          smallint CHECK (days_per_week BETWEEN 1 AND 7),
-  meals_per_day          smallint CHECK (meals_per_day BETWEEN 0 AND 10),   -- plan.meal_frequency
+  meals_per_day          smallint CHECK (meals_per_day BETWEEN 0 AND 10),
   breakfast_included     boolean,
   snacks_per_day         smallint CHECK (snacks_per_day >= 0),
   total_calories         integer CHECK (total_calories >= 0),
@@ -565,18 +521,16 @@ CREATE TABLE subscriptions (
   weekend_enabled        boolean,
   delivery_window        text,
   start_date             date NOT NULL,
-  cycle_end_date         date,                -- upstream valid_till_date
+  cycle_end_date         date,
   renewal_due_date       date,
   terminated_at          timestamptz,
-  amount_paid            numeric(12,2) CHECK (amount_paid >= 0),   -- upstream amount (a double there)
+  amount_paid            numeric(12,2) CHECK (amount_paid >= 0),
   vat_amount             numeric(12,2) CHECK (vat_amount >= 0),
-  bag_deposit            numeric(12,2) CHECK (bag_deposit >= 0),   -- upstream bag_price
+  bag_deposit            numeric(12,2) CHECK (bag_deposit >= 0),
   currency               char(3),
   discount_percent       numeric(5,2) CHECK (discount_percent BETWEEN 0 AND 100),
-  source_updated_at      timestamptz,         -- upstream updated_at: a sync only applies newer data
+  source_updated_at      timestamptz,
   fetched_at             timestamptz,
-  -- A 404, a missing row or a blank never means cancelled: it marks the row
-  -- for review and leaves its status alone.
   sync_state             text NOT NULL DEFAULT 'ok' CHECK (sync_state IN ('ok','missing_upstream','conflict')),
   last_seen_upstream_at  timestamptz,
   created_at             timestamptz NOT NULL DEFAULT now(),
@@ -585,29 +539,24 @@ CREATE TABLE subscriptions (
   CHECK (source <> 'matter' OR (matter_subscription_id IS NOT NULL AND matter_user_id IS NOT NULL)),
   CHECK (replaces_matter_subscription_id IS DISTINCT FROM matter_subscription_id),
   CHECK (cycle_end_date IS NULL OR cycle_end_date >= start_date),
-  -- the subscription's Matter user must be the customer's Matter user
   FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE
 );
 CREATE INDEX subscriptions_customer_idx ON subscriptions (customer_id, start_date DESC);
 CREATE INDEX subscriptions_status_idx   ON subscriptions (status) WHERE status IN ('active','paused','scheduled');
 
--- What the customer is owed, day by day: the source of truth for service.
--- Deliveries are how we fulfil a day; they never replace this record.
 CREATE TABLE subscription_days (
   subscription_id        object_id NOT NULL REFERENCES subscriptions(id) ON DELETE RESTRICT,
   day                    date NOT NULL,
   status                 text NOT NULL CHECK (status IN ('active','paused','skipped','cancelled')),
   double_delivery        boolean NOT NULL DEFAULT false,
   changed_by_source      text NOT NULL DEFAULT 'upstream' CHECK (changed_by_source IN ('upstream','staff','customer')),
-  changed_by_user_id     object_id REFERENCES users(id) ON DELETE SET NULL,   -- our staff
-  upstream_admin_name    text,                -- upstream records the admin as free text only
+  changed_by_user_id     object_id REFERENCES users(id) ON DELETE SET NULL,
+  upstream_admin_name    text,
   changed_at             timestamptz,
   PRIMARY KEY (subscription_id, day)
 );
 CREATE INDEX subscription_days_day_idx ON subscription_days (day, status);
 
--- Which address a subscription delivers to, from which day. Address changes are
--- dated, so a past or future day always resolves to one destination.
 CREATE TABLE subscription_address_periods (
   subscription_id        object_id NOT NULL REFERENCES subscriptions(id) ON DELETE RESTRICT,
   effective_from         date NOT NULL,
@@ -617,7 +566,6 @@ CREATE TABLE subscription_address_periods (
   PRIMARY KEY (subscription_id, effective_from)
 );
 
--- Append-only history: what was asked for versus what took effect, and who.
 CREATE TABLE subscription_events (
   id                     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   subscription_id        object_id NOT NULL REFERENCES subscriptions(id) ON DELETE RESTRICT,
@@ -632,7 +580,7 @@ CREATE TABLE subscription_events (
 );
 CREATE INDEX subscription_events_sub_idx ON subscription_events (subscription_id, occurred_at);
 
-CREATE TABLE subscription_exclusions (         -- exclusions and allergens on the plan
+CREATE TABLE subscription_exclusions (
   subscription_id        object_id NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
   kind                   text NOT NULL CHECK (kind IN ('exclusion','allergen')),
   value                  text NOT NULL,
@@ -642,7 +590,7 @@ CREATE INDEX customers_partner_idx ON customers (partner_id) WHERE partner_id IS
 CREATE INDEX customers_cpf_idx ON customers (cpf) WHERE cpf IS NOT NULL;
 CREATE INDEX customers_athleat_idx ON customers (athleat_id) WHERE athleat_id IS NOT NULL;
 CREATE INDEX customers_phone_idx ON customers (phone) WHERE phone IS NOT NULL;
-CREATE SEQUENCE customer_code_seq;            -- replaces the customeridcounters collection
+CREATE SEQUENCE customer_code_seq;
 
 CREATE TABLE customer_geofences (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
@@ -660,14 +608,14 @@ CREATE TABLE customer_geofences (
 );
 CREATE INDEX customer_geofences_date_idx ON customer_geofences (business_date);
 
-CREATE TABLE communications (                 -- renewal / new-customer forms posted to Slack
+CREATE TABLE communications (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   type                   text NOT NULL CHECK (type IN ('renewal','renewal_outside','new_customer','new_customer_outside')),
-  customer_code          text,                -- free-typed by staff; not enforced
+  customer_code          text,
   customer_name          text,
   title                  text,
   message                text,
-  form                   jsonb NOT NULL DEFAULT '{}', -- the ~25 free-text form fields (price, macros, timing...)
+  form                   jsonb NOT NULL DEFAULT '{}',
   mentions               text[] NOT NULL DEFAULT '{}',
   slack_text             text,
   sent_to_slack          boolean NOT NULL DEFAULT false,
@@ -676,8 +624,6 @@ CREATE TABLE communications (                 -- renewal / new-customer forms po
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX communications_type_idx ON communications (type, created_at DESC);
-
--- ─────────────────────────────── Menus and meal selections ───────────────────────────────
 
 CREATE TABLE menu_items (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
@@ -694,7 +640,7 @@ CREATE TABLE menu_items (
   garnish                text NOT NULL DEFAULT '',
   veg                    text,
   sauce                  text,
-  carb_name              text,                -- Mongo "carbs" held the carb dish name, not grams
+  carb_name              text,
   portion_type           text NOT NULL DEFAULT '' CHECK (portion_type IN ('chicken','beef','fish','')),
   rotation_category      text NOT NULL DEFAULT '' CHECK (rotation_category IN ('main','sub','')),
   used_for_core_plan     boolean NOT NULL DEFAULT false,
@@ -707,7 +653,7 @@ CREATE TABLE menu_items (
   allergens              text[] NOT NULL DEFAULT '{}',
   is_vegan               boolean NOT NULL DEFAULT false,
   is_gluten_free         boolean NOT NULL DEFAULT false,
-  cycle_meal             jsonb,               -- meal-creation board reference, shape owned by that tool
+  cycle_meal             jsonb,
   is_available           boolean NOT NULL DEFAULT true,
   price                  numeric(12,2) NOT NULL DEFAULT 0 CHECK (price >= 0),
   created_at             timestamptz NOT NULL DEFAULT now(),
@@ -715,7 +661,7 @@ CREATE TABLE menu_items (
 );
 CREATE INDEX menu_items_date_type_idx ON menu_items (item_date, meal_type);
 
-CREATE TABLE menu_item_ingredients (          -- portion/carb/veg/sauce ingredient lists
+CREATE TABLE menu_item_ingredients (
   menu_item_id           object_id NOT NULL REFERENCES menu_items(id) ON DELETE CASCADE,
   component              text NOT NULL CHECK (component IN ('portion','carb','veg','sauce')),
   position               smallint NOT NULL,
@@ -740,7 +686,7 @@ CREATE TABLE weekly_menus (
   is_active              boolean NOT NULL DEFAULT true,
   enable_completion_message boolean NOT NULL DEFAULT false,
   completion_message     text NOT NULL DEFAULT 'Your meal selections have been saved successfully.',
-  selection_deadlines    jsonb NOT NULL,      -- 7 small {deliveryDay, daysBefore, deadlineTime} rules
+  selection_deadlines    jsonb NOT NULL,
   view_count             integer NOT NULL DEFAULT 0,
   selection_count        integer NOT NULL DEFAULT 0,
   partner_breakfast_sync_revision integer NOT NULL DEFAULT 0,
@@ -752,7 +698,7 @@ CREATE TABLE weekly_menus (
 CREATE INDEX weekly_menus_range_idx ON weekly_menus (start_date, end_date);
 ALTER TABLE partner_menu_item_dates ADD FOREIGN KEY (weekly_menu_id) REFERENCES weekly_menus(id) ON DELETE CASCADE;
 
-CREATE TABLE weekly_menu_items (              -- meals[].items[]
+CREATE TABLE weekly_menu_items (
   weekly_menu_id         object_id NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
   menu_date              date NOT NULL,
   meal_type              text NOT NULL CHECK (meal_type IN ('breakfast','main','snack')),
@@ -761,7 +707,7 @@ CREATE TABLE weekly_menu_items (              -- meals[].items[]
 );
 CREATE INDEX weekly_menu_items_item_idx ON weekly_menu_items (menu_item_id);
 
-CREATE TABLE weekly_menu_day_options (        -- the four *OptionsByDate maps
+CREATE TABLE weekly_menu_day_options (
   weekly_menu_id         object_id NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
   option_date            date NOT NULL,
   kind                   text NOT NULL CHECK (kind IN ('snack_first','snack_second','main','sub','breakfast','matter_core')),
@@ -776,9 +722,9 @@ CREATE TABLE weekly_menu_day_options (        -- the four *OptionsByDate maps
   CHECK (kind NOT IN ('main','sub') OR protein_type IS NOT NULL)
 );
 
-CREATE TABLE breakfast_presets (              -- weekly_menus.breakfastPreset(ByName) + KitchenBreakfastPreset
-  weekly_menu_id         object_id REFERENCES weekly_menus(id) ON DELETE CASCADE, -- NULL = global kitchen preset
-  name_key               text NOT NULL,       -- '' = the menu's default preset
+CREATE TABLE breakfast_presets (
+  weekly_menu_id         object_id REFERENCES weekly_menus(id) ON DELETE CASCADE,
+  name_key               text NOT NULL,
   breakfast_name         text NOT NULL DEFAULT '',
   c                      numeric(6,1) NOT NULL DEFAULT 0,
   p                      numeric(6,1) NOT NULL DEFAULT 0,
@@ -788,7 +734,7 @@ CREATE TABLE breakfast_presets (              -- weekly_menus.breakfastPreset(By
   UNIQUE NULLS NOT DISTINCT (weekly_menu_id, name_key)
 );
 
-CREATE TABLE snack_presets (                  -- KitchenSnackPreset
+CREATE TABLE snack_presets (
   name_key               text PRIMARY KEY,
   snack_name             text NOT NULL DEFAULT '',
   c                      numeric(6,1) NOT NULL DEFAULT 0,
@@ -796,11 +742,11 @@ CREATE TABLE snack_presets (                  -- KitchenSnackPreset
   f                      numeric(6,1) NOT NULL DEFAULT 0
 );
 
-CREATE TABLE menu_selections (                -- MenuSelectionRecord: one per customer per weekly menu
+CREATE TABLE menu_selections (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   weekly_menu_id         object_id NOT NULL REFERENCES weekly_menus(id) ON DELETE RESTRICT,
   customer_id            object_id NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
-  email                  citext NOT NULL,     -- as submitted
+  email                  citext NOT NULL,
   matter_email           citext,
   matter_user_id         text REFERENCES customers(matter_user_id) ON UPDATE CASCADE,
   matter_subscription_id text REFERENCES subscriptions(matter_subscription_id) ON UPDATE CASCADE,
@@ -809,8 +755,8 @@ CREATE TABLE menu_selections (                -- MenuSelectionRecord: one per cu
   meal_exclusion         text,
   submitted_at           timestamptz NOT NULL DEFAULT now(),
   kitchen_edit_revision  integer NOT NULL DEFAULT 0,
-  kitchen_last_edit      jsonb,               -- {action,date,at,actorName,summary} display cache
-  macros                 jsonb,               -- totals/presets/perMeal snapshot shown to kitchen
+  kitchen_last_edit      jsonb,
+  macros                 jsonb,
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now(),
   UNIQUE (weekly_menu_id, customer_id),
@@ -818,7 +764,7 @@ CREATE TABLE menu_selections (                -- MenuSelectionRecord: one per cu
 );
 CREATE INDEX menu_selections_customer_idx ON menu_selections (customer_id);
 
-CREATE TABLE menu_selection_meals (           -- selectedMeals[]
+CREATE TABLE menu_selection_meals (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   selection_id           object_id NOT NULL REFERENCES menu_selections(id) ON DELETE CASCADE,
   meal_date              date NOT NULL,
@@ -839,7 +785,7 @@ CREATE TABLE menu_selection_meals (           -- selectedMeals[]
   carb_veg_action        text CHECK (carb_veg_action IN ('kept','replace')),
   needs_sauce_change     boolean NOT NULL DEFAULT false,
   needs_garnish_change   boolean NOT NULL DEFAULT false,
-  conflicts              jsonb,               -- the eight *Conflict string lists, display-only
+  conflicts              jsonb,
   snack_c                numeric(6,1),
   snack_p                numeric(6,1),
   snack_f                numeric(6,1),
@@ -853,7 +799,7 @@ CREATE TABLE menu_selection_meals (           -- selectedMeals[]
 CREATE INDEX menu_selection_meals_selection_idx ON menu_selection_meals (selection_id, meal_date);
 CREATE INDEX menu_selection_meals_item_idx ON menu_selection_meals (menu_item_id);
 
-CREATE TABLE menu_selection_days (            -- dayNotes[], skippedDays[], unpausedDays[], kitchenAutoHolds[]
+CREATE TABLE menu_selection_days (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   selection_id           object_id NOT NULL REFERENCES menu_selections(id) ON DELETE CASCADE,
   kind                   text NOT NULL CHECK (kind IN ('note','skip','unpause','auto_hold')),
@@ -869,12 +815,12 @@ CREATE TABLE menu_selection_days (            -- dayNotes[], skippedDays[], unpa
 );
 CREATE INDEX menu_selection_days_selection_idx ON menu_selection_days (selection_id, kind, day);
 
-CREATE TABLE kitchen_meal_edits (             -- KitchenMealEditLog + selection.kitchenAudit[] + kitchenAllergyConfirmations[]
+CREATE TABLE kitchen_meal_edits (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   weekly_menu_id         object_id NOT NULL REFERENCES weekly_menus(id) ON DELETE CASCADE,
   customer_id            object_id NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   meal_date              date NOT NULL,
-  action                 text NOT NULL,       -- add/change/delete/restore/allergy_confirmed/...
+  action                 text NOT NULL,
   actor_id               text,
   actor_name             text,
   quantity               integer,
@@ -885,8 +831,6 @@ CREATE TABLE kitchen_meal_edits (             -- KitchenMealEditLog + selection.
   created_at             timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX kitchen_meal_edits_lookup_idx ON kitchen_meal_edits (weekly_menu_id, customer_id, created_at DESC);
-
--- ─────────────────────────────── Deliveries ───────────────────────────────
 
 CREATE TABLE handoffs (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
@@ -899,7 +843,7 @@ CREATE TABLE handoffs (
   meeting_name           text,
   meeting_poi_type       text,
   meeting_osm_id         text,
-  plan                   jsonb,               -- planned arrival/wait/detour seconds + route positions
+  plan                   jsonb,
   status                 text NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','van_arrived','bike_arrived','completed','cancelled')),
   created_by             object_id REFERENCES users(id) ON DELETE SET NULL,
   created_at             timestamptz NOT NULL DEFAULT now(),
@@ -915,8 +859,8 @@ CREATE TABLE deliveries (
   status                 text NOT NULL DEFAULT 'pending' CHECK (status IN
     ('pending','assigned','on_route','picked_up','delivered','failed','completed','collected','cancelled')),
   customer_id            object_id REFERENCES customers(id) ON DELETE RESTRICT,
-  customer_code          text NOT NULL,       -- snapshot of the customer number at booking time
-  customer_name          text NOT NULL,       -- snapshot at booking time
+  customer_code          text NOT NULL,
+  customer_name          text NOT NULL,
   customer_phone         text NOT NULL DEFAULT '',
   matter_user_id         text REFERENCES customers(matter_user_id) ON UPDATE CASCADE,
   matter_subscription_id text REFERENCES subscriptions(matter_subscription_id) ON UPDATE CASCADE,
@@ -945,18 +889,18 @@ CREATE TABLE deliveries (
   address_source_category text,
   address_status         text,
   location_type          text CHECK (location_type IN ('Villa','Apartment')),
-  lat                    double precision,    -- gpsLocation
+  lat                    double precision,
   lng                    double precision,
   map_link               text,
   notes                  text,
   delivery_timing        text NOT NULL DEFAULT 'on-time' CHECK (delivery_timing IN ('early','on-time','late')),
   late_minutes           integer NOT NULL DEFAULT 0,
   early_minutes          integer NOT NULL DEFAULT 0,
-  service_date           date,                -- the Dubai business day this delivery fulfils
-  slot                   smallint NOT NULL DEFAULT 1 CHECK (slot BETWEEN 1 AND 3),   -- 2 = double delivery
+  service_date           date,
+  slot                   smallint NOT NULL DEFAULT 1 CHECK (slot BETWEEN 1 AND 3),
   address_ref_id         object_id REFERENCES customer_addresses(id) ON DELETE RESTRICT,
-  version                integer NOT NULL DEFAULT 1,   -- optimistic lock: offline replays must send it
-  matter_import_key      text,                -- immutable import identities (one booking -> one row)
+  version                integer NOT NULL DEFAULT 1,
+  matter_import_key      text,
   matter_import_customer_key text,
   matter_import_source_customer_key text,
   change_flag_active     boolean NOT NULL DEFAULT false,
@@ -969,8 +913,7 @@ CREATE TABLE deliveries (
   updated_at             timestamptz NOT NULL DEFAULT now(),
   CHECK ((lat IS NULL) = (lng IS NULL)),
   CHECK (task_type IS NULL OR type = 'Task'),
-  CHECK (customer_id IS NOT NULL OR company <> 'Matter'),  -- only third-party (B2B) jobs may lack a customer record
-  -- when both are set, the delivery's Matter user must be its customer's
+  CHECK (customer_id IS NOT NULL OR company <> 'Matter'),
   FOREIGN KEY (customer_id, matter_user_id) REFERENCES customers(id, matter_user_id) ON UPDATE CASCADE
 );
 CREATE INDEX deliveries_scheduled_idx        ON deliveries (scheduled_time);
@@ -982,7 +925,6 @@ CREATE INDEX deliveries_type_scheduled_idx   ON deliveries (type, scheduled_time
 CREATE INDEX deliveries_company_zone_idx     ON deliveries (company, zone);
 CREATE INDEX deliveries_matter_sub_idx       ON deliveries (matter_subscription_id) WHERE matter_subscription_id IS NOT NULL;
 CREATE INDEX deliveries_matter_user_idx      ON deliveries (matter_user_id) WHERE matter_user_id IS NOT NULL;
--- one delivery per subscription, day and slot: re-running an import cannot duplicate
 CREATE UNIQUE INDEX deliveries_sub_day_slot_uq ON deliveries (matter_subscription_id, service_date, slot)
   WHERE matter_subscription_id IS NOT NULL AND service_date IS NOT NULL AND status <> 'cancelled';
 CREATE INDEX deliveries_handoff_idx          ON deliveries (handoff_id) WHERE handoff_id IS NOT NULL;
@@ -990,7 +932,7 @@ CREATE UNIQUE INDEX deliveries_import_key_uq          ON deliveries (matter_impo
 CREATE UNIQUE INDEX deliveries_import_customer_key_uq ON deliveries (matter_import_customer_key) WHERE matter_import_customer_key IS NOT NULL;
 CREATE UNIQUE INDEX deliveries_import_source_key_uq   ON deliveries (matter_import_source_customer_key) WHERE matter_import_source_customer_key IS NOT NULL;
 
-CREATE TABLE delivery_events (                -- timeline[]: status changes and edits, append-only
+CREATE TABLE delivery_events (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   delivery_id            object_id NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
   status                 text,
@@ -1003,11 +945,11 @@ CREATE TABLE delivery_events (                -- timeline[]: status changes and 
   changed_fields         text[],
   old_values             jsonb,
   new_values             jsonb,
-  delivery_change_id     object_id            -- FK added after delivery_changes
+  delivery_change_id     object_id
 );
 CREATE INDEX delivery_events_delivery_idx ON delivery_events (delivery_id, occurred_at);
 
-CREATE TABLE delivery_proofs (                -- proof{} (1:1, only once completed)
+CREATE TABLE delivery_proofs (
   delivery_id            object_id PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,
   photo_url              text,
   image_urls             text[] NOT NULL DEFAULT '{}',
@@ -1016,7 +958,7 @@ CREATE TABLE delivery_proofs (                -- proof{} (1:1, only once complet
   delivery_method        text,
   photo_source           text CHECK (photo_source IN ('camera','upload','unknown')),
   photo_captured_at      timestamptz,
-  captured_at            timestamptz,         -- proof.timestamp
+  captured_at            timestamptz,
   received_at            timestamptz,
   lat                    double precision,
   lng                    double precision,
@@ -1025,14 +967,14 @@ CREATE TABLE delivery_proofs (                -- proof{} (1:1, only once complet
   verified               boolean,
   qr_skipped             boolean,
   bag_event_id           text,
-  fleet_receipt          jsonb                -- fleetProofReceipt (hashes, handset fix); evidence only
+  fleet_receipt          jsonb
 );
 
-CREATE TABLE delivery_bags (                  -- every bag touching a delivery: proof.bagIds/scannedBags/returnedBags,
-  delivery_id            object_id NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,  -- bagAcquisitions, collectionDetails.bagIds,
-  bag_code               text NOT NULL,       -- bagAssignment, bagReturnReceipts
+CREATE TABLE delivery_bags (
+  delivery_id            object_id NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+  bag_code               text NOT NULL,
   role                   text NOT NULL CHECK (role IN ('assigned','delivered','scanned','returned','collected')),
-  bag_id                 object_id,           -- FK added after bags; NULL when the code matches no bag
+  bag_id                 object_id,
   method                 text CHECK (method IN ('qr','manual')),
   occurred_at            timestamptz,
   event_id               text,
@@ -1041,7 +983,7 @@ CREATE TABLE delivery_bags (                  -- every bag touching a delivery: 
 );
 CREATE INDEX delivery_bags_bag_idx ON delivery_bags (bag_code);
 
-CREATE TABLE delivery_collections (           -- Collection-type details: collectionDetails + collectionRequest + collectionArchive
+CREATE TABLE delivery_collections (
   delivery_id            object_id PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,
   attempted_at           timestamptz,
   collected_at           timestamptz,
@@ -1065,9 +1007,9 @@ CREATE TABLE delivery_collections (           -- Collection-type details: collec
   recorded_by            object_id REFERENCES users(id) ON DELETE SET NULL,
   recorded_at            timestamptz,
   manual_report_identity text UNIQUE,
-  manual_report          jsonb,               -- dispatcher manual completion report
-  completion_receipt     jsonb,               -- driver app completion receipt (event id, fingerprint)
-  sync_review            jsonb,               -- offline-sync review payload
+  manual_report          jsonb,
+  completion_receipt     jsonb,
+  sync_review            jsonb,
   archived_at            timestamptz,
   archived_by            object_id REFERENCES users(id) ON DELETE SET NULL,
   archive_reason         text,
@@ -1076,7 +1018,7 @@ CREATE TABLE delivery_collections (           -- Collection-type details: collec
 CREATE INDEX delivery_collections_no_bags_idx ON delivery_collections (delivery_id) WHERE no_bags_available;
 CREATE INDEX delivery_collections_prev_idx ON delivery_collections (previous_attempt_id) WHERE previous_attempt_id IS NOT NULL;
 
-CREATE TABLE delivery_refunds (               -- collectionRefund{} (bag deposit refunds)
+CREATE TABLE delivery_refunds (
   delivery_id            object_id PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,
   status                 text CHECK (status IN ('pending','not_refunded','refunded')),
   deposit_key            text UNIQUE,
@@ -1091,7 +1033,7 @@ CREATE TABLE delivery_refunds (               -- collectionRefund{} (bag deposit
 );
 CREATE INDEX delivery_refunds_status_idx ON delivery_refunds (status, due_date);
 
-CREATE TABLE delivery_refund_events (         -- collectionRefund.history[] + assignmentHistory[] + collectionRequest.editHistory[]
+CREATE TABLE delivery_refund_events (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   delivery_id            object_id NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
   kind                   text NOT NULL CHECK (kind IN ('status','assignment','request_edit')),
@@ -1110,8 +1052,8 @@ CREATE TABLE delivery_refund_events (         -- collectionRefund.history[] + as
 );
 CREATE INDEX delivery_refund_events_delivery_idx ON delivery_refund_events (delivery_id, occurred_at);
 
-CREATE TABLE delivery_evidence (              -- GPS/tracker/Matter evidence written by the driver-audit pipeline.
-  delivery_id            object_id PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,  -- Read whole, never filtered on.
+CREATE TABLE delivery_evidence (
+  delivery_id            object_id PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,
   tracker_visit          jsonb,
   tracker_visit_gps_baseline jsonb,
   completion_failure     jsonb,
@@ -1124,7 +1066,7 @@ CREATE TABLE delivery_evidence (              -- GPS/tracker/Matter evidence wri
   reporting_version      integer
 );
 
-CREATE TABLE delivery_complaints (            -- complaint{} (1:1, only when hasComplaint)
+CREATE TABLE delivery_complaints (
   delivery_id            object_id PRIMARY KEY REFERENCES deliveries(id) ON DELETE CASCADE,
   complaint_type         text,
   details                text,
@@ -1136,14 +1078,14 @@ CREATE TABLE delivery_complaints (            -- complaint{} (1:1, only when has
   compensation_days      integer
 );
 
-CREATE TABLE delivery_changes (               -- customer change requests (uploaded sheets)
+CREATE TABLE delivery_changes (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   customer_id            object_id REFERENCES customers(id) ON DELETE RESTRICT,
-  customer_code          text NOT NULL,       -- as uploaded
+  customer_code          text NOT NULL,
   customer_name          text NOT NULL,
   customer_phone         text,
   scheduled_date         date NOT NULL,
-  changes                jsonb NOT NULL DEFAULT '{}',  -- field -> new value map from the upload
+  changes                jsonb NOT NULL DEFAULT '{}',
   status                 text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','applied','failed','cancelled')),
   applied_at             timestamptz,
   applied_to_delivery_id object_id REFERENCES deliveries(id) ON DELETE SET NULL,
@@ -1167,7 +1109,7 @@ CREATE INDEX delivery_changes_batch_idx ON delivery_changes (range_batch_id, sch
 CREATE INDEX delivery_changes_applied_idx ON delivery_changes (applied_to_delivery_id, status);
 ALTER TABLE delivery_events ADD FOREIGN KEY (delivery_change_id) REFERENCES delivery_changes(id) ON DELETE SET NULL;
 
-CREATE TABLE delivery_change_applied_orders ( -- appliedOrderIds[]
+CREATE TABLE delivery_change_applied_orders (
   delivery_change_id     object_id NOT NULL REFERENCES delivery_changes(id) ON DELETE CASCADE,
   delivery_id            object_id NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
   PRIMARY KEY (delivery_change_id, delivery_id)
@@ -1193,8 +1135,8 @@ CREATE TABLE delivery_issues (
 CREATE INDEX delivery_issues_customer_idx ON delivery_issues (customer_id);
 CREATE INDEX delivery_issues_status_idx ON delivery_issues (status, created_at DESC);
 
-CREATE TABLE delivery_photo_uploads (         -- DeliveryPhotoReceipt
-  id                     text PRIMARY KEY,    -- sha256(actor, clientId)
+CREATE TABLE delivery_photo_uploads (
+  id                     text PRIMARY KEY,
   actor_id               object_id NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   client_id              text NOT NULL,
   delivery_id            object_id REFERENCES deliveries(id) ON DELETE SET NULL,
@@ -1228,7 +1170,7 @@ CREATE TABLE third_party_delivery_assignments (
   customer_phone         text NOT NULL DEFAULT '',
   city                   text NOT NULL DEFAULT '',
   address_line1          text NOT NULL DEFAULT '',
-  items                  jsonb NOT NULL DEFAULT '[]', -- [{title, quantity}] copied from Shopify
+  items                  jsonb NOT NULL DEFAULT '[]',
   company_id             object_id NOT NULL REFERENCES third_party_delivery_companies(id) ON DELETE RESTRICT,
   assigned_by            object_id NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   assigned_at            timestamptz NOT NULL DEFAULT now(),
@@ -1237,12 +1179,10 @@ CREATE TABLE third_party_delivery_assignments (
 );
 CREATE INDEX third_party_assignments_company_idx ON third_party_delivery_assignments (company_id);
 
--- ─────────────────────────────── Bags ───────────────────────────────
-
 CREATE TABLE bags (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
-  archived_at            timestamptz,          -- soft delete only: rows are never removed (Jacob, 2026-12-05)
-  bag_code               text NOT NULL UNIQUE CHECK (bag_code = upper(btrim(bag_code))),  -- Bag.bagId
+  archived_at            timestamptz,
+  bag_code               text NOT NULL UNIQUE CHECK (bag_code = upper(btrim(bag_code))),
   qr_code                text,
   bag_type               text NOT NULL DEFAULT 'standard' CHECK (bag_type IN ('standard','on_time_use')),
   status                 text NOT NULL DEFAULT 'available' CHECK (status IN ('available','assigned','in_use','maintenance','retired')),
@@ -1259,7 +1199,7 @@ CREATE TABLE bags (
   expected_return_at     timestamptz,
   current_delivery_id    object_id REFERENCES deliveries(id) ON DELETE SET NULL,
   last_customer_id       object_id REFERENCES customers(id) ON DELETE SET NULL,
-  pending_handover       jsonb,               -- {driver, preparedBy, preparedAt, eventId, transfer}
+  pending_handover       jsonb,
   damage_evidence        jsonb,
   returned_by            object_id REFERENCES users(id) ON DELETE SET NULL,
   returned_at            timestamptz,
@@ -1284,7 +1224,7 @@ CREATE INDEX bags_driver_idx ON bags (assigned_driver_id) WHERE assigned_driver_
 CREATE INDEX bags_current_delivery_idx ON bags (current_delivery_id) WHERE current_delivery_id IS NOT NULL;
 ALTER TABLE delivery_bags ADD FOREIGN KEY (bag_id) REFERENCES bags(id) ON DELETE SET NULL;
 
-CREATE TABLE bag_events (                     -- history[] + quantityHistory[]: custody chain, append-only
+CREATE TABLE bag_events (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   bag_id                 object_id NOT NULL REFERENCES bags(id) ON DELETE CASCADE,
   occurred_at            timestamptz NOT NULL,
@@ -1306,7 +1246,7 @@ CREATE TABLE bag_events (                     -- history[] + quantityHistory[]: 
   registered_from_scan   boolean,
   scanned_at             timestamptz,
   proof_photo_url        text,
-  old_quantity           integer,             -- quantity changes
+  old_quantity           integer,
   new_quantity           integer,
   reason                 text,
   notes                  text,
@@ -1328,7 +1268,7 @@ CREATE TABLE bag_notes (
 );
 CREATE INDEX bag_notes_customer_idx ON bag_notes (customer_id, note_date);
 
-CREATE TABLE bag_followups (                  -- one open follow-up per customer
+CREATE TABLE bag_followups (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   customer_id            object_id NOT NULL UNIQUE REFERENCES customers(id) ON DELETE RESTRICT,
   cycle_key              text NOT NULL,
@@ -1338,7 +1278,7 @@ CREATE TABLE bag_followups (                  -- one open follow-up per customer
   last_contact_at        timestamptz,
   note                   text,
   version                integer NOT NULL DEFAULT 1,
-  history                jsonb NOT NULL DEFAULT '[]', -- small per-case log, read whole
+  history                jsonb NOT NULL DEFAULT '[]',
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
@@ -1381,7 +1321,7 @@ CREATE TABLE bag_review_cases (
   subject_key            text NOT NULL UNIQUE,
   bag_code               text,
   kind                   text CHECK (kind IN ('movement_exception')),
-  attempt                jsonb NOT NULL,      -- the rejected scan/movement as submitted
+  attempt                jsonb NOT NULL,
   status                 text NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_review','awaiting_evidence','ready_for_correction')),
   assigned_to            object_id REFERENCES users(id) ON DELETE SET NULL,
   note                   text NOT NULL DEFAULT '' CHECK (length(note) <= 2000),
@@ -1414,22 +1354,22 @@ CREATE TABLE store_keeper_scans (
   result                 text,
   detail                 text,
   source                 text NOT NULL DEFAULT 'store_keeper',
-  scanned_at             timestamptz NOT NULL DEFAULT now(),  -- dateKey is derived: (scanned_at AT TIME ZONE 'Asia/Dubai')::date
+  scanned_at             timestamptz NOT NULL DEFAULT now(),
   scanned_by             object_id REFERENCES users(id) ON DELETE SET NULL,
   created_at             timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX store_keeper_scans_day_idx ON store_keeper_scans (source, scanned_at DESC);
 CREATE INDEX store_keeper_scans_bag_idx ON store_keeper_scans (bag_code);
 
-CREATE TABLE refund_messages (                -- CollectionRefundLink + RefundEscalation + RefundDailyDigest outbox
+CREATE TABLE refund_messages (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   kind                   text NOT NULL CHECK (kind IN ('refund_link','escalation','daily_digest')),
   delivery_id            object_id REFERENCES deliveries(id) ON DELETE CASCADE,
-  stage                  text,                -- escalation: adrian_24h / jana_48h; digest: accounts / jana
-  date_key               date,                -- digest day
+  stage                  text,
+  date_key               date,
   recipient              text,
   message_key            text NOT NULL,
-  token_hash             text UNIQUE,         -- refund link only
+  token_hash             text UNIQUE,
   token_nonce            text,
   expires_at             timestamptz,
   used_at                timestamptz,
@@ -1453,12 +1393,10 @@ CREATE UNIQUE INDEX refund_messages_escalation_uq ON refund_messages (delivery_i
 CREATE UNIQUE INDEX refund_messages_digest_uq ON refund_messages (stage, date_key) WHERE kind = 'daily_digest';
 CREATE INDEX refund_messages_queue_idx ON refund_messages (state, next_attempt_at, lease_until);
 
--- ─────────────────────────────── Events (Yellow Block) ───────────────────────────────
-
 CREATE TABLE events (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   event_name             text NOT NULL,
-  company_user_id        object_id REFERENCES users(id) ON DELETE SET NULL,  -- Event.company (a User ref)
+  company_user_id        object_id REFERENCES users(id) ON DELETE SET NULL,
   company_name           text NOT NULL,
   company_logo_url       text,
   event_date             timestamptz NOT NULL,
@@ -1498,7 +1436,7 @@ CREATE TABLE events (
 CREATE INDEX events_date_idx ON events (event_date);
 CREATE INDEX events_driver_idx ON events (assigned_driver_id) WHERE assigned_driver_id IS NOT NULL;
 
-CREATE TABLE event_items (                    -- logistics.equipment[] and logistics.food[]
+CREATE TABLE event_items (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   event_id               object_id NOT NULL REFERENCES events(id) ON DELETE CASCADE,
   kind                   text NOT NULL CHECK (kind IN ('equipment','food')),
@@ -1517,7 +1455,7 @@ CREATE TABLE event_attachments (
   uploaded_at            timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE event_option_catalogs (          -- EventOptions: per-company presets
+CREATE TABLE event_option_catalogs (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   company                text NOT NULL UNIQUE,
   equipment              jsonb NOT NULL DEFAULT '[]',
@@ -1541,11 +1479,10 @@ CREATE TABLE yellowblock_assets (
   created_by             object_id NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   created_at             timestamptz NOT NULL DEFAULT now(),
   updated_at             timestamptz NOT NULL DEFAULT now()
-  -- totalPrice and totalCountUsed are dropped: derive from unit_price and asset_usages
 );
 CREATE INDEX yellowblock_assets_type_idx ON yellowblock_assets (item_type, company_name) WHERE is_active;
 
-CREATE TABLE yellowblock_asset_usages (       -- YellowblockAssetUsage + asset.usageLogs[] + event.logistics.assetsUsed[]
+CREATE TABLE yellowblock_asset_usages (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   asset_id               object_id NOT NULL REFERENCES yellowblock_assets(id) ON DELETE RESTRICT,
   event_id               object_id REFERENCES events(id) ON DELETE SET NULL,
@@ -1564,10 +1501,8 @@ CREATE TABLE yellowblock_asset_usages (       -- YellowblockAssetUsage + asset.u
 CREATE INDEX yellowblock_asset_usages_asset_idx ON yellowblock_asset_usages (asset_id, used_at DESC);
 CREATE INDEX yellowblock_asset_usages_event_idx ON yellowblock_asset_usages (event_id);
 
--- ─────────────────────────────── Audit, integrations, operational state ───────────────────────────────
-
-CREATE TABLE activity_audit_events (          -- human actions only, kept forever
-  id                     text PRIMARY KEY,    -- Mongo stored string ids here, not ObjectIds
+CREATE TABLE activity_audit_events (
+  id                     text PRIMARY KEY,
   occurred_at            timestamptz NOT NULL,
   actor_kind             text NOT NULL CHECK (actor_kind IN ('staff','partner','member','anonymous')),
   actor_id               text,
@@ -1582,8 +1517,8 @@ CREATE TABLE activity_audit_events (          -- human actions only, kept foreve
   request_id             text NOT NULL,
   operation_id           text,
   trace_id               text,
-  changes                jsonb NOT NULL DEFAULT '[]',  -- field-level before/after list
-  detail                 jsonb                -- intent, confirmation, issue, affectedRecords, source
+  changes                jsonb NOT NULL DEFAULT '[]',
+  detail                 jsonb
 );
 CREATE INDEX activity_audit_events_record_idx ON activity_audit_events (record_type, record_id, occurred_at DESC);
 CREATE INDEX activity_audit_events_actor_idx ON activity_audit_events (actor_id, occurred_at DESC);
@@ -1607,7 +1542,6 @@ CREATE TABLE slack_logs (
   bag_codes              text[],
   user_id                object_id REFERENCES users(id) ON DELETE SET NULL,
   created_at             timestamptz NOT NULL DEFAULT now()
-  -- webhookUrl dropped: it is a secret and must not be stored per message
 );
 CREATE INDEX slack_logs_type_idx ON slack_logs (type, created_at DESC);
 CREATE INDEX slack_logs_customer_idx ON slack_logs (customer_code, created_at DESC);
@@ -1667,26 +1601,26 @@ CREATE TABLE matter_import_jobs (
 CREATE INDEX matter_import_jobs_queue_idx ON matter_import_jobs (status, lease_until);
 CREATE INDEX matter_import_jobs_date_idx ON matter_import_jobs (service_date, created_at DESC);
 
-CREATE TABLE integration_tokens (             -- XeroToken (and any future OAuth token)
+CREATE TABLE integration_tokens (
   provider               text NOT NULL,
   key                    text NOT NULL DEFAULT 'default',
   tenant_id              text NOT NULL,
   tenant_name            text,
-  access_token           text NOT NULL,       -- encrypt at rest in the app before storing
+  access_token           text NOT NULL,
   refresh_token          text NOT NULL,
   expires_at             timestamptz NOT NULL,
   updated_at             timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (provider, key)
 );
 
-CREATE TABLE app_state (                      -- single-document state: MealCreationState, ServiceAllocationState,
-  key                    text PRIMARY KEY,    -- TruckoomLiveSnapshot, MatterSalesSnapshot, ServiceGallaboxSync, ...
+CREATE TABLE app_state (
+  key                    text PRIMARY KEY,
   revision               integer NOT NULL DEFAULT 0,
   value                  jsonb NOT NULL,
   updated_at             timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE operation_receipts (             -- idempotency receipts: deliveryassignmentoperations
+CREATE TABLE operation_receipts (
   id                     text PRIMARY KEY,
   kind                   text NOT NULL,
   fingerprint            text NOT NULL,
@@ -1694,23 +1628,23 @@ CREATE TABLE operation_receipts (             -- idempotency receipts: deliverya
   recorded_at            timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE TABLE leases (                         -- TrackerSyncLease, KitchenPreparationLease, subscriptionlinklocks
+CREATE TABLE leases (
   name                   text PRIMARY KEY,
   owner                  text NOT NULL,
   expires_at             timestamptz NOT NULL
 );
 
-CREATE TABLE cache_entries (                  -- TTL caches: KitchenProductionSnapshot
+CREATE TABLE cache_entries (
   namespace              text NOT NULL,
   key                    text NOT NULL,
   value                  jsonb NOT NULL,
-  expires_at             timestamptz,         -- swept by a scheduled DELETE (Postgres has no TTL index)
+  expires_at             timestamptz,
   created_at             timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (namespace, key)
 );
 CREATE INDEX cache_entries_expiry_idx ON cache_entries (expires_at) WHERE expires_at IS NOT NULL;
 
-CREATE TABLE reporting_outbox (               -- ReportingOutbox (+ ReportingCounter becomes the identity)
+CREATE TABLE reporting_outbox (
   source_version         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   event_type             text NOT NULL CHECK (event_type IN ('delivery.changed','delivery.removed','gps.batch-committed','fleet.assignment-changed')),
   subject_id             text NOT NULL,
@@ -1723,7 +1657,7 @@ CREATE TABLE reporting_outbox (               -- ReportingOutbox (+ ReportingCou
 );
 CREATE INDEX reporting_outbox_pending_idx ON reporting_outbox (next_attempt_at, source_version) WHERE delivered_at IS NULL;
 
-CREATE TABLE fleet_assignment_receipts (      -- immutable driver<->vehicle assignment ledger
+CREATE TABLE fleet_assignment_receipts (
   id                     object_id PRIMARY KEY DEFAULT new_object_id(),
   operation_id           text NOT NULL UNIQUE,
   source_version         bigint NOT NULL UNIQUE,
@@ -1747,7 +1681,7 @@ CREATE INDEX fleet_assignment_changes_vehicle_idx ON fleet_assignment_changes (s
 CREATE INDEX fleet_assignment_changes_driver_idx ON fleet_assignment_changes (driver_id);
 CREATE INDEX fleet_assignment_changes_prev_driver_idx ON fleet_assignment_changes (previous_driver_id);
 
-CREATE TABLE gps_capture_batches (            -- VehicleLocationCaptureBatch
+CREATE TABLE gps_capture_batches (
   id                     text PRIMARY KEY,
   tick_at                timestamptz NOT NULL,
   state                  text NOT NULL CHECK (state IN ('collecting','pending','complete','failed')),
@@ -1764,7 +1698,7 @@ CREATE TABLE gps_capture_batches (            -- VehicleLocationCaptureBatch
 );
 CREATE INDEX gps_capture_batches_queue_idx ON gps_capture_batches (state, lease_until, tick_at);
 
-CREATE TABLE provider_receipts (              -- TruckoomGpsReceipt + TruckoomTrackHistory: raw provider responses
+CREATE TABLE provider_receipts (
   id                     text PRIMARY KEY,
   provider               text NOT NULL DEFAULT 'truckoom',
   kind                   text NOT NULL CHECK (kind IN ('live','history','track')),
@@ -1774,7 +1708,7 @@ CREATE TABLE provider_receipts (              -- TruckoomGpsReceipt + TruckoomTr
   payload_sha256         text NOT NULL,
   payload_bytes          integer NOT NULL,
   encoding               text NOT NULL DEFAULT 'gzip-json-v1',
-  payload                bytea NOT NULL       -- gzip; candidate to move to Spaces object storage
+  payload                bytea NOT NULL
 );
 CREATE INDEX provider_receipts_kind_idx ON provider_receipts (kind, response_received_at);
 
@@ -1818,7 +1752,7 @@ CREATE TABLE mcp_oauth_records (
   kind                   text NOT NULL CHECK (kind IN ('client','pending','code','grant')),
   key                    text NOT NULL,
   payload                jsonb NOT NULL,
-  access_hash            text,                -- lifted out of payload because they are looked up
+  access_hash            text,
   refresh_hash           text,
   expires_at             timestamptz,
   PRIMARY KEY (kind, key),
@@ -1828,7 +1762,6 @@ CREATE INDEX mcp_oauth_records_access_idx ON mcp_oauth_records (access_hash) WHE
 CREATE INDEX mcp_oauth_records_refresh_idx ON mcp_oauth_records (refresh_hash) WHERE refresh_hash IS NOT NULL;
 CREATE INDEX mcp_oauth_records_expiry_idx ON mcp_oauth_records (expires_at) WHERE expires_at IS NOT NULL;
 
--- updated_at triggers on every table that has the column
 DO $$ DECLARE t text; BEGIN
   FOR t IN SELECT table_name FROM information_schema.columns
            WHERE table_schema = 'public' AND column_name = 'updated_at' AND table_name NOT IN ('app_state','integration_tokens','flagged_alerts')
@@ -1836,7 +1769,6 @@ DO $$ DECLARE t text; BEGIN
   END LOOP;
 END $$;
 
--- Never hard-delete core business records (Jacob, 2026-12-05). Archive instead.
 CREATE FUNCTION forbid_delete() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% rows are never deleted; set archived_at instead', TG_TABLE_NAME;
@@ -1849,14 +1781,12 @@ BEGIN
   END LOOP;
 END $$;
 
--- Upstream inbox: every payload from the upstream platform lands here first,
--- unchanged, before a translator maps it into our tables (anti-corruption layer).
 CREATE TABLE upstream_inbox (
   id                     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   source                 text NOT NULL CHECK (source IN ('matter_api','matter_mysql_roster','matter_webhook')),
   object_type            text NOT NULL CHECK (object_type IN ('user','subscription','subscription_days','address','event')),
   object_id              text NOT NULL,
-  dedupe_key             text NOT NULL UNIQUE,   -- event id, or object id + source updated_at
+  dedupe_key             text NOT NULL UNIQUE,
   source_updated_at      timestamptz,
   payload                jsonb NOT NULL,
   received_at            timestamptz NOT NULL DEFAULT now(),
@@ -1867,24 +1797,21 @@ CREATE TABLE upstream_inbox (
 CREATE INDEX upstream_inbox_pending_idx ON upstream_inbox (received_at) WHERE processed_at IS NULL;
 CREATE INDEX upstream_inbox_object_idx  ON upstream_inbox (object_type, object_id, received_at DESC);
 
--- Bag deposits as a ledger: charges, refunds and forfeits are rows; a balance is
--- a SUM, never a stored number. Money moves only through explicit rows here.
 CREATE TABLE bag_deposit_ledger (
   id                     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   customer_id            object_id NOT NULL REFERENCES customers(id) ON DELETE RESTRICT,
   subscription_id        object_id REFERENCES subscriptions(id) ON DELETE RESTRICT,
   bag_id                 object_id REFERENCES bags(id) ON DELETE RESTRICT,
   kind                   text NOT NULL CHECK (kind IN ('charge','refund','forfeit','adjustment')),
-  amount                 numeric(12,2) NOT NULL CHECK (amount <> 0),  -- charge > 0, refund/forfeit < 0
+  amount                 numeric(12,2) NOT NULL CHECK (amount <> 0),
   currency               char(3) NOT NULL DEFAULT 'AED',
-  reference              text,                -- payment or refund reference
+  reference              text,
   recorded_by_user_id    object_id REFERENCES users(id) ON DELETE SET NULL,
   recorded_at            timestamptz NOT NULL DEFAULT now(),
   CHECK ((kind = 'charge' AND amount > 0) OR (kind IN ('refund','forfeit') AND amount < 0) OR kind = 'adjustment')
 );
 CREATE INDEX bag_deposit_ledger_customer_idx ON bag_deposit_ledger (customer_id, recorded_at);
 
--- Append-only tables: history and money rows are never edited or removed.
 CREATE FUNCTION forbid_change() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME;
@@ -1894,8 +1821,6 @@ CREATE TRIGGER subscription_events_append_only BEFORE UPDATE OR DELETE ON subscr
 CREATE TRIGGER bag_deposit_ledger_append_only BEFORE UPDATE OR DELETE ON bag_deposit_ledger
   FOR EACH ROW EXECUTE FUNCTION forbid_change();
 
--- A delivered job keeps the subscription cycle it was made for. History is never
--- re-pointed at a newer renewal.
 CREATE FUNCTION keep_delivery_lineage() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.status IN ('delivered','completed','collected')

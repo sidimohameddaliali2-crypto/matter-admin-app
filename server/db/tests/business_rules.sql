@@ -1,6 +1,3 @@
--- Business-rule checks for the Postgres schema. Synthetic data only.
--- Each block must fail with the expected error; if it succeeds, the rule is broken.
--- Run after all migrations: psql -v ON_ERROR_STOP=1 -f server/db/tests/business_rules.sql
 \set ON_ERROR_STOP on
 BEGIN;
 
@@ -59,7 +56,6 @@ INSERT INTO subscription_events (subscription_id, kind, phase, source)
 SELECT pg_temp.expect_error($$UPDATE subscription_events SET phase = 'effective'$$,
   'subscription history is append-only');
 
--- A corrected upstream user id follows through to linked rows.
 UPDATE customers SET matter_user_id = '1011' WHERE id = 'aaaaaaaaaaaaaaaaaaaaaaaa';
 DO $$ BEGIN
   IF (SELECT matter_user_id FROM subscriptions WHERE id = 'dddddddddddddddddddddddd') <> '1011'

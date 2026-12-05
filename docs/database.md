@@ -91,6 +91,21 @@ Known upstream design problems (from its schema captured on 2026-11-01) and how 
 | Several overlapping change-request tables | One `subscription_events` history: requested vs effective vs failed |
 | Stored balances next to their ledgers | Balances are sums of ledger rows |
 
+Field mapping from the upstream schema into `subscriptions`:
+
+| Our column | Upstream source |
+|---|---|
+| `matter_subscription_id` | `subscription.id` |
+| `matter_user_id` | `subscription.user_id` = `users.id` (API `customer_id`) |
+| `replaces_matter_subscription_id` | API `replaces_subscription_id` (MySQL `upcoming_for_subscription_id`, reversed) |
+| `plan_name`, `preset_plan_name` | `plans.title`, `preset_plans.title` |
+| `plan_length_days`, `days_per_week` | `plan_days.number`, `days_per_week` |
+| `cycle_end_date` | `valid_till_date` (API `cycle_end_date`) |
+| `amount_paid`, `vat_amount`, `bag_deposit` | `amount`, `vat_amount`, `bag_price` |
+| `subscription_days.status` | `is_active` / `is_paused` / `is_resumed` flags, collapsed to one value |
+
+Not copied: card tokens, coupon internals, `pending_renewal_payload`, repeated phone numbers, and body metrics (height, weight, date of birth).
+
 ## Conventions
 
 - Primary keys keep the Mongo `_id` (24 hex, domain `object_id`), because the Android app and stored links use it. New rows get the same shape from `new_object_id()`.

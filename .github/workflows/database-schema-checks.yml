@@ -16,7 +16,6 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        # Same major version as the DigitalOcean cluster.
         image: postgres:18
         env:
           POSTGRES_PASSWORD: ci-only

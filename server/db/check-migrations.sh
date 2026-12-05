@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Applies every migration in order to an EMPTY database, then runs the
-# business-rule checks. For CI and local use only; never point it at a live database.
-# Usage: DATABASE_URL=postgres://... server/db/check-migrations.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${DATABASE_URL:?Set DATABASE_URL to an empty, disposable Postgres database}"
