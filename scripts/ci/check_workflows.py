@@ -2,6 +2,7 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 import yaml
@@ -13,7 +14,7 @@ RULES = {
     "pr-scope": "pull request workflows filter by paths or decide scope in a job named changes",
     "no-edited-trigger": "pull request workflows do not run on edited",
     "pinned-actions": "actions are pinned to a full commit SHA",
-    "node-cache": "actions/setup-node sets cache",
+    "node-cache": "actions/setup-node sets cache and cache-dependency-path",
 }
 
 
@@ -33,45 +34,47 @@ def steps(workflow):
 
 
 def violations(workflow):
-    found = set()
+    found = Counter()
     jobs = workflow.get("jobs") or {}
     for job in jobs.values():
         if "uses" not in job and "timeout-minutes" not in job:
-            found.add("job-timeout")
+            found["job-timeout"] += 1
     on = triggers(workflow)
     if "pull_request" in on:
         pull_request = on["pull_request"] or {}
         concurrency = workflow.get("concurrency")
         if not isinstance(concurrency, dict) or concurrency.get("cancel-in-progress") is not True:
-            found.add("pr-concurrency")
+            found["pr-concurrency"] += 1
         if not ({"paths", "paths-ignore"} & set(pull_request)) and "changes" not in jobs:
-            found.add("pr-scope")
+            found["pr-scope"] += 1
         if "edited" in (pull_request.get("types") or []):
-            found.add("no-edited-trigger")
+            found["no-edited-trigger"] += 1
     for _, step in steps(workflow):
         uses = step.get("uses")
         if not uses or uses.startswith("./") or uses.startswith("docker://"):
             continue
         if not PINNED.match(uses):
-            found.add("pinned-actions")
-        if uses.startswith("actions/setup-node@") and not (step.get("with") or {}).get("cache"):
-            found.add("node-cache")
+            found["pinned-actions"] += 1
+        settings = step.get("with") or {}
+        if uses.startswith("actions/setup-node@") and not (settings.get("cache") and settings.get("cache-dependency-path")):
+            found["node-cache"] += 1
     return found
 
 
 def check(directory, baseline):
-    allowed = {name: set(rules) for name, rules in baseline.items()}
     errors, stale = [], []
     seen = set()
     for path in sorted(Path(directory).glob("*.y*ml")):
         seen.add(path.name)
         found = violations(yaml.safe_load(path.read_text()) or {})
-        accepted = allowed.get(path.name, set())
-        for rule in sorted(found - accepted):
-            errors.append(f"{path.name}: {rule}: {RULES[rule]}")
-        for rule in sorted(accepted - found):
-            stale.append(f"{path.name}: {rule} now passes; remove it from the baseline")
-    for name in sorted(set(allowed) - seen):
+        accepted = baseline.get(path.name, {})
+        for rule in sorted(set(found) | set(accepted)):
+            have, allowed = found.get(rule, 0), accepted.get(rule, 0)
+            if have > allowed:
+                errors.append(f"{path.name}: {rule}: {have - allowed} new: {RULES[rule]}")
+            elif have < allowed:
+                stale.append(f"{path.name}: {rule} dropped from {allowed} to {have}; lower it in the baseline")
+    for name in sorted(set(baseline) - seen):
         stale.append(f"{name} no longer exists; remove it from the baseline")
     return errors, stale
 

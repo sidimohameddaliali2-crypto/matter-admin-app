@@ -26,7 +26,7 @@ Set each job's `timeout-minutes` to about twice its normal time, so a hung job f
 
 ## Rules the checker enforces
 
-`scripts/ci/check_workflows.py` fails a pull request that adds a new violation. Older workflows that break a rule are listed in `scripts/ci/workflow-baseline.json`. When you fix one, delete its entry: the checker fails until you do, so the list only shrinks.
+`scripts/ci/check_workflows.py` fails a pull request that adds a new violation. Existing violations are counted per workflow and rule in `scripts/ci/workflow-baseline.json`, one per job, step or trigger. Adding a violation fails, even in a workflow that already has others of the same rule. Fixing one also fails until you lower its count, so the baseline only shrinks.
 
 | Rule | What it requires |
 | --- | --- |
