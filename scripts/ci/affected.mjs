@@ -5,11 +5,11 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 const SOURCE = /\.(?:[cm]?js|jsx)$/;
 const SUFFIXES = ['', '.js', '.mjs', '.cjs', '.jsx', '.json', '/index.js', '/index.jsx'];
 const SPECIFIERS = [
-  /\bimport\s+(?:[^'"`;]*?\sfrom\s+)?['"]([^'"]+)['"]/g,
-  /\bexport\s+[^'"`;]*?\sfrom\s+['"]([^'"]+)['"]/g,
-  /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g,
-  /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g,
-  /\bnew\s+URL\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g
+  /\bfrom\s*['"]([^'"]+)['"]/g,
+  /\bimport\s*['"]([^'"]+)['"]/g,
+  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  /\bnew\s+URL\s*\(\s*['"]([^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g
 ];
 
 export function parseArgs(argv) {

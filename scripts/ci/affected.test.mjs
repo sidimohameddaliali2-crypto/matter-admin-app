@@ -61,3 +61,18 @@ test('argument parsing requires entries and a changed-file list', () => {
   assert.throws(() => parseArgs(['--entry']), /needs a value/);
   assert.throws(() => parseArgs(['--bogus', 'x']), /Unknown option/);
 });
+
+test('follows imports written without spaces', t => {
+  const root = fixture(t, {
+    'server/tests/a.test.js': "import test,{before}from'node:test';\nimport{b}from'../services/b.js';\nimport'./c.js';\nexport{d}from\"./d.js\";",
+    'server/services/b.js': '',
+    'server/tests/c.js': '',
+    'server/tests/d.js': ''
+  });
+  assert.deepEqual([...importClosure(root, ['server/tests/a.test.js'])].sort(), [
+    'server/services/b.js',
+    'server/tests/a.test.js',
+    'server/tests/c.js',
+    'server/tests/d.js'
+  ]);
+});

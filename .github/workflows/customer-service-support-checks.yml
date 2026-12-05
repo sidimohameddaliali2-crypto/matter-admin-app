@@ -179,7 +179,7 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: client/build
-          key: support-client-build-${{ hashFiles('client/package-lock.json', 'client/package.json', 'client/public/**', 'client/src/**', '.github/workflows/customer-service-support-checks.yml') }}
+          key: support-client-build-${{ hashFiles('client/**', '!client/build/**', '!client/node_modules/**', '.github/workflows/customer-service-support-checks.yml') }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         if: steps.build-cache.outputs.cache-hit != 'true'
         with:
