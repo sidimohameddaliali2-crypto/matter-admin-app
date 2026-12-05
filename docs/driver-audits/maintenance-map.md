@@ -370,12 +370,7 @@ delivery proof/status, original report evidence, Supabase reviews, source and
 builder controls are unchanged. No private source export or serving package
 needs replacement for this generic operational activity change.
 
-Local acceptance: `activityTrackerVisit.test.js` covers exact predicate
-boundaries, saved/unchanged/uncertain outcomes, original error propagation and
-real Mongoose writes in disposable MongoDB. Run the existing activity scope,
-transaction, journal, vehicle capture/store and Truckoom visit tests too.
-The optional integration uses `TRACKER_AUDIT_TEST_MONGO_URI` and refuses
-non-loopback/non-test databases; it drops only its synthetic database.
+Local acceptance: `activityPeopleOnly.test.js` covers that automated jobs, including tracker visits, record no activity, and that a person's change records one saved entry.
 
 Production acceptance remains pending: verify actual serving SHA and sample
 tracker write outcomes plus continuing operational GPS capture after a separately

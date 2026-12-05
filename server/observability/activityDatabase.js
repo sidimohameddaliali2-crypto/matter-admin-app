@@ -5,10 +5,9 @@ import { describeActivity } from './activityLanguage.js';
 import { shouldAuditModel, isAutomaticDriverLocation, isLocationOnlyUpdate } from './activityScope.js';
 
 export const isPersonActor = actor => Boolean(actor?.id) && !['system', 'anonymous'].includes(actor.kind);
-export const customerSelfServiceModels = new Set(['WeeklyMenu', 'MenuSelectionRecord']);
+export const customerSelfServiceModels = new Set(['WeeklyMenu', 'MenuSelectionRecord', 'Customer']);
 export const isPersonRequest = (request, modelName) => {
   if (!request) return false;
-  if (request.apiClient) return true;
   const actor = activityActor(request);
   return isPersonActor(actor) || (actor.kind === 'anonymous' && customerSelfServiceModels.has(modelName));
 };

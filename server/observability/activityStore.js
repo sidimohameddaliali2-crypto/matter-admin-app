@@ -150,8 +150,8 @@ export async function recordRequestActivity(req, res, { route, disconnected, con
   const succeeded = !disconnected && res.statusCode < 400 && !res.locals.traceOutcome &&
     !res.locals.activityResponseFailed && !res.locals.activityResponsePartial;
   if (!write || route.path.startsWith('/api/traceability')) return;
-  const anonymousKept = !succeeded && /^\/api\/(auth|menus\/customers)\//.test(route.path);
-  if (!isPersonActor(activityActor(req)) && !req.apiClient && !anonymousKept) return;
+  const anonymousKept = !succeeded && /^\/api\/(auth|partner\/auth|member\/auth|menus\/customers)\//.test(route.path);
+  if (!isPersonActor(activityActor(req)) && !anonymousKept) return;
   if (write && succeeded && context?.activityRecorded) return;
   if (!route.path.startsWith('/api/')) return;
   if (isAutomaticDriverLocation(req) && !disconnected && res.statusCode < 400 &&

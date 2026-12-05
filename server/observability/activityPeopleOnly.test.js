@@ -70,6 +70,7 @@ test('a partner system using an API key is recorded as a named client', async ()
   const f = fixture();
   await run({ request: { method: 'PATCH', apiClient: 'partner-a' } }, f, { modifiedCount: 1 });
   assert.equal(f.events.length, 1);
+  assert.deepEqual([f.events[0].actor.kind, f.events[0].actor.id, f.events[0].actor.name], ['api_client', 'partner-a', 'Partner system partner-a']);
 });
 
 test('a change inside an unconfirmable transaction leaves the request entry to record it', async () => {

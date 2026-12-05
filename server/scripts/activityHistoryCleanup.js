@@ -1,14 +1,14 @@
 import '../loadEnv.js';
 import mongoose from 'mongoose';
 
-export const personKinds = ['staff', 'partner', 'member'];
+export const personKinds = ['staff', 'partner', 'member', 'api_client'];
 export const keptStages = ['record_saved', 'record_not_saved', 'record_batch_result', 'action_response', 'form_validation_failed'];
-export const customerSelfServiceModels = ['WeeklyMenu', 'MenuSelectionRecord'];
+export const customerSelfServiceModels = ['WeeklyMenu', 'MenuSelectionRecord', 'Customer'];
 export const deleteFilter = {
   $nor: [
     { 'actor.kind': { $in: personKinds }, stage: { $in: keptStages } },
     { 'actor.kind': 'anonymous', stage: 'record_saved', 'record.type': { $in: customerSelfServiceModels } },
-    { 'actor.kind': 'anonymous', stage: 'action_response', outcome: { $ne: 'accepted' }, 'source.route': { $regex: '^/api/(auth|menus/customers)/' } },
+    { 'actor.kind': 'anonymous', stage: 'action_response', outcome: { $ne: 'accepted' }, 'source.route': { $regex: '^/api/(auth|partner/auth|member/auth|menus/customers)/' } },
   ],
 };
 
