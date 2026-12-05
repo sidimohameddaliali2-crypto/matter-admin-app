@@ -12,13 +12,15 @@ export const isPersonActor = actor => Boolean(actor?.id) && !['system', 'anonymo
 // Customers pick meals from public links without signing in. Those saves are
 // still a person's change, so they are kept even though the actor is unnamed.
 export const customerSelfServiceModels = new Set(['WeeklyMenu', 'MenuSelectionRecord']);
-const personContext = (modelName) => {
-  const request = traceContext()?.request;
+// Partner systems calling with an API key are named clients, not robots of ours.
+export const isPersonRequest = (request, modelName) => {
   if (!request) return false;
+  if (request.apiClient) return true;
   const actor = activityActor(request);
   return isPersonActor(actor) || (actor.kind === 'anonymous' && customerSelfServiceModels.has(modelName));
 };
-const markRecorded = () => {
+const personContext = (modelName) => isPersonRequest(traceContext()?.request, modelName);
+export const markRecorded = () => {
   const context = traceContext();
   if (context) context.activityRecorded = true;
 };
@@ -190,12 +192,16 @@ export function wrapActivitySession(session, write) {
   return session;
 }
 async function complete(event, session, write) {
-  markRecorded();
   if (session?.inTransaction()) {
-    if (session[wrappedSession]) session[pendingWrites].push(event);
+    // An unwrapped session cannot confirm its commit here; the request's own
+    // entry records the action instead.
+    if (!session[wrappedSession]) return;
+    session[pendingWrites].push(event);
+    markRecorded();
     return;
   }
   await write(event);
+  markRecorded();
 }
 
 export function createActivityPlugin({ write }) {

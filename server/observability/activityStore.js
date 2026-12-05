@@ -149,9 +149,11 @@ export async function recordRequestActivity(req, res, { route, disconnected, con
   const write = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
   const succeeded = !disconnected && res.statusCode < 400 && !res.locals.traceOutcome &&
     !res.locals.activityResponseFailed && !res.locals.activityResponsePartial;
-  // Only changes attempted by a signed-in person are history. Reads are not.
+  // Only changes attempted by a person are history. Reads are not.
   if (!write || route.path.startsWith('/api/traceability')) return;
-  if (!isPersonActor(activityActor(req))) return;
+  // Failed sign-ins and failed customer meal picks are kept for security and support.
+  const anonymousKept = !succeeded && /^\/api\/(auth|menus\/customers)\//.test(route.path);
+  if (!isPersonActor(activityActor(req)) && !req.apiClient && !anonymousKept) return;
   // A successful write that already saved a record entry needs no second entry.
   if (write && succeeded && context?.activityRecorded) return;
   if (!route.path.startsWith('/api/')) return;

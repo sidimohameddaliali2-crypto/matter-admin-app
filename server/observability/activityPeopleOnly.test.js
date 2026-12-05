@@ -65,3 +65,21 @@ test('a customer picking meals from a public link is kept; other anonymous saves
   assert.equal(f.events.length, 1);
   assert.equal(f.events[0].stage, 'record_saved');
 });
+
+test('a partner system using an API key is recorded as a named client', async () => {
+  const f = fixture();
+  await run({ request: { method: 'PATCH', apiClient: 'partner-a' } }, f, { modifiedCount: 1 });
+  assert.equal(f.events.length, 1);
+});
+
+test('a change inside an unconfirmable transaction leaves the request entry to record it', async () => {
+  const events = []; const pre = {}; const post = {};
+  createActivityPlugin({ write: async event => { events.push(event); } })({ options: {},
+    pre(name, ...args) { pre[name] = args.at(-1); }, post(name, ...args) { const hook = args.at(-1); if (hook.length !== 3) post[name] = hook; } });
+  const session = { inTransaction: () => true };
+  const context = { request: staff.request };
+  const document = { isNew: true, constructor: { modelName: 'Delivery' }, $locals: {}, $session: () => session, toObject: () => ({ _id: 'd1' }) };
+  await inTraceContext(context, async () => { await pre.save.call(document); await post.save.call(document, document); });
+  assert.equal(events.length, 0);
+  assert.equal(context.activityRecorded, undefined);
+});

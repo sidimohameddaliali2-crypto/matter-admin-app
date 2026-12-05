@@ -6,6 +6,10 @@
 //   node scripts/activityHistoryCleanup.js --apply    # deletes, in batches
 //
 // Take a backup first. Deletion cannot be undone.
+// Older rows may keep both a record_saved and a successful action_response for
+// the same request; those duplicates are left as they are.
+// After the people-only release is deployed, run the dry run again: events
+// queued in a server's on-disk journal before the release can still arrive.
 import '../loadEnv.js';
 import mongoose from 'mongoose';
 
