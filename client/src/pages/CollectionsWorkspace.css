@@ -146,3 +146,29 @@ footer{font-size:13px}
 .scroll .retry-register th:last-child,.scroll .retry-register td:last-child{width:145px}
 .retry-register .schedule-pickup{white-space:nowrap;background:#eaf5df;border-color:#c7dfb2;color:#1d432c;font-weight:600}
 }
+.day-strip{margin:12px 0;padding:12px;border:1px solid #d6dee5;border-radius:12px}
+.day-strip header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
+.day-strip header button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;border:1px solid #d6dee5;border-radius:8px;background:white}
+.day-strip .legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:12px;color:#4b5767}
+.day-strip .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:-6px}
+.day-strip .usual-swatch{background:#f1f8e9;border:1px solid #b5d99c}
+.day-strip ol{display:grid;grid-template-columns:repeat(12,minmax(84px,1fr));gap:6px;margin:0;padding:0;list-style:none;overflow-x:auto}
+.day-strip .day{display:flex;flex-direction:column;align-items:flex-start;gap:4px;width:100%;min-height:96px;padding:8px 10px;border:1px solid #e3e7eb;border-radius:10px;background:white;text-align:left;cursor:pointer}
+.day-strip .day.usual{background:#f1f8e9;border-color:#cfe6bd}
+.day-strip .day.today{border:2px solid #14243d}
+.day-strip .day.selected{background:#14243d;border-color:#14243d;color:white}
+.day-strip .day b{font-size:20px;line-height:1}
+.day-strip .weekday,.day-strip .day small{font-size:12px;color:#4b5767}
+.day-strip .day.selected .weekday,.day-strip .day.selected small{color:#dfe6ee}
+.day-strip .count{font-size:13px;font-weight:700}
+.tone.done,.count.done{color:#166534;background:none}.tone.assigned,.count.assigned{color:#1e40af}.tone.attention,.count.attention{color:#b4410c}.count.empty{color:#667488}
+.day-strip .legend .tone{background:currentColor}
+.day-strip .day.selected .count{color:#d4f28a}
+.date-pick{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.day-calendar{max-width:300px}
+.day-calendar-note{margin:6px 0 0;font-size:12px;color:#4b5767}
+.date-filter .usual-day .rdp-day_button,.pickup-calendar .usual-day:not(.rdp-disabled):not(.rdp-selected) .rdp-day_button{background:#f1f8e9}
+.date-filter .day-calendar .rdp-day_button{position:relative;width:38px;height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+.date-filter .day-calendar .rdp-selected .rdp-day_button{background:#183b2c;color:white}
+.day-count{font-size:10px;font-weight:700;line-height:1;padding:1px 5px;border-radius:999px}
+.day-count.done{background:#dcfce7;color:#166534}.day-count.assigned{background:#dbeafe;color:#1e3a8a}.day-count.attention{background:#ffedd5;color:#9a3412}

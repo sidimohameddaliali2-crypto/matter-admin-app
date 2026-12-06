@@ -57,6 +57,7 @@ Rolling back: until a module is switched over, Mongo remains its live source, so
 | `20261205160000_initial_schema` | Yes while no module uses Postgres: drop the database and switch the flag back |
 | `20261205190000_data_exceptions` | Yes: drop `data_exceptions` and the `customers_code_is_real` constraint |
 | `20261205200000_failed_stop_reports` | Yes: drop the four `failed_stop_*` columns and `delivery_evidence_failed_stop_complete` |
+| `20261206090000_collection_off_schedule_reason` | Yes: drop `delivery_collections.off_schedule_reason` |
 
 ## Core entities
 
@@ -101,6 +102,7 @@ erDiagram
 | One delivery per subscription, day and slot | Re-running an import must not duplicate | unique `(matter_subscription_id, service_date, slot)` |
 | A delivered job keeps its subscription cycle | A sync once re-pointed completed deliveries to newer renewals | `keep_delivery_lineage()` trigger |
 | A failed stop keeps the driver's reason and note, and the last report stays after a later delivery | Reasons were silently dropped in Mongo, so staff never saw why a stop failed; what happened afterwards is in the delivery history | `delivery_evidence.failed_stop_*` columns: reason limited to `kitchen`, `location`, `other`; note at most 1,000 characters; a report always has a reason and a time |
+| A bag pickup outside Tuesday, Friday or Saturday says why | Pickups normally run on those three days, but emergency and customer-requested pickups happen on other days and must still reach the driver. Staff give a short reason so the exception is visible later | `delivery_collections.off_schedule_reason`: blank not allowed, at most 500 characters. The app requires it for a new pickup on another day; a reschedule or follow-up keeps its reason in the delivery history instead. Older pickups have none |
 | Offline replays cannot overwrite newer changes | Driver and offline updates overwrote each other | `deliveries.version` (optimistic lock) |
 | Deposits are a ledger | A stored balance cannot be audited | `bag_deposit_ledger`, append-only, signed amounts |
 | History and money rows are append-only | Audit | `forbid_change()` row and TRUNCATE triggers on `subscription_events`, `bag_deposit_ledger` |

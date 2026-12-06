@@ -186,3 +186,14 @@ test('completed pages sort pickup occurrence before pagination across storage fo
   assert.deepEqual(stages.slice(2, 5), [{ $sort: { pickupTime: -1, _id: -1 } }, { $skip: 6 }, { $limit: 6 }]);
   assert.equal(stages[5].$project.collectionDetails, 1);
 });
+test('pickup calendar returns per-day counts and rejects a bad range before reading', async () => {
+  const find = mock.method(Delivery, 'find', () => ({ select: () => ({ lean: () => ({ cursor: () => [
+    { status: 'assigned', driver: ownerId, scheduledTime: new Date('2026-12-05T20:00:00Z') },
+  ] }) }) }));
+  const res = await invoke('/calendar', 'get', { query: { from: '2026-12-05', to: '2026-12-06' } });
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body.data.map(day => [day.date, day.usual, day.booked, day.inProgress]), [['2026-12-05', true, 0, 0], ['2026-12-06', false, 1, 1]]);
+  const bad = await invoke('/calendar', 'get', { query: { from: '2026-12-06', to: '2026-12-01' } });
+  assert.equal(bad.code, 400);
+  assert.equal(find.mock.callCount(), 1);
+});

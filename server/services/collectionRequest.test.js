@@ -4,9 +4,27 @@ import { buildCollectionRequest as build } from './collectionRequest.js';
 const buildCollectionRequest = (input, customer, actor, now = new Date('2026-11-22T08:00:00Z')) => build(input, customer, actor, now);
 
 const valid = { customerSource: 'manual', customerName: 'Jane Smith', address: 'Al Quoz, Dubai', collectionDate: '2026-11-27', refundRequestedAfterCollection: false };
-test('weekly collection schedule accepts only Tuesday Friday and Saturday in Dubai', () => {
-  for (const day of ['24', '27', '28']) assert.doesNotThrow(() => buildCollectionRequest({ ...valid, collectionDate: `2026-11-${day}` }, null, 'staff'));
-  for (const day of ['23', '25', '26', '29']) assert.throws(() => buildCollectionRequest({ ...valid, collectionDate: `2026-11-${day}` }, null, 'staff'), /Tuesday, Friday and Saturday/);
+test('usual Tuesday Friday and Saturday pickups need no extra reason', () => {
+  for (const day of ['24', '27', '28']) {
+    const result = buildCollectionRequest({ ...valid, collectionDate: `2026-11-${day}` }, null, 'staff');
+    assert.equal(result.collectionRequest.offScheduleReason, undefined);
+  }
+});
+test('a pickup on any other day needs a short reason, which is kept on the request', () => {
+  for (const day of ['23', '25', '26', '29']) {
+    assert.throws(() => buildCollectionRequest({ ...valid, collectionDate: `2026-11-${day}` }, null, 'staff'), /reason/);
+    assert.throws(() => buildCollectionRequest({ ...valid, collectionDate: `2026-11-${day}`, offScheduleReason: '   ' }, null, 'staff'), /reason/);
+    assert.throws(() => buildCollectionRequest({ ...valid, collectionDate: `2026-11-${day}`, offScheduleReason: 'x'.repeat(501) }, null, 'staff'), /500/);
+  }
+  const result = buildCollectionRequest({ ...valid, collectionDate: '2026-11-29', offScheduleReason: '  Emergency: customer travelling  ' }, null, 'staff');
+  assert.equal(result.scheduledTime.toISOString(), '2026-11-28T20:00:00.000Z');
+  assert.equal(result.collectionRequest.offScheduleReason, 'Emergency: customer travelling');
+});
+test('a same-day emergency pickup on a non-usual day is accepted until Dubai midnight', () => {
+  const lateSunday = new Date('2026-12-06T19:30:00Z');
+  const result = buildCollectionRequest({ ...valid, collectionDate: '2026-12-06', offScheduleReason: 'Bags piling up at the door' }, null, 'staff', lateSunday);
+  assert.equal(result.scheduledTime.toISOString(), '2026-12-05T20:00:00.000Z');
+  assert.throws(() => buildCollectionRequest({ ...valid, collectionDate: '2026-12-06', offScheduleReason: 'Too late' }, null, 'staff', new Date('2026-12-06T20:30:00Z')), /today or later/);
 });
 test('manual requests get unique identities and never claim customer matching', () => {
   const first = buildCollectionRequest(valid, null, 'staff');

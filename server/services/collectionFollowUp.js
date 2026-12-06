@@ -25,7 +25,7 @@ export function followUpRequest(record, input, actor, customer, now = new Date()
     throw refundError('The attempt changed. Refresh before scheduling a follow-up.', 409);
   }
   const attemptDate = noBagAttemptDate(record);
-  const scheduledTime = collectionScheduledTime(input.collectionDate, now);
+  const scheduledTime = collectionScheduledTime(input.collectionDate, now, input.reason);
   if (!isDateKey(attemptDate) || input.collectionDate <= attemptDate) throw refundError('Choose a follow-up service day after the original attempt.');
   const request = record.collectionRequest || {};
   const directory = customer?.customerId === record.customerId && request.customerSource === 'internal' ? customer : null;

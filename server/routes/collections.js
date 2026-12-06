@@ -24,6 +24,7 @@ import { buildCollectionRequest } from '../services/collectionRequest.js';
 import { existingFollowUp, followUpRequest } from '../services/collectionFollowUp.js';
 import { assignmentHistoryEvent, deliveryHistoryEvent, recordDeliveryHistoryReporting, withDeliveryHistoryTransaction } from '../services/deliveryHistory.js';
 import { collectionReschedule } from '../services/collectionReschedule.js';
+import { calendarDays, calendarFields, calendarQuery, summarizeCalendar } from '../services/collectionCalendar.js';
 import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
 import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
 import { saveReportingDelivery, withReportingEvents, recordReportingDeliveryChanges } from '../services/reportingOutbox.js';
@@ -268,6 +269,13 @@ router.get('/summary', async (req, res) => {
     ]);
     res.json({ success: true, openCount, unassigned, pastDate, pendingRefunds, serviceDate, cohort, asOf: new Date() });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load the work summary.' }); }
+});
+router.get('/calendar', async (req, res) => {
+  try {
+    const days = calendarDays(req.query);
+    const data = await summarizeCalendar(Delivery.find(calendarQuery(days)).select(calendarFields).lean().cursor(), days);
+    res.json({ success: true, data, asOf: new Date() });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load pickup days.' }); }
 });
 router.get('/refunds', async (req, res) => {
   try {
