@@ -217,7 +217,6 @@ const PermissionBasedRoute = ({ children, permission }) => {
   return children;
 };
 
-// Dispatch roles with deliveries, or Customer Service staff (they add and follow pickups only).
 const CollectionRoute = ({ children }) => {
   const authUser = useSelector((state) => state.auth.user);
   const location = useLocation();

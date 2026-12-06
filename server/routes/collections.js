@@ -298,8 +298,6 @@ router.get('/summary', async (req, res) => {
     res.json({ success: true, openCount, unassigned, pastDate, pendingRefunds, serviceDate, cohort, day, next, toAssign, asOf: new Date() });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load the work summary.' }); }
 });
-// Pickups Osman still has to give a driver: open, not archived, no driver, today or later.
-// Earlier days are left out because a past-date pickup must be rescheduled before it can be assigned.
 router.get('/to-assign', async (req, res) => {
   try {
     const todayStart = businessDayStart(toBusinessDateKey(new Date()));

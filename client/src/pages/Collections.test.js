@@ -289,7 +289,6 @@ function workspaceResponse(url, rows, cohort = sampleCohort) {
   if (url.endsWith('/detail')) return { data: { data: rows.find(row => url.includes('/' + row._id + '/')) } };
   return { data: { data: rows, total: rows.length, pages: 1, canEditRefundRequest: true } };
 }
-// Fires every handler still subscribed to a socket event, like the real socket does.
 function socketEvent(name) {
   const removed = new Set(mockSocket.off.mock.calls.filter(([event]) => event === name).map(([, handler]) => handler));
   const handlers = mockSocket.on.mock.calls.filter(([event, handler]) => event === name && !removed.has(handler)).map(([, handler]) => handler);

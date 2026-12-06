@@ -3,8 +3,6 @@ import React from 'react';
 const dayName = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
 const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
 
-// Shows only what someone has to act on for the selected day. Zeros are hidden.
-// The numbers come from the same day counts as the day strip, so the two always agree.
 export default function PickupDaySummary({ date, today, day, next, onView, onAssign, onSelectDay }) {
   const past = today && date < today;
   if (!day) return <section className="pickup-summary line" aria-label="Pickup progress" aria-busy="true"><span>Loading pickups for {dayName(date)}…</span></section>;

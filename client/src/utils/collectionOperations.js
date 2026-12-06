@@ -43,7 +43,6 @@ export function pickupDayText(day, today) {
   return { line, detail };
 }
 
-// Mirrors server/services/collectionAccess.js. The server decides; this only picks which buttons to show.
 export function collectionAccessFor(user) {
   if (!user) return null;
   const permissions = user.permissions || {};

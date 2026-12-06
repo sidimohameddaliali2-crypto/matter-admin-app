@@ -3,9 +3,6 @@ import { effectivePermissions } from '../models/User.js';
 export const collectionDispatchRoles = ['super_admin', 'admin', 'manager', 'dispatcher'];
 const noStaffDesk = ['driver', 'kitchen', 'yellowblock_user', 'store_keeper'];
 
-// Who may use Bag collections, and how much of it.
-// 'dispatch': the whole page (assign, reschedule, refunds, archive).
-// 'cs': Customer Service books pickups and follows them; it never assigns drivers or changes records.
 export function collectionAccess(user) {
   if (!user || user.isActive === false) return null;
   const permissions = effectivePermissions(user);

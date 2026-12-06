@@ -7,7 +7,6 @@ import Delivery from '../models/Delivery.js';
 const original = { findCustomer: Customer.findOne, save: Delivery.prototype.save };
 afterEach(() => { Customer.findOne = original.findCustomer; Delivery.prototype.save = original.save; });
 const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
-// A Friday at least a week ahead, so the test never ages into a past date.
 function nextFriday() {
   const day = new Date(Date.now() + 7 * 864e5);
   while (day.getUTCDay() !== 5) day.setUTCDate(day.getUTCDate() + 1);

@@ -8,7 +8,6 @@ import { dubaiDateKey } from '../../utils/collectionOperations';
 const dayName = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
 const addedAt = value => value ? new Date(value).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 
-// One list of every pickup from today on that has no driver. Pick a driver per row, then one Save.
 export default function AssignDriversSheet({ open, drivers, onClose, onSaved, onShowOlder }) {
   const [rows, setRows] = useState(null);
   const [older, setOlder] = useState(0);
