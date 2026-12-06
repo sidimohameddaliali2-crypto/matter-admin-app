@@ -10,6 +10,9 @@ import { canAssign, pickupOutcome, timestamp } from './CollectionPickupTable';
 
 const pickupDay = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const formatDate = value => new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', dateStyle: 'medium' });
+const historyLabels = { collection_rescheduled: 'Day changed', collection_cancelled: 'Cancelled', collection_reopened: 'Restored', collection_change_undone: 'Change undone', driver_assigned: 'Driver assigned', driver_reassigned: 'Driver changed', driver_unassigned: 'Driver removed' };
+const historyLabel = status => historyLabels[status] || String(status || 'Update').replaceAll('_', ' ');
+
 export default function CollectionPickupDetail({ row, detail, error, loading, onClose, refresh, canManage, archiveBusy, onRestore, onEditRefund, onReschedule, onHistory, onAssign, onSchedule, onCancel, onReopen }) {
   const record = { ...row, ...detail };
   const pickup = record.pickup || {};
@@ -103,7 +106,7 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
           {record.collectionRequest?.duplicateReason && <p>Additional request reason: {record.collectionRequest.duplicateReason}</p>}
           <Link to={`/deliveries/${record._id}`}>View collection →</Link>
       <details><summary>Collection event history</summary>
-        {detail && (record.timeline?.length ? <ol>{record.timeline.map((event, i) => <li key={event._id || i}>{event.status} · {timestamp(event.timestamp)}{event.actor?.name && ' · ' + event.actor.name}{event.notes && <p>{event.notes}</p>}</li>)}</ol> : <p>No history recorded.</p>)}
+        {detail && (record.timeline?.length ? <ol>{record.timeline.map((event, i) => <li key={event._id || i}>{historyLabel(event.status)} · {timestamp(event.timestamp)}{event.actor?.name && ' · ' + event.actor.name}{event.notes && <p>{event.notes}</p>}</li>)}</ol> : <p>No history recorded.</p>)}
         {!detail && <p>History unavailable until detail loads.</p>}
       </details>
     </section>

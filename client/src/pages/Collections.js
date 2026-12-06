@@ -83,7 +83,7 @@ export default function Collections() {
     await load();
   }
   const [historicalRecord, setHistoricalRecord] = useState(null);
-  const [assigning, setAssigning] = useState(null), [assignmentDriver, setAssignmentDriver] = useState(''), [assignmentBusy, setAssignmentBusy] = useState(false), [assignmentError, setAssignmentError] = useState('');
+  const [assigning, setAssigning] = useState(null), [assignmentDriver, setAssignmentDriver] = useState(''), [assignmentNote, setAssignmentNote] = useState(''), [assignmentBusy, setAssignmentBusy] = useState(false), [assignmentError, setAssignmentError] = useState('');
   const assignmentSaving = useRef(false);
   const [rescheduling, setRescheduling] = useState(null), [rescheduleDate, setRescheduleDate] = useState(''), [rescheduleReason, setRescheduleReason] = useState(''), [rescheduleError, setRescheduleError] = useState(''), [rescheduleBusy, setRescheduleBusy] = useState(false);
   const rescheduleSaving = useRef(false);
@@ -94,8 +94,7 @@ export default function Collections() {
     const timer = setTimeout(() => setUndo(null), 10000);
     return () => clearTimeout(timer);
   }, [undo]);
-  const latest = async id => (await api.get('/collections/' + id + '/detail')).data.data;
-  const offerUndo = (message, revert) => { setNotice(''); setUndo({ message, revert }); };
+  const offerUndo = (message, saved, done) => { if (!saved?._id || !saved.updatedAt) { setNotice(message); return; } setNotice(''); setUndo({ message, revert: async () => { await api.post('/collections/' + saved._id + '/undo', { expectedUpdatedAt: saved.updatedAt }); setNotice(done); } }); };
   async function runUndo() {
     const current = undo; setUndo(null);
     if (!current) return;
@@ -104,13 +103,9 @@ export default function Collections() {
     await load();
   }
   async function cancelPickup(record, reason) {
-    await api.post('/collections/' + record._id + '/cancel', { reason, expectedUpdatedAt: record.updatedAt });
+    const { data } = await api.post('/collections/' + record._id + '/cancel', { reason, expectedUpdatedAt: record.updatedAt });
     setCancelling(null);
-    offerUndo((record.customerName || 'Pickup') + ' cancelled.', async () => {
-      const fresh = await latest(record._id);
-      await api.post('/collections/' + record._id + '/reopen', { expectedUpdatedAt: fresh.updatedAt });
-      setNotice('Undone. ' + (record.customerName || 'The pickup') + ' is back.');
-    });
+    offerUndo((record.customerName || 'Pickup') + ' cancelled.', data?.data, 'Undone. ' + (record.customerName || 'The pickup') + ' is back.');
     await load();
   }
   async function reopenPickup(record) {
@@ -124,15 +119,10 @@ export default function Collections() {
     if (!rescheduleDate) { setRescheduleError('Choose a new collection date.'); return; }
     rescheduleSaving.current = true; setRescheduleBusy(true); setRescheduleError('');
     try {
-      await api.post(`/collections/${rescheduling._id}/reschedule`, { collectionDate: rescheduleDate, reason: rescheduleReason.trim(), expectedUpdatedAt: rescheduling.updatedAt });
+      const { data } = await api.post(`/collections/${rescheduling._id}/reschedule`, { collectionDate: rescheduleDate, reason: rescheduleReason.trim(), expectedUpdatedAt: rescheduling.updatedAt });
       const record = rescheduling, from = dubaiDateKey(record.scheduledTime), moved = (record.customerName || 'Pickup') + ' moved to ' + dayLabel(rescheduleDate) + '.' + (record.driver ? ' Driver kept.' : '');
       setRescheduling(null);
-      if (from >= dubaiDateKey()) offerUndo(moved, async () => {
-        const fresh = await latest(record._id);
-        await api.post(`/collections/${record._id}/reschedule`, { collectionDate: from, reason: record.collectionRequest?.offScheduleReason || 'Undo: back to the original day', expectedUpdatedAt: fresh.updatedAt });
-        setNotice('Undone. Back on ' + dayLabel(from) + '.');
-      });
-      else setNotice(moved);
+      offerUndo(moved, data?.data, 'Undone. Back on ' + dayLabel(from) + '.');
       await load();
     } catch (err) { setRescheduleError(err.response?.data?.message || 'Could not reschedule this collection.'); }
     finally { rescheduleSaving.current = false; setRescheduleBusy(false); }
@@ -195,7 +185,7 @@ export default function Collections() {
   const [detailRow, setDetailRow] = useState(null);
   const [selected, setSelected] = useState(new Map());
   const [bulkFailures, setBulkFailures] = useState([]);
-  const [bulkDriver, setBulkDriver] = useState('');
+  const [bulkDriver, setBulkDriver] = useState(''), [bulkNote, setBulkNote] = useState('');
   const [bulkBusy, setBulkBusy] = useState(false);
   const bulkSaving = useRef(false);
   const range = {dateFrom, dateTo};
@@ -249,7 +239,7 @@ export default function Collections() {
     : <span className="live off" role="status">Reconnecting · updated {readTime} <button type="button" className="link" onClick={load} disabled={loading}>Retry</button></span>);
   const selectedRows = [...selected.values()];
   const quantities = selectedBags(selectedRows);
-  const beginAssign = record => { setAssigning(record); setAssignmentDriver(record.driver?._id || ''); setAssignmentError(''); };
+  const beginAssign = record => { setAssigning(record); setAssignmentDriver(record.driver?._id || ''); setAssignmentNote(''); setAssignmentError(''); };
   const beginReschedule = record => { setRescheduling(record); setRescheduleDate(''); setRescheduleReason(''); setRescheduleError(''); };
   const chooseRows = (rows, checked) => setSelected(previous => {
     const next = new Map(previous);
@@ -263,13 +253,14 @@ export default function Collections() {
     try {
       for (const row of selectedRows) {
         try {
-          await saveDeliveryAssignment('assign', { deliveryIds: [row._id], driverId: bulkDriver, expectedUpdatedAt: row.updatedAt });
+          await saveDeliveryAssignment('assign', { deliveryIds: [row._id], driverId: bulkDriver, expectedUpdatedAt: row.updatedAt, ...(bulkNote.trim() && { note: bulkNote.trim() }) });
           successes.push(row);
         } catch (err) {
           failures.push({ id: row._id, name: row.customerName, message: err.response?.data?.message || 'Assignment unconfirmed. Retry to check the same operation.' });
         }
       }
       chooseRows(successes, false);
+      if (!failures.length) setBulkNote('');
       setBulkFailures(failures);
       setNotice(successes.length + ' of ' + selectedRows.length + ' pickups assigned.');
       await load();
@@ -284,16 +275,11 @@ export default function Collections() {
     event.preventDefault(); if (assignmentSaving.current) return;
     assignmentSaving.current = true; setAssignmentBusy(true); setAssignmentError('');
     try {
-      await saveDeliveryAssignment('assign', { deliveryIds: [assigning._id], driverId: assignmentDriver, expectedUpdatedAt: assigning.updatedAt });
+      const { data } = await saveDeliveryAssignment('assign', { deliveryIds: [assigning._id], driverId: assignmentDriver, expectedUpdatedAt: assigning.updatedAt, ...(assignmentNote.trim() && { note: assignmentNote.trim() }) });
       const record = assigning, previous = String(record.driver?._id || record.driver || ''), chosen = people.drivers.find(person => person._id === assignmentDriver)?.name || 'the driver';
       setAssigning(null);
       if (previous === assignmentDriver) setNotice('Driver assigned.');
-      else offerUndo((record.customerName || 'Pickup') + (previous ? ' moved to ' : ' assigned to ') + chosen + '.', async () => {
-        const fresh = await latest(record._id);
-        if (previous) await saveDeliveryAssignment('assign', { deliveryIds: [record._id], driverId: previous, expectedUpdatedAt: fresh.updatedAt });
-        else await saveDeliveryAssignment('unassign', { deliveryIds: [record._id] });
-        setNotice(previous ? 'Undone. The first driver has it again.' : 'Undone. It needs a driver again.');
-      });
+      else offerUndo((record.customerName || 'Pickup') + (previous ? ' moved to ' : ' assigned to ') + chosen + '.', data?.data?.deliveries?.[0], previous ? 'Undone. The first driver has it again.' : 'Undone. It needs a driver again.');
       await load();
     } catch (err) { setAssignmentError(err.response?.data?.message || 'Could not assign this collection.'); }
     finally { assignmentSaving.current = false; setAssignmentBusy(false); }
@@ -495,6 +481,7 @@ export default function Collections() {
     <Dialog open={!!assigning} onClose={() => { if (!assignmentBusy) setAssigning(null); }} disableEscapeKeyDown={assignmentBusy} fullWidth maxWidth="sm" aria-labelledby="collection-assignment-title">
       <section className="collection-card"><h2 id="collection-assignment-title">{assigning?.driver ? 'Change driver' : 'Assign a driver'}</h2><p><strong>{assigning?.customerName}</strong></p>{editChanged && <p role="alert">Another update arrived. Review the current record before assigning.</p>}<form onSubmit={assignDriver}><fieldset disabled={assignmentBusy}><legend className="sr-only">Driver assignment</legend>
         <label htmlFor="collection-assign-driver">Driver</label><select id="collection-assign-driver" required value={assignmentDriver} onChange={event => setAssignmentDriver(event.target.value)}><option value="">Choose a driver</option>{people.drivers.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
+        <label htmlFor="collection-assign-note">Note (optional)</label><input id="collection-assign-note" maxLength={300} placeholder="For example: Ali is off sick" value={assignmentNote} onChange={event => setAssignmentNote(event.target.value)} />
         {assignmentError && <p role="alert" className="collection-error">{assignmentError}</p>}
         <div className="collection-refund-filters"><button type="submit" className="collection-primary">{assignmentBusy ? 'Assigning…' : 'Save driver'}</button><button type="button" className="collection-secondary" onClick={() => setAssigning(null)}>Cancel</button></div>
       </fieldset></form></section>
@@ -511,6 +498,7 @@ export default function Collections() {
         {selectedRows.length > 0 && <section aria-label="Bulk assignment" className="collection-bulk">
           <div><strong>{selectedRows.length} selected pickups</strong><small>{quantities.known} known expected bags · {quantities.unknown} with unknown quantities</small></div>
           <select aria-label="Driver for selected pickups" value={bulkDriver} disabled={bulkBusy} onChange={e => setBulkDriver(e.target.value)}><option value="">Choose a driver</option>{people.drivers.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
+          <input aria-label="Note for selected pickups (optional)" placeholder="Note (optional)" maxLength={300} value={bulkNote} disabled={bulkBusy} onChange={e => setBulkNote(e.target.value)} />
           <button type="button" className="collection-secondary" disabled={!bulkDriver || bulkBusy} onClick={assignSelected}>{bulkBusy ? 'Assigning…' : 'Assign selected'}</button>
           <button type="button" className="collection-secondary" disabled={bulkBusy} onClick={() => { setSelected(new Map()); setBulkFailures([]); }}>Clear selection</button>
         </section>}

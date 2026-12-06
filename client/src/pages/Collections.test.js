@@ -251,16 +251,18 @@ test('a hidden invalidation is retained and a pending debounce cannot read after
 test('an open collection can be assigned from this page with its current revision', async () => {
   const record = { _id: 'collection-1', customerName: 'Sara', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
-  api.patch.mockResolvedValue({ data: { success: true } });
+  api.patch.mockResolvedValue({ data: { success: true, data: { deliveries: [{ ...record, status: 'assigned', updatedAt: '2026-11-24T08:01:00Z' }] } } });
   await act(async () => root.render(<Collections key="assignment" />));
   await click(container.querySelector('button.name'));
   await click(button('Assign a driver'));
   await change('#collection-assign-driver', 'driver-1');
+  await change('#collection-assign-note', '  Customer asked for Ali  ');
   await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
-  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt, operationId: expect.any(String) });
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt, note: 'Customer asked for Ali', operationId: expect.any(String) });
   expect(container.textContent).toContain('Sara assigned to Driver One.');
   await click(button('Undo'));
-  expect(api.patch).toHaveBeenLastCalledWith('/deliveries/unassign-driver', { deliveryIds: ['collection-1'], operationId: expect.any(String) });
+  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-1/undo', { expectedUpdatedAt: '2026-11-24T08:01:00Z' });
+  expect(api.patch).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain('Undone. It needs a driver again.');
 });
 
@@ -268,6 +270,7 @@ test('an open collection can be assigned from this page with its current revisio
 test('staff explicitly reschedule a collection with a reason and expected revision', async () => {
   const record = { _id: 'collection-2', customerName: 'Sara', status: 'assigned', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  api.post.mockResolvedValue({ data: { success: true, data: { ...record, scheduledTime: '2026-12-03T20:00:00Z', updatedAt: '2026-11-24T09:00:00Z' } } });
   await act(async () => root.render(<Collections key="reschedule" />));
   await click(document.querySelector('button.name')); await click(button('Change day'));
   const calendar = document.querySelector('[aria-labelledby="collection-reschedule-title"]');
@@ -278,9 +281,8 @@ test('staff explicitly reschedule a collection with a reason and expected revisi
   await act(async () => document.querySelector('[aria-labelledby="collection-reschedule-title"] form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(api.post).toHaveBeenCalledWith('/collections/collection-2/reschedule', { collectionDate: '2026-12-04', reason: 'Customer requested Friday', expectedUpdatedAt: record.updatedAt });
   expect(container.textContent).toContain('Sara moved to Fri 4 Dec.');
-  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/collection-2/detail' ? { data: { ...record, scheduledTime: '2026-12-03T20:00:00Z', updatedAt: '2026-11-24T09:00:00Z' } } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
   await click(button('Undo'));
-  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-2/reschedule', { collectionDate: '2026-11-28', reason: 'Undo: back to the original day', expectedUpdatedAt: '2026-11-24T09:00:00Z' });
+  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-2/undo', { expectedUpdatedAt: '2026-11-24T09:00:00Z' });
   expect(container.textContent).toContain('Undone. Back on Sat 28 Nov.');
 });
 
@@ -629,8 +631,8 @@ test('driver-reported bag counts are labelled as reported, not collected', async
 test('the row menu cancels a pickup with a reason, and Undo restores it', async () => {
   const record = { _id: 'collection-9', customerName: 'Noor', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'to_assign', serviceDate: '2026-11-28' } };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] }
-    : url === '/collections/collection-9/detail' ? { data: { ...record, status: 'cancelled', updatedAt: '2026-11-24T08:05:00Z' } }
     : url === '/collections' ? { data: [record], total: 1, pages: 1, counts: { booked: 1, all: 1, cancelled: 0 } } : { data: [], total: 0 } }));
+  api.post.mockResolvedValue({ data: { success: true, data: { ...record, status: 'cancelled', updatedAt: '2026-11-24T08:05:00Z' } } });
   await act(async () => root.render(<Collections key="cancel" />));
   await click(container.querySelector('button[aria-label="Change or cancel Noor"]'));
   expect([...container.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['Assign a driver', 'Change day', 'Cancel pickup', 'View details']);
@@ -644,13 +646,14 @@ test('the row menu cancels a pickup with a reason, and Undo restores it', async 
   expect(api.post).toHaveBeenCalledWith('/collections/collection-9/cancel', { reason: 'Booked twice', expectedUpdatedAt: record.updatedAt });
   expect(container.textContent).toContain('Noor cancelled.');
   await click(button('Undo'));
-  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-9/reopen', { expectedUpdatedAt: '2026-11-24T08:05:00Z' });
+  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-9/undo', { expectedUpdatedAt: '2026-11-24T08:05:00Z' });
   expect(container.textContent).toContain('Undone. Noor is back.');
 });
 
 test('a written cancel reason wins over a chosen one, and the Undo offer ends after 10 seconds', async () => {
   const record = { _id: 'collection-10', customerName: 'Rami', status: 'assigned', driver: { _id: 'driver-1', profile: { firstName: 'Hassan' } }, scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'in_progress', serviceDate: '2026-11-28' } };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  api.post.mockResolvedValue({ data: { success: true, data: { ...record, status: 'cancelled', updatedAt: '2026-11-24T08:05:00Z' } } });
   await act(async () => root.render(<Collections key="cancel-own" />));
   await click(container.querySelector('button[aria-label="Change or cancel Rami"]'));
   await click([...container.querySelectorAll('[role=menuitem]')].find(item => item.textContent === 'Cancel pickup'));
@@ -683,6 +686,7 @@ test('a cancelled pickup shows its reason and can be restored from its details',
 test('cancelling from the details panel closes the dialog and offers Undo', async () => {
   const record = { _id: 'collection-12', customerName: 'Lina', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'to_assign', serviceDate: '2026-11-28' } };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/collection-12/detail' ? { data: record } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  api.post.mockResolvedValue({ data: { success: true, data: { ...record, status: 'cancelled', updatedAt: '2026-11-24T08:05:00Z' } } });
   await act(async () => root.render(<Collections key="detail-cancel" />));
   await click(container.querySelector('button.name'));
   await click(button('Cancel pickup'));
@@ -692,4 +696,37 @@ test('cancelling from the details panel closes the dialog and offers Undo', asyn
   expect(api.post).toHaveBeenCalledWith('/collections/collection-12/cancel', { reason: 'Added by mistake', expectedUpdatedAt: record.updatedAt });
   expect(document.querySelector('[aria-labelledby="cancel-pickup-title"]')).toBeNull();
   expect(button('Undo')).toBeTruthy();
+});
+
+test('a day change back into the past can be undone, and a refused Undo explains why', async () => {
+  const record = { _id: 'collection-13', customerName: 'Omar', status: 'pending', scheduledTime: '2026-11-20T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'to_assign', serviceDate: '2026-11-21' } };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/collection-13/detail' ? { data: record } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  api.post.mockResolvedValue({ data: { success: true, data: { ...record, scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:02:00Z' } } });
+  await act(async () => root.render(<Collections key="past-undo" />));
+  await click(container.querySelector('button.name')); await click(button('Change day'));
+  const calendar = document.querySelector('[aria-labelledby="collection-reschedule-title"]');
+  await click(calendar.querySelector('[data-day="2026-11-28"] button'));
+  await change('#collection-reschedule-reason', 'Missed on Saturday');
+  await act(async () => calendar.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(container.textContent).toContain('Omar moved to Sat 28 Nov.');
+  api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'The time to undo has passed. Make the change from the pickup instead.' } } });
+  await click(button('Undo'));
+  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-13/undo', { expectedUpdatedAt: '2026-11-24T08:02:00Z' });
+  expect(container.textContent).toContain('The time to undo has passed.');
+  expect(container.textContent).not.toContain('Undone.');
+});
+
+test('a bulk driver change carries the same optional note on every pickup', async () => {
+  const rows = [samplePickup('one', 2), samplePickup('two', null)];
+  api.get.mockImplementation(async url => workspaceResponse(url, rows));
+  api.patch.mockResolvedValue({ data: { success: true } });
+  await act(async () => root.render(<Collections key="bulk-note" />));
+  await click(container.querySelector('.admin-more summary'));
+  await click(button('Bulk driver assignment'));
+  await click(container.querySelector('[aria-label="Select eligible pickups on this page"]'));
+  await change('[aria-label="Driver for selected pickups"]', 'driver-1');
+  await change('[aria-label="Note for selected pickups (optional)"]', ' Ali is off sick ');
+  await click(button('Assign selected'));
+  expect(container.textContent).toContain('2 of 2 pickups assigned.');
+  expect(api.patch.mock.calls.map(([, body]) => body.note)).toEqual(['Ali is off sick', 'Ali is off sick']);
 });

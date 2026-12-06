@@ -14,7 +14,7 @@ function currentAccount() {
 export default function saveDeliveryAssignment(action, payload) {
   const { deliveryIds, driverId, expectedUpdatedAt } = payload;
   const selection = [...new Set(deliveryIds)].sort();
-  const request = JSON.stringify([currentAccount(), action, selection, driverId, expectedUpdatedAt]);
+  const request = JSON.stringify([currentAccount(), action, selection, driverId, expectedUpdatedAt, payload.note || null]);
   let attempt = pending.get(request);
   if (!attempt) {
     const operationId = globalThis.crypto?.randomUUID?.() ||

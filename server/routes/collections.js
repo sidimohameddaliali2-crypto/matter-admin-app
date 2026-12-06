@@ -25,6 +25,7 @@ import { existingFollowUp, followUpRequest } from '../services/collectionFollowU
 import { assignmentHistoryEvent, deliveryHistoryEvent, recordDeliveryHistoryReporting, withDeliveryHistoryTransaction } from '../services/deliveryHistory.js';
 import { collectionReschedule } from '../services/collectionReschedule.js';
 import { collectionCancel, collectionReopen } from '../services/collectionCancel.js';
+import { collectionUndo } from '../services/collectionUndo.js';
 import { calendarDays, calendarFields, calendarQuery, summarizeCalendar } from '../services/collectionCalendar.js';
 import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
 import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
@@ -243,6 +244,7 @@ function statusChangeRoute(build, conflict, failure, message) {
 }
 router.post('/:id/cancel', statusChangeRoute(collectionCancel, 'This pickup changed. Refresh and try again.', 'Could not cancel this pickup.', 'Pickup cancelled.'));
 router.post('/:id/reopen', statusChangeRoute(collectionReopen, 'This pickup changed. Refresh and try again.', 'Could not restore this pickup.', 'Pickup restored.'));
+router.post('/:id/undo', statusChangeRoute(collectionUndo, 'This pickup changed again after your change, so Undo would overwrite someone else’s work. Make the change from the pickup instead.', 'Could not undo this change.', 'Change undone.'));
 router.post('/:id/follow-up', async (req, res) => {
   try {
     const input = req.body;

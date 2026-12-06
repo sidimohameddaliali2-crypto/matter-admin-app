@@ -1724,12 +1724,16 @@ router.patch('/assign-driver', [
     }
 
     const { deliveryIds, driverId } = req.body;
+    if (req.body.note != null && (typeof req.body.note !== 'string' || req.body.note.trim().length > 300)) {
+      return res.status(400).json({ success: false, message: 'Keep the note to 300 characters.' });
+    }
+    const note = req.body.note?.trim() || undefined;
 
     const key = req.get('Idempotency-Key') || req.body.operationId;
     const operationId = deliveryOperationId(req.user, 'assign', key);
     const request = key ? {
       deliveryIds: [...new Set(deliveryIds.map(deliveryRelationId))].sort(),
-      driverId: deliveryRelationId(driverId), expectedUpdatedAt: req.body.expectedUpdatedAt ?? null,
+      driverId: deliveryRelationId(driverId), expectedUpdatedAt: req.body.expectedUpdatedAt ?? null, ...(note && { note }),
     } : null;
     const { updatedDeliveries, changedDeliveries, reassignments = [], driverName, assignment } = await runDeliveryAssignment(operationId, request, async (session, enqueue) => {
       const driver = await User.findOne({ _id: driverId, role: 'driver', isActive: true }).session(session);
@@ -1751,7 +1755,7 @@ router.patch('/assign-driver', [
       const at = new Date();
       for (const delivery of deliveries) {
         const oldDriverId = deliveryRelationId(delivery.driver);
-        const event = assignmentHistoryEvent(delivery.driver, driver, { actor: req.user, at, operationId });
+        const event = assignmentHistoryEvent(delivery.driver, driver, { actor: req.user, at, operationId, notes: note });
         if (!event && delivery.status !== 'pending') continue;
         if (delivery.type === 'Collection') delivery.$where = { updatedAt: delivery.updatedAt, status: delivery.status, driver: delivery.driver };
         rememberAssignedServiceDate(delivery);
