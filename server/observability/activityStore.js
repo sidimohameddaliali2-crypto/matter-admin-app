@@ -18,63 +18,60 @@ const save = (event) =>
     { $setOnInsert: event },
     { upsert: true, writeConcern: { w: 'majority' } },
   );
+const queryTime = 5000;
+const issueFilter = { issue: { $type: 'string', $ne: '' } };
+const olderThan = (cursor) => ({
+  $or: [
+    { occurredAt: { $lt: cursor.occurredAt } },
+    { occurredAt: cursor.occurredAt, eventId: { $lt: cursor.eventId } },
+  ],
+});
+export async function completedOperationIds(events, ids) {
+  if (!ids.length) return [];
+  const found = await events
+    .find({ operationId: { $in: ids }, stage: { $in: terminalStages } }, { projection: { operationId: 1 }, maxTimeMS: queryTime })
+    .toArray();
+  return found.map((event) => event.operationId);
+}
+export async function listStoredActivity(events, { limit, q = '', issues = false, before = null, completedOperations = [] }) {
+  const conditions = [];
+  if (issues) conditions.push(issueFilter);
+  for (const word of q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 20))
+    conditions.push({
+      $or: ['summary', 'area', 'action', 'issue', 'actor.name'].map((field) => ({
+        [field]: { $regex: escapeRegex(word), $options: 'i' },
+      })),
+    });
+  const completed = new Set(completedOperations);
+  const result = [];
+  let cursor = before;
+  for (let round = 0; round < 5 && result.length < limit; round++) {
+    const wanted = limit - result.length;
+    const filter = [...conditions, ...(cursor ? [olderThan(cursor)] : [])];
+    const batch = await events
+      .find(filter.length ? { $and: filter } : {}, {
+        projection: { _id: 0 },
+        sort: { occurredAt: -1, eventId: -1 },
+        limit: wanted,
+        maxTimeMS: queryTime,
+      })
+      .toArray();
+    const unresolved = [...new Set(batch
+      .filter((event) => provisionalStages.includes(event.stage) && event.operationId && !completed.has(event.operationId))
+      .map((event) => event.operationId))];
+    for (const id of await completedOperationIds(events, unresolved)) completed.add(id);
+    result.push(...batch.filter((event) => !provisionalStages.includes(event.stage) || !completed.has(event.operationId)));
+    if (batch.length < wanted) break;
+    cursor = batch.at(-1);
+  }
+  return result.slice(0, limit);
+}
 export const activityJournal = createActivityJournal({
   directory: path.resolve(process.env.MATTER_ACTIVITY_JOURNAL_DIR || defaultDirectory),
   connected,
   persist: save,
-  resolveOperations: async (ids) => ids.length ? (await collection().find({ operationId: { $in: ids }, stage: { $in: terminalStages } }, { projection: { operationId: 1 } }).toArray()).map(event => event.operationId) : [],
-  list: async ({ limit, q, issues, before, completedOperations = [] }) => {
-    const filter = {};
-    if (issues) filter.issue = { $nin: [null, ''] };
-    if (q) {
-      filter.$and = q
-        .toLowerCase()
-        .split(/\s+/)
-        .filter(Boolean)
-        .slice(0, 20)
-        .map((word) => ({
-          $or: ['summary', 'area', 'action', 'issue', 'actor.name'].map((field) => ({
-            [field]: { $regex: escapeRegex(word), $options: 'i' },
-          })),
-        }));
-    }
-    if (before) {
-      const cursor = {
-        $or: [
-          { occurredAt: { $lt: before.occurredAt } },
-          { occurredAt: before.occurredAt, eventId: { $lt: before.eventId } },
-        ],
-      };
-      filter.$and = [...(filter.$and || []), cursor];
-    }
-    if (completedOperations.length) filter.$and = [...(filter.$and || []), { $or: [{ stage: { $nin: provisionalStages } }, { operationId: { $nin: completedOperations } }] }];
-    return collection()
-      .aggregate([
-        { $match: filter },
-        { $sort: { occurredAt: -1, eventId: -1 } },
-        { $lookup: {
-          from: 'activity_audit_events',
-          let: { operation: '$operationId', stage: '$stage' },
-          pipeline: [
-            { $match: { $expr: { $and: [
-              { $in: ['$$stage', provisionalStages] },
-              { $eq: ['$operationId', '$$operation'] },
-              { $in: ['$stage', terminalStages] },
-            ] } } },
-            { $limit: 1 },
-            { $project: { _id: 1 } },
-          ],
-          as: 'completedOperation',
-        } },
-        { $match: { $expr: { $or: [
-          { $not: [{ $in: ['$stage', provisionalStages] }] },
-          { $eq: [{ $size: '$completedOperation' }, 0] },
-        ] } } },
-        { $limit: limit },
-        { $project: { _id: 0, completedOperation: 0 } },
-      ], { maxTimeMS: 5000 })
-      .toArray();
-  },
+  resolveOperations: (ids) => completedOperationIds(collection(), ids),
+  list: (options) => listStoredActivity(collection(), options),
 });
 let timer;
 let captureFailures = 0;
@@ -138,6 +135,10 @@ export function startActivityHistory() {
       await collection().createIndex({ occurredAt: -1, eventId: -1 });
       await collection().createIndex({ 'actor.id': 1, occurredAt: -1 });
       await collection().createIndex({ operationId: 1, stage: 1 });
+      await collection().createIndex(
+        { occurredAt: -1, eventId: -1 },
+        { name: 'issues_by_time', partialFilterExpression: { issue: { $type: 'string' } } },
+      );
       await activityJournal.flush();
     } catch {
       activityJournal.markFailure();
