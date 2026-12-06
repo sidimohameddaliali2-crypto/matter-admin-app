@@ -3,7 +3,7 @@ import { isUsualCollectionDay } from './collectionRequest.js';
 import { addDaysToDateKey, businessDayStart, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 
 export const maxCalendarDays = 62;
-export const calendarFields = 'status driver scheduledTime collectionDetails.syncReview.eventId collectionDetails.noBagsAvailable collectionDetails.partialReturn collectionArchive.archivedAt';
+export const calendarFields = 'status driver scheduledTime collectionDetails.syncReview.eventId collectionDetails.noBagsAvailable collectionDetails.partialReturn collectionArchive.archivedAt collectionRequest.followUpId';
 
 export function calendarDays(query = {}) {
   const fail = message => { throw Object.assign(new Error(message), { statusCode: 400 }); };
@@ -24,7 +24,7 @@ export function calendarQuery(days) {
 }
 
 export async function summarizeCalendar(rows, days) {
-  const byDay = new Map(days.map(date => [date, { date, usual: isUsualCollectionDay(date), booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0 }]));
+  const byDay = new Map(days.map(date => [date, { date, usual: isUsualCollectionDay(date), booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 }]));
   for await (const record of rows) {
     const day = record.scheduledTime && byDay.get(toBusinessDateKey(record.scheduledTime));
     if (!day) continue;
@@ -35,6 +35,7 @@ export async function summarizeCalendar(rows, days) {
     if (outcome === 'completed') day.completed++;
     else if (outcome === 'in_progress') day.inProgress++;
     else if (outcome === 'to_assign') day.needDriver++;
+    else if (record.collectionRequest?.followUpId) day.handled++;
     else day.followUp++;
   }
   return [...byDay.values()];

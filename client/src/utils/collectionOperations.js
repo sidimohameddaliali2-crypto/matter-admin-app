@@ -30,13 +30,13 @@ export function addDaysToKey(key, days) {
 export function pickupDayTone(day, today) {
   if (!day?.booked) return 'empty';
   if (day.needDriver || day.followUp) return 'attention';
-  if (day.completed === day.booked) return 'done';
+  if (day.completed + (day.handled || 0) === day.booked) return 'done';
   return day.date < today ? 'attention' : 'assigned';
 }
 
 export function pickupDayText(day, today) {
   if (!day?.booked) return { line: 'No pickups', detail: '' };
-  const line = day.date < today ? `${day.completed} of ${day.booked} done` : `${day.booked} booked`;
+  const line = day.date < today ? `${day.completed + (day.handled || 0)} of ${day.booked} done` : `${day.booked} booked`;
   const detail = day.needDriver ? `${day.needDriver} need${day.needDriver === 1 ? 's' : ''} a driver`
     : day.followUp ? `${day.followUp} follow-up` : !day.usual ? 'Extra day'
       : day.date >= today && day.inProgress ? `${day.inProgress} assigned` : '';

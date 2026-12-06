@@ -109,6 +109,23 @@ test('the pickup-day strip shows counts per day and selects a day', async () => 
   await click(strip.querySelector('[aria-label^="Wednesday 25 November"]'));
   expect(api.get).toHaveBeenCalledWith('/collections/summary', { params: { serviceDate: '2026-11-25' } });
 });
+test('the date dropdown shows pickup counts and keeps arrow-key navigation between days', async () => {
+  await act(async () => root.unmount());
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/calendar'
+    ? { data: [{ date: '2026-11-27', usual: true, booked: 7, completed: 0, inProgress: 7, needDriver: 0, followUp: 0, handled: 0 }] }
+    : { data: [], total: 0, pages: 0 } }));
+  root = createRoot(container);
+  await act(async () => { root.render(<Collections />); });
+  await click(document.querySelector('.date-filter > button'));
+  expect(api.get).toHaveBeenCalledWith('/collections/calendar', { params: { from: '2026-11-01', to: '2026-11-30' } });
+  const friday = document.querySelector('.day-calendar [data-day="2026-11-27"] button');
+  expect(friday.querySelector('.day-count').textContent).toBe('7');
+  expect(friday.getAttribute('aria-label')).toContain('7 booked');
+  const start = document.querySelector('.day-calendar [data-day="2026-11-24"] button');
+  await act(async () => { start.focus(); });
+  await act(async () => { start.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+  expect(document.activeElement).toBe(document.querySelector('.day-calendar [data-day="2026-11-25"] button'));
+});
 test('the Refunds tab opens and the Add collection modal preserves its draft', async () => {
   await change('#collection-customer', 'Draft customer');
   await act(async () => { document.querySelector('[aria-label="Close add collection"]').click(); jest.advanceTimersByTime(300); });

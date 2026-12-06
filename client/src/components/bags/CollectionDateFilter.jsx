@@ -1,5 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
-import {DayPicker} from 'react-day-picker';
+import {DayButton, DayPicker} from 'react-day-picker';
 import {CalendarDays, ChevronDown, Check, ArrowLeft} from 'lucide-react';
 import {dubaiDateKey, isCollectionDay, pickupDayText, pickupDayTone} from '../../utils/collectionOperations';
 import useCollectionCalendar from '../../hooks/useCollectionCalendar';
@@ -40,9 +40,9 @@ function CountedDay({day, modifiers, counts, today, ...props}) {
   const summary = counts[key];
   const booked = !modifiers.outside && summary?.booked;
   const text = booked ? pickupDayText(summary, today) : null;
-  return <button {...props} aria-label={[props['aria-label'], text?.line, text?.detail].filter(Boolean).join(', ')}>
+  return <DayButton {...props} day={day} modifiers={modifiers} aria-label={[props['aria-label'], text?.line, text?.detail].filter(Boolean).join(', ')}>
     {props.children}{booked ? <span className={'day-count '+pickupDayTone(summary, today)}>{summary.booked}</span> : null}
-  </button>;
+  </DayButton>;
 }
 
 export default function DateFilter({date,endDate,period,onSelect,today=dubaiDateKey(),refreshKey=0}) {
