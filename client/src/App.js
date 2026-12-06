@@ -57,7 +57,6 @@ import Renewal from './pages/Renewal';
 import Layout from './components/Layout';
 import { SocketProvider } from './contexts/SocketContext';
 import { customerServiceEntry } from './pages/support/navigation';
-import { collectionAccessFor } from './utils/collectionOperations';
 
 const AdminMealSelectionV2 = React.lazy(() => import('./pages/adminMealSelectionV2/AdminMealSelectionV2'));
 const SupportWorkspace = React.lazy(() => import('./pages/support/SupportWorkspace'));
@@ -215,13 +214,6 @@ const PermissionBasedRoute = ({ children, permission }) => {
     return redirectOrDeny(user, location.pathname);
   }
   return children;
-};
-
-const CollectionRoute = ({ children }) => {
-  const authUser = useSelector((state) => state.auth.user);
-  const location = useLocation();
-  const user = authUser || safeGetUser();
-  return collectionAccessFor(user) ? children : redirectOrDeny(user, location.pathname);
 };
 
 const PartnerRoute = ({ children }) => {
@@ -387,9 +379,11 @@ function App() {
 
             <Route path="/collections" element={
               <ProtectedRoute allowDispatchers>
-                <CollectionRoute>
-                  <Layout><Collections /></Layout>
-                </CollectionRoute>
+                <RoleBasedRoute allowedRoles={['super_admin', 'admin', 'manager', 'dispatcher']}>
+                  <PermissionBasedRoute permission="deliveries">
+                    <Layout><Collections /></Layout>
+                  </PermissionBasedRoute>
+                </RoleBasedRoute>
               </ProtectedRoute>
             } />
             <Route path="/customers" element={

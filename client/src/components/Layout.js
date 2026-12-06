@@ -31,7 +31,6 @@ import {
 import { logout } from '../store/slices/authSlice';
 import UserAvatar from './users/UserAvatar';
 import '../styles/matterChrome.css';
-import { collectionAccessFor } from '../utils/collectionOperations';
 
 const GROUP_ORDER = ['Overview', 'Operations', 'Customers', 'Menu Creation', 'Kitchen & Menus', 'Partners', 'Admin', 'Store Keeper'];
 
@@ -39,7 +38,7 @@ const NAV_ITEMS = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, permission: 'dashboard', group: 'Overview' },
 
   { name: 'Deliveries', href: '/deliveries', icon: Package, permission: 'deliveries', group: 'Operations' },
-  { name: 'Collection', href: '/collections', icon: ShoppingBag, visible: user => Boolean(collectionAccessFor(user)), group: 'Operations' },
+  { name: 'Collection', href: '/collections', icon: ShoppingBag, permission: 'deliveries', allowedRoles: ['admin', 'manager', 'dispatcher'], group: 'Operations' },
   { name: 'Drivers', href: '/drivers', icon: Motorbike, permission: 'drivers', group: 'Operations' },
   { name: 'Fleet', href: '/fleet', icon: Truck, permission: 'fleet', group: 'Operations' },
   { name: 'Live Tracking', href: '/live-tracking', icon: Radar, permission: 'live_map', group: 'Operations' },
@@ -121,7 +120,6 @@ const Layout = ({ children }) => {
 
   const isNavItemVisible = (item) => {
     if (item.activityHistory) return user?.canViewActivityHistory === true;
-    if (item.visible) return item.visible(user);
     if (user?.role === 'super_admin') return true;
     if (item.allowedRoles && !item.allowedRoles.includes(user?.role)) return false;
     if (item.permission) {

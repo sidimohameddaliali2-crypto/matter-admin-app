@@ -42,12 +42,3 @@ export function pickupDayText(day, today) {
       : day.date >= today && day.inProgress ? `${day.inProgress} assigned` : '';
   return { line, detail };
 }
-
-export function collectionAccessFor(user) {
-  if (!user) return null;
-  const permissions = user.permissions || {};
-  if (user.role === 'super_admin') return 'dispatch';
-  if (['admin', 'manager', 'dispatcher'].includes(user.role) && permissions.deliveries === true) return 'dispatch';
-  if (!['driver', 'kitchen', 'yellowblock_user', 'store_keeper'].includes(user.role) && permissions.customer_service === true) return 'cs';
-  return null;
-}

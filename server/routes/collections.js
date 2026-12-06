@@ -18,7 +18,6 @@ import { sendDailyRefundDigest } from '../services/refundDailyDigests.js';
 import { refundSlackReadiness } from '../services/refundEscalations.js';
 import { collectionRefundFilter, collectionRefundQueueFilter, canRecordCollectionRefund, buildCollectionRefundUpdate, refundError } from '../services/collectionRefund.js';
 import { protect, authorize } from '../middleware/auth.js';
-import { collectionAccess, collectionRouteAllowed } from '../services/collectionAccess.js';
 import { effectivePermissions } from '../models/User.js';
 import { detectAreaFromAddress } from '../config/areas.js';
 import { buildCollectionRequest, extraDayEvent } from '../services/collectionRequest.js';
@@ -36,10 +35,9 @@ import { collectionArchiveFilter, collectionArchiveUpdate, collectionArchiveRevi
 import { addDaysToDateKey, businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, authorize(['super_admin', 'admin', 'manager', 'dispatcher']));
 router.use((req, res, next) => {
-  req.collectionAccess = collectionAccess(req.user);
-  if (!collectionRouteAllowed(req.collectionAccess, req.method, req.path)) return res.status(403).json({ success: false, message: req.collectionAccess === 'cs' ? 'Customer Service can add and follow pickups. Ask dispatch to assign or change them.' : 'Collection access denied' });
+  if (!effectivePermissions(req.user).deliveries) return res.status(403).json({ success: false, message: 'Collection access denied' });
   res.setHeader('Cache-Control', 'no-store');
   next();
 });
@@ -536,7 +534,7 @@ router.get('/', async (req, res) => {
       return { ...record, possibleDuplicateId: duplicate?._id || null };
     }));
     const projected = await projectRows(reviewed);
-    res.json({ success: true, data: projected.map(({ timeline, ...row }) => row), page, total, counts, noBagsCount: counts.no_bags, pages: Math.ceil(total / limit), canEditRefundRequest: canEditCollectionRefundRequest(req.user), access: req.collectionAccess, me: String(req.user._id) });
+    res.json({ success: true, data: projected.map(({ timeline, ...row }) => row), page, total, counts, noBagsCount: counts.no_bags, pages: Math.ceil(total / limit), canEditRefundRequest: canEditCollectionRefundRequest(req.user), me: String(req.user._id) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Unable to load collection requests.' });
   }

@@ -39,14 +39,19 @@ test('missing selected customer returns a useful error without creating any deli
   assert.equal(res.statusCode, 400);
   assert.match(res.body.message, /Customer no longer exists/);
 });
-test('collection access requires an operations role with delivery permission, or Customer Service for its own routes', () => {
-  const guard = router.stack[1].handle;
-  const run = (user, method = 'GET', path = '/') => { const res = response(); res.setHeader = () => {}; let next = false; guard({ user, method, path }, res, () => { next = true; }); return { next, status: res.statusCode }; };
-  for (const role of ['driver', 'store_keeper', 'viewer']) assert.deepEqual(run({ role }), { next: false, status: 403 });
-  assert.equal(run({ role: 'manager', permissionsConfigured: true, permissions: { deliveries: false } }).status, 403);
-  assert.equal(run({ role: 'dispatcher' }).next, true);
-  const cs = { role: 'viewer', permissionsConfigured: true, permissions: { customer_service: true } };
-  assert.equal(run(cs, 'POST', '/').next, true);
-  assert.equal(run(cs, 'GET', '/to-assign').status, 403);
-  assert.equal(run(cs, 'POST', '/0123456789abcdef01234567/reschedule').status, 403);
+test('collection access requires both an operations role and delivery permission', () => {
+  const roleGuard = router.stack[1].handle;
+  const permissionGuard = router.stack[2].handle;
+  for (const role of ['driver', 'store_keeper', 'viewer']) {
+    const res = response(); let next = false;
+    roleGuard({ user: { role } }, res, () => { next = true; });
+    assert.equal(next, false); assert.equal(res.statusCode, 403);
+  }
+  const res = response();
+  permissionGuard({ user: { role: 'manager', permissionsConfigured: true, permissions: { deliveries: false } } }, res, () => assert.fail('must deny'));
+  assert.equal(res.statusCode, 403);
+  const allowed = response(); allowed.setHeader = () => {};
+  let next = false;
+  permissionGuard({ user: { role: 'dispatcher' } }, allowed, () => { next = true; });
+  assert.equal(next, true);
 });

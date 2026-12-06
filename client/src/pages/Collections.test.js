@@ -493,20 +493,6 @@ test('the Assign drivers sheet lists pickups without a driver and saves each cho
   expect(container.textContent).toContain('1 pickup assigned.');
 });
 
-test('Customer Service sees its own pickups and no dispatch controls', async () => {
-  localStorage.setItem('user', JSON.stringify({ _id: 'cs-1', role: 'viewer', permissions: { customer_service: true } }));
-  api.get.mockImplementation(async url => workspaceResponse(url, []));
-  await act(async () => root.render(<Collections key="cs" />));
-  const listCall = [...api.get.mock.calls].reverse().find(([url]) => url === '/collections');
-  expect(listCall[1].params.addedBy).toBe('me');
-  expect(container.querySelector('.assign-drivers')).toBeNull();
-  expect(button('Export')).toBeUndefined();
-  expect(container.textContent).not.toContain('Refunds');
-  await click(button('Add collection'));
-  expect(document.querySelector('#collection-new-driver')).toBeNull();
-  expect(document.body.textContent).toContain('Dispatch picks the driver.');
-});
-
 test('a day with no pickups shows one line and links to the next pickup day', async () => {
   api.get.mockImplementation(async url => url === '/collections/summary'
     ? { data: { day: { booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 }, next: { date: '2026-11-27', booked: 12 } } }
