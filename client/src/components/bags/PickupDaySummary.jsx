@@ -1,31 +1,42 @@
 import React from 'react';
+import { isCollectionDay } from '../../utils/collectionOperations';
 
 const dayName = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+const longDay = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+const weekday = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' });
 const plural = (count, word) => count + ' ' + word + (count === 1 ? '' : 's');
 
-export default function PickupDaySummary({ date, today, day, next, onView, onAssign, onSelectDay }) {
+export default function PickupDaySummary({ date, today, day, onView, onAssign }) {
+  if (!day?.booked) return null;
   const past = today && date < today;
-  if (!day) return <section className="pickup-summary line" aria-label="Pickup progress" aria-busy="true"><span>Loading pickups for {dayName(date)}…</span></section>;
   const open = day.inProgress + day.needDriver;
-  if (!day.booked) return <section className="pickup-summary line" aria-label="Pickup progress">
-    <span>No pickups on {dayName(date)}.</span>
-    {next && <button type="button" className="link" onClick={() => onSelectDay(next.date)}>Next: {dayName(next.date)} · {plural(next.booked, 'pickup')}</button>}
+  if (!past && day.needDriver) return <section className="day-action attention" aria-label="Needs action">
+    <p><b>{plural(day.needDriver, 'pickup')} on {dayName(date)} {day.needDriver === 1 ? 'needs' : 'need'} a driver.</b> The driver's app shows a pickup on its day, and from 4 PM the day before.</p>
+    {onAssign && <button type="button" className="strong" onClick={onAssign}>Assign drivers</button>}
   </section>;
-  if (!open) return <section className="pickup-summary line" aria-label="Pickup progress">
-    <b>All {day.booked} done.</b>
-    <span>{day.completed} collected</span>
-    {!!day.handled && <span>· {day.handled} rebooked or closed</span>}
-    {!!day.followUp && <button type="button" className="link follow" onClick={() => onView('follow_up')}>· {day.followUp} need{day.followUp === 1 ? 's' : ''} follow-up</button>}
+  if (past && open) return <section className="day-action late" aria-label="Needs action">
+    <p><b>{plural(open, 'pickup')} on {dayName(date)} {open === 1 ? 'was' : 'were'} not collected.</b> Reschedule {open === 1 ? 'it' : 'them'} or record what happened.</p>
+    <button type="button" onClick={() => onView('not_collected')}>Show {open === 1 ? 'it' : 'them'}</button>
   </section>;
-  return <section className="pickup-summary tiles" aria-label="Pickup progress">
-    <article><strong>Collected</strong><b>{day.completed} of {day.booked}</b>
-      <progress aria-label="Pickups collected" value={day.completed} max={Math.max(day.booked, 1)}/></article>
-    {!!day.needDriver && <article className="urgent"><strong>{past ? 'Missed, no driver' : 'Need a driver'}</strong><b>{plural(day.needDriver, 'pickup')}</b>
-      {past ? <button type="button" className="link" onClick={() => onView('to_assign')}>Show them</button> : onAssign ? <button type="button" className="link" onClick={onAssign}>Assign now</button> : <span>Dispatch will assign a driver</span>}</article>}
-    {!!day.inProgress && <article className={past ? 'warn' : ''}><strong>{past ? 'Not collected' : 'With a driver'}</strong><b>{plural(day.inProgress, 'pickup')}</b>
-      <button type="button" className="link" onClick={() => onView('in_progress')}>Show them</button></article>}
-    {!!day.followUp && <article className="warn"><strong>Need follow-up</strong><b>{plural(day.followUp, 'pickup')}</b>
-      <button type="button" className="link" onClick={() => onView('follow_up')}>Show them</button></article>}
+  if (day.followUp) return <section className="day-action late" aria-label="Needs action">
+    <p><b>{plural(day.followUp, 'pickup')} {day.followUp === 1 ? 'needs' : 'need'} follow-up.</b> Bags were left or labels did not match.</p>
+    <button type="button" onClick={() => onView('follow_up')}>Show {day.followUp === 1 ? 'it' : 'them'}</button>
+  </section>;
+  return null;
+}
+
+export function EmptyDay({ date, today, next, onAdd, onSelectDay }) {
+  const past = date < today;
+  const reason = past ? 'Nothing was booked for this day.'
+    : isCollectionDay(date) ? weekday(date) + ' is a usual pickup day. Nothing is booked yet.'
+      : weekday(date) + ' is not a usual pickup day. Add one if a customer needs an extra pickup, with a reason.';
+  return <section className="empty-day" aria-label="No pickups">
+    <h2>No pickups on {longDay(date)}</h2>
+    <p>{reason}</p>
+    <div className="empty-actions">
+      {!past && <button type="button" className="add" onClick={onAdd}>+ Add pickup for {date === today ? 'today' : dayName(date)}</button>}
+      {next && <button type="button" className="outlined" onClick={() => onSelectDay(next.date)}>Next pickups: {dayName(next.date)} · {next.booked}</button>}
+    </div>
   </section>;
 }
 

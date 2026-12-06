@@ -58,13 +58,13 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
     <section className="collection-card assign-sheet">
       <div className="collection-modal-heading"><h2 id="assign-sheet-title">Assign drivers · {dayName(date)}</h2>
         <button type="button" className="collection-secondary" aria-label="Close assign drivers" disabled={busy} onClick={onClose}><X size={18}/></button></div>
-      {past ? <p>This day has passed. Reschedule a missed pickup before giving it a driver.</p>
-        : <p>Choose a driver for each pickup, then press Save. The driver's app shows a pickup on its day, and from 4 PM the day before.</p>}
+      {past ? <p>This day has passed. Reschedule a pickup that was not collected before giving it a driver.</p>
+        : !!rows?.length && <p>Choose a driver for each pickup, then press Save. The driver's app shows a pickup on its day, and from 4 PM the day before.</p>}
       {error && <p role="alert" className="collection-error">{error}</p>}
       {!!Object.keys(failures).length && <ul role="alert" className="collection-error">{Object.entries(failures).map(([id, item]) => <li key={id}><b>{item.name}:</b> {item.message}</li>)}</ul>}
       {more && <p role="status">Showing the first {rows?.length} pickups. Save these and the rest will load here.</p>}
       {rows === null && <p role="status">Loading pickups…</p>}
-      {rows && !rows.length && !error && !past && <p className="collection-empty">Every pickup on this day has a driver.</p>}
+      {rows && !rows.length && !error && !past && <p className="assign-sheet-done"><b>Every pickup on {dayName(date)} has a driver.</b></p>}
       {!!rows?.length && <table><thead><tr><th>Customer</th><th>Added by</th><th>Driver</th></tr></thead><tbody>
         {rows.map(row => <tr key={row._id}>
           <td>{row.customerName}<small>{row.address}</small></td>
@@ -74,8 +74,8 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
 </td>
         </tr>)}
       </tbody></table>}
-      <div className="collection-refund-filters">{!past && <button type="button" className="collection-primary" disabled={busy || !chosen.length} onClick={save}>{busy ? 'Saving…' : chosen.length ? 'Save ' + chosen.length + ' driver' + (chosen.length === 1 ? '' : 's') : 'Save'}</button>}
-        <button type="button" className="collection-secondary" disabled={busy} onClick={onClose}>{past ? 'Close' : 'Cancel'}</button></div>
+      <div className="collection-refund-filters">{!past && !!rows?.length && <button type="button" className="collection-primary" disabled={busy || !chosen.length} onClick={save}>{busy ? 'Saving…' : chosen.length ? 'Save ' + chosen.length + ' driver' + (chosen.length === 1 ? '' : 's') : 'Choose a driver to save'}</button>}
+        <button type="button" className="collection-secondary" disabled={busy} onClick={onClose}>{past || (rows && !rows.length) ? 'Close' : 'Cancel'}</button></div>
     </section>
   </Dialog>;
 }

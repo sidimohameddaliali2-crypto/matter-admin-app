@@ -24,6 +24,8 @@ async function change(id, value) {
     el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   });
 }
+let reloads = 0;
+async function reload() { reloads += 1; await act(async () => root.render(<CollectionRefundTracker refreshKey={reloads} />)); }
 async function save() { await act(async () => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); }
 test('completed collection shows pending; management records payment reference and notes', async () => {
   expect(container.querySelector('.collection-status').textContent).toBe('Pending');
@@ -39,7 +41,7 @@ test('completed collection shows pending; management records payment reference a
 });
 test('earlier unpaid requests remain Pending; failed saves retain the confirmation', async () => {
   row = { ...row, refundStatus: 'not_refunded', collectionRefund: { version: 2, note: 'Awaiting accounts' } };
-  await click('Refresh refunds');
+  await reload();
   expect(container.querySelector('.collection-status').textContent).toBe('Pending');
   await click('Mark as done'); await change('#collection-refund-note', 'Payment confirmed');
   await change('#collection-refund-method', 'card'); await change('#collection-refund-reference', 'BANK-456');
@@ -53,7 +55,7 @@ test('earlier unpaid requests remain Pending; failed saves retain the confirmati
   expect(container.textContent).toContain('Refund marked as Done.');
 });
 test('read-only staff and previously refunded customers cannot see update controls', async () => {
-  canUpdate = false; await click('Refresh refunds');
+  canUpdate = false; await reload();
   expect(button('Mark as done')).toBeUndefined();
   canUpdate = true; row = { ...row, refundStatus: 'refunded', recordedForCustomer: true };
   await click('Done');
@@ -107,7 +109,7 @@ test('one portal email action handles the entire queue and does not record payme
   Object.defineProperty(window, 'crypto', { configurable: true, value: { randomUUID: () => '720c802c-2f40-4b18-a92b-b4099bd6438a' } });
   api.get.mockResolvedValue({ data: { data: [row], total: 1, pages: 1, canUpdate: true, emailEnabled: true } });
   api.post.mockResolvedValue({ data: { success: true, message: 'Accounts has already received today’s refund email. No second email will be sent.' } });
-  await click('Refresh refunds'); await click('Email today’s portal to Accounts');
+  await reload(); await click('Email today’s portal to Accounts');
   expect(api.post).toHaveBeenLastCalledWith('/collections/refund-portal-email', { messageKey: expect.any(String) });
   expect(container.textContent).toContain('No second email will be sent.');
   expect(button('Portal email accepted by Brevo').disabled).toBe(true);

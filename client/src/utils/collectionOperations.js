@@ -27,18 +27,32 @@ export function addDaysToKey(key, days) {
   return date.toISOString().slice(0, 10);
 }
 
+export function mondayKey(key) {
+  const day = new Date(key + 'T12:00:00Z').getUTCDay();
+  return addDaysToKey(key, -((day + 6) % 7));
+}
+
+const needs = (count, what) => count + (count === 1 ? ' needs ' : ' need ') + what;
+
 export function pickupDayTone(day, today) {
   if (!day?.booked) return 'empty';
-  if (day.needDriver || day.followUp) return 'attention';
-  if (day.completed + (day.handled || 0) === day.booked) return 'done';
-  return day.date < today ? 'attention' : 'assigned';
+  const done = day.completed + (day.handled || 0);
+  if (done === day.booked) return 'done';
+  if (day.date < today) return 'late';
+  if (day.needDriver) return 'attention';
+  if (day.followUp) return 'late';
+  return 'assigned';
 }
 
 export function pickupDayText(day, today) {
-  if (!day?.booked) return { line: 'No pickups', detail: '' };
-  const line = day.date < today ? `${day.completed + (day.handled || 0)} of ${day.booked} done` : `${day.booked} booked`;
-  const detail = day.needDriver ? `${day.needDriver} need${day.needDriver === 1 ? 's' : ''} a driver`
-    : day.followUp ? `${day.followUp} follow-up` : !day.usual ? 'Extra day'
-      : day.date >= today && day.inProgress ? `${day.inProgress} assigned` : '';
-  return { line, detail };
+  const detail = day && !day.usual && day.booked ? 'Extra day' : '';
+  if (!day?.booked) return { line: 'No pickups', detail };
+  const done = day.completed + (day.handled || 0);
+  const open = day.inProgress + day.needDriver;
+  if (done === day.booked) return { line: 'All ' + day.booked + ' done', detail };
+  if (day.date < today) return { line: open ? open + ' not collected' : needs(day.followUp, 'follow-up'), detail };
+  if (day.needDriver) return { line: needs(day.needDriver, 'a driver'), detail };
+  if (day.followUp) return { line: needs(day.followUp, 'follow-up'), detail };
+  if (day.date === today && day.completed) return { line: day.completed + ' of ' + day.booked + ' collected', detail };
+  return { line: day.booked + ' with a driver', detail };
 }
