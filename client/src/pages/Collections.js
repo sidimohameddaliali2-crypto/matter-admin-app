@@ -125,6 +125,11 @@ export default function Collections() {
   const editEventId = useRef(''), editSaving = useRef(false);
   const [cancellingRefund, setCancellingRefund] = useState(false);
   useEffect(() => { setDuplicates([]); setDuplicateAcknowledged(false); setDuplicateReason(''); }, [form.customerName, form.customerId, form.phone, form.collectionDate]);
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = setTimeout(() => setNotice(''), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const submitting = useRef(false);
   const update = (key, value) => setForm(current => ({ ...current, [key]: value }));
   const selectedDate = form.collectionDate ? new Date(`${form.collectionDate}T12:00:00`) : undefined;
@@ -170,7 +175,7 @@ export default function Collections() {
     socket.on('delivery:updated', assigned);
     return () => { socket.off('delivery:created', added); socket.off('delivery:updated', assigned); };
   }, [socket, myId]);
-  const toAssign = summary?.toAssign;
+  const toAssign = serviceDate >= todayKey ? summary?.day?.needDriver : 0;
   const pages = list?.pages;
   useEffect(() => {
     if (Number.isInteger(pages) && page > Math.max(1, pages)) setPage(Math.max(1, pages));
@@ -245,7 +250,7 @@ export default function Collections() {
     setPage(1); setFilterResetKey(current=>current+1);
   }
   function selectDates(name,start,end) {
-    setPeriod(name); setDateFrom(start || ''); setDateTo(end || '');
+    setPeriod(name); setDateFrom(start || ''); setDateTo(end || ''); setNotice(''); setListError('');
     setServiceDate(start || end || dubaiDateKey()); setPage(1);
   }
   function navigate(next) {
@@ -328,7 +333,7 @@ export default function Collections() {
     </nav>
     {newPickups.length > 0 && <div className="new-pickup-banner" role="status">
       <span><b>{newPickups.length === 1 ? newPickups[0].name + ' was added for ' + dayLabel(newPickups[0].date) : newPickups.length + ' new pickups were added'}</b> and need{newPickups.length === 1 ? 's' : ''} a driver.</span>
-      <span className="spacer"/><button type="button" className="collection-primary" onClick={() => { setNewPickups([]); setAssignOpen(true); }}>Assign drivers</button>
+      <span className="spacer"/><button type="button" className="collection-primary" onClick={() => { const day = newPickups[0].date; setNewPickups([]); navigate('Collections'); selectDates('Service day', day, day); setAssignOpen(true); }}>Assign drivers</button>
       <button type="button" className="collection-secondary" aria-label="Dismiss" onClick={() => setNewPickups([])}><X size={16}/></button></div>}
     <div className="schedule"><DateFilter date={serviceDate} endDate={dateTo || serviceDate} period={period} onSelect={selectDates} refreshKey={refundRefreshKey}/>
       <span>Dubai time</span><span className="spacer"/>{list && <small>{connected?'Updated':'Last loaded'} {new Date(list.readAt).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'})}</small>}
@@ -454,9 +459,9 @@ export default function Collections() {
       </section>}
       {area==='Refunds' && <CollectionRefundTracker search={search} dateFrom={dateFrom} dateTo={dateTo} owners={people.owners}
         resetKey={filterResetKey} refreshKey={refundRefreshKey} onUpdated={load} onCancelRefund={canEditRefundRequest ? record=>editRefundRequest(record,true):undefined}/>}
-    <AssignDriversSheet open={assignOpen} drivers={people.drivers} onClose={() => setAssignOpen(false)}
+    <AssignDriversSheet open={assignOpen} date={serviceDate} drivers={people.drivers} onClose={() => setAssignOpen(false)}
       onSaved={(saved, tried) => { setNotice(saved === tried ? saved + ' pickup' + (saved === 1 ? '' : 's') + ' assigned.' : saved + ' of ' + tried + ' pickups assigned. Check the ones marked in red.'); load(); }}
-      onShowOlder={() => { navigate('Collections'); setView('open'); setDriver('unassigned'); selectDates('Due and overdue','',addDaysToKey(dubaiDateKey(),-1)); }}/>
+/>
     {noBagAttempt && <NoBagScheduleDialog key={noBagAttempt._id} attempt={noBagAttempt}
       today={dubaiDateKey()} drivers={people.drivers} onSave={scheduleFollowUp} onClose={() => setNoBagAttempt(null)} />}
     {detailRow && <CollectionPickupDetail key={detailRow._id} row={detailRow} detail={detail} error={detailError} loading={loading} onClose={() => setDetailRow(null)} refresh={load} canManage={canEditRefundRequest} archiveBusy={archiveBusy} onRestore={restoreCollection} onEditRefund={editRefundRequest} onReschedule={beginReschedule}

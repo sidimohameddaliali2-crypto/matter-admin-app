@@ -7,8 +7,12 @@ const outcomes = {
   review: 'Needs review', cancelled: 'Cancelled', in_progress: 'In progress',
   to_assign: 'Need a driver', unverified: 'Outcome unverified',
 };
-export function pickupOutcome(row) {
-  return outcomes[row.pickup?.outcome] || 'Outcome unavailable';
+export function pickupOutcome(row, today = dubaiDateKey()) {
+  const outcome = row.pickup?.outcome;
+  const past = row.pickup?.serviceDate && row.pickup.serviceDate < today;
+  if (past && outcome === 'in_progress') return 'Not collected';
+  if (past && outcome === 'to_assign') return 'Missed, no driver';
+  return outcomes[outcome] || 'Outcome unavailable';
 }
 export function canAssign(row, today = dubaiDateKey()) {
   return collectionIsOpen(row.status) && !row.collectionArchive?.archivedAt && row.updatedAt &&

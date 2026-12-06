@@ -480,13 +480,14 @@ test('history uses the actual Dubai visit day and details make saved primary pro
 
 test('the Assign drivers sheet lists pickups without a driver and saves each chosen driver with its revision', async () => {
   const waiting = { _id: 'a1', customerName: 'Jonas Sample', address: 'Villa 1', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: 'rev-1', addedBy: { name: 'Mariam CS', at: '2026-11-24T06:58:00Z' } };
-  api.get.mockImplementation(async url => url === '/collections/to-assign' ? { data: { data: [waiting], older: 2 } } : workspaceResponse(url, []));
+  api.get.mockImplementation(async url => url === '/collections/to-assign' ? { data: { data: [waiting] } } : workspaceResponse(url, []));
   api.patch.mockResolvedValue({ data: { success: true } });
   await act(async () => root.render(<Collections key="sheet" />));
   await click(container.querySelector('.assign-drivers'));
   expect(document.body.textContent).toContain('Jonas Sample');
   expect(document.body.textContent).toContain('Mariam CS');
-  expect(document.body.textContent).toContain('2 older pickups without a driver must get a new date');
+  expect(api.get).toHaveBeenCalledWith('/collections/to-assign', { params: { date: '2026-11-24' } });
+  expect(document.body.textContent).toContain('Assign drivers · Tue 24 Nov');
   await change('select[aria-label="Driver for Jonas Sample"]', 'driver-1');
   await click(button('Save 1 driver'));
   expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', expect.objectContaining({ deliveryIds: ['a1'], driverId: 'driver-1', expectedUpdatedAt: 'rev-1' }));
@@ -512,4 +513,17 @@ test('a pickup added by someone else shows a banner until it gets a driver', asy
   expect(container.querySelector('.new-pickup-banner').textContent).not.toContain('Mine');
   await act(async () => socketEvent('delivery:updated')({ _id: 'p1', driver: 'driver-1' }));
   expect(container.querySelector('.new-pickup-banner')).toBeNull();
+});
+
+test('a success message clears itself after a few seconds', async () => {
+  const waiting = { _id: 'a2', customerName: 'Jonas Sample', address: 'Villa 1', scheduledTime: '2026-11-23T20:00:00Z', updatedAt: 'rev-1' };
+  api.get.mockImplementation(async url => url === '/collections/to-assign' ? { data: { data: [waiting] } } : workspaceResponse(url, []));
+  api.patch.mockResolvedValue({ data: { success: true } });
+  await act(async () => root.render(<Collections key="toast" />));
+  await click(container.querySelector('.assign-drivers'));
+  await change('select[aria-label="Driver for Jonas Sample"]', 'driver-1');
+  await click(button('Save 1 driver'));
+  expect(container.textContent).toContain('1 pickup assigned.');
+  await act(async () => { jest.advanceTimersByTime(6000); });
+  expect(container.textContent).not.toContain('1 pickup assigned.');
 });

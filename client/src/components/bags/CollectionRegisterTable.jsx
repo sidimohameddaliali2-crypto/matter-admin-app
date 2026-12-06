@@ -2,7 +2,7 @@ import React from 'react';
 import {MoreHorizontal} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {dubaiDateKey} from '../../utils/collectionOperations';
-import {pickupOutcome, timestamp} from './CollectionPickupTable';
+import {canAssign, pickupOutcome, timestamp} from './CollectionPickupTable';
 
 function evidence(row) {
   const qr = row.pickup?.qrCount;
@@ -47,7 +47,7 @@ export default function CollectionRegisterTable({rows,view,onDetails,onAssign}) 
             row.collectionRequest?.previousAttemptId ? <Link to={'/deliveries/'+row.collectionRequest.previousAttemptId}>Original no-bag attempt</Link> :
             pickup.outcome==='no_bags'?'Awaiting scheduling':'—'}</td></> :
           <><td>{pickup.expectedQuantity ?? 'Not confirmed'}</td><td>{pickup.reportedQuantity == null ? 'Not recorded':<strong>{pickup.reportedQuantity}</strong>}</td>
-            <td>{pickup.outcome==='to_assign' && onAssign ? <button type="button" className="row-assign" onClick={()=>onAssign(row)}>Assign</button> : driverName(row)}</td><td>{completed ?
+            <td>{pickup.outcome==='to_assign' && onAssign && canAssign(row) ? <button type="button" className="row-assign" onClick={()=>onAssign(row)}>Assign</button> : driverName(row)}</td><td>{completed ?
               (pickup.occurredAt ? new Date(pickup.occurredAt).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'}) : 'Not recorded')
               : pickupOutcome(row)}</td></>}
         <td>{evidence(row)}</td>

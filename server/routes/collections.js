@@ -32,7 +32,7 @@ import { historicalCollectionUpdate } from '../services/collectionHistoricalRepo
 import { storeHistoricalCollectionPhoto } from '../services/collectionHistoricalPhoto.js';
 import { collectionCountFacets, collectionCountViews, collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
 import { collectionArchiveFilter, collectionArchiveUpdate, collectionArchiveRevisionFilter } from '../services/collectionArchive.js';
-import { addDaysToDateKey, businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
+import { addDaysToDateKey, businessDayStart, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
 router.use(protect, authorize(['super_admin', 'admin', 'manager', 'dispatcher']));
@@ -43,10 +43,10 @@ router.use((req, res, next) => {
 });
 
 const nextPickupFilter = { type: 'Collection', status: { $ne: 'cancelled' }, 'collectionArchive.archivedAt': null };
-function toAssignFilter(todayStart) {
+function toAssignFilter(date) {
   return { type: 'Collection', status: { $in: openCollectionStatuses }, driver: null, 'collectionArchive.archivedAt': null,
     'collectionDetails.syncReview.eventId': null, 'collectionDetails.noBagsAvailable': { $ne: true }, 'collectionDetails.partialReturn': { $ne: true },
-    scheduledTime: { $gte: todayStart } };
+    scheduledTime: { $gte: businessDayStart(date), $lt: businessDayStart(addDaysToDateKey(date, 1)) } };
 }
 const personFields = 'profile.firstName profile.lastName email';
 const addedByPopulate = { path: 'collectionRequest.recordedBy', select: personFields, options: { lean: true } };
@@ -283,29 +283,27 @@ router.get('/summary', async (req, res) => {
     const scope = cohortQuery(serviceDate);
     const todayStart = businessDayStart(toBusinessDateKey(new Date()));
     const dayCounts = date => summarizeCalendar(Delivery.find(calendarQuery([date])).select(calendarFields).lean().cursor(), [date]).then(([day]) => day);
-    const [openCount, unassigned, pastDate, pendingRefunds, cohort, day, toAssign, later] = await Promise.all([
+    const [openCount, unassigned, pastDate, pendingRefunds, cohort, day, later] = await Promise.all([
       Delivery.countDocuments(open), Delivery.countDocuments({ ...open, driver: null }),
       Delivery.countDocuments({ ...open, scheduledTime: { $lt: todayStart } }),
       Delivery.countDocuments(collectionRefundQueueFilter('pending', paid)),
       summarizePickups(Delivery.find(scope).select('status driver createdAt scheduledTime collectionRequest collectionDetails collectionArchive timeline.oldValues timeline.newValues timeline.status').lean().cursor(), serviceDate),
       dayCounts(serviceDate),
-      Delivery.countDocuments(toAssignFilter(todayStart)),
       Delivery.findOne({ ...nextPickupFilter, scheduledTime: { $gte: businessDayStart(addDaysToDateKey(serviceDate, 1)) } }).sort({ scheduledTime: 1 }).select('scheduledTime').lean(),
     ]);
     const next = later ? await dayCounts(toBusinessDateKey(later.scheduledTime)) : null;
-    res.json({ success: true, openCount, unassigned, pastDate, pendingRefunds, serviceDate, cohort, day, next, toAssign, asOf: new Date() });
+    res.json({ success: true, openCount, unassigned, pastDate, pendingRefunds, serviceDate, cohort, day, next, asOf: new Date() });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load the work summary.' }); }
 });
 router.get('/to-assign', async (req, res) => {
   try {
-    const todayStart = businessDayStart(toBusinessDateKey(new Date()));
-    const [rows, older] = await Promise.all([
-      Delivery.find(toAssignFilter(todayStart)).select('customerId customerName address scheduledTime status driver collectionRequest createdAt updatedAt')
-        .populate(addedByPopulate).sort({ scheduledTime: 1, _id: 1 }).limit(101).lean(),
-      Delivery.countDocuments({ ...toAssignFilter(todayStart), scheduledTime: { $lt: todayStart } }),
-    ]);
-    res.json({ success: true, data: rows.slice(0, 100).map(withAddedBy), more: rows.length > 100, older, asOf: new Date() });
-  } catch { res.status(500).json({ success: false, message: 'Could not load pickups that need a driver.' }); }
+    const { date } = req.query;
+    if (!isDateKey(date)) throw refundError('Choose a valid pickup day.');
+    if (date < toBusinessDateKey(new Date())) throw refundError('This day has passed. Reschedule a missed pickup before giving it a driver.');
+    const rows = await Delivery.find(toAssignFilter(date)).select('customerId customerName address scheduledTime status driver collectionRequest createdAt updatedAt')
+      .populate(addedByPopulate).sort({ customerName: 1, _id: 1 }).limit(201).lean();
+    res.json({ success: true, date, data: rows.slice(0, 200).map(withAddedBy), more: rows.length > 200, asOf: new Date() });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load pickups that need a driver.' }); }
 });
 router.get('/calendar', async (req, res) => {
   try {
