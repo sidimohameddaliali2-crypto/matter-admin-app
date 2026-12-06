@@ -37,6 +37,7 @@ test('no-bag eligibility, version and Dubai calendar including actual occurrence
   assert.throws(()=>write(record,{...input,expectedUpdatedAt:'2026-12-01'}), /changed/);
   assert.throws(()=>write(record,{...input,collectionDate:'2026-12-04'}), /after the original/);
   assert.throws(()=>write(record,{...input,collectionDate:'2026-12-06'}), /Tuesday/);
+  assert.throws(()=>write(record,{...input,collectionDate:'2026-12-06',reason:'Customer asked for Sunday'}), /Tuesday, Friday or Saturday/);
   const historical = {...record,collectionDetails:{noBagsAvailable:true,manualReport:{businessDate:'2026-12-05'}}};
   assert.throws(()=>write(historical,input), /after the original/);
   assert.throws(()=>write({...record,address:''},input), /collection address/);
