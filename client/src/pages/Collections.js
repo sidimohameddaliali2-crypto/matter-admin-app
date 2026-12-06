@@ -316,9 +316,9 @@ export default function Collections() {
       <strong>Completed pickups</strong><b>{completed ?? '—'}{assigned != null && ' / '+assigned}</b>
       <span>{singleDay && cohort?.coverage==='limited'?'known assignments for this day':singleDay?'assigned for this day':'in the selected period'}</span>
       {assigned != null && completed != null && <progress aria-label="Assigned pickups completed" value={completed} max={Math.max(assigned,1)}/>}
-    </article><article><strong>Still to collect</strong><b>{remaining ?? '—'} pickups</b><div className="attempts">
+    </article><article><strong>Still to collect</strong><b>{remaining ?? '—'} {remaining === 1 ? 'pickup' : 'pickups'}</b><div className="attempts">
       {progress != null && <span className="awaiting">{progress} awaiting pickup</span>}{!!noBags && <span className="no-bags">{noBags} no-bag attempt{noBags===1?'':'s'}</span>}
-    </div></article><article><strong>Need a driver</strong><b>{needed ?? '—'} pickups</b></article></section>
+    </div></article><article><strong>Need a driver</strong><b>{needed ?? '—'} {needed === 1 ? 'pickup' : 'pickups'}</b></article></section>
     {summaryError && <p role="alert" className="collection-error">{summaryError} {summary && 'Showing the last loaded totals.'}</p>}
     <aside className="balance"><Info/> Bag balances are not verified. Recorded quantities are kept as evidence.</aside>
     <nav className="statusbar" aria-label="Pickup status">{[['all','All'],['to_assign','To assign'],['in_progress','In progress'],['completed','Completed'],['no_bags','No bags'],['follow_up','Needs follow-up']].map(([key,label])=>{

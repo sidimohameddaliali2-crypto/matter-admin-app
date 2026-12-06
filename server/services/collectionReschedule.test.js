@@ -27,4 +27,11 @@ test('reschedule onto a non-usual day is allowed because the reschedule reason e
   assert.equal(result.$set.scheduledTime.toISOString(), '2026-12-05T20:00:00.000Z');
   assert.match(result.$push.timeline.notes, /extra pickup day .*Emergency pickup/);
   assert.equal(result.$push.timeline.newValues.offScheduleReason, 'Emergency pickup, customer leaving');
+  assert.equal(result.$set['collectionRequest.offScheduleReason'], 'Emergency pickup, customer leaving');
+  assert.equal(result.$unset, undefined);
+});
+test('reschedule back onto a usual day clears the earlier extra-day reason', () => {
+  const result = collectionReschedule({ ...record, collectionRequest: { offScheduleReason: 'Earlier emergency' } }, input, actor, now);
+  assert.deepEqual(result.$unset, { 'collectionRequest.offScheduleReason': '' });
+  assert.equal(result.$set['collectionRequest.offScheduleReason'], undefined);
 });
