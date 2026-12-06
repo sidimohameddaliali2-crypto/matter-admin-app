@@ -309,7 +309,8 @@ export default function Traceability() {
       }
       remember(added);
       const overlaps = data.events.some((event) => known.has(event.eventId));
-      const pending = overlaps || !current?.events?.length
+      const extendsHistory = !current?.nextCursor && Boolean(data.nextCursor);
+      const pending = (overlaps && !extendsHistory) || !current?.events?.length
         ? { events: added, replace: current?.events?.length ? null : data }
         : { events: added, replace: data };
       if (current?.events?.length && scrolledDown())

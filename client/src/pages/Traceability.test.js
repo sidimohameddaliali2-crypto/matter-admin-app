@@ -326,6 +326,17 @@ test('drops an earlier-page answer that belongs to a list that has since been re
   expect(button('Show earlier activity')).toBeTruthy();
 });
 
+test('restores earlier pages when a live check finds more history than the first load', async () => {
+  api.get.mockResolvedValueOnce(page([saved], { storage: { kind: 'disk', issue: 'Stored activity history could not be loaded.' } }));
+  await render();
+  expect(button('Show earlier activity')).toBeUndefined();
+  api.get.mockResolvedValue(page([saved, failed], { nextCursor: 'more' }));
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  expect(container.querySelectorAll('.ah-row')).toHaveLength(2);
+  expect(button('Show earlier activity')).toBeTruthy();
+});
+
 test('warns plainly about gaps and storage catching up', async () => {
   api.get.mockResolvedValue(page([saved], { coverage: { captureFailures: 3 }, storage: { kind: 'disk', issue: 'Stored activity history could not be loaded.' }, preview: true }));
   readCaptureStatus.mockReturnValue({ droppedEvents: 1 });
