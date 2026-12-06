@@ -1,7 +1,8 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {EJSON,ObjectId} from 'bson';
-import {listGallaboxConversations,readGallaboxMessagePage} from './customerServiceGallabox.js';
+import {listGallaboxConversations,readGallaboxMessagePage,readGallaboxSourceContact} from './customerServiceGallabox.js';
 import {normalizeServiceMessage} from './customerServiceCaptureFormat.js';
+import {normalizeContactEmail,normalizeContactPhone} from './customerServiceContactFormat.js';
 const schema='gallabox_private';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const stableId=(kind,...parts)=>new ObjectId(hash(JSON.stringify([kind,...parts])).slice(0,24));
@@ -9,6 +10,7 @@ const encode=(kind,doc)=>{const payload=EJSON.stringify(doc,{relaxed:false});ret
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date()}){
  const metrics={providerReads:0,inserted:0,duplicates:0,pages:0};
+ const contactObservations=new Map();
  const providerFetch=async(url,options)=>{if(options?.method!=='GET')throw Error('Provider writes are prohibited');metrics.providerReads++;return fetchImpl(url,options);};
  const record=async(tx,kind,where,params)=>{const rows=await tx(`SELECT payload FROM ${schema}.inbox_record WHERE kind=$1 AND ${where} LIMIT 1`,[kind,...params]);return rows[0]?EJSON.parse(rows[0].payload):null;};
  async function write(fn){return db.transaction(async tx=>{
@@ -28,6 +30,24 @@ export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date(
   if(changed){await tx(`UPDATE ${schema}.inbox_head SET revision=$1,captured_at=$2,committed_at=now() WHERE singleton`,[revision,now]);await tx(`INSERT INTO ${schema}.inbox_commit(run_id,revision,records,captured_at) VALUES($1,$2,$3,$4)`,['hosted:'+randomUUID(),revision,changed,now]);}
   return result;
  });}
+ async function observeContacts({tx,put,now,observedAt,scope,contacts}){
+  const observations=contacts.filter(c=>typeof c.externalContactId==='string'&&/^[a-zA-Z0-9_-]{1,120}$/.test(c.externalContactId));
+  if(!observations.length)return;
+  const rows=await tx(`SELECT payload FROM ${schema}.inbox_record WHERE kind='servicesourcecontacts' AND body->>'scope'=$1 AND body->>'externalContactId'=ANY($2::text[])`,[scope,observations.map(c=>c.externalContactId)]);
+  const existing=new Map();
+  for(const row of rows){const saved=EJSON.parse(row.payload);if(existing.has(saved.externalContactId))throw Error('Source contact identity is ambiguous');existing.set(saved.externalContactId,saved);}
+  for(const c of observations){
+   const prior=existing.get(c.externalContactId);
+   const fields={name:typeof c.name==='string'?c.name.slice(0,200):prior?.name||'',origin:'gallabox_api',observedAt};
+   if(c.email!==undefined)fields.email=normalizeContactEmail(c.email);
+   if(c.phone!==undefined)fields.phone=normalizeContactPhone(c.phone);
+   for(const key of ['multiplePhones','multipleEmails'])if(typeof c[key]==='boolean')fields[key]=c[key];
+   const changed=!prior||['multiplePhones','multipleEmails'].some(key=>fields[key]!==undefined&&fields[key]!==Boolean(prior[key]))||['email','phone'].some(key=>fields[key]!==undefined&&fields[key]!==String(prior[key]||''));
+   if(changed){fields.matchState='pending';fields.matchedBy='';}
+   const saved={...(prior||{_id:stableId('contact',scope,c.externalContactId),scope,externalContactId:c.externalContactId,customerId:'',candidateCustomerIds:[],multiplePhones:false,multipleEmails:false,createdAt:now}),...fields,updatedAt:now};
+   await put('servicesourcecontacts',saved);existing.set(c.externalContactId,saved);
+  }
+ }
  async function conversation(tx,scope,externalId,name,contactId){
   const old=await record(tx,'serviceconversations',"body->>'source'='gallabox' AND body->>'scope'=$2 AND body->>'externalConversationId'=$3",[scope,externalId]);
   if(old){if(old.sourceMetadata?.externalContactId&&old.sourceMetadata.externalContactId!==contactId)throw Error('Native conversation contact conflict');return old;}
@@ -58,11 +78,16 @@ export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date(
   });
  }
  async function captureJob(job,env){
+  if(job.conversation?.contactId!==job.contact_id)throw Error('Capture contact does not match its saved checkpoint');
+  const contactKey=JSON.stringify([job.scope,job.contact_id]);
+  if(!contactObservations.has(contactKey))contactObservations.set(contactKey,readGallaboxSourceContact({contactId:job.contact_id,env,fetchImpl:providerFetch}).then(contact=>({contact,observedAt:clock()})));
+  const observation=await contactObservations.get(contactKey);
   const page=await readGallaboxMessagePage({conversation:{...job.conversation,allContactConversations:true},page:job.page,pageSize:job.page_size,env,fetchImpl:providerFetch});
   const pageHash=hash(JSON.stringify([...page.ids].sort()));if(!page.exhausted&&job.page_hashes.includes(pageHash))throw Error('Provider repeated a history page');
   const normalized=page.messages.map(m=>normalizeServiceMessage(m,{source:page.source,scope:page.scope}));
   let inserted=0,duplicates=0;
   await write(async({tx,put,now})=>{
+   await observeContacts({tx,put,now,observedAt:observation.observedAt,scope:page.scope,contacts:[{...observation.contact,phone:observation.contact.phone||'',email:observation.contact.email||''}]});
    if(page.staffDirectory?.length){
     const account=page.scope.split(':')[0],ids=page.staffDirectory.map(u=>u.id);
     for(const u of page.staffDirectory){if(typeof u.name!=='string'||!u.name.trim())continue;await tx(`INSERT INTO ${schema}.staff_directory(id,account_id,provider_id,display_name,email,active,observed_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(account_id,provider_id) DO UPDATE SET display_name=excluded.display_name,email=excluded.email,active=excluded.active,observed_at=excluded.observed_at`,[hash('gallabox-staff:'+account+':'+u.id).slice(0,24),account,u.id,u.name,u.email||null,u.active,now]);}
@@ -116,6 +141,7 @@ export function createHostedCapture({db,envs,fetchImpl=fetch,clock=()=>new Date(
   const started=clock(),id=randomUUID();Object.assign(metrics,{providerReads:0,inserted:0,duplicates:0,pages:0});
   const lease=await db.query(`UPDATE ${schema}.worker_control SET lease_token=$1,lease_until=now()+interval '100 seconds',last_started_at=now() WHERE singleton AND enabled AND writer_mode='cloud' AND (lease_until IS NULL OR lease_until<now()) RETURNING singleton`,[id]);
   if(!lease.length)return {skipped:true};
+  contactObservations.clear();
   await db.query(`INSERT INTO ${schema}.worker_run(id,outcome) VALUES($1,'running')`,[id]);let failure=null;
   try{
    for(const env of envs){
