@@ -183,7 +183,13 @@ export function wrapActivitySession(session, write) {
   };
   return session;
 }
+const housekeeping = /^last login$/i;
+export const isSignInStamp = (event) =>
+  event.record?.type === 'User' && event.changes?.length > 0 &&
+  event.changes.every((change) => housekeeping.test(String(change.field || '').trim()));
 async function complete(event, session, write) {
+  if (isSignInStamp(event))
+    event = { ...event, area: 'Staff sign-in', action: 'Sign in', summary: `${event.actor.name} signed in.`, changes: [] };
   if (session?.inTransaction()) {
     if (session[wrappedSession]) session[pendingWrites].push(event);
     return;

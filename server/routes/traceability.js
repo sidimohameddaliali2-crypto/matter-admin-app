@@ -70,6 +70,14 @@ export function createTraceabilityRouter({
     try {
       const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
       const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 200) : '';
+      const person = typeof req.query.person === 'string' ? req.query.person.trim().slice(0, 120) : '';
+      let since = null;
+      if (req.query.since) {
+        const parsed = Date.parse(String(req.query.since));
+        if (!Number.isFinite(parsed))
+          return res.status(400).json({ success: false, message: 'Choose a valid start date.' });
+        since = new Date(parsed).toISOString();
+      }
       let before = null;
       if (req.query.before) {
         try {
@@ -88,7 +96,7 @@ export function createTraceabilityRouter({
       res.json({
         success: true,
         data: {
-          ...(await activityReader({ limit, q, before, issues: req.query.issues === '1' })),
+          ...(await activityReader({ limit, q, before, since, person, issues: req.query.issues === '1' })),
           preview,
         },
       });

@@ -50,10 +50,10 @@ export default function ActivityHistoryRoute({ children, fallback }) {
   }, [token, dispatch, attempt]);
 
   if (!token) return <Navigate to="/login" replace />;
-  if (access.token !== token || access.state === 'checking') return <p role="status">Checking access…</p>;
+  if (access.token !== token || access.state === 'checking') return <p className="trace-gate" role="status">Checking you can see this page…</p>;
   if (access.state === 'failed') return (
-    <div role="alert">
-      <p>Could not check access to Activity history.</p>
+    <div className="trace-gate" role="alert">
+      <p><strong>We couldn’t check your access.</strong> Your connection may have dropped.</p>
       <button onClick={() => setAttempt((value) => value + 1)}>Try again</button>
     </div>
   );

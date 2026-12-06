@@ -75,7 +75,7 @@ test.each(['admin', 'super_admin'])('denies an unapproved %s even when a saved l
   const pending = defer();
   api.get.mockReturnValueOnce(pending.promise);
   await render();
-  expect(container.textContent).toContain('Checking access');
+  expect(container.textContent).toContain('Checking you can see this page');
   expect(container.textContent).not.toContain('Private activity history');
   await act(async () => pending.resolve(response({ ...denied, role })));
   expect(container.textContent).toBe('Access denied');
@@ -105,7 +105,7 @@ test('closes open history immediately on a cross-tab account change and sends cr
     localStorage.setItem('user', JSON.stringify({ ...denied, _id: 'fixture-other-account' }));
     window.dispatchEvent(new StorageEvent('storage', { key: 'token', storageArea: localStorage }));
   });
-  expect(container.textContent).toContain('Checking access');
+  expect(container.textContent).toContain('Checking you can see this page');
   expect(container.textContent).not.toContain('Private activity history');
   await act(async () => pending.resolve(response({ ...denied, _id: 'fixture-other-account' })));
   expect(container.textContent).toBe('Access denied');
@@ -120,7 +120,7 @@ test('waits on a direct link with an old unknown flag, then keeps approval after
   const pending = defer();
   api.get.mockReturnValueOnce(pending.promise);
   await render();
-  expect(container.textContent).toContain('Checking access');
+  expect(container.textContent).toContain('Checking you can see this page');
   expect(container.textContent).not.toMatch(/Access denied|Login page|Private activity history/);
   await act(async () => pending.resolve(response(approved)));
   expect(container.textContent).toBe('Private activity history');
@@ -147,7 +147,7 @@ test('does not show history when access cannot be checked and lets the user retr
   testStore = createStore(approved);
   api.get.mockRejectedValueOnce(new Error('offline'));
   await render();
-  expect(container.querySelector('[role="alert"]').textContent).toContain('Could not check access');
+  expect(container.querySelector('[role="alert"]').textContent).toContain('We couldn’t check your access');
   expect(container.textContent).not.toContain('Private activity history');
   await act(async () => container.querySelector('button').click());
   expect(container.textContent).toBe('Private activity history');

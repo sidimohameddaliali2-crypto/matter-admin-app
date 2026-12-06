@@ -142,5 +142,5 @@ test('record changes redact identity, credentials and customer free text while p
   assert.ok(!JSON.stringify(changes).includes('PRIVATE'));
   assert.equal(activityActor({ member: { _id: 'm1', name: 'Member' } }).role, 'member');
   assert.equal(activityActor({ partner: { _id: 'p1', name: 'Partner' } }).role, 'partner');
-  assert.equal(activityActor().name, 'Automatic process');
+  assert.equal(activityActor().name, 'The app (automatic)');
 });

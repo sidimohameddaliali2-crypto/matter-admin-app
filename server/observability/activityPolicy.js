@@ -83,7 +83,7 @@ export function activityActor(request) {
   if (!user)
     return {
       id: null,
-      name: request ? 'Unidentified visitor' : 'Automatic process',
+      name: request ? 'Someone not signed in' : 'The app (automatic)',
       role: request ? 'unknown' : 'system',
       kind: request ? 'anonymous' : 'system',
     };

@@ -1,7 +1,7 @@
 import './loadEnv.js';
 import './observability/installActivity.js';
 import { registerDriverWorklist } from './services/driverWorklistSync.js';
-import { startActivityHistory, activityJournal } from './observability/activityStore.js';
+import { startActivityHistory, activityJournal, onActivityRecorded } from './observability/activityStore.js';
 import { apiRuntimeSettings, createApiRuntime } from './services/apiRuntime.js';
 import { createRequestTrace } from './observability/requestTrace.js';
 import { resolveTraceRoute } from './observability/routeCatalog.js';
@@ -39,7 +39,7 @@ import { startCaptureMatterSalesJob } from './jobs/captureMatterSales.js';
 import { startRecordVehicleLocationsJob } from './jobs/recordVehicleLocations.js';
 import { startReportingEmitter } from './services/reportingOutbox.js';
 import { startCustomerTrackerVisitsJob } from './jobs/syncCustomerTrackerVisits.js';
-import { authenticateSocket, registerStaffSocket } from './middleware/socketAuth.js';
+import { authenticateSocket, registerStaffSocket, activityHistoryRoom } from './middleware/socketAuth.js';
 import {authenticateStaffToken} from './middleware/auth.js';
 import {createDriverAuditIntegration} from './services/driverAuditIntegration.js';
 import {createDriverAuditReaderProxy} from './services/driverAuditReaderProxy.js';
@@ -93,6 +93,15 @@ const io = new Server(server, {
   }
 });
 io.use(authenticateSocket);
+let activitySignal = null;
+onActivityRecorded(() => {
+  if (activitySignal) return;
+  activitySignal = setTimeout(() => {
+    activitySignal = null;
+    io.to(activityHistoryRoom).emit('activity:recorded');
+  }, 1000);
+  activitySignal.unref?.();
+});
 registerDriverWorklist(io);
 
 app.set('io', io);
