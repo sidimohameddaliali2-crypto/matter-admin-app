@@ -246,7 +246,7 @@ export default function Collections() {
   }
   async function exportRows() {
     setExporting(true); setListError('');
-    try { await exportCollectionRows(api, { view, search, ...range, driver, evidence:evidenceFilter }, area === 'History' ? 'collection-history.csv' : 'collections.csv'); }
+    try { await exportCollectionRows(api, { view, search, ...range, driver, evidence:evidenceFilter, ...(addedByMe && {addedBy:'me'}) }, area === 'History' ? 'collection-history.csv' : 'collections.csv'); }
     catch { setListError('Could not export. Try a narrower date range and retry.'); }
     finally { setExporting(false); }
   }

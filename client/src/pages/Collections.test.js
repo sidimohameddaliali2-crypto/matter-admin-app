@@ -507,6 +507,32 @@ test('a sheet save that someone else beat keeps the reason on screen after the l
   expect(document.querySelector('select[aria-label="Driver for Hana R."]')).toBeNull();
 });
 
+test('Export follows the Added by me filter', async () => {
+  api.get.mockImplementation(async url => url === '/collections/export' ? { data: 'csv' } : workspaceResponse(url, []));
+  URL.createObjectURL = jest.fn(() => 'blob:x'); URL.revokeObjectURL = jest.fn();
+  await act(async () => root.render(<Collections key="export-mine" />));
+  await click(container.querySelector('.added-by-toggle'));
+  await click(button('Export'));
+  expect(api.get).toHaveBeenCalledWith('/collections/export', expect.objectContaining({ params: expect.objectContaining({ addedBy: 'me' }) }));
+});
+
+test('the sheet ignores a late answer for a day that is no longer selected', async () => {
+  let answerFirst;
+  api.get.mockImplementation(async (url, config) => {
+    if (url !== '/collections/to-assign') return workspaceResponse(url, []);
+    if (config.params.date === '2026-11-24') return new Promise(resolve => { answerFirst = resolve; });
+    return { data: { data: [{ _id: 'b1', customerName: 'Second Day', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: 'rev-2' }] } };
+  });
+  await act(async () => root.render(<Collections key="sheet-race" />));
+  await click(container.querySelector('.assign-drivers'));
+  await click(document.querySelector('.assign-sheet button[aria-label="Close"]') || button('Cancel'));
+  await click([...container.querySelectorAll('.day-strip li')].find(li => li.textContent.startsWith('Fri27')).querySelector('button'));
+  await click(container.querySelector('.assign-drivers'));
+  await act(async () => answerFirst({ data: { data: [{ _id: 'a1', customerName: 'First Day', scheduledTime: '2026-11-23T20:00:00Z', updatedAt: 'rev-1' }] } }));
+  expect(document.body.textContent).toContain('Second Day');
+  expect(document.body.textContent).not.toContain('First Day');
+});
+
 test('a day with no pickups shows one line and links to the next pickup day', async () => {
   api.get.mockImplementation(async url => url === '/collections/summary'
     ? { data: { day: { booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 }, next: { date: '2026-11-27', booked: 12 } } }

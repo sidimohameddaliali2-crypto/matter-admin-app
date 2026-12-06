@@ -17,14 +17,17 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
   const saving = useRef(false);
   const past = date < dubaiDateKey();
 
+  const request = useRef(0);
   const load = useCallback(async () => {
+    const id = ++request.current;
     setError('');
     try {
       const { data } = await api.get('/collections/to-assign', { params: { date } });
-      setRows(data.data || []);
-    } catch (err) { setError(err.response?.data?.message || 'Could not load pickups that need a driver.'); setRows(current => current || []); }
+      if (id === request.current) setRows(data.data || []);
+    } catch (err) { if (id === request.current) { setError(err.response?.data?.message || 'Could not load pickups that need a driver.'); setRows(current => current || []); } }
   }, [date]);
   useEffect(() => {
+    request.current += 1;
     if (!open) return;
     setRows(null); setChoice({}); setFailures({});
     if (past) { setRows([]); setError(''); } else load();
