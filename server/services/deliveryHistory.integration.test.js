@@ -272,6 +272,18 @@ test('delivery history through authorized routes on a disposable replica databas
     assert.equal(history.events.find(event => event.operationId.startsWith('optimizer')).newValues.driver.name, 'Fixture Driver A');
   });
 
+  await t.test('an optional assignment note is saved on every pickup it moves, single or bulk, and a long note is refused', async () => {
+    const one = await create({}), two = await create({});
+    const assign = (ids, driverId, note, key) => request('/deliveries/assign-driver', { method: 'PATCH', body: { deliveryIds: ids, driverId, note }, key });
+    assert.equal((await assign([one.id, two.id], driverA, '  Ali is off sick  ', 'note bulk')).status, 200);
+    assert.equal((await assign([one.id], driverB, undefined, 'no note')).status, 200);
+    assert.equal((await assign([two.id], driverB, 'x'.repeat(301), 'long note')).status, 400);
+    const [first, second] = await Promise.all([Delivery.findById(one.id).lean(), Delivery.findById(two.id).lean()]);
+    assert.deepEqual(first.timeline.filter(event => event.status.startsWith('driver_')).map(event => event.notes ?? null), ['Ali is off sick', null]);
+    assert.equal(second.timeline.at(-1).notes, 'Ali is off sick');
+    assert.equal(String(second.driver), String(driverA));
+  });
+
   await t.test('a changed route plan cannot reuse a saved key or partially apply a missing stop', async () => {
     const first = await create({ notes: 'Original note', proof: { photoUrl: 'https://example.invalid/legacy.jpg' } });
     const second = await create({ notes: 'Second fixture' });

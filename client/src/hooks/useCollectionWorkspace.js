@@ -96,12 +96,13 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
     }, 5000);
     const connect = () => { setConnected(true); request(); };
     const disconnect = () => { invalidated = true; setConnected(false); };
+    const online = () => { setConnected(Boolean(socket?.connected)); request(); };
     setConnected(Boolean(socket?.connected));
     events.forEach(name => socket?.on(name, name === 'connect' ? connect : request));
     socket?.on('disconnect', disconnect);
     document.addEventListener('visibilitychange', schedule);
     window.addEventListener('focus', schedule);
-    window.addEventListener('online', request);
+    window.addEventListener('online', online);
     window.addEventListener('offline', disconnect);
     return () => {
       clearInterval(freshness);
@@ -110,7 +111,7 @@ export default function useCollectionWorkspace(params, serviceDate, detailId) {
       socket?.off('disconnect', disconnect);
       document.removeEventListener('visibilitychange', schedule);
       window.removeEventListener('focus', schedule);
-      window.removeEventListener('online', request);
+      window.removeEventListener('online', online);
       window.removeEventListener('offline', disconnect);
     };
   }, [socket, refresh]);

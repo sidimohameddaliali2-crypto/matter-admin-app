@@ -215,3 +215,50 @@ test('an extra-day pickup is saved with its reason and a history entry naming wh
   assert.equal(event.actor.name, 'Dana K');
   assert.match(event.notes, /Emergency: bags at the door/);
 });
+test('cancel and restore change only the status, guarded by the revision, and tell the driver app', async () => {
+  const updatedAt = new Date('2026-12-06T08:00:00Z');
+  const open = { _id: id, type: 'Collection', status: 'assigned', driver: ownerId, scheduledTime: new Date('2026-12-07T20:00:00Z'), updatedAt };
+  let current = open;
+  mock.method(Delivery, 'findById', () => ({ session: () => ({ lean: async () => structuredClone(current) }) }));
+  const writes = mock.method(Delivery, 'findOneAndUpdate', async (filter, update) => ({ ...current, ...update.$set, _id: id, updatedAt }));
+  const emitted = [];
+  const app = { get: key => key === 'io' ? { emit: (name, data) => emitted.push([name, data.status]) } : undefined };
+  const missing = await invoke('/:id/cancel', 'post', { app, body: { expectedUpdatedAt: updatedAt.toISOString() } });
+  assert.equal(missing.code, 400);
+  const res = await invoke('/:id/cancel', 'post', { app, body: { reason: 'Booked twice', expectedUpdatedAt: updatedAt.toISOString() } });
+  assert.equal(res.code, 200);
+  const [filter, update] = writes.mock.calls.at(-1).arguments;
+  assert.deepEqual(filter, { _id: id, updatedAt, status: 'assigned', 'collectionArchive.archivedAt': null });
+  assert.equal(update.$set.status, 'cancelled');
+  assert.equal(update.$set['collectionRequest.cancellation'].reason, 'Booked twice');
+  assert.deepEqual(emitted.at(-1), ['delivery:updated', 'cancelled']);
+  current = { ...open, status: 'cancelled', collectionRequest: { cancellation: { reason: 'Booked twice', previousStatus: 'assigned' } } };
+  const restored = await invoke('/:id/reopen', 'post', { app, body: { expectedUpdatedAt: updatedAt.toISOString() } });
+  assert.equal(restored.code, 200);
+  assert.equal(writes.mock.calls.at(-1).arguments[1].$set.status, 'assigned');
+  writes.mock.mockImplementation(async () => null);
+  const stale = await invoke('/:id/reopen', 'post', { app, body: { expectedUpdatedAt: updatedAt.toISOString() } });
+  assert.equal(stale.code, 409);
+});
+
+test('undo reverts the last change by the same person straight from history, even to a past day, and refuses once time is up', async () => {
+  const updatedAt = new Date();
+  const earlier = new Date('2026-11-28T20:00:00Z');
+  const moved = { _id: id, type: 'Collection', status: 'assigned', driver: ownerId, scheduledTime: new Date('2026-12-08T20:00:00Z'), updatedAt,
+    timeline: [{ status: 'collection_rescheduled', timestamp: new Date(), actor: { id, name: 'manager@example.test' }, oldValues: { scheduledTime: earlier } }] };
+  let current = moved;
+  mock.method(Delivery, 'findById', () => ({ session: () => ({ lean: async () => structuredClone(current) }) }));
+  const writes = mock.method(Delivery, 'findOneAndUpdate', async (filter, update) => ({ ...current, ...update.$set, _id: id, updatedAt }));
+  const app = { get: () => undefined };
+  const res = await invoke('/:id/undo', 'post', { app, body: { expectedUpdatedAt: updatedAt.toISOString() } });
+  assert.equal(res.code, 200);
+  const [filter, update] = writes.mock.calls.at(-1).arguments;
+  assert.deepEqual(filter, { _id: id, updatedAt, status: 'assigned', 'collectionArchive.archivedAt': null });
+  assert.deepEqual(update.$set.scheduledTime, earlier);
+  assert.equal(update.$push.timeline.status, 'collection_change_undone');
+  current = { ...moved, timeline: [{ ...moved.timeline[0], timestamp: new Date(Date.now() - 60000) }] };
+  const late = await invoke('/:id/undo', 'post', { app, body: { expectedUpdatedAt: updatedAt.toISOString() } });
+  assert.equal(late.code, 409);
+  assert.match(late.body.message, /time to undo/);
+  assert.equal(writes.mock.callCount(), 1);
+});

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { projectPickup, summarizePickups, cohortQuery, expectedQuantity } from './collectionPickup.js';
+import { projectPickup, summarizePickups, cohortQuery, expectedQuantity, pickupViewFilter } from './collectionPickup.js';
 const date = '2026-12-04';
 const row = (status, driver = 'driver-a', details = {}) => ({
   status, driver, scheduledTime: '2026-12-03T20:00:00Z', collectionDetails: details,
@@ -55,4 +55,11 @@ test('evidence counts use explicit QR acquisition and distinct labels across sav
   const manual=projectPickup({...row('collected'),proof:{returnedBags:['old-label'],photoUrl:'javascript:alert(1)'}});
   assert.equal(manual.qrCount,0);
   assert.equal(manual.photoUrl,null);
+});
+
+test('the not-collected view matches open pickups with or without a driver and nothing else', () => {
+  const filter = pickupViewFilter('not_collected');
+  assert.deepEqual(filter.$expr.$in[1], ['to_assign', 'in_progress']);
+  assert.equal(pickupViewFilter('to_assign').$expr.$in[1].length, 1);
+  assert.equal(pickupViewFilter('missing'), null);
 });

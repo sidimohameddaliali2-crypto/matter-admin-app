@@ -3,15 +3,15 @@ import { Link } from 'react-router-dom';
 import { collectionIsOpen, dubaiDateKey } from '../../utils/collectionOperations';
 
 const outcomes = {
-  completed: 'Pickup recorded', partial: 'Partial return', no_bags: 'No bags available',
-  review: 'Needs review', cancelled: 'Cancelled', in_progress: 'In progress',
-  to_assign: 'Need a driver', unverified: 'Outcome unverified',
+  completed: 'Collected', partial: 'Partial return', no_bags: 'No bags',
+  review: 'Needs review', cancelled: 'Cancelled', in_progress: 'With a driver',
+  to_assign: 'Needs a driver', unverified: 'Outcome unverified',
 };
 export function pickupOutcome(row, today = dubaiDateKey()) {
   const outcome = row.pickup?.outcome;
   const past = row.pickup?.serviceDate && row.pickup.serviceDate < today;
   if (past && outcome === 'in_progress') return 'Not collected';
-  if (past && outcome === 'to_assign') return 'Missed, no driver';
+  if (past && outcome === 'to_assign') return 'Not collected';
   return outcomes[outcome] || 'Outcome unavailable';
 }
 export function canAssign(row, today = dubaiDateKey()) {

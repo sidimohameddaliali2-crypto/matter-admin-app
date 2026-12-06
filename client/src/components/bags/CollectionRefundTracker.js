@@ -109,18 +109,20 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
     finally { setCheckingReminders(false); }
   }
   return <section id="collection-refunds" className="collection-card collection-refunds" aria-label="Refund tracking">
-    <div className="collection-register-heading"><h2>Refund tracking {snapshotKey === scope && <span>{total}</span>}</h2><button type="button" className="collection-secondary" onClick={load} disabled={loading || busy}>Refresh refunds</button></div>
+    <div className="collection-register-heading"><h2>Refund tracking {snapshotKey === scope && <span>{total}</span>}</h2></div>
     <p className="collection-hint">Completed collections with a refund request. AED 155 per customer deposit.</p>
-    {canUpdate && <button type="button" className="collection-secondary" disabled={checkingEmail || busy} onClick={checkEmailSetup}>{checkingEmail ? 'Checking email setup…' : 'Check Accounts email setup'}</button>}
-    {canUpdate && emailEnabled && <button type="button" className="collection-secondary" disabled={sendingDemo || demoSent || busy} onClick={sendDemo}>{demoSent ? 'Demo accepted by Brevo' : sendingDemo ? 'Sending demo…' : 'Send demo to Accounts'}</button>}
-    {canUpdate && emailEnabled && <button type="button" className="collection-secondary" disabled={sendingPortal || portalSent || busy} onClick={sendPortal}>{portalSent ? 'Portal email accepted by Brevo' : sendingPortal ? 'Sending portal…' : 'Email today’s portal to Accounts'}</button>}
-    {canUpdate && <button type="button" className="collection-secondary" disabled={checkingReminders || busy} onClick={checkReminders}>{checkingReminders ? 'Checking reminders…' : 'Check refund reminders'}</button>}
-    <p className="collection-hint">One daily email per recipient · Accounts: all pending refunds · Jana: refunds pending 48h or longer · Adrian: one Slack reminder after 24h. Reminders stop after Done.</p>
     <div className="collection-refund-filters" aria-label="Refund status filters">{[['pending', 'Pending'], ['refunded', 'Done']].map(([key, label]) => <button key={key} type="button" className="collection-secondary" aria-pressed={filter === key} disabled={busy} onClick={() => { setFilter(key); setPage(1); setSelected(null); }}>{label}</button>)}</div>
     <label htmlFor="collection-refund-owner-filter">Refund owner</label><select id="collection-refund-owner-filter" value={ownerFilter} disabled={busy} onChange={event => setOwnerFilter(event.target.value)}><option value="">All owners</option><option value="unassigned">Unassigned</option>{owners.map(owner => <option key={owner._id} value={owner._id}>{owner.name}</option>)}</select>
     <button type="button" className="collection-secondary collection-export" onClick={exportRows} disabled={busy || loading || exporting}>{exporting ? 'Exporting…' : 'Export matching refunds'}</button>
     <details><summary>How refund tracking works</summary><p className="collection-hint">Pending: collection completed and refund requested. Accounts receives a private email link automatically, usually within a minute. Done: staff or Accounts recorded a refund with a transaction reference. This page does not verify bank payments. Customer search and scheduled collection date filters above apply here too. Pending requests are listed latest collection first; missing collection times need review.</p></details>
-    {readError && <p role="alert" className="collection-error">{readError} {snapshotKey === scope && 'Showing the last loaded refunds.'}</p>}
+    {canUpdate && <details className="refund-admin-tools"><summary>Accounts email tools</summary>
+      <p className="collection-hint">One daily email per recipient · Accounts: all pending refunds · Jana: refunds pending 48h or longer · Adrian: one Slack reminder after 24h. Reminders stop after Done.</p>
+      <button type="button" className="collection-secondary" disabled={checkingEmail || busy} onClick={checkEmailSetup}>{checkingEmail ? 'Checking email setup…' : 'Check Accounts email setup'}</button>
+      {emailEnabled && <button type="button" className="collection-secondary" disabled={sendingDemo || demoSent || busy} onClick={sendDemo}>{demoSent ? 'Demo accepted by Brevo' : sendingDemo ? 'Sending demo…' : 'Send demo to Accounts'}</button>}
+      {emailEnabled && <button type="button" className="collection-secondary" disabled={sendingPortal || portalSent || busy} onClick={sendPortal}>{portalSent ? 'Portal email accepted by Brevo' : sendingPortal ? 'Sending portal…' : 'Email today’s portal to Accounts'}</button>}
+      <button type="button" className="collection-secondary" disabled={checkingReminders || busy} onClick={checkReminders}>{checkingReminders ? 'Checking reminders…' : 'Check refund reminders'}</button>
+    </details>}
+    {readError && <p role="alert" className="collection-error">{readError} {snapshotKey === scope && 'Showing the last loaded refunds.'} <button type="button" className="link" onClick={load} disabled={loading}>Try again</button></p>}
     {selected && snapshotKey === scope && rows.some(row => row._id === selected._id && (row.collectionRefund?.version || 0) !== (selected.collectionRefund?.version || 0)) && <p role="alert" className="collection-error">This refund changed while you were editing. Review its current version before confirming your entry.</p>}
     {error && <p role="alert" className="collection-error">{error}</p>}{notice && <p role="status" className="collection-notice">{notice}</p>}
     {selected && <form className="collection-refund-editor" onSubmit={save} aria-label="Update refund status">
@@ -134,7 +136,7 @@ export default function CollectionRefundTracker({ search = '', dateFrom = '', da
       </fieldset>
     </form>}
     {loading && <p role="status">Loading refund tracking…</p>}
-    {snapshotKey !== scope ? null : !rows.length && readError ? null : !rows.length ? <p className="collection-empty">No matching {filter === 'pending' ? 'pending' : 'completed'} refund requests. Try clearing the filters. Only completed collections with a refund request appear here.</p> : <ul className="collection-records collection-scroll-records" tabIndex={0} aria-label="Matching refund requests">{rows.map(row => <li key={row._id}>
+    {snapshotKey !== scope ? null : !rows.length && readError ? null : !rows.length ? <p className="collection-empty">{filter === 'pending' ? 'No pending refunds here. A refund appears once a driver collects bags from a customer who asked for one.' : 'No completed refunds here.'}{ownerFilter ? ' Try All owners.' : ''}</p> : <ul className="collection-records collection-scroll-records" tabIndex={0} aria-label="Matching refund requests">{rows.map(row => <li key={row._id}>
       <div className="collection-record-title"><strong>{row.customerName}</strong><span className={`collection-status ${row.refundStatus === 'refunded' ? 'is-complete' : ''}`}>{labels[row.refundStatus] || labels.pending}</span></div>
       <p>{row.customerId} · AED 155 · Collected: {date(row.collectionDetails?.collectedAt || row.completedAt)}</p>
       <p>Scheduled collection date: {date(row.scheduledTime)}</p>
