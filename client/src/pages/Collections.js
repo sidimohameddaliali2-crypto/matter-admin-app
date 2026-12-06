@@ -126,6 +126,11 @@ export default function Collections() {
   const [cancellingRefund, setCancellingRefund] = useState(false);
   useEffect(() => { setDuplicates([]); setDuplicateAcknowledged(false); setDuplicateReason(''); }, [form.customerName, form.customerId, form.phone, form.collectionDate]);
   useEffect(() => {
+    if (!newPickups.length) return undefined;
+    const timer = setTimeout(() => setNewPickups([]), 12000);
+    return () => clearTimeout(timer);
+  }, [newPickups]);
+  useEffect(() => {
     if (!notice) return undefined;
     const timer = setTimeout(() => setNotice(''), 6000);
     return () => clearTimeout(timer);
@@ -331,10 +336,6 @@ export default function Collections() {
         {canEditRefundRequest && <button onClick={()=>moreAction(()=>{setArchiveOpen(true);setArchiveRows(null);setArchiveReason('');setArchiveError('');})}>Archive older collections</button>}
       </div></details>
     </nav>
-    {newPickups.length > 0 && <div className="new-pickup-banner" role="status">
-      <span><b>{newPickups.length === 1 ? newPickups[0].name + ' was added for ' + dayLabel(newPickups[0].date) : newPickups.length + ' new pickups were added'}</b> and need{newPickups.length === 1 ? 's' : ''} a driver.</span>
-      <span className="spacer"/><button type="button" className="collection-primary" onClick={() => { const day = newPickups[0].date; setNewPickups([]); navigate('Collections'); selectDates('Service day', day, day); setAssignOpen(true); }}>Assign drivers</button>
-      <button type="button" className="collection-secondary" aria-label="Dismiss" onClick={() => setNewPickups([])}><X size={16}/></button></div>}
     <div className="schedule"><DateFilter date={serviceDate} endDate={dateTo || serviceDate} period={period} onSelect={selectDates} refreshKey={refundRefreshKey}/>
       <span>Dubai time</span><span className="spacer"/>{list && <small>{connected?'Updated':'Last loaded'} {new Date(list.readAt).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'})}</small>}
       <button type="button" className="refresh" onClick={load} disabled={loading}><RotateCw/> Refresh</button>
@@ -368,7 +369,6 @@ export default function Collections() {
     </select></label><button onClick={clearFilters}>Clear filters</button></div>}
     {peopleError && <p role="alert" className="collection-error">{peopleError}</p>}
     {editChanged && <p role="alert" className="collection-error">This collection changed while you were editing. Your entries have been kept. Reopen its details to review the current record.</p>}
-    {!formOpen && notice && <p className="collection-notice" role="status">{notice}</p>}
     <Dialog open={formOpen} onClose={() => { if (!saving) setFormOpen(false); }} disableEscapeKeyDown={saving} fullWidth maxWidth="sm" aria-labelledby="collection-modal-title">
       <section className="collection-page collection-card collection-modal-card">
         <div className="collection-modal-heading"><h2 id="collection-modal-title">New collection request</h2><button type="button" className="collection-secondary" aria-label="Close add collection" disabled={saving} onClick={() => setFormOpen(false)}><X size={18} /></button></div>
@@ -467,5 +467,13 @@ export default function Collections() {
     {detailRow && <CollectionPickupDetail key={detailRow._id} row={detailRow} detail={detail} error={detailError} loading={loading} onClose={() => setDetailRow(null)} refresh={load} canManage={canEditRefundRequest} archiveBusy={archiveBusy} onRestore={restoreCollection} onEditRefund={editRefundRequest} onReschedule={beginReschedule}
       onAssign={people.drivers.length && !listError ? beginAssign : undefined}
       onSchedule={people.drivers.length && !listError ? row=>setNoBagAttempt(attemptSummary(row)) : undefined} onHistory={setHistoricalRecord} />}
+    <div className="toast-stack" aria-live="polite">
+      {newPickups.length > 0 && <div className="toast new-pickup-banner" role="status">
+        <span>{newPickups.length === 1 ? newPickups[0].name + ' added for ' + dayLabel(newPickups[0].date) : newPickups.length + ' new pickups added'} · needs a driver</span>
+        <button type="button" className="toast-action" onClick={() => { const day = newPickups[0].date; setNewPickups([]); navigate('Collections'); selectDates('Service day', day, day); setAssignOpen(true); }}>Assign</button>
+        <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => setNewPickups([])}><X size={14}/></button></div>}
+      {!formOpen && notice && <div className="toast collection-notice" role="status"><span>{notice}</span>
+        <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => setNotice('')}><X size={14}/></button></div>}
+    </div>
   </section></div>;
 }

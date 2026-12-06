@@ -508,7 +508,7 @@ test('a pickup added by someone else shows a banner until it gets a driver', asy
   api.get.mockImplementation(async url => workspaceResponse(url, []));
   await act(async () => root.render(<Collections key="banner" />));
   await act(async () => socketEvent('delivery:created')({ _id: 'p1', type: 'Collection', customerName: 'Jonas Sample', scheduledTime: '2026-11-27T20:00:00Z', driver: null, collectionRequest: { recordedBy: 'cs-1' } }));
-  expect(container.querySelector('.new-pickup-banner').textContent).toContain('Jonas Sample was added for Sat 28 Nov and needs a driver.');
+  expect(container.querySelector('.new-pickup-banner').textContent).toContain('Jonas Sample added for Sat 28 Nov · needs a driver');
   await act(async () => socketEvent('delivery:created')({ _id: 'p2', type: 'Collection', customerName: 'Mine', scheduledTime: '2026-11-27T20:00:00Z', driver: null, collectionRequest: { recordedBy: '507f1f77bcf86cd799439099' } }));
   expect(container.querySelector('.new-pickup-banner').textContent).not.toContain('Mine');
   await act(async () => socketEvent('delivery:updated')({ _id: 'p1', driver: 'driver-1' }));
