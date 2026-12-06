@@ -154,7 +154,7 @@ export function createActivityJournal({
       });
       const resume = stored.resume || null;
       const scanned = matching.filter((event) => !resume || event.occurredAt > resume.occurredAt ||
-        (event.occurredAt === resume.occurredAt && event.eventId > resume.eventId));
+        (event.occurredAt === resume.occurredAt && event.eventId >= resume.eventId));
       const hasMore = scanned.length > limit || Boolean(resume);
       const events = scanned
         .sort(

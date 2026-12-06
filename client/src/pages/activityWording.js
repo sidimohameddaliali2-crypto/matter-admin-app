@@ -47,6 +47,7 @@ const RESULTS = {
 export function resultOf(event) {
   const pick = (key) => ({ key, label: RESULTS[key][0], tone: RESULTS[key][1] });
   if (event?.stage === 'form_validation_failed') return pick('formStopped');
+  if (failed(event) && /server could not complete|operation reported a failure/i.test(String(event.issue || ''))) return pick('unsure');
   if (failed(event)) return pick(isSignIn(event) ? 'notSignedIn' : 'notSaved');
   switch (event?.outcome) {
     case 'saved':
@@ -80,7 +81,8 @@ const WHY = [
   [/conflicted with the current record|someone changed the record first/i, 'Someone else changed it first. Reload, then try again.'],
   [/too many requests/i, 'Too many tries. Wait a minute, then try again.'],
   [/connection ended before the result was confirmed/i, 'The connection dropped before the app confirmed it. Check it before trying again.'],
-  [/server could not complete|operation reported a failure|transaction was cancelled/i, 'The app had a problem. Nothing was saved. Try again.'],
+  [/transaction was cancelled/i, 'The app had a problem. Nothing was saved. Try again.'],
+  [/server could not complete|operation reported a failure/i, 'The app had a problem, so it may or may not have saved. Check before trying again.'],
   [/required information was missing|check the required fields|missing or invalid/i, 'Something on the form was missing or wrong.'],
   [/only part of the operation completed/i, 'Only some of it worked. Check the result before trying again.'],
   [/incomplete or using a fallback/i, 'It saved, but something was off. Check the result before relying on it.'],

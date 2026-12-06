@@ -101,8 +101,8 @@ test('shows every action as one plain sentence with who, where, time and a resul
   expect(rows[0]).toContain('17:52');
   expect(rows[0]).toContain('Saved');
   expect(rows[1]).toContain('Ali Rahman tried to mark a delivery as delivered.');
-  expect(rows[1]).toContain('The app had a problem. Nothing was saved. Try again.');
-  expect(rows[1]).toContain('Didn’t save');
+  expect(rows[1]).toContain('The app had a problem, so it may or may not have saved. Check before trying again.');
+  expect(rows[1]).toContain('Not sure');
   expect(rows[2]).toContain('Someone tried to sign in.');
   expect(rows[2]).toContain('Wrong email or password.');
   expect(rows[2]).toContain('Didn’t sign in');
@@ -248,6 +248,50 @@ test('loads earlier activity without duplicates and keeps the list when that fai
   expect(lastParams()).toMatchObject({ before: 'next' });
   expect(container.querySelectorAll('.ah-row')).toHaveLength(3);
   expect(button('Show earlier activity')).toBeUndefined();
+});
+
+test('a successful live check clears an earlier load failure', async () => {
+  api.get.mockRejectedValueOnce(new Error('down'));
+  await render();
+  expect(text()).toContain('Activity couldn’t load.');
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  expect(text()).not.toContain('Activity couldn’t load.');
+  expect(container.querySelectorAll('.ah-row')).toHaveLength(3);
+});
+
+test('drops entries from before the period when the Dubai day rolls over', async () => {
+  await render();
+  await click(button('Today'));
+  expect(container.querySelectorAll('.ah-row')).toHaveLength(3);
+  jest.setSystemTime(Date.parse('2026-12-06T20:30:00Z'));
+  const tomorrow = { ...saved, eventId: 'e9', occurredAt: '2026-12-06T20:20:00.000Z', summary: 'Osman Khalid started a new day.' };
+  api.get.mockResolvedValue(page([tomorrow]));
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  expect(lastParams()).toMatchObject({ since: '2026-12-06T20:00:00.000Z' });
+  const rows = [...container.querySelectorAll('.ah-row')];
+  expect(rows).toHaveLength(1);
+  expect(rows[0].textContent).toContain('started a new day');
+});
+
+test('lets a slow live check finish, then checks once more for signals that arrived meanwhile', async () => {
+  await render();
+  const calls = api.get.mock.calls.length;
+  let finish;
+  api.get.mockImplementationOnce((path, options) => new Promise((resolve) => { finish = () => resolve(page([saved, failed, yesterday])); options.signal.addEventListener('abort', () => resolve(null)); }));
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  const signal = api.get.mock.calls.at(-1)[1].signal;
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  expect(signal.aborted).toBe(false);
+  expect(api.get.mock.calls.length).toBe(calls + 1);
+  await act(async () => finish());
+  await advance(0);
+  expect(api.get.mock.calls.length).toBe(calls + 2);
 });
 
 test('warns plainly about gaps and storage catching up', async () => {

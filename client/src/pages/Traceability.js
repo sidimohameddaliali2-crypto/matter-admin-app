@@ -197,6 +197,8 @@ export default function Traceability() {
   const loadingRef = useRef(true);
   const criteriaRef = useRef(criteria);
   const checking = useRef(null);
+  const again = useRef(false);
+  const checkLatestRef = useRef(null);
   activityRef.current = activity;
   loadingRef.current = loading;
   criteriaRef.current = criteria;
@@ -234,10 +236,11 @@ export default function Traceability() {
     setFailure(null);
     setOlder({ loading: false, failed: false });
     setQueued({ events: [], replace: null });
-    fetchActivity(paramsFor(criteria), controller.signal)
+    const params = paramsFor(criteria);
+    fetchActivity(params, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
-        setActivity(data);
+        setActivity({ ...data, since: params.since || null });
         remember(data.events);
         setLive((previous) => ({ ...previous, failed: false, syncedAt: new Date().toISOString() }));
         setSelected((current) => (data.events.some((event) => event.eventId === current) ? current : null));
@@ -265,15 +268,28 @@ export default function Traceability() {
 
   const checkLatest = useCallback(async () => {
     if (loadingRef.current || document.visibilityState === 'hidden') return;
-    checking.current?.abort();
+    if (checking.current && !checking.current.signal.aborted) {
+      again.current = true;
+      return;
+    }
     const controller = new AbortController();
     checking.current = controller;
+    again.current = false;
     const asked = criteriaRef.current;
     try {
-      const data = await fetchActivity(paramsFor(asked), controller.signal);
+      const params = paramsFor(asked);
+      const fetched = await fetchActivity(params, controller.signal);
       if (controller.signal.aborted || criteriaRef.current !== asked) return;
+      const data = { ...fetched, since: params.since || null };
       setLive((previous) => ({ ...previous, failed: false, syncedAt: new Date().toISOString() }));
+      setFailure(null);
       const current = activityRef.current;
+      if (current && current.since !== data.since) {
+        remember(data.events);
+        setSelected((selection) => (data.events.some((event) => event.eventId === selection) ? selection : null));
+        merge({ events: [], replace: data });
+        return;
+      }
       const known = new Set((current?.events || []).map((event) => event.eventId));
       const added = data.events.filter((event) => !known.has(event.eventId));
       if (!added.length) {
@@ -293,8 +309,15 @@ export default function Traceability() {
       else merge(pending);
     } catch {
       if (!controller.signal.aborted) setLive((previous) => ({ ...previous, failed: true }));
+    } finally {
+      if (checking.current === controller) checking.current = null;
+      if (again.current && !controller.signal.aborted) {
+        again.current = false;
+        window.setTimeout(() => checkLatestRef.current?.(), 0);
+      }
     }
   }, [merge, remember]);
+  checkLatestRef.current = checkLatest;
 
   useEffect(() => {
     if (!fresh.length) return undefined;
