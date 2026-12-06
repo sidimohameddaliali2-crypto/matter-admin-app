@@ -57,7 +57,7 @@ button.active:after{content:"";position:absolute;bottom:0;left:0;right:0;height:
 .tools select,.extra select{height:33px;padding:4px 12px;min-width:184px}
 .extra{background:#f6f8fb;padding:10px;display:flex;gap:15px;align-items:center;margin:0 0 12px;border-radius:6px}
 .filter-on{border-color:#1478ce}
-.scroll{overflow-x:auto;border:1px solid #c9d1dc;border-radius:8px}
+.scroll{position:relative;overflow-x:auto;border:1px solid #c9d1dc;border-radius:8px}
 .scroll table{width:100%;border-spacing:0;text-align:left;font-size:15px}
 .scroll th,.scroll td{padding:3px 17px;border-bottom:1px solid #d6dbe3;line-height:1.12}
 .scroll th{font-weight:700;background:#f4f6fa;height:30px;white-space:nowrap}
@@ -92,10 +92,10 @@ footer p{margin:6px 0 0}
 }
 .tablemenu{justify-content:flex-end}.tablemenu .popover button{height:auto;font-weight:400}
 @media(max-width:520px){
-  .heading{display:grid;grid-template-columns:1fr auto;gap:8px}
-  .heading .spacer{display:none}.heading h1{grid-column:1/-1}
-  .heading .sample{grid-column:1/-1;width:auto;order:0}
-  .heading .outlined{justify-self:start}.heading .add{justify-self:end}
+  .heading{display:flex;flex-wrap:wrap;gap:8px}
+  .heading .spacer{display:none}.heading h1{flex-basis:100%}
+  .heading .sample{flex-basis:100%;width:auto;order:0}
+  .heading button{min-height:44px;padding:5px 10px;flex:1 1 auto}
   .schedule{display:grid;grid-template-columns:auto 1fr;align-items:center}
   .segments{grid-column:1/-1;width:100%}.segments button{flex:1;padding:5px;white-space:nowrap;font-size:13px}
   .schedule small{margin:0}.schedule .refresh{justify-self:end}
@@ -149,11 +149,11 @@ footer{font-size:13px}
 .day-strip{margin:12px 0;padding:12px;border:1px solid #d6dee5;border-radius:12px}
 .day-strip header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px}
 .day-strip header>button{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;border:1px solid #d6dee5;border-radius:8px;background:white}
-.day-strip header .range{min-width:120px;text-align:center;font-size:15px}
+.day-strip header .range{min-width:120px;text-align:center;font-size:15px;white-space:nowrap}
 .day-strip header>button.today-jump{padding:0 14px;font-weight:600}
 .day-strip ol{display:grid;grid-template-columns:repeat(14,minmax(78px,1fr));gap:6px;margin:0;padding:0 0 2px;list-style:none;overflow-x:auto;scroll-behavior:smooth}
 .day-strip li{display:flex}
-.day-strip .day{display:grid;grid-template-rows:18px 24px 18px;align-content:center;gap:4px;width:100%;height:92px;padding:8px 10px;border:1px solid #e3e7eb;border-radius:10px;background:white;text-align:left;cursor:pointer;justify-items:start}
+.day-strip .day{display:grid;grid-template-rows:18px 24px 32px;align-content:start;gap:4px;width:100%;height:104px;padding:8px 10px;border:1px solid #e3e7eb;border-radius:10px;background:white;text-align:left;cursor:pointer;justify-items:start}
 .day-strip .day:hover{border-color:#9aa8b8;background:#f8fafc}
 .day-strip .day.today{box-shadow:inset 0 0 0 1px #14243d;border-color:#14243d}
 .day-strip .day[aria-pressed="true"]{background:#14243d;border-color:#14243d;color:white}
@@ -162,7 +162,7 @@ footer{font-size:13px}
 .day-strip .day[aria-pressed="true"] .weekday{color:#dfe6ee}
 .day-strip .usual-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#5c9a3c}
 .day-strip .extra-tag{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.02em;padding:0 5px;border-radius:4px;background:#fff3d6;color:#7a4a00;line-height:16px}
-.day-strip .count{font-size:12.5px;font-weight:700;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.day-strip .count{font-size:12px;font-weight:700;line-height:16px;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .day-strip .count.skeleton{display:block;width:60%;height:10px;margin-top:4px;border-radius:4px;background:linear-gradient(90deg,#eef1f4,#f7f9fa,#eef1f4);background-size:200% 100%;animation:strip-shimmer 1.2s linear infinite}
 @keyframes strip-shimmer{from{background-position:200% 0}to{background-position:0 0}}
 @media(prefers-reduced-motion:reduce){.day-strip .count.skeleton{animation:none}}
@@ -239,7 +239,7 @@ button.active .tab-count{background:#14243d;color:white}
   .day-strip{padding:10px;margin-inline:-4px}
   .day-strip ol{grid-template-columns:repeat(14,76px);scroll-snap-type:x proximity}
   .day-strip li{scroll-snap-align:start}
-  .day-strip header .range{flex:1;min-width:0}
+  .day-strip header .range{display:none}
   .live{order:5;width:100%}
   .heading button,.tools button,.statusbar button{min-height:44px}
   .day-action p{min-width:0}

@@ -582,3 +582,13 @@ test('a success message clears itself after a few seconds', async () => {
   await act(async () => { jest.advanceTimersByTime(6000); });
   expect(container.textContent).not.toContain('1 pickup assigned.');
 });
+
+test('the live marker shows Reconnecting while offline and returns to Live when the network comes back', async () => {
+  api.get.mockImplementation(async url => workspaceResponse(url, []));
+  await act(async () => root.render(<Collections key="offline" />));
+  expect(container.querySelector('.live').textContent).toBe('Live');
+  await act(async () => { window.dispatchEvent(new Event('offline')); });
+  expect(container.querySelector('.live').textContent).toContain('Reconnecting');
+  await act(async () => { window.dispatchEvent(new Event('online')); jest.advanceTimersByTime(180); });
+  expect(container.querySelector('.live').textContent).toBe('Live');
+});
