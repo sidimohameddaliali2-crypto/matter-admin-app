@@ -35,7 +35,7 @@ export async function summarizeCalendar(rows, days) {
     if (outcome === 'completed') day.completed++;
     else if (outcome === 'in_progress') day.inProgress++;
     else if (outcome === 'to_assign') day.needDriver++;
-    else if (record.collectionRequest?.followUpId) day.handled++;
+    else if (record.collectionRequest?.followUpId || record.collectionArchive?.archivedAt) day.handled++;
     else day.followUp++;
   }
   return [...byDay.values()];

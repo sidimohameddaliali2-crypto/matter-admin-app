@@ -19,7 +19,7 @@ test('calendar query covers whole Dubai days and skips cancelled pickups', () =>
   assert.equal(query.scheduledTime.$lt.toISOString(), '2026-12-02T20:00:00.000Z');
 });
 
-test('each day counts pickups with the same outcomes the list uses, including extra days and no-bag visits already followed up', async () => {
+test('each day counts pickups with the same outcomes the list uses, including extra days and no-bag visits already followed up or archived', async () => {
   const rows = [
     at('2026-12-01', { status: 'collected', driver: 'a' }),
     at('2026-12-01', { status: 'assigned', driver: 'a' }),
@@ -28,13 +28,14 @@ test('each day counts pickups with the same outcomes the list uses, including ex
     at('2026-12-01', { status: 'cancelled' }),
     at('2026-12-01', { status: 'pending', driver: null, collectionArchive: { archivedAt: new Date() } }),
     at('2026-12-05', { status: 'completed', collectionDetails: { noBagsAvailable: true }, collectionRequest: { followUpId: 'next' } }),
+    at('2026-12-05', { status: 'completed', collectionDetails: { noBagsAvailable: true }, collectionArchive: { archivedAt: new Date() } }),
     at('2026-12-06', { status: 'assigned', driver: 'b' }),
     at('2026-12-09', { status: 'assigned', driver: 'b' }),
   ];
   const days = await summarizeCalendar(rows, ['2026-12-01', '2026-12-05', '2026-12-06']);
   assert.deepEqual(days, [
     { date: '2026-12-01', usual: true, booked: 4, completed: 1, inProgress: 1, needDriver: 1, followUp: 1, handled: 0 },
-    { date: '2026-12-05', usual: true, booked: 1, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 1 },
+    { date: '2026-12-05', usual: true, booked: 2, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 2 },
     { date: '2026-12-06', usual: false, booked: 1, completed: 0, inProgress: 1, needDriver: 0, followUp: 0, handled: 0 },
   ]);
 });
