@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { addedByText } from './CollectionRegisterTable';
 import {resolveDeliveryPhotoUrl} from '../deliveries/deliveryEvidenceFormatting';
 import NoBagPhoto from './NoBagPhoto';
 import Drawer from '@mui/material/Drawer';
@@ -49,6 +50,7 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
       <dl className="collection-evidence">
         <dt>Outcome</dt><dd>{pickupOutcome(record)}</dd><dt>User ID</dt><dd>{pickup.user_id || 'User ID unavailable'}</dd>
         <dt>Address</dt><dd>{record.address || 'Address not recorded'}</dd>
+        <dt>Added by</dt><dd>{record.addedBy ? addedByText(record).replace(/^Added by /, '') : 'Not recorded'}</dd>
         <dt>Expected bags</dt><dd>{pickup.expectedQuantity ?? 'Not confirmed'}{pickup.expectedQuantitySource && ' · ' + pickup.expectedQuantitySource.replaceAll('_', ' ')}</dd>
         <dt>Driver-reported bags</dt><dd>{pickup.reportedQuantity ?? 'Not recorded'}</dd>
         <dt>Validated labels</dt><dd>{pickup.validatedLabelCount ?? 'Not recorded'}</dd>
@@ -75,7 +77,7 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
           {!!record.collectionRequest?.editHistory?.length && <details><summary>Refund-request edit history</summary>{record.collectionRequest.editHistory.map(event => <p key={event.eventId}>{event.previousRefundRequested === true ? 'Requested' : event.previousRefundRequested === false ? 'Not requested' : 'Not recorded'} → {event.refundRequested ? 'Requested' : 'Not requested'} · {event.actorName} · {new Date(event.timestamp).toLocaleString('en-GB', { timeZone: 'Asia/Dubai' })} Dubai<br />{event.reason}</p>)}</details>}
           {onAssign && canAssign(record) && <button type="button" className="collection-secondary" onClick={()=>onAssign(record)}>{record.driver ? 'Change driver':'Assign driver'}</button>}
           {onSchedule && pickup.outcome==='no_bags' && !record.collectionRequest?.followUpId && !record.collectionArchive?.archivedAt && <button type="button" className="collection-secondary" onClick={()=>onSchedule(record)}>Schedule pickup</button>}
-          {collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => onReschedule(record)}>Reschedule collection</button>}
+          {onReschedule && collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => onReschedule(record)}>Reschedule collection</button>}
           {record.driver && <p className="collection-hint">Driver: {[record.driver.profile?.firstName, record.driver.profile?.lastName].filter(Boolean).join(' ')}</p>}
           {canManage && collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => onHistory(record)}>Record historical result</button>}
           {record.collectionDetails?.manualReport && <p>Historical report: {record.collectionDetails.manualReport.businessDate} · {record.collectionDetails.noBagsAvailable ? 'No bag outside' : 'Bag collected'} · {record.collectionDetails.manualReport.timePrecision === 'date_only' ? 'Time not supplied' : `${formatDate(record.collectionDetails.manualReport.occurredAt)} · ${new Date(record.collectionDetails.manualReport.occurredAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', minute: '2-digit' })} Dubai`}<br />Entered by {record.collectionDetails.manualReport.recordedByName} · {formatDate(record.collectionDetails.manualReport.recordedAt)}{record.collectionDetails.manualReport.photoMissingReason && <><br />{record.collectionDetails.manualReport.photoMissingReason}</>}</p>}

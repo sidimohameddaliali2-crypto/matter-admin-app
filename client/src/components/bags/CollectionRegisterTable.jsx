@@ -18,7 +18,12 @@ function evidence(row) {
 function driverName(row) {
   return [row.driver?.profile?.firstName,row.driver?.profile?.lastName].filter(Boolean).join(' ') || (row.driver ? 'Assigned driver':'Unassigned');
 }
-export default function CollectionRegisterTable({rows,view,onDetails}) {
+export function addedByText(row) {
+  if (!row.addedBy) return '';
+  const at = row.addedBy.at ? new Date(row.addedBy.at).toLocaleString('en-GB',{timeZone:'Asia/Dubai',weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}) : '';
+  return 'Added by '+row.addedBy.name+(at ? ' · '+at : '');
+}
+export default function CollectionRegisterTable({rows,view,onDetails,onAssign}) {
   const completed = view==='completed';
   const history = view==='history' || view==='archived';
   return <div className="scroll" role="region" aria-label="Matching collection requests" tabIndex={0}>
@@ -35,13 +40,14 @@ export default function CollectionRegisterTable({rows,view,onDetails}) {
       return <tr key={row._id}>
         <td><button className="name" onClick={()=>onDetails(row)}>{row.customerName || 'Customer unavailable'}</button>
           <small>{pickup.user_id ? 'user_id '+pickup.user_id : row.customerId ? 'Customer ID '+row.customerId : 'User ID unavailable'}</small>
+          {row.addedBy && <small className="added-by">{addedByText(row)}</small>}
           {row.possibleDuplicateId && <small>Possible duplicate request. <Link to={'/deliveries/'+row.possibleDuplicateId}>Review the other request</Link></small>}</td>
         {history ? <><td>{visitDate || 'Not recorded'}{!visitDate && pickup.serviceDate && <small>Scheduled {pickup.serviceDate}</small>}</td><td>{pickupOutcome(row)}</td>
           <td>{driverName(row)}</td><td>{row.collectionRequest?.followUpId ? <Link to={'/deliveries/'+row.collectionRequest.followUpId}>Follow-up scheduled</Link> :
             row.collectionRequest?.previousAttemptId ? <Link to={'/deliveries/'+row.collectionRequest.previousAttemptId}>Original no-bag attempt</Link> :
             pickup.outcome==='no_bags'?'Awaiting scheduling':'—'}</td></> :
           <><td>{pickup.expectedQuantity ?? 'Not confirmed'}</td><td>{pickup.reportedQuantity == null ? 'Not recorded':<strong>{pickup.reportedQuantity}</strong>}</td>
-            <td>{driverName(row)}</td><td>{completed ?
+            <td>{pickup.outcome==='to_assign' && onAssign ? <button type="button" className="row-assign" onClick={()=>onAssign(row)}>Assign</button> : driverName(row)}</td><td>{completed ?
               (pickup.occurredAt ? new Date(pickup.occurredAt).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'}) : 'Not recorded')
               : pickupOutcome(row)}</td></>}
         <td>{evidence(row)}</td>

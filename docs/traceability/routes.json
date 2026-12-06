@@ -118,7 +118,7 @@
     }
   ],
   "sourceDigests": {
-    "client/src/App.js": "3bafd139f53792ba54badd196be93625af998b6fee53799ec96a9aa2f82c081a",
+    "client/src/App.js": "3febd9b71b088471a2a5c7ca30406e5438f51b55caea641d6c5f0b78481f72b9",
     "server/middleware/socketAuth.js": "a68422c260b55abfc8bbefb490a0a5d26b123b5bdead595029e2f81b5c8a7719",
     "server/routes/accountsRefundPortal.js": "480c0bb689ff22825d5b905ae2a19fefd5ec39f99fd037cc282b4c8ea77f9e96",
     "server/routes/adminPartners.js": "534aa219823794f3419d956d3f4ff8d4205b3b7eb8cc7c6c0138f333479502b0",
@@ -130,7 +130,7 @@
     "server/routes/bagRefunds.js": "002c1c8cf3c336a7f9d9277d5a1d56ba38717d0f713a2869dad430105e862600",
     "server/routes/bags.js": "507e0eca8844ac3afb49cdb678a7a4d6d99b1f42accf74f410ccdd3f383d3e24",
     "server/routes/collectionRefundLinks.js": "58baad0abff98edb628783d163a42c2730e7e773e186f970f081390c25e3a51a",
-    "server/routes/collections.js": "fcf18eef02460047e6c08a7e1dd6958f09837cce73a8c5046fa2a970f7c9cdb8",
+    "server/routes/collections.js": "8a0137f58b49156a2a2a83999ce69061cc575959192b351f61f434ba1dc06827",
     "server/routes/communications.js": "9047afa7b58b6fdc00a57bb510d0e4a597bfad56acf311c1274409d7b6042db6",
     "server/routes/customers.js": "c15a49008f79a989573b5c6eaf336f260cf26085f019d1b6f1cd7b47b21e179e",
     "server/routes/customerService.js": "c840ae945cd254821b9f94db81f58907bf2315caebab87b1a2f8310703a204d4",
@@ -3922,7 +3922,7 @@
     {
       "id": "94ee5f7c0b48d34e",
       "method": "POST",
-      "source": "server/routes/collections.js:72",
+      "source": "server/routes/collections.js:94",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3943,14 +3943,13 @@
       ],
       "path": "/api/collections/refund-email-demo",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "62a038164b2d10bc",
       "method": "POST",
-      "source": "server/routes/collections.js:81",
+      "source": "server/routes/collections.js:103",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -3969,14 +3968,13 @@
       ],
       "path": "/api/collections/refund-portal-email",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "f714f1843ad23eb7",
       "method": "GET",
-      "source": "server/routes/collections.js:90",
+      "source": "server/routes/collections.js:112",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4000,14 +3998,13 @@
       ],
       "path": "/api/collections/refund-escalation-config",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "55b707f6640349c2",
       "method": "GET",
-      "source": "server/routes/collections.js:96",
+      "source": "server/routes/collections.js:118",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4027,14 +4024,13 @@
       ],
       "path": "/api/collections/refund-email-config",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "e7e5f7180ed2f8c6",
       "method": "GET",
-      "source": "server/routes/collections.js:114",
+      "source": "server/routes/collections.js:136",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4055,14 +4051,13 @@
       ],
       "path": "/api/collections/export",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "b3fe4308ea5effd9",
       "method": "GET",
-      "source": "server/routes/collections.js:131",
+      "source": "server/routes/collections.js:153",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4081,14 +4076,13 @@
       ],
       "path": "/api/collections/people",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "3755111a097e3c4a",
       "method": "GET",
-      "source": "server/routes/collections.js:138",
+      "source": "server/routes/collections.js:160",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4109,14 +4103,13 @@
       ],
       "path": "/api/collections/archive-preview",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "87a0a927c50d696b",
       "method": "POST",
-      "source": "server/routes/collections.js:145",
+      "source": "server/routes/collections.js:167",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4145,14 +4138,13 @@
       ],
       "path": "/api/collections/archive",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "10bd461428b0f960",
       "method": "POST",
-      "source": "server/routes/collections.js:169",
+      "source": "server/routes/collections.js:191",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4176,14 +4168,13 @@
       ],
       "path": "/api/collections/:id/restore",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "3e41cb57409aee16",
       "method": "POST",
-      "source": "server/routes/collections.js:185",
+      "source": "server/routes/collections.js:207",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4207,14 +4198,13 @@
       ],
       "path": "/api/collections/:id/reschedule",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "d32aafdb6fb366fc",
       "method": "POST",
-      "source": "server/routes/collections.js:203",
+      "source": "server/routes/collections.js:225",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4246,26 +4236,28 @@
       ],
       "path": "/api/collections/:id/follow-up",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "385b8a924aa44f9e",
       "method": "GET",
-      "source": "server/routes/collections.js:258",
+      "source": "server/routes/collections.js:280",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
       "responseKeys": [
         "asOf",
         "cohort",
+        "day",
         "message",
+        "next",
         "openCount",
         "pastDate",
         "pendingRefunds",
         "serviceDate",
         "success",
+        "toAssign",
         "unassigned"
       ],
       "requestKeys": [
@@ -4274,20 +4266,49 @@
       "referencedCalls": [
         "Delivery.countDocuments",
         "Delivery.find",
+        "Delivery.findOne",
+        "calendarQuery",
         "cohortQuery",
         "collectionRefundQueueFilter",
+        "summarizeCalendar",
         "summarizePickups"
       ],
       "path": "/api/collections/summary",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
+      ]
+    },
+    {
+      "id": "eb907e0866eb3934",
+      "method": "GET",
+      "source": "server/routes/collections.js:303",
+      "description": null,
+      "handlerGuards": [],
+      "declaredStatuses": [
+        500
+      ],
+      "responseKeys": [
+        "asOf",
+        "data",
+        "message",
+        "more",
+        "older",
+        "success"
+      ],
+      "requestKeys": [],
+      "referencedCalls": [
+        "Delivery.countDocuments",
+        "Delivery.find"
+      ],
+      "path": "/api/collections/to-assign",
+      "middlewareDeclarations": [
+        "protect"
       ]
     },
     {
       "id": "c00fd8cece0abf1b",
       "method": "GET",
-      "source": "server/routes/collections.js:273",
+      "source": "server/routes/collections.js:314",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4306,14 +4327,13 @@
       ],
       "path": "/api/collections/calendar",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "2d0234c65000a301",
       "method": "GET",
-      "source": "server/routes/collections.js:280",
+      "source": "server/routes/collections.js:321",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4341,14 +4361,13 @@
       ],
       "path": "/api/collections/refunds",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "d6748118ab059057",
       "method": "POST",
-      "source": "server/routes/collections.js:296",
+      "source": "server/routes/collections.js:337",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4368,14 +4387,13 @@
       ],
       "path": "/api/collections/:id/refund-email",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "057381129a1c73f8",
       "method": "POST",
-      "source": "server/routes/collections.js:307",
+      "source": "server/routes/collections.js:348",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4403,14 +4421,13 @@
       ],
       "path": "/api/collections/:id/refund-assignment",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "e8b9e030bf9199f9",
       "method": "POST",
-      "source": "server/routes/collections.js:331",
+      "source": "server/routes/collections.js:372",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4438,14 +4455,13 @@
       ],
       "path": "/api/collections/:id/refund",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "5e091d5b3d848c72",
       "method": "POST",
-      "source": "server/routes/collections.js:358",
+      "source": "server/routes/collections.js:399",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4472,14 +4488,13 @@
       ],
       "path": "/api/collections/:id/refund-request",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "6b2f102601b60552",
       "method": "POST",
-      "source": "server/routes/collections.js:380",
+      "source": "server/routes/collections.js:421",
       "description": null,
       "handlerGuards": [
         "authorize(['admin', 'super_admin'])"
@@ -4518,14 +4533,13 @@
       ],
       "path": "/api/collections/historical-result",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "8bb1b4cf0aef5640",
       "method": "GET",
-      "source": "server/routes/collections.js:429",
+      "source": "server/routes/collections.js:470",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4543,14 +4557,13 @@
       ],
       "path": "/api/collections/:id/detail",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "4bc2bc6085ce80a8",
       "method": "PATCH",
-      "source": "server/routes/collections.js:441",
+      "source": "server/routes/collections.js:482",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -4576,21 +4589,22 @@
       ],
       "path": "/api/collections/:id/expected-quantity",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "ec72c551e9363fe6",
       "method": "GET",
-      "source": "server/routes/collections.js:474",
+      "source": "server/routes/collections.js:515",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
       "responseKeys": [
+        "access",
         "canEditRefundRequest",
         "counts",
         "data",
+        "me",
         "message",
         "noBagsCount",
         "page",
@@ -4615,14 +4629,13 @@
       ],
       "path": "/api/collections",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
       "id": "6a32925b51bd6a5b",
       "method": "POST",
-      "source": "server/routes/collections.js:504",
+      "source": "server/routes/collections.js:547",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -4654,8 +4667,7 @@
       ],
       "path": "/api/collections",
       "middlewareDeclarations": [
-        "protect",
-        "authorize(['super_admin', 'admin', 'manager', 'dispatcher'])"
+        "protect"
       ]
     },
     {
@@ -13226,7 +13238,7 @@
   "browser": [
     {
       "path": "/traceability",
-      "source": "client/src/App.js:239",
+      "source": "client/src/App.js:248",
       "elements": [
         "ProtectedRoute",
         "ActivityHistoryRoute",
@@ -13238,7 +13250,7 @@
     },
     {
       "path": "/login",
-      "source": "client/src/App.js:248",
+      "source": "client/src/App.js:257",
       "elements": [
         "Login"
       ],
@@ -13246,7 +13258,7 @@
     },
     {
       "path": "/refund/portal",
-      "source": "client/src/App.js:249",
+      "source": "client/src/App.js:258",
       "elements": [
         "AccountsRefundPortal"
       ],
@@ -13254,7 +13266,7 @@
     },
     {
       "path": "/refund/complete",
-      "source": "client/src/App.js:250",
+      "source": "client/src/App.js:259",
       "elements": [
         "CollectionRefundComplete"
       ],
@@ -13262,7 +13274,7 @@
     },
     {
       "path": "/privacy-policy",
-      "source": "client/src/App.js:251",
+      "source": "client/src/App.js:260",
       "elements": [
         "PrivacyPolicy"
       ],
@@ -13270,7 +13282,7 @@
     },
     {
       "path": "/partner/login",
-      "source": "client/src/App.js:252",
+      "source": "client/src/App.js:261",
       "elements": [
         "PartnerLogin"
       ],
@@ -13278,7 +13290,7 @@
     },
     {
       "path": "/partner/portal",
-      "source": "client/src/App.js:253",
+      "source": "client/src/App.js:262",
       "elements": [
         "PartnerRoute",
         "PartnerPortal"
@@ -13287,7 +13299,7 @@
     },
     {
       "path": "/join/:token",
-      "source": "client/src/App.js:254",
+      "source": "client/src/App.js:263",
       "elements": [
         "MemberJoin"
       ],
@@ -13295,7 +13307,7 @@
     },
     {
       "path": "/member/portal",
-      "source": "client/src/App.js:255",
+      "source": "client/src/App.js:264",
       "elements": [
         "MemberRoute",
         "MemberPortal"
@@ -13304,7 +13316,7 @@
     },
     {
       "path": "/",
-      "source": "client/src/App.js:257",
+      "source": "client/src/App.js:266",
       "elements": [
         "ProtectedRoute",
         "Navigate"
@@ -13313,7 +13325,7 @@
     },
     {
       "path": "/dashboard",
-      "source": "client/src/App.js:263",
+      "source": "client/src/App.js:272",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13326,7 +13338,7 @@
     },
     {
       "path": "/drivers",
-      "source": "client/src/App.js:273",
+      "source": "client/src/App.js:282",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13339,7 +13351,7 @@
     },
     {
       "path": "/fleet",
-      "source": "client/src/App.js:283",
+      "source": "client/src/App.js:292",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13352,7 +13364,7 @@
     },
     {
       "path": "/live-tracking",
-      "source": "client/src/App.js:293",
+      "source": "client/src/App.js:302",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13365,7 +13377,7 @@
     },
     {
       "path": "/drivers/create",
-      "source": "client/src/App.js:303",
+      "source": "client/src/App.js:312",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13378,7 +13390,7 @@
     },
     {
       "path": "/drivers/:id",
-      "source": "client/src/App.js:313",
+      "source": "client/src/App.js:322",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13391,7 +13403,7 @@
     },
     {
       "path": "/driver-mobile",
-      "source": "client/src/App.js:322",
+      "source": "client/src/App.js:331",
       "elements": [
         "ProtectedRoute",
         "DriverMobile"
@@ -13402,7 +13414,7 @@
     },
     {
       "path": "/dispatcher",
-      "source": "client/src/App.js:327",
+      "source": "client/src/App.js:336",
       "elements": [
         "ProtectedRoute",
         "RoleBasedRoute",
@@ -13415,7 +13427,7 @@
     },
     {
       "path": "/dispatcher/driver-routes",
-      "source": "client/src/App.js:334",
+      "source": "client/src/App.js:343",
       "elements": [
         "ProtectedRoute",
         "RoleBasedRoute",
@@ -13428,7 +13440,7 @@
     },
     {
       "path": "/store-keeper",
-      "source": "client/src/App.js:342",
+      "source": "client/src/App.js:351",
       "elements": [
         "ProtectedRoute",
         "RoleBasedRoute",
@@ -13443,7 +13455,7 @@
     },
     {
       "path": "/users",
-      "source": "client/src/App.js:352",
+      "source": "client/src/App.js:361",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13456,7 +13468,7 @@
     },
     {
       "path": "/employees",
-      "source": "client/src/App.js:361",
+      "source": "client/src/App.js:370",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13469,7 +13481,7 @@
     },
     {
       "path": "/deliveries",
-      "source": "client/src/App.js:370",
+      "source": "client/src/App.js:379",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13482,23 +13494,20 @@
     },
     {
       "path": "/collections",
-      "source": "client/src/App.js:380",
+      "source": "client/src/App.js:389",
       "elements": [
         "ProtectedRoute",
-        "RoleBasedRoute",
-        "PermissionBasedRoute",
+        "CollectionRoute",
         "Layout",
         "Collections"
       ],
       "guardAttributes": [
-        "allowDispatchers",
-        "allowedRoles={['super_admin', 'admin', 'manager', 'dispatcher']}",
-        "permission=\"deliveries\""
+        "allowDispatchers"
       ]
     },
     {
       "path": "/customers",
-      "source": "client/src/App.js:389",
+      "source": "client/src/App.js:396",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13511,7 +13520,7 @@
     },
     {
       "path": "/events",
-      "source": "client/src/App.js:399",
+      "source": "client/src/App.js:406",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13526,7 +13535,7 @@
     },
     {
       "path": "/dispatcher/events",
-      "source": "client/src/App.js:409",
+      "source": "client/src/App.js:416",
       "elements": [
         "ProtectedRoute",
         "RoleBasedRoute",
@@ -13539,7 +13548,7 @@
     },
     {
       "path": "/customer-service/workspace/tools/*",
-      "source": "client/src/App.js:417",
+      "source": "client/src/App.js:424",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13557,7 +13566,7 @@
     },
     {
       "path": "/customer-service/workspace/*",
-      "source": "client/src/App.js:422",
+      "source": "client/src/App.js:429",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13575,7 +13584,7 @@
     },
     {
       "path": "/customer-service/*",
-      "source": "client/src/App.js:427",
+      "source": "client/src/App.js:434",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13593,7 +13602,7 @@
     },
     {
       "path": "/complaints",
-      "source": "client/src/App.js:432",
+      "source": "client/src/App.js:439",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13606,7 +13615,7 @@
     },
     {
       "path": "/batch-auto-assign",
-      "source": "client/src/App.js:442",
+      "source": "client/src/App.js:449",
       "elements": [
         "ProtectedRoute",
         "RoleBasedRoute",
@@ -13619,7 +13628,7 @@
     },
     {
       "path": "/test-api",
-      "source": "client/src/App.js:452",
+      "source": "client/src/App.js:459",
       "elements": [
         "ProtectedRoute",
         "TestAPI"
@@ -13628,7 +13637,7 @@
     },
     {
       "path": "/deliveries/:id",
-      "source": "client/src/App.js:458",
+      "source": "client/src/App.js:465",
       "elements": [
         "ProtectedRoute",
         "Layout",
@@ -13638,7 +13647,7 @@
     },
     {
       "path": "/add-delivery",
-      "source": "client/src/App.js:466",
+      "source": "client/src/App.js:473",
       "elements": [
         "ProtectedRoute",
         "Layout",
@@ -13648,7 +13657,7 @@
     },
     {
       "path": "/bags",
-      "source": "client/src/App.js:474",
+      "source": "client/src/App.js:481",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13661,7 +13670,7 @@
     },
     {
       "path": "/reports",
-      "source": "client/src/App.js:482",
+      "source": "client/src/App.js:489",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13674,7 +13683,7 @@
     },
     {
       "path": "/driver-audits",
-      "source": "client/src/App.js:491",
+      "source": "client/src/App.js:498",
       "elements": [
         "Navigate"
       ],
@@ -13682,7 +13691,7 @@
     },
     {
       "path": "/driver-reports",
-      "source": "client/src/App.js:492",
+      "source": "client/src/App.js:499",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13695,7 +13704,7 @@
     },
     {
       "path": "/subscription",
-      "source": "client/src/App.js:499",
+      "source": "client/src/App.js:506",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13708,7 +13717,7 @@
     },
     {
       "path": "/website-subscriptions",
-      "source": "client/src/App.js:508",
+      "source": "client/src/App.js:515",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13721,7 +13730,7 @@
     },
     {
       "path": "/website-subscriptions/:id",
-      "source": "client/src/App.js:517",
+      "source": "client/src/App.js:524",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13734,7 +13743,7 @@
     },
     {
       "path": "/customer-analytics",
-      "source": "client/src/App.js:526",
+      "source": "client/src/App.js:533",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13747,7 +13756,7 @@
     },
     {
       "path": "/renewal",
-      "source": "client/src/App.js:535",
+      "source": "client/src/App.js:542",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13760,7 +13769,7 @@
     },
     {
       "path": "/delivery-changes",
-      "source": "client/src/App.js:544",
+      "source": "client/src/App.js:551",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13773,7 +13782,7 @@
     },
     {
       "path": "/delivery-changes/add",
-      "source": "client/src/App.js:554",
+      "source": "client/src/App.js:561",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13786,7 +13795,7 @@
     },
     {
       "path": "/admin/meal-selection-v2/*",
-      "source": "client/src/App.js:564",
+      "source": "client/src/App.js:571",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13801,7 +13810,7 @@
     },
     {
       "path": "/menus",
-      "source": "client/src/App.js:574",
+      "source": "client/src/App.js:581",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13814,7 +13823,7 @@
     },
     {
       "path": "/menu-select/:token",
-      "source": "client/src/App.js:584",
+      "source": "client/src/App.js:591",
       "elements": [
         "MenuSelectPage"
       ],
@@ -13822,7 +13831,7 @@
     },
     {
       "path": "/m/:token",
-      "source": "client/src/App.js:587",
+      "source": "client/src/App.js:594",
       "elements": [
         "MenuSelectPage"
       ],
@@ -13830,7 +13839,7 @@
     },
     {
       "path": "/menu-select-v2",
-      "source": "client/src/App.js:589",
+      "source": "client/src/App.js:596",
       "elements": [
         "MenuSelectionLinkPage"
       ],
@@ -13838,7 +13847,7 @@
     },
     {
       "path": "/matter-core",
-      "source": "client/src/App.js:593",
+      "source": "client/src/App.js:600",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13851,7 +13860,7 @@
     },
     {
       "path": "/matter-core/:token",
-      "source": "client/src/App.js:603",
+      "source": "client/src/App.js:610",
       "elements": [
         "MatterCorePdfPage"
       ],
@@ -13859,7 +13868,7 @@
     },
     {
       "path": "/admin/partners",
-      "source": "client/src/App.js:607",
+      "source": "client/src/App.js:614",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13873,7 +13882,7 @@
     },
     {
       "path": "/kitchen-list",
-      "source": "client/src/App.js:617",
+      "source": "client/src/App.js:624",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13887,7 +13896,7 @@
     },
     {
       "path": "/kitchen-counting",
-      "source": "client/src/App.js:627",
+      "source": "client/src/App.js:634",
       "elements": [
         "ProtectedRoute",
         "PermissionBasedRoute",
@@ -13901,7 +13910,7 @@
     },
     {
       "path": "/yellowblock/*",
-      "source": "client/src/App.js:637",
+      "source": "client/src/App.js:644",
       "elements": [
         "ProtectedRoute",
         "RoleBasedRoute",

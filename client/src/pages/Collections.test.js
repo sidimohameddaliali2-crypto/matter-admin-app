@@ -11,6 +11,7 @@ const mockSocket = { connected: true, on: jest.fn(), off: jest.fn() };
 jest.mock('../contexts/SocketContext', () => ({ useSocket: () => ({ socket: mockSocket }) }));
 let container, root;
 beforeEach(async () => {
+  localStorage.setItem('user', JSON.stringify({ _id: '507f1f77bcf86cd799439099', role: 'dispatcher', permissions: { deliveries: true } }));
   jest.useFakeTimers('modern');
   jest.setSystemTime(new Date('2026-11-24T08:00:00Z'));
   global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -282,7 +283,8 @@ const samplePickup = (id, expectedQuantity) => ({
   updatedAt: '2026-11-24T06:00:00Z', pickup: { outcome: 'to_assign', user_id: null, expectedQuantity, reportedQuantity: null },
 });
 function workspaceResponse(url, rows, cohort = sampleCohort) {
-  if (url === '/collections/summary') return { data: { cohort, pendingRefunds: 1 } };
+  if (url === '/collections/summary') return { data: { cohort, pendingRefunds: 1, toAssign: cohort.needDriver,
+    day: { booked: cohort.assigned, completed: cohort.completed, inProgress: cohort.inProgress, needDriver: cohort.needDriver, followUp: 0, handled: 0 } } };
   if (url === '/collections/people') return { data: { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] } };
   if (url.endsWith('/detail')) return { data: { data: rows.find(row => url.includes('/' + row._id + '/')) } };
   return { data: { data: rows, total: rows.length, pages: 1, canEditRefundRequest: true } };
@@ -295,7 +297,7 @@ test('summary covers the selected date while the due list includes overdue picku
   const row = samplePickup('one', null);
   api.get.mockImplementation(async url => workspaceResponse(url, [row]));
   await act(async () => root.render(<Collections key="summary" />));
-  expect(container.textContent).toContain('8 / 12');
+  expect(container.textContent).toContain('8 of 12');
   expect(container.textContent).toContain('User ID unavailable');
   expect(container.textContent).toContain('Need a driver');
   expect(container.textContent).toContain('Not confirmed');
@@ -347,7 +349,7 @@ test('an invalidation burst coalesces and failure leaves the last good date-scop
   api.get.mockClear(); api.get.mockRejectedValue(new Error('offline'));
   await act(async () => { listener(); listener(); listener(); jest.advanceTimersByTime(180); });
   expect(api.get.mock.calls.filter(([url]) => url === '/collections/summary')).toHaveLength(1);
-  expect(container.textContent).toContain('8 / 12');
+  expect(container.textContent).toContain('8 of 12');
   expect(container.textContent).toContain('Showing the last loaded totals');
   expect(container.textContent).toContain('Fixture one');
 });
@@ -362,8 +364,8 @@ test('a response for the previous service date cannot replace the selected date'
   await click(document.querySelector('.date-filter > button'));
   await click(button('Tomorrow'));
   await act(async () => finish(workspaceResponse('/collections/summary', [])));
-  expect(container.textContent).toContain('2 / 12');
-  expect(container.textContent).not.toContain('8 / 12');
+  expect(container.textContent).toContain('2 of 12');
+  expect(container.textContent).not.toContain('8 of 12');
 });
 
 test('No bags uses the scoped count and schedules a separate pickup, retaining the attempt in history', async () => {
@@ -469,4 +471,43 @@ test('history uses the actual Dubai visit day and details make saved primary pro
   expect(visitDates).toEqual(['2026-11-25','Not recordedScheduled 2026-11-23']);
   await click(button('Fixture late-proof'));
   expect(document.querySelector('[role="dialog"] a[href$="/uploads/late-proof.jpg"]').textContent).toBe('View proof photo 1');
+});
+
+test('the Assign drivers sheet lists pickups without a driver and saves each chosen driver with its revision', async () => {
+  const waiting = { _id: 'a1', customerName: 'Jonas Sample', address: 'Villa 1', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: 'rev-1', addedBy: { name: 'Mariam CS', at: '2026-11-24T06:58:00Z' } };
+  api.get.mockImplementation(async url => url === '/collections/to-assign' ? { data: { data: [waiting], older: 2 } } : workspaceResponse(url, []));
+  api.patch.mockResolvedValue({ data: { success: true } });
+  await act(async () => root.render(<Collections key="sheet" />));
+  await click(container.querySelector('.assign-drivers'));
+  expect(document.body.textContent).toContain('Jonas Sample');
+  expect(document.body.textContent).toContain('Mariam CS');
+  expect(document.body.textContent).toContain('2 older pickups without a driver must get a new date');
+  await change('select[aria-label="Driver for Jonas Sample"]', 'driver-1');
+  await click(button('Save 1 driver'));
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', expect.objectContaining({ deliveryIds: ['a1'], driverId: 'driver-1', expectedUpdatedAt: 'rev-1' }));
+  expect(container.textContent).toContain('1 pickup assigned.');
+});
+
+test('Customer Service sees its own pickups and no dispatch controls', async () => {
+  localStorage.setItem('user', JSON.stringify({ _id: 'cs-1', role: 'viewer', permissions: { customer_service: true } }));
+  api.get.mockImplementation(async url => workspaceResponse(url, []));
+  await act(async () => root.render(<Collections key="cs" />));
+  const listCall = [...api.get.mock.calls].reverse().find(([url]) => url === '/collections');
+  expect(listCall[1].params.addedBy).toBe('me');
+  expect(container.querySelector('.assign-drivers')).toBeNull();
+  expect(button('Export')).toBeUndefined();
+  expect(container.textContent).not.toContain('Refunds');
+  await click(button('Add collection'));
+  expect(document.querySelector('#collection-new-driver')).toBeNull();
+  expect(document.body.textContent).toContain('Dispatch picks the driver.');
+});
+
+test('a day with no pickups shows one line and links to the next pickup day', async () => {
+  api.get.mockImplementation(async url => url === '/collections/summary'
+    ? { data: { day: { booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 }, next: { date: '2026-11-27', booked: 12 } } }
+    : workspaceResponse(url, []));
+  await act(async () => root.render(<Collections key="empty" />));
+  expect(container.textContent).toContain('No pickups on Tue 24 Nov.');
+  expect(container.textContent).toContain('Next: Fri 27 Nov · 12 pickups');
+  expect(container.textContent).not.toContain('Completed pickups');
 });
