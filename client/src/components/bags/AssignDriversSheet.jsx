@@ -68,8 +68,8 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
             {failures[row._id] && <small className="failed" role="alert">{failures[row._id]}</small>}</td>
         </tr>)}
       </tbody></table>}
-      <div className="collection-refund-filters"><button type="button" className="collection-primary" disabled={busy || !chosen.length} onClick={save}>{busy ? 'Saving…' : chosen.length ? 'Save ' + chosen.length + ' driver' + (chosen.length === 1 ? '' : 's') : 'Save'}</button>
-        <button type="button" className="collection-secondary" disabled={busy} onClick={onClose}>Cancel</button></div>
+      <div className="collection-refund-filters">{!past && <button type="button" className="collection-primary" disabled={busy || !chosen.length} onClick={save}>{busy ? 'Saving…' : chosen.length ? 'Save ' + chosen.length + ' driver' + (chosen.length === 1 ? '' : 's') : 'Save'}</button>}
+        <button type="button" className="collection-secondary" disabled={busy} onClick={onClose}>{past ? 'Close' : 'Cancel'}</button></div>
     </section>
   </Dialog>;
 }
