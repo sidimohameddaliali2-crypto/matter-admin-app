@@ -165,10 +165,12 @@ export default function Collections() {
     const added = delivery => {
       if (delivery?.type !== 'Collection' || delivery.driver || !delivery.scheduledTime) return;
       if (myId && String(delivery.collectionRequest?.recordedBy || '') === String(myId)) return;
-      setNewPickups(current => current.some(item => item._id === delivery._id) ? current : [...current, { _id: delivery._id, name: delivery.customerName, date: dubaiDateKey(delivery.scheduledTime) }]);
+      setNewPickups(current => current.some(item => item._id === delivery._id) ? current : [...current, { _id: String(delivery._id), name: delivery.customerName, date: dubaiDateKey(delivery.scheduledTime) }]);
     };
+    const assigned = delivery => { if (delivery?.driver) setNewPickups(current => current.filter(item => item._id !== String(delivery._id))); };
     socket.on('delivery:created', added);
-    return () => socket.off('delivery:created', added);
+    socket.on('delivery:updated', assigned);
+    return () => { socket.off('delivery:created', added); socket.off('delivery:updated', assigned); };
   }, [socket, canDispatch, myId]);
   const toAssign = summary?.toAssign;
   const pages = list?.pages;
@@ -327,7 +329,7 @@ export default function Collections() {
       </div></details>}
     </nav>
     {canDispatch && newPickups.length > 0 && <div className="new-pickup-banner" role="status">
-      <b>{newPickups.length === 1 ? newPickups[0].name + ' was added for ' + dayLabel(newPickups[0].date) : newPickups.length + ' new pickups were added'}</b> and need{newPickups.length === 1 ? 's' : ''} a driver.
+      <span><b>{newPickups.length === 1 ? newPickups[0].name + ' was added for ' + dayLabel(newPickups[0].date) : newPickups.length + ' new pickups were added'}</b> and need{newPickups.length === 1 ? 's' : ''} a driver.</span>
       <span className="spacer"/><button type="button" className="collection-primary" onClick={() => { setNewPickups([]); setAssignOpen(true); }}>Assign drivers</button>
       <button type="button" className="collection-secondary" aria-label="Dismiss" onClick={() => setNewPickups([])}><X size={16}/></button></div>}
     <div className="schedule"><DateFilter date={serviceDate} endDate={dateTo || serviceDate} period={period} onSelect={selectDates} refreshKey={refundRefreshKey}/>
@@ -337,9 +339,9 @@ export default function Collections() {
     {area==='Collections' && <CollectionDayStrip start={stripStart} days={pickupDays.days} error={pickupDays.error} today={todayKey}
       selected={period==='Service day' ? serviceDate : ''} onSelect={key => selectDates('Service day', key, key)} onShift={delta => setStripStart(current => addDaysToKey(current, delta))}/>}
     {area==='Collections' && <>{singleDay && !addedByMe
-      ? <PickupDaySummary date={serviceDate} day={summary?.day} next={summary?.next} onSelectDay={key => selectDates('Service day', key, key)}
+      ? <PickupDaySummary date={serviceDate} today={todayKey} day={summary?.day} next={summary?.next} onSelectDay={key => selectDates('Service day', key, key)}
           onView={key => { setView(key); setPage(1); }} onAssign={canDispatch ? () => setAssignOpen(true) : undefined}/>
-      : <PeriodSummary counts={counts} onView={key => { setView(key); setPage(1); }}/>}
+      : <PeriodSummary counts={counts} scope={addedByMe ? 'added by you' + (singleDay ? ' for ' + dayLabel(serviceDate) : ' in this period') : 'in this view'} onView={key => { setView(key); setPage(1); }}/>}
     {summaryError && <p role="alert" className="collection-error">{summaryError} {summary && 'Showing the last loaded totals.'}</p>}
     <aside className="balance"><Info/> Bag balances are not verified. Recorded quantities are kept as evidence.</aside>
     <nav className="statusbar" aria-label="Pickup status">{[['all','All'],['to_assign','To assign'],['in_progress','In progress'],['completed','Completed'],['no_bags','No bags'],['follow_up','Needs follow-up']].map(([key,label])=>{

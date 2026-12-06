@@ -198,3 +198,4 @@ footer{font-size:13px}
 .assign-sheet table{width:100%;border-collapse:collapse}.assign-sheet th,.assign-sheet td{text-align:left;padding:8px 6px;border-bottom:1px solid #e4e7ec;vertical-align:top}
 .assign-sheet td small{display:block;color:#667085}.assign-sheet select{min-width:170px}
 .assign-sheet .failed{color:#b91c1c;font-size:13px}
+.new-pickup-banner .collection-primary,.new-pickup-banner .collection-secondary{width:auto;flex:0 0 auto;margin:0}

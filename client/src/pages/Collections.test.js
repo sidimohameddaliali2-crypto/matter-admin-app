@@ -232,7 +232,7 @@ test('visible snapshots recover missed events once stale and skip fresh focus an
 test('a hidden invalidation is retained and a pending debounce cannot read after hiding', async () => {
   const visibility = jest.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
   try {
-    const listener = [...mockSocket.on.mock.calls].reverse().find(([event]) => event === 'delivery:updated')[1];
+    const listener = socketEvent('delivery:updated');
     api.get.mockClear();
     await act(async () => {
       listener();
@@ -289,8 +289,14 @@ function workspaceResponse(url, rows, cohort = sampleCohort) {
   if (url.endsWith('/detail')) return { data: { data: rows.find(row => url.includes('/' + row._id + '/')) } };
   return { data: { data: rows, total: rows.length, pages: 1, canEditRefundRequest: true } };
 }
+// Fires every handler still subscribed to a socket event, like the real socket does.
+function socketEvent(name) {
+  const removed = new Set(mockSocket.off.mock.calls.filter(([event]) => event === name).map(([, handler]) => handler));
+  const handlers = mockSocket.on.mock.calls.filter(([event, handler]) => event === name && !removed.has(handler)).map(([, handler]) => handler);
+  return (...args) => handlers.forEach(handler => handler(...args));
+}
 async function signalUpdate(name = 'delivery:updated') {
-  const listener = [...mockSocket.on.mock.calls].reverse().find(call => call[0] === name)?.[1];
+  const listener = socketEvent(name);
   await act(async () => { listener(); jest.advanceTimersByTime(180); });
 }
 test('summary covers the selected date while the due list includes overdue pickups', async () => {
@@ -345,7 +351,7 @@ test('an invalidation burst coalesces and failure leaves the last good date-scop
   const rows = [samplePickup('one', 2)];
   api.get.mockImplementation(async url => workspaceResponse(url, rows));
   await act(async () => root.render(<Collections key="socket" />));
-  const listener = [...mockSocket.on.mock.calls].reverse().find(([event]) => event === 'delivery:updated')[1];
+  const listener = socketEvent('delivery:updated');
   api.get.mockClear(); api.get.mockRejectedValue(new Error('offline'));
   await act(async () => { listener(); listener(); listener(); jest.advanceTimersByTime(180); });
   expect(api.get.mock.calls.filter(([url]) => url === '/collections/summary')).toHaveLength(1);
@@ -510,4 +516,15 @@ test('a day with no pickups shows one line and links to the next pickup day', as
   expect(container.textContent).toContain('No pickups on Tue 24 Nov.');
   expect(container.textContent).toContain('Next: Fri 27 Nov · 12 pickups');
   expect(container.textContent).not.toContain('Completed pickups');
+});
+
+test('a pickup added by someone else shows a banner until it gets a driver', async () => {
+  api.get.mockImplementation(async url => workspaceResponse(url, []));
+  await act(async () => root.render(<Collections key="banner" />));
+  await act(async () => socketEvent('delivery:created')({ _id: 'p1', type: 'Collection', customerName: 'Jonas Sample', scheduledTime: '2026-11-27T20:00:00Z', driver: null, collectionRequest: { recordedBy: 'cs-1' } }));
+  expect(container.querySelector('.new-pickup-banner').textContent).toContain('Jonas Sample was added for Sat 28 Nov and needs a driver.');
+  await act(async () => socketEvent('delivery:created')({ _id: 'p2', type: 'Collection', customerName: 'Mine', scheduledTime: '2026-11-27T20:00:00Z', driver: null, collectionRequest: { recordedBy: '507f1f77bcf86cd799439099' } }));
+  expect(container.querySelector('.new-pickup-banner').textContent).not.toContain('Mine');
+  await act(async () => socketEvent('delivery:updated')({ _id: 'p1', driver: 'driver-1' }));
+  expect(container.querySelector('.new-pickup-banner')).toBeNull();
 });
