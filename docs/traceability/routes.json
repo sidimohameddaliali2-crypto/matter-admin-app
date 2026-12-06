@@ -118,8 +118,8 @@
     }
   ],
   "sourceDigests": {
-    "client/src/App.js": "3bafd139f53792ba54badd196be93625af998b6fee53799ec96a9aa2f82c081a",
-    "server/middleware/socketAuth.js": "a68422c260b55abfc8bbefb490a0a5d26b123b5bdead595029e2f81b5c8a7719",
+    "client/src/App.js": "8b7544b0d145e811e33b573386a3682ab5c2656dd797992f54b5f738a2f614bf",
+    "server/middleware/socketAuth.js": "57ee69a4a2b06651ea041e9076cd637d778a16c809ecc9b88eafb54d31535a95",
     "server/routes/accountsRefundPortal.js": "480c0bb689ff22825d5b905ae2a19fefd5ec39f99fd037cc282b4c8ea77f9e96",
     "server/routes/adminPartners.js": "534aa219823794f3419d956d3f4ff8d4205b3b7eb8cc7c6c0138f333479502b0",
     "server/routes/alerts.js": "6b94e251d33396ecd9bfe1a03e83843f8a5e1384cc92b72a4807f939f04fd731",
@@ -170,7 +170,7 @@
     "server/routes/partnerPortal.js": "22d707f6a224142f8f14692491c89a6cde01d33c881ccd889326f19bebe958a7",
     "server/routes/reports.js": "d9683787a566a8ae0e6709c0629f5b6e040cd6eef444e88b4ec737726d3e357f",
     "server/routes/storeKeeperScans.js": "53ccdc75bc154610453ecf5890598e70c1a972351e580e1c496ff3fe2c9f0e31",
-    "server/routes/traceability.js": "069a1dc38e19b613fd57c0c6943c020dd4d5d895d2b04be98eb8a2e208c1d8b1",
+    "server/routes/traceability.js": "998a4044c8b3cacdbe9dce52e2e57196fb3ee5d10c39af498b6068addeda602c",
     "server/routes/truckoomApi.js": "630e1af94afadc2821e9b66499c06a9774e95047e2242341cb873c7f88212e35",
     "server/routes/upload.js": "8386c832b1c7a89c515dd27bdcbd47c023d59cb4473f01b7671aee5c131ce3ad",
     "server/routes/users.js": "88fc56012cf92b46171fd1cecba2bd61c5b194044a58e2ec826532a2a4bdfff1",
@@ -178,7 +178,7 @@
     "server/routes/webhooks.js": "f7ad7ac00c0261df0d6dddc8e362949e06bd2f4860a51efd6ee46c13b6879a81",
     "server/routes/xero.js": "2d0d2f2f78460e8e42013a4a75110739fa785f71cae67dba0762018851079fda",
     "server/routes/yellowblock.js": "c7f9d60f0b442798eb694d39183ce7a2ad73e91137bdd61bf3b381027acca129",
-    "server/server.js": "28e317965563a9b22905aa3519ec8c8e750d16b05a8cc860fbfab93033505114",
+    "server/server.js": "06b7c30f6266b99d240b2dce26b0c023bbea86cd6e6cefe24a1f0564f679b756",
     "server/services/customerServiceAdminMount.js": "ce874f9f42f0b827fe2185edc98c4184add0fbbe853ffef47ceba6dd24d86db1",
     "server/services/driverAuditIntegration.js": "6663b54b98285a7e99e4bd7edac33af0f9f3cb905257f4282593207f79898453",
     "server/vendor/driver-audits/integration/cloud/cloud-http.mjs": "b4daaedf7f9b2a8df9ea5fa9660b98f8291e880723843730e8d1f22b0f69017a"
@@ -1492,7 +1492,9 @@
         "query.before",
         "query.issues",
         "query.limit",
-        "query.q"
+        "query.person",
+        "query.q",
+        "query.since"
       ],
       "referencedCalls": [],
       "path": "/api/traceability/activity",
@@ -1504,7 +1506,7 @@
     {
       "id": "5717e0752a0dcc37",
       "method": "GET",
-      "source": "server/routes/traceability.js:101",
+      "source": "server/routes/traceability.js:109",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -1523,7 +1525,7 @@
     {
       "id": "d425cd79464544d1",
       "method": "GET",
-      "source": "server/routes/traceability.js:102",
+      "source": "server/routes/traceability.js:110",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13127,7 +13129,7 @@
     {
       "id": "089abcb7620e7ade",
       "method": "GET",
-      "source": "server/server.js:274",
+      "source": "server/server.js:283",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13157,7 +13159,7 @@
     {
       "id": "c29a469271fd28ce",
       "method": "HEAD",
-      "source": "server/server.js:286",
+      "source": "server/server.js:295",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -13181,7 +13183,7 @@
     {
       "id": "6d60c150d6a24c0b",
       "method": "GET",
-      "source": "server/server.js:290",
+      "source": "server/server.js:299",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13207,7 +13209,7 @@
     {
       "id": "eafb4524ecc7b522",
       "method": "GET",
-      "source": "server/server.js:298",
+      "source": "server/server.js:307",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [],
@@ -13235,7 +13237,7 @@
     {
       "id": "710f3d0488501add",
       "method": "GET",
-      "source": "server/server.js:316",
+      "source": "server/server.js:325",
       "description": null,
       "handlerGuards": [],
       "declaredStatuses": [
@@ -14184,19 +14186,24 @@
   ],
   "socketEvents": [
     {
+      "event": "activity:recorded",
+      "direction": "emit",
+      "source": "server/server.js:101"
+    },
+    {
       "event": "connection",
       "direction": "on",
-      "source": "server/server.js:306"
+      "source": "server/server.js:315"
     },
     {
       "event": "disconnect",
       "direction": "on",
-      "source": "server/server.js:311"
+      "source": "server/server.js:320"
     },
     {
       "event": "driver:join",
       "direction": "on",
-      "source": "server/middleware/socketAuth.js:16"
+      "source": "server/middleware/socketAuth.js:20"
     },
     {
       "event": "delivery:created",

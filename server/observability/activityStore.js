@@ -33,9 +33,11 @@ export async function completedOperationIds(events, ids) {
     .toArray();
   return found.map((event) => event.operationId);
 }
-export async function listStoredActivity(events, { limit, q = '', issues = false, before = null, completedOperations = [] }) {
+export async function listStoredActivity(events, { limit, q = '', issues = false, before = null, since = null, person = '', completedOperations = [] }) {
   const conditions = [];
   if (issues) conditions.push(issueFilter);
+  if (since) conditions.push({ occurredAt: { $gte: since } });
+  if (person) conditions.push({ 'actor.name': person });
   for (const word of q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 20))
     conditions.push({
       $or: ['summary', 'area', 'action', 'issue', 'actor.name'].map((field) => ({
@@ -61,10 +63,12 @@ export async function listStoredActivity(events, { limit, q = '', issues = false
       .map((event) => event.operationId))];
     for (const id of await completedOperationIds(events, unresolved)) completed.add(id);
     result.push(...batch.filter((event) => !provisionalStages.includes(event.stage) || !completed.has(event.operationId)));
-    if (batch.length < wanted) break;
+    if (batch.length < wanted) return result.slice(0, limit);
     cursor = batch.at(-1);
   }
-  return result.slice(0, limit);
+  const page = result.slice(0, limit);
+  if (page.length < limit && cursor) page.resume = { occurredAt: cursor.occurredAt, eventId: cursor.eventId };
+  return page;
 }
 export const activityJournal = createActivityJournal({
   directory: path.resolve(process.env.MATTER_ACTIVITY_JOURNAL_DIR || defaultDirectory),
@@ -75,16 +79,31 @@ export const activityJournal = createActivityJournal({
 });
 let timer;
 let captureFailures = 0;
+const listeners = new Set();
+export function onActivityRecorded(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+const announce = () => {
+  for (const listener of listeners) {
+    try {
+      listener();
+    } catch {
+    }
+  }
+};
 
 export async function recordActivity(event) {
   const value = { eventId: randomUUID(), occurredAt: new Date().toISOString(), ...event };
   try {
     await activityJournal.append(value);
+    announce();
     return value;
   } catch {
     if (connected()) {
       try {
         await save(value);
+        announce();
         return value;
       } catch {
       }
@@ -101,7 +120,8 @@ export async function readActivity(input = 100) {
   const result = await activityJournal.read({ ...options, limit: limit * 3 });
   const more = result.events.length > limit || result.hasMore;
   result.events = result.events.slice(0, limit);
-  const last = result.events.at(-1);
+  const last = result.events.length < limit && result.resume ? result.resume : result.events.at(-1);
+  delete result.resume;
   result.nextCursor =
     more && last
       ? Buffer.from(
@@ -183,6 +203,8 @@ export async function recordRequestActivity(req, res, { route, disconnected, con
     language.issue = res.locals.activityIssue;
     const reason = language.issue.startsWith('That email')
       ? 'that email is already in use'
+      : language.issue.startsWith('Wrong email')
+      ? 'the email or password was wrong'
       : language.issue.startsWith('A matching')
       ? 'a matching record already exists'
       : language.issue.startsWith('Some required')

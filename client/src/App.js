@@ -239,7 +239,7 @@ function App() {
             <Route path="/traceability" element={
               <ProtectedRoute>
                 <ActivityHistoryRoute fallback={
-                  <AccessDenied redirectPath="/" title="No access" message="Your account does not have access to Activity history." ctaLabel="Go back" />
+                  <AccessDenied redirectPath="/" title="This page is private" message="Only the approved account can see Activity history." ctaLabel="Go back" />
                 }>
                   <Layout><Traceability /></Layout>
                 </ActivityHistoryRoute>

@@ -1,5 +1,7 @@
 export function responseIssue(body, status) {
   const message = typeof body?.message === 'string' ? body.message : '';
+  if (/invalid email or password|invalid credentials/i.test(message) && status === 401)
+    return 'Wrong email or password.';
   if (/already exists|duplicate/i.test(message) && /email/i.test(message))
     return 'That email is already used by another account.';
   if (/already exists|duplicate/i.test(message))
