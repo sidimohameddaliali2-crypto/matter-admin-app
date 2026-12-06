@@ -568,6 +568,22 @@ test('a day with no pickups shows one line and links to the next pickup day', as
   expect(api.get).toHaveBeenCalledWith('/collections/summary', { params: { serviceDate: '2026-11-27' } });
 });
 
+test('a day whose only pickups were cancelled still links to them from the empty state', async () => {
+  const cancelled = { _id: 'gone-1', customerName: 'Farah', status: 'cancelled', scheduledTime: '2026-11-23T20:00:00Z', updatedAt: '2026-11-24T07:00:00Z', pickup: { outcome: 'cancelled', serviceDate: '2026-11-24' },
+    collectionRequest: { cancellation: { reason: 'Booked twice', previousStatus: 'pending' } } };
+  api.get.mockImplementation(async (url, options) => url === '/collections/summary'
+    ? { data: { day: { booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 } } }
+    : url === '/collections' ? { data: options?.params?.view === 'cancelled' ? { data: [cancelled], total: 1, pages: 1, counts: { booked: 0, cancelled: 1 } } : { data: [], total: 0, pages: 1, counts: { booked: 0, cancelled: 1 } } }
+    : workspaceResponse(url, []));
+  await act(async () => root.render(<Collections key="empty-cancelled" />));
+  expect(container.querySelector('.empty-day')).toBeTruthy();
+  await click(button('View 1 cancelled pickup'));
+  expect(api.get).toHaveBeenCalledWith('/collections', { params: expect.objectContaining({ view: 'cancelled' }) });
+  expect(container.querySelector('.empty-day')).toBeNull();
+  expect(button('Cancelled 1').getAttribute('aria-selected')).toBe('true');
+  expect(container.textContent).toContain('Farah');
+});
+
 test('a pickup added by someone else shows a banner until it gets a driver', async () => {
   api.get.mockImplementation(async url => workspaceResponse(url, []));
   await act(async () => root.render(<Collections key="banner" />));

@@ -25,7 +25,7 @@ export default function PickupDaySummary({ date, today, day, onView, onAssign })
   return null;
 }
 
-export function EmptyDay({ date, today, next, onAdd, onSelectDay }) {
+export function EmptyDay({ date, today, next, cancelled = 0, onAdd, onSelectDay, onCancelled }) {
   const past = date < today;
   const reason = past ? 'Nothing was booked for this day.'
     : isCollectionDay(date) ? weekday(date) + ' is a usual pickup day. Nothing is booked yet.'
@@ -36,6 +36,7 @@ export function EmptyDay({ date, today, next, onAdd, onSelectDay }) {
     <div className="empty-actions">
       {!past && <button type="button" className="add" onClick={onAdd}>+ Add pickup for {date === today ? 'today' : dayName(date)}</button>}
       {next && <button type="button" className="outlined" onClick={() => onSelectDay(next.date)}>Next pickups: {dayName(next.date)} · {next.booked}</button>}
+      {cancelled > 0 && onCancelled && <button type="button" className="outlined" onClick={onCancelled}>{cancelled === 1 ? 'View 1 cancelled pickup' : 'View ' + cancelled + ' cancelled pickups'}</button>}
     </div>
   </section>;
 }

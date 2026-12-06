@@ -397,7 +397,7 @@ export default function Collections() {
       tools={<><DateFilter date={serviceDate} endDate={dateTo || serviceDate} period={period} onSelect={selectDates} refreshKey={refundRefreshKey}/>
         {serviceDate !== todayKey && <button type="button" className="today-jump" onClick={() => selectDates('Service day', todayKey, todayKey)}>Today</button>}
         <span className="spacer"/>{liveMarker}</>}/>}
-    {area==='Collections' && emptyDay && <EmptyDay date={serviceDate} today={todayKey} next={summary?.next}
+    {area==='Collections' && emptyDay && <EmptyDay date={serviceDate} today={todayKey} next={summary?.next} cancelled={counts.cancelled || 0} onCancelled={() => { setView('cancelled'); setPage(1); }}
       onAdd={() => { setNotice(''); setError(''); setForm(current => current.customerId ? current : { ...current, collectionDate: serviceDate }); setFormOpen(true); }}
       onSelectDay={key => selectDates('Service day', key, key)}/>}
     {area==='Collections' && !emptyDay && <>{singleDay && !addedByMe
