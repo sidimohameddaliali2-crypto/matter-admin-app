@@ -41,7 +41,7 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
         try {
           await saveDeliveryAssignment('assign', { deliveryIds: [row._id], driverId: choice[row._id], expectedUpdatedAt: row.updatedAt });
           saved++;
-        } catch (err) { failed[row._id] = err.response?.data?.message || 'Not confirmed. Press Save again to retry.'; }
+        } catch (err) { failed[row._id] = { name: row.customerName, message: err.response?.status === 409 ? 'Someone else changed this pickup first, so your choice was not saved. The list below is up to date.' : err.response?.data?.message || 'Not confirmed. Press Save again to retry.' }; }
       }
       setFailures(failed);
       onSaved(saved, chosen.length);
@@ -57,6 +57,7 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
       {past ? <p>This day has passed. Reschedule a missed pickup before giving it a driver.</p>
         : <p>Choose a driver for each pickup, then press Save. The driver's app shows a pickup on its day, and from 4 PM the day before.</p>}
       {error && <p role="alert" className="collection-error">{error}</p>}
+      {!!Object.keys(failures).length && <ul role="alert" className="collection-error">{Object.entries(failures).map(([id, item]) => <li key={id}><b>{item.name}:</b> {item.message}</li>)}</ul>}
       {rows === null && <p role="status">Loading pickups…</p>}
       {rows && !rows.length && !error && !past && <p className="collection-empty">Every pickup on this day has a driver.</p>}
       {!!rows?.length && <table><thead><tr><th>Customer</th><th>Added by</th><th>Driver</th></tr></thead><tbody>
@@ -65,7 +66,7 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
           <td>{row.addedBy ? <>{row.addedBy.name}<small>{addedAt(row.addedBy.at)}</small></> : <small>Not recorded</small>}</td>
           <td><select aria-label={'Driver for ' + row.customerName} value={choice[row._id] || ''} disabled={busy} onChange={event => setChoice(current => ({ ...current, [row._id]: event.target.value }))}>
             <option value="">Select a driver</option>{drivers.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
-            {failures[row._id] && <small className="failed" role="alert">{failures[row._id]}</small>}</td>
+</td>
         </tr>)}
       </tbody></table>}
       <div className="collection-refund-filters">{!past && <button type="button" className="collection-primary" disabled={busy || !chosen.length} onClick={save}>{busy ? 'Saving…' : chosen.length ? 'Save ' + chosen.length + ' driver' + (chosen.length === 1 ? '' : 's') : 'Save'}</button>}

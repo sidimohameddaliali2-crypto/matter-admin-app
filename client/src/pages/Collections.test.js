@@ -494,6 +494,19 @@ test('the Assign drivers sheet lists pickups without a driver and saves each cho
   expect(container.textContent).toContain('1 pickup assigned.');
 });
 
+test('a sheet save that someone else beat keeps the reason on screen after the list reloads', async () => {
+  const waiting = { _id: 'a1', customerName: 'Hana R.', address: 'Villa 1', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: 'rev-1' };
+  let taken = false;
+  api.get.mockImplementation(async url => url === '/collections/to-assign' ? { data: { data: taken ? [] : [waiting] } } : workspaceResponse(url, []));
+  api.patch.mockImplementation(async () => { taken = true; throw Object.assign(new Error('conflict'), { response: { status: 409, data: { message: 'This collection changed.' } } }); });
+  await act(async () => root.render(<Collections key="sheet-conflict" />));
+  await click(container.querySelector('.assign-drivers'));
+  await change('select[aria-label="Driver for Hana R."]', 'driver-1');
+  await click(button('Save 1 driver'));
+  expect(document.querySelector('.assign-sheet [role="alert"]').textContent).toContain('Hana R.: Someone else changed this pickup first');
+  expect(document.querySelector('select[aria-label="Driver for Hana R."]')).toBeNull();
+});
+
 test('a day with no pickups shows one line and links to the next pickup day', async () => {
   api.get.mockImplementation(async url => url === '/collections/summary'
     ? { data: { day: { booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 }, next: { date: '2026-11-27', booked: 12 } } }
