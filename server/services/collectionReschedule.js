@@ -1,4 +1,4 @@
-import { collectionScheduledTime } from './collectionRequest.js';
+import { collectionScheduledTime, isUsualCollectionDay } from './collectionRequest.js';
 import { openCollectionStatuses } from './collectionOperations.js';
 import { toBusinessDateKey } from '../utils/businessDate.js';
 import { refundError } from './collectionRefund.js';
@@ -13,6 +13,6 @@ export function collectionReschedule(record, input, actor, now = new Date()) {
   const actorName = [actor.profile?.firstName, actor.profile?.lastName].filter(Boolean).join(' ') || actor.email;
   return { ...(record.driver && { $addToSet: { 'collectionRequest.assignedServiceDates': { $each: [previous, input.collectionDate] } } }), $set: { scheduledTime }, $push: { timeline: { status: 'collection_rescheduled', timestamp: now,
     timestampMeaning: 'recorded_action', actor: { id: String(actor._id), name: actorName },
-    oldValues: { scheduledTime: record.scheduledTime }, newValues: { scheduledTime },
-    notes: `Collection rescheduled from ${previous} to ${input.collectionDate} (Dubai) by ${actorName}: ${input.reason.trim()}` } } };
+    oldValues: { scheduledTime: record.scheduledTime }, newValues: { scheduledTime, ...(!isUsualCollectionDay(input.collectionDate) && { offScheduleReason: input.reason.trim() }) },
+    notes: `${isUsualCollectionDay(input.collectionDate) ? 'Collection rescheduled' : 'Collection rescheduled to an extra pickup day'} from ${previous} to ${input.collectionDate} (Dubai) by ${actorName}: ${input.reason.trim()}` } } };
 }

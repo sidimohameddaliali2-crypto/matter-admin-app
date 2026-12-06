@@ -70,3 +70,11 @@ export function buildCollectionRequest(input, customer, actorId, now = new Date(
     }
   };
 }
+
+export function extraDayEvent({ collectionDate, reason, actor, now = new Date(), source = 'Bag collections' }) {
+  const name = [actor?.profile?.firstName, actor?.profile?.lastName].filter(Boolean).join(' ') || actor?.email || 'Staff';
+  return { status: 'collection_extra_day_booked', timestamp: now, timestampMeaning: 'recorded_action',
+    actor: { id: String(actor?._id || ''), name },
+    newValues: { collectionDate, offScheduleReason: reason, source },
+    notes: `Extra pickup day ${collectionDate} (Dubai), outside Tuesday, Friday and Saturday, booked by ${name} in ${source}: ${reason}` };
+}

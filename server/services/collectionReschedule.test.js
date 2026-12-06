@@ -25,5 +25,6 @@ test('reschedule rejects stale revisions, missing reasons, past/disallowed dates
 test('reschedule onto a non-usual day is allowed because the reschedule reason explains it', () => {
   const result = collectionReschedule(record, { ...input, collectionDate: '2026-12-06', reason: 'Emergency pickup, customer leaving' }, actor, now);
   assert.equal(result.$set.scheduledTime.toISOString(), '2026-12-05T20:00:00.000Z');
-  assert.match(result.$push.timeline.notes, /Emergency pickup/);
+  assert.match(result.$push.timeline.notes, /extra pickup day .*Emergency pickup/);
+  assert.equal(result.$push.timeline.newValues.offScheduleReason, 'Emergency pickup, customer leaving');
 });

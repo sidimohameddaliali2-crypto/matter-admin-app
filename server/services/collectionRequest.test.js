@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCollectionRequest as build } from './collectionRequest.js';
+import { buildCollectionRequest as build, extraDayEvent } from './collectionRequest.js';
 const buildCollectionRequest = (input, customer, actor, now = new Date('2026-11-22T08:00:00Z')) => build(input, customer, actor, now);
 
 const valid = { customerSource: 'manual', customerName: 'Jane Smith', address: 'Al Quoz, Dubai', collectionDate: '2026-11-27', refundRequestedAfterCollection: false };
@@ -60,4 +60,15 @@ test('requesting a refund records intent without marking any deposit paid', () =
 test('new requests cannot be backdated across the Dubai midnight boundary', () => {
   assert.doesNotThrow(() => buildCollectionRequest(valid, null, 'staff', new Date('2026-11-27T19:59:59Z')));
   assert.throws(() => buildCollectionRequest(valid, null, 'staff', new Date('2026-11-27T20:00:00Z')), /today or later/);
+});
+test('an extra-day booking leaves a history entry with who, when, the day and the reason', () => {
+  const now = new Date('2026-12-06T07:00:00Z');
+  const event = extraDayEvent({ collectionDate: '2026-12-06', reason: 'Bags piling up', actor: { _id: 'staff-1', profile: { firstName: 'Dana', lastName: 'K' } }, now });
+  assert.equal(event.status, 'collection_extra_day_booked');
+  assert.equal(event.timestamp, now);
+  assert.deepEqual(event.actor, { id: 'staff-1', name: 'Dana K' });
+  assert.deepEqual(event.newValues, { collectionDate: '2026-12-06', offScheduleReason: 'Bags piling up', source: 'Bag collections' });
+  assert.match(event.notes, /Extra pickup day 2026-12-06 .*Dana K.*Bags piling up/);
+  assert.equal(Object.hasOwn(event.newValues, 'driver'), false);
+  assert.equal(Object.hasOwn(event.newValues, 'scheduledTime'), false);
 });

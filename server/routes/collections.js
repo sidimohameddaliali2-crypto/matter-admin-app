@@ -20,7 +20,7 @@ import { collectionRefundFilter, collectionRefundQueueFilter, canRecordCollectio
 import { protect, authorize } from '../middleware/auth.js';
 import { effectivePermissions } from '../models/User.js';
 import { detectAreaFromAddress } from '../config/areas.js';
-import { buildCollectionRequest } from '../services/collectionRequest.js';
+import { buildCollectionRequest, extraDayEvent } from '../services/collectionRequest.js';
 import { existingFollowUp, followUpRequest } from '../services/collectionFollowUp.js';
 import { assignmentHistoryEvent, deliveryHistoryEvent, recordDeliveryHistoryReporting, withDeliveryHistoryTransaction } from '../services/deliveryHistory.js';
 import { collectionReschedule } from '../services/collectionReschedule.js';
@@ -506,6 +506,7 @@ router.post('/', async (req, res) => {
     const customer = req.body.customerSource === 'internal' && typeof req.body.customerId === 'string'
       ? await Customer.findOne({ customerId: req.body.customerId }).select('customerId firstName lastName').lean() : null;
     const data = buildCollectionRequest(req.body, customer, req.user._id);
+    if (data.collectionRequest.offScheduleReason) data.timeline = [extraDayEvent({ collectionDate: req.body.collectionDate, reason: data.collectionRequest.offScheduleReason, actor: req.user, now: data.collectionRequest.recordedAt })];
     const duplicates = await Delivery.find(collectionDuplicateFilter(data)).select('_id customerName scheduledTime status address').limit(5).lean();
     if (duplicates.length) {
       if (req.body.duplicateAcknowledged !== true || typeof req.body.duplicateReason !== 'string' || !req.body.duplicateReason.trim()) return res.status(409).json({ success: false, code: 'POSSIBLE_DUPLICATE', message: 'An open request may already exist for this customer and date. Review it before creating another.', duplicates });

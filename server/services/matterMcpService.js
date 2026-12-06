@@ -112,7 +112,7 @@ export function createMatterMcpServer({ request, permissions, allowWrites, allow
 
   if (allowWrites) {
     register('matter_create_delivery',
-      'Create one delivery, task, or collection requested by the user. First find the customer and check existing deliveries for the same date to avoid duplicates. Never invent customer IDs, addresses, or dates. scheduledTime needs an explicit offset. A successful save can send the existing MATTER Slack/driver notifications. If a response is uncertain, look up the record before retrying.',
+      'Create one delivery, task, or collection requested by the user. First find the customer and check existing deliveries for the same date to avoid duplicates. Never invent customer IDs, addresses, or dates. scheduledTime needs an explicit offset. A collection outside Tuesday, Friday or Saturday (Dubai) needs offScheduleReason from the user. A successful save can send the existing MATTER Slack/driver notifications. If a response is uncertain, look up the record before retrying.',
       {
         customerId: text,
         customerName: text,
@@ -121,6 +121,7 @@ export function createMatterMcpServer({ request, permissions, allowWrites, allow
         company: z.string().trim().min(1).max(100).default('Matter'),
         type: deliveryType.default('Delivery'),
         taskType: z.enum(['Bag Collection', 'Purchase', 'Inspection']).optional(),
+        offScheduleReason: z.string().trim().min(1).max(500).optional(),
         notes: z.string().max(4000).optional(),
         zone: z.string().trim().max(200).optional(),
       },
