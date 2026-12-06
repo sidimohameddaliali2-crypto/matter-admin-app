@@ -34,7 +34,7 @@ function place(row) {
 }
 function bags(row) {
   const pickup = row.pickup || {};
-  if (pickup.reportedQuantity != null) return pickup.reportedQuantity + ' collected' + (pickup.expectedQuantity != null ? ' of ' + pickup.expectedQuantity : '');
+  if (pickup.reportedQuantity != null) return pickup.reportedQuantity + ' reported by driver' + (pickup.expectedQuantity != null ? ' · ' + pickup.expectedQuantity + ' expected' : '');
   return pickup.expectedQuantity != null ? pickup.expectedQuantity + ' expected' : '';
 }
 export default function CollectionRegisterTable({rows,view,onDetails,onAssign}) {

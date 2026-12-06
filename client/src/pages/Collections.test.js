@@ -592,3 +592,29 @@ test('the live marker shows Reconnecting while offline and returns to Live when 
   await act(async () => { window.dispatchEvent(new Event('online')); jest.advanceTimersByTime(180); });
   expect(container.querySelector('.live').textContent).toBe('Live');
 });
+
+test('a day whose summary says nothing is booked still lists pickups that the list already returned', async () => {
+  api.get.mockImplementation(async url => workspaceResponse(url, [samplePickup('fresh', null)], { ...sampleCohort, assigned: 0, completed: 0, inProgress: 0, needDriver: 0 }));
+  await act(async () => root.render(<Collections key="partial" />));
+  expect(container.querySelector('.empty-day')).toBeNull();
+  expect(container.querySelector('.pickup-register').textContent).toContain('Fixture fresh');
+});
+
+test('moving to a past day turns a Needs a driver filter into Not collected', async () => {
+  api.get.mockImplementation(async url => workspaceResponse(url, []));
+  await act(async () => root.render(<Collections key="reconcile" />));
+  await click(button('Needs a driver'));
+  await click(document.querySelector('.day-strip button[aria-label^="Monday 23 November"]'));
+  expect(api.get).toHaveBeenCalledWith('/collections', { params: expect.objectContaining({ view: 'not_collected', dateFrom: '2026-11-23' }) });
+  expect(button('Not collected').getAttribute('aria-selected')).toBe('true');
+  await click(document.querySelector('.day-strip button[aria-label^="Tuesday 24 November"]'));
+  expect(button('All').getAttribute('aria-selected')).toBe('true');
+});
+
+test('driver-reported bag counts are labelled as reported, not collected', async () => {
+  const held = { ...samplePickup('held', 4), pickup: { outcome: 'review', reportedQuantity: 3, expectedQuantity: 4 } };
+  api.get.mockImplementation(async url => workspaceResponse(url, [held]));
+  await act(async () => root.render(<Collections key="reported" />));
+  expect(container.querySelector('.pickup-register').textContent).toContain('3 reported by driver · 4 expected');
+  expect(container.querySelector('.pickup-register').textContent).not.toContain('collected of');
+});

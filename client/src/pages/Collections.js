@@ -190,11 +190,17 @@ export default function Collections() {
   const counts = list?.counts || {};
   const singleDay = dateFrom && dateFrom === dateTo && !search && !driver && !evidenceFilter;
   const pastDay = singleDay && serviceDate < todayKey;
-  const emptyDay = area === 'Collections' && singleDay && !addedByMe && view === 'all' && summary?.day && !summary.day.booked;
+  const emptyDay = area === 'Collections' && singleDay && !addedByMe && view === 'all' && summary?.day && !summary.day.booked
+    && !summaryError && !listError && list?.total === 0;
   const filtersOn = Boolean(search || driver || evidenceFilter || addedByMe);
   const statusTabs = pastDay
     ? [['all','All'],['not_collected','Not collected'],['completed','Collected'],['no_bags','No bags'],['follow_up','Needs follow-up']]
     : [['all','All'],['to_assign','Needs a driver'],['in_progress','With a driver'],['completed','Collected'],['no_bags','No bags'],['follow_up','Needs follow-up']];
+  useEffect(() => {
+    if (area !== 'Collections') return;
+    if (pastDay && ['to_assign','in_progress'].includes(view)) setView('not_collected');
+    else if (!pastDay && view === 'not_collected') setView('all');
+  }, [area, pastDay, view]);
   const readTime = list && new Date(list.readAt).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'});
   const liveMarker = list && (connected
     ? <span className="live" title="Changes appear automatically">Live</span>
