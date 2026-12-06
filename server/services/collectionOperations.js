@@ -61,6 +61,10 @@ export function collectionListFilter(query = {}) {
   if (evidence) (filter.$and ||= []).push(evidence);
   if (pickupFilter) Object.assign(filter, pickupFilter);
   else if (!['all', 'archived'].includes(view)) filter.status = { $in: view === 'open' ? openCollectionStatuses : collectionHistoryStatuses };
+  if (query.addedBy) {
+    if (typeof query.addedBy !== 'string' || !/^[a-f\d]{24}$/i.test(query.addedBy)) invalid('Choose a valid person.');
+    filter['collectionRequest.recordedBy'] = query.addedBy;
+  }
   if (query.driver === 'unassigned') filter.driver = null;
   else if (query.driver) {
     if (typeof query.driver !== 'string' || !/^[a-f\d]{24}$/i.test(query.driver)) invalid('Choose a valid driver.');

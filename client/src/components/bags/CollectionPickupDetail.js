@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { addedByText } from './CollectionRegisterTable';
 import {resolveDeliveryPhotoUrl} from '../deliveries/deliveryEvidenceFormatting';
 import NoBagPhoto from './NoBagPhoto';
 import Drawer from '@mui/material/Drawer';
@@ -49,6 +50,7 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
       <dl className="collection-evidence">
         <dt>Outcome</dt><dd>{pickupOutcome(record)}</dd><dt>User ID</dt><dd>{pickup.user_id || 'User ID unavailable'}</dd>
         <dt>Address</dt><dd>{record.address || 'Address not recorded'}</dd>
+        <dt>Added by</dt><dd>{record.addedBy ? addedByText(record).replace(/^Added by /, '') : 'Not recorded'}</dd>
         <dt>Expected bags</dt><dd>{pickup.expectedQuantity ?? 'Not confirmed'}{pickup.expectedQuantitySource && ' · ' + pickup.expectedQuantitySource.replaceAll('_', ' ')}</dd>
         <dt>Driver-reported bags</dt><dd>{pickup.reportedQuantity ?? 'Not recorded'}</dd>
         <dt>Validated labels</dt><dd>{pickup.validatedLabelCount ?? 'Not recorded'}</dd>

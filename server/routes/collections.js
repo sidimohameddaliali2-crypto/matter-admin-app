@@ -32,7 +32,7 @@ import { historicalCollectionUpdate } from '../services/collectionHistoricalRepo
 import { storeHistoricalCollectionPhoto } from '../services/collectionHistoricalPhoto.js';
 import { collectionCountFacets, collectionCountViews, collectionListFilter, collectionSearchFilter, collectionDuplicateFilter, buildRefundAssignment, openCollectionStatuses, collectionCsv } from '../services/collectionOperations.js';
 import { collectionArchiveFilter, collectionArchiveUpdate, collectionArchiveRevisionFilter } from '../services/collectionArchive.js';
-import { businessDayStart, toBusinessDateKey } from '../utils/businessDate.js';
+import { addDaysToDateKey, businessDayStart, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
 
 const router = express.Router();
 router.use(protect, authorize(['super_admin', 'admin', 'manager', 'dispatcher']));
@@ -42,9 +42,29 @@ router.use((req, res, next) => {
   next();
 });
 
+const nextPickupFilter = { type: 'Collection', status: { $ne: 'cancelled' }, 'collectionArchive.archivedAt': null };
+function toAssignFilter(date) {
+  return { type: 'Collection', status: { $in: openCollectionStatuses }, driver: null, 'collectionArchive.archivedAt': null,
+    'collectionDetails.syncReview.eventId': null, 'collectionDetails.noBagsAvailable': { $ne: true }, 'collectionDetails.partialReturn': { $ne: true },
+    scheduledTime: { $gte: businessDayStart(date), $lt: businessDayStart(addDaysToDateKey(date, 1)) } };
+}
+const personFields = 'profile.firstName profile.lastName email';
+const addedByPopulate = { path: 'collectionRequest.recordedBy', select: personFields, options: { lean: true } };
+function withAddedBy(row) {
+  const person = row.collectionRequest?.recordedBy;
+  if (!person || typeof person !== 'object' || !person._id) return row;
+  const name = [person.profile?.firstName, person.profile?.lastName].filter(Boolean).join(' ') || person.email || 'Staff';
+  return { ...row, collectionRequest: { ...row.collectionRequest, recordedBy: person._id }, addedBy: { id: String(person._id), name, at: row.collectionRequest.recordedAt || row.createdAt || null } };
+}
+function listQuery(req) {
+  if (req.query.addedBy === 'me') return { ...req.query, addedBy: String(req.user._id) };
+  if (req.query.addedBy) return { ...req.query, addedBy: String(req.query.addedBy) };
+  return req.query;
+}
+
 async function collectionPage(query, view, skip, limit) {
   const driverFields = 'profile.firstName profile.lastName';
-  if (view !== 'completed') return query.populate('driver', driverFields).sort({ scheduledTime: -1, _id: -1 }).skip(skip).limit(limit).lean();
+  if (view !== 'completed') return query.populate('driver', driverFields).populate(addedByPopulate).sort({ scheduledTime: -1, _id: -1 }).skip(skip).limit(limit).lean();
   const rows = await Delivery.aggregate([
     { $match: query.cast(Delivery) },
     { $set: { pickupTime: { $ifNull: ['$collectionDetails.completionReceipt.occurredAt', '$collectionDetails.manualReport.occurredAt', '$collectionDetails.collectedAt', null] } } },
@@ -53,7 +73,7 @@ async function collectionPage(query, view, skip, limit) {
     { $limit: limit },
     { $project: query.projection() },
   ]);
-  return Delivery.populate(rows, { path: 'driver', select: driverFields, options: { lean: true } });
+  return Delivery.populate(rows, [{ path: 'driver', select: driverFields, options: { lean: true } }, addedByPopulate]);
 }
 
 async function projectRows(records) {
@@ -62,7 +82,7 @@ async function projectRows(records) {
     ids = await collectionUserIds(cloudInbox()?.store, records.map(row => row.customerId));
   } catch {
   }
-  return records.map(record => ({ ...record, pickup: projectPickup(record, ids) }));
+  return records.map(record => withAddedBy({ ...record, pickup: projectPickup(record, ids) }));
 }
 
 async function paidCustomerIds() {
@@ -114,7 +134,7 @@ async function refundListFilter(query) {
 router.get('/export', async (req, res) => {
   try {
     const refunds = req.query.report === 'refunds';
-    const { filter, paid } = refunds ? await refundListFilter(req.query) : { filter: collectionListFilter(req.query), paid: [] };
+    const { filter, paid } = refunds ? await refundListFilter(req.query) : { filter: collectionListFilter(listQuery(req)), paid: [] };
     const rows = await collectionPage(Delivery.find(filter).select('customerId customerName status scheduledTime collectionRefund driver collectionRequest collectionDetails proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images'), refunds ? 'refunds' : req.query.view, 0, 5001);
     if (rows.length > 5000) throw refundError('Export is limited to 5,000 rows. Narrow the filters.');
     const headers = refunds ? ['Customer', 'Customer ID', 'Scheduled collection date (Dubai)', 'Refund status', 'Refund owner', 'Transaction reference', 'Refund destination', 'Confirmed by'] : ['Customer', 'Customer ID', 'Collection date (Dubai)', 'Status', 'Driver', 'Next action', 'Verified user_id', 'Pickup outcome', 'Expected bags', 'Expected quantity source', 'Driver-reported bags', 'Validated distinct labels', 'Occurrence time', 'Server receipt time', 'Evidence method', 'Reconciliation'];
@@ -261,14 +281,29 @@ router.get('/summary', async (req, res) => {
     const open = { type: 'Collection', 'collectionArchive.archivedAt': null, status: { $in: openCollectionStatuses } };
     const serviceDate = req.query.serviceDate || toBusinessDateKey(new Date());
     const scope = cohortQuery(serviceDate);
-    const [openCount, unassigned, pastDate, pendingRefunds, cohort] = await Promise.all([
+    const todayStart = businessDayStart(toBusinessDateKey(new Date()));
+    const dayCounts = date => summarizeCalendar(Delivery.find(calendarQuery([date])).select(calendarFields).lean().cursor(), [date]).then(([day]) => day);
+    const [openCount, unassigned, pastDate, pendingRefunds, cohort, day, later] = await Promise.all([
       Delivery.countDocuments(open), Delivery.countDocuments({ ...open, driver: null }),
-      Delivery.countDocuments({ ...open, scheduledTime: { $lt: businessDayStart(toBusinessDateKey(new Date())) } }),
+      Delivery.countDocuments({ ...open, scheduledTime: { $lt: todayStart } }),
       Delivery.countDocuments(collectionRefundQueueFilter('pending', paid)),
-      summarizePickups(Delivery.find(scope).select('status driver createdAt scheduledTime collectionRequest collectionDetails collectionArchive timeline.oldValues timeline.newValues timeline.status').lean().cursor(), serviceDate)
+      summarizePickups(Delivery.find(scope).select('status driver createdAt scheduledTime collectionRequest collectionDetails collectionArchive timeline.oldValues timeline.newValues timeline.status').lean().cursor(), serviceDate),
+      dayCounts(serviceDate),
+      Delivery.findOne({ ...nextPickupFilter, scheduledTime: { $gte: businessDayStart(addDaysToDateKey(serviceDate, 1)) } }).sort({ scheduledTime: 1 }).select('scheduledTime').lean(),
     ]);
-    res.json({ success: true, openCount, unassigned, pastDate, pendingRefunds, serviceDate, cohort, asOf: new Date() });
+    const next = later ? await dayCounts(toBusinessDateKey(later.scheduledTime)) : null;
+    res.json({ success: true, openCount, unassigned, pastDate, pendingRefunds, serviceDate, cohort, day, next, asOf: new Date() });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load the work summary.' }); }
+});
+router.get('/to-assign', async (req, res) => {
+  try {
+    const { date } = req.query;
+    if (!isDateKey(date)) throw refundError('Choose a valid pickup day.');
+    if (date < toBusinessDateKey(new Date())) throw refundError('This day has passed. Reschedule a missed pickup before giving it a driver.');
+    const rows = await Delivery.find(toAssignFilter(date)).select('customerId customerName address scheduledTime status driver collectionRequest createdAt updatedAt')
+      .populate(addedByPopulate).sort({ customerName: 1, _id: 1 }).limit(201).lean();
+    res.json({ success: true, date, data: rows.slice(0, 200).map(withAddedBy), more: rows.length > 200, asOf: new Date() });
+  } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not load pickups that need a driver.' }); }
 });
 router.get('/calendar', async (req, res) => {
   try {
@@ -431,7 +466,7 @@ router.get('/:id/detail', async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) throw refundError('Choose a valid collection.');
     const record = await Delivery.findOne({ _id: req.params.id, type: 'Collection' })
       .select('customerId customerName address gpsLocation notes scheduledTime status driver collectionRequest collectionDetails collectionArchive collectionRefund.status collectionRefund.version proof timeline completedAt createdAt updatedAt')
-      .populate('driver', 'profile.firstName profile.lastName').lean();
+      .populate('driver', 'profile.firstName profile.lastName').populate(addedByPopulate).lean();
     if (!record) throw refundError('Collection not found.', 404);
     const [data] = await projectRows([record]);
     res.json({ success: true, data });
@@ -474,14 +509,16 @@ router.patch('/:id/expected-quantity', async (req, res) => {
 router.get('/', async (req, res) => {
   try {
     const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
-    const filter = collectionListFilter(req.query);
+    const query = listQuery(req);
+    const filter = collectionListFilter(query);
     const list = Delivery.find(filter).select('customerId customerName address gpsLocation scheduledTime status collectionRequest collectionDetails collectionRefund.status collectionRefund.version collectionArchive completedAt createdAt updatedAt driver proof.returnedBags proof.bagAcquisitions proof.photoUrl proof.images proof.photoCapturedAt proof.photoSource proof.receivedAt');
     if (req.query.view === 'no_bags') list.select({ timeline: { $elemMatch: { 'newValues.noBagsAvailable': true } } });
     const view = req.query.view || 'open';
     const limit = req.query.limit === '6' ? 6 : 25;
-    const scope = collectionListFilter({ ...req.query, view: 'all' });
+    const scope = collectionListFilter({ ...query, view: 'all' });
     delete scope['collectionArchive.archivedAt'];
     if (scope.driver) scope.driver = new mongoose.Types.ObjectId(scope.driver);
+    if (scope['collectionRequest.recordedBy']) scope['collectionRequest.recordedBy'] = new mongoose.Types.ObjectId(scope['collectionRequest.recordedBy']);
     const [data, [totals]] = await Promise.all([
       collectionPage(list, view, (page - 1) * limit, limit),
       Delivery.aggregate([{ $match: scope }, { $facet: collectionCountFacets(view) }]),
@@ -495,7 +532,7 @@ router.get('/', async (req, res) => {
       return { ...record, possibleDuplicateId: duplicate?._id || null };
     }));
     const projected = await projectRows(reviewed);
-    res.json({ success: true, data: projected.map(({ timeline, ...row }) => row), page, total, counts, noBagsCount: counts.no_bags, pages: Math.ceil(total / limit), canEditRefundRequest: canEditCollectionRefundRequest(req.user) });
+    res.json({ success: true, data: projected.map(({ timeline, ...row }) => row), page, total, counts, noBagsCount: counts.no_bags, pages: Math.ceil(total / limit), canEditRefundRequest: canEditCollectionRefundRequest(req.user), me: String(req.user._id) });
   } catch (error) {
     res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Unable to load collection requests.' });
   }

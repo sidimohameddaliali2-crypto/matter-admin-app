@@ -7,7 +7,12 @@ import Delivery from '../models/Delivery.js';
 const original = { findCustomer: Customer.findOne, save: Delivery.prototype.save };
 afterEach(() => { Customer.findOne = original.findCustomer; Delivery.prototype.save = original.save; });
 const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
-const body = { customerSource: 'manual', customerName: 'Manual Customer', address: 'Al Quoz, Dubai', collectionDate: '2026-11-27', refundRequestedAfterCollection: true };
+function nextFriday() {
+  const day = new Date(Date.now() + 7 * 864e5);
+  while (day.getUTCDay() !== 5) day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+}
+const body = { customerSource: 'manual', customerName: 'Manual Customer', address: 'Al Quoz, Dubai', collectionDate: nextFriday(), refundRequestedAfterCollection: true };
 const post = router.stack.find(layer => layer.route?.path === '/' && layer.route.methods.post).route.stack[0].handle;
 
 test('request becomes an unassigned Collection delivery and emits the existing dispatch event', async () => {

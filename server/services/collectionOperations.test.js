@@ -58,3 +58,9 @@ test('filtered completion denominator uses the same service-day assignment evide
   assert.ok(assigned.$or.some(filter => filter.$expr?.$in[1]?.$ifNull[0] === '$collectionRequest.assignedServiceDates'));
   assert.ok(assigned.$or.some(filter => filter['timeline.oldValues.driver.id']?.$exists === true));
 });
+
+test('Added by me narrows the list to pickups that person booked', () => {
+  const filter = collectionListFilter({ view: 'all', addedBy: '0123456789abcdef01234567' });
+  assert.equal(filter['collectionRequest.recordedBy'], '0123456789abcdef01234567');
+  assert.throws(() => collectionListFilter({ view: 'all', addedBy: 'me' }), error => error.statusCode === 400);
+});
