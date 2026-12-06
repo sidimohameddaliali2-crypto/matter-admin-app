@@ -39,6 +39,7 @@ import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js
 import { recalculateDriverKPI } from '../services/driverKpiService.js';
 import { businessRangeBounds, getTimingOverview, getTimingRecords } from '../services/deliveryTimingHistory.js';
 import { businessOffsetMs, completionTiming, getBusinessDayBounds, isDateKey, toBusinessDateKey } from '../utils/businessDate.js';
+import { extraDayEvent, isUsualCollectionDay } from '../services/collectionRequest.js';
 import { protectMatterRevenueInput } from '../middleware/matterRevenueInput.js';
 import { protectCollectionRefundInput } from '../middleware/collectionRefundInput.js';
 import { fillProofAddressInBackground, resolveProofAddressWithin } from '../services/proofLocationAddress.js';
@@ -1385,6 +1386,20 @@ router.post('/', [
       });
     }
     deliveryData.scheduledTime = normalizedScheduledTime;
+
+    if (deliveryData.type === 'Collection') {
+      const collectionDate = toBusinessDateKey(deliveryData.scheduledTime);
+      const reason = typeof deliveryData.offScheduleReason === 'string' ? deliveryData.offScheduleReason.trim() : '';
+      delete deliveryData.offScheduleReason;
+      if (!isUsualCollectionDay(collectionDate)) {
+        if (!reason || reason.length > 500) {
+          return res.status(400).json({ success: false, message: 'A pickup outside Tuesday, Friday or Saturday needs a reason (up to 500 characters). Use Add collection on Bag collections to record it.' });
+        }
+        const request = deliveryData.collectionRequest && typeof deliveryData.collectionRequest === 'object' ? deliveryData.collectionRequest : {};
+        deliveryData.collectionRequest = { ...request, offScheduleReason: reason, recordedBy: req.user._id, recordedAt: new Date() };
+        deliveryData.timeline = [extraDayEvent({ collectionDate, reason, actor: req.user, now: deliveryData.collectionRequest.recordedAt, source: 'Deliveries' })];
+      }
+    }
 
     if (!deliveryData.company || !deliveryData.company.trim()) {
       deliveryData.company = 'Matter';

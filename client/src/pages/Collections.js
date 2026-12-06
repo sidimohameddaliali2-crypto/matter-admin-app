@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Plus, Search, X, ChevronDown, ChevronLeft, ChevronRight, RotateCw, Info, SlidersHorizontal } from 'lucide-react';
 import Dialog from '@mui/material/Dialog';
 import DateFilter from '../components/bags/CollectionDateFilter';
+import CollectionDayStrip from '../components/bags/CollectionDayStrip';
+import useCollectionCalendar from '../hooks/useCollectionCalendar';
 import CollectionRegisterTable from '../components/bags/CollectionRegisterTable';
 import './CollectionsWorkspace.css';
 import NoBagsTable from '../components/bags/NoBagsTable';
@@ -13,13 +15,13 @@ import api from '../utils/api';
 import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import CollectionRefundTracker from '../components/bags/CollectionRefundTracker';
 import CollectionHistoricalResult from '../components/bags/CollectionHistoricalResult';
-import { dubaiDateKey, exportCollectionRows } from '../utils/collectionOperations';
+import { addDaysToKey, dubaiDateKey, exportCollectionRows, isCollectionDay } from '../utils/collectionOperations';
 import useCollectionWorkspace from '../hooks/useCollectionWorkspace';
 import CollectionPickupTable, { selectedBags } from '../components/bags/CollectionPickupTable';
 import CollectionPickupDetail from '../components/bags/CollectionPickupDetail';
 import './Collections.css';
 
-const emptyForm = () => ({ customerSource: 'internal', customerId: '', customerName: '', phone: '', address: '', addressLabel: '', latitude: '', longitude: '', collectionDate: '', expectedQuantity: '', refundRequestedAfterCollection: false, notes: '' });
+const emptyForm = () => ({ customerSource: 'internal', customerId: '', customerName: '', phone: '', address: '', addressLabel: '', latitude: '', longitude: '', collectionDate: '', offScheduleReason: '', driverId: '', expectedQuantity: '', refundRequestedAfterCollection: false, notes: '' });
 function attemptSummary(row) {
   const pickup = row.pickup || {};
   const manual = row.collectionDetails?.manualReport;
@@ -135,6 +137,12 @@ export default function Collections() {
   const params = {page, view, search, ...range, driver, evidence:evidenceFilter, limit:6};
   const { list, summary, detail, listError, summaryError, detailError, loading, connected,
     refresh: load, refundRefreshKey } = useCollectionWorkspace(params, serviceDate, detailRow?._id);
+  const todayKey = dubaiDateKey();
+  const [stripStart, setStripStart] = useState(() => addDaysToKey(dubaiDateKey(), -5));
+  useEffect(() => {
+    setStripStart(current => serviceDate < current || serviceDate > addDaysToKey(current, 11) ? addDaysToKey(serviceDate, -5) : current);
+  }, [serviceDate]);
+  const pickupDays = useCollectionCalendar(stripStart, addDaysToKey(stripStart, 11), refundRefreshKey, area === 'Collections');
   const records = list?.data || [];
   const pages = list?.pages;
   useEffect(() => {
@@ -258,16 +266,27 @@ export default function Collections() {
     event.preventDefault();
     if (submitting.current) return;
     if (!form.customerId || !form.address.trim()) { setError('Select a customer with a saved collection address.'); return; }
-    if (!selectedDate || ![2, 5, 6].includes(selectedDate.getDay())) { setError('Choose a collection date on Tuesday, Friday or Saturday.'); setCalendarOpen(true); return; }
+    if (!selectedDate) { setError('Choose a collection date.'); setCalendarOpen(true); return; }
     if (form.collectionDate < dubaiDateKey()) { setError('Choose today or a later date in Dubai.'); return; }
+    const extraDay = !isCollectionDay(form.collectionDate);
+    if (extraDay && !form.offScheduleReason.trim()) { setError('Add a reason for a pickup outside Tuesday, Friday or Saturday.'); return; }
     submitting.current = true; setSaving(true); setError(''); setNotice('');
     try {
-      await api.post('/collections', { ...form, expectedQuantity: form.expectedQuantity === '' ? null : Number(form.expectedQuantity), duplicateAcknowledged, duplicateReason });
+      const { driverId, offScheduleReason, ...request } = form;
+      const { data } = await api.post('/collections', { ...request, ...(extraDay && { offScheduleReason: offScheduleReason.trim() }), expectedQuantity: form.expectedQuantity === '' ? null : Number(form.expectedQuantity), duplicateAcknowledged, duplicateReason });
+      let message = 'Collection request created.';
+      const created = data?.data;
+      if (driverId && created?._id) {
+        try {
+          await saveDeliveryAssignment('assign', { deliveryIds: [created._id], driverId, expectedUpdatedAt: created.updatedAt });
+          message = 'Collection created and sent to the driver.';
+        } catch (err) { message = 'Collection created, but the driver was not assigned: ' + (err.response?.data?.message || 'try Assign driver in the list.'); }
+      }
       setForm(emptyForm()); setQuery(''); setCalendarOpen(false);
       setFormOpen(false);
       setDuplicates([]); setDuplicateAcknowledged(false); setDuplicateReason('');
-      navigate('Collections'); setView('to_assign'); selectDates('Service day',form.collectionDate,form.collectionDate);
-      setNotice('Collection request created.'); await load();
+      navigate('Collections'); setView(driverId ? 'all' : 'to_assign'); selectDates('Service day',form.collectionDate,form.collectionDate);
+      setNotice(message); await load();
     } catch (err) { setError(err.response?.data?.message || 'Could not create the request. Your entries have been kept.'); if (err.response?.data?.code === 'POSSIBLE_DUPLICATE') { setDuplicates(err.response.data.duplicates || []); setDuplicateAcknowledged(false); } }
     finally { submitting.current = false; setSaving(false); }
   }
@@ -287,17 +306,19 @@ export default function Collections() {
         {canEditRefundRequest && <button onClick={()=>moreAction(()=>{setArchiveOpen(true);setArchiveRows(null);setArchiveReason('');setArchiveError('');})}>Archive older collections</button>}
       </div></details>
     </nav>
-    <div className="schedule"><DateFilter date={serviceDate} endDate={dateTo || serviceDate} period={period} onSelect={selectDates}/>
+    <div className="schedule"><DateFilter date={serviceDate} endDate={dateTo || serviceDate} period={period} onSelect={selectDates} refreshKey={refundRefreshKey}/>
       <span>Dubai time</span><span className="spacer"/>{list && <small>{connected?'Updated':'Last loaded'} {new Date(list.readAt).toLocaleTimeString('en-GB',{timeZone:'Asia/Dubai',hour:'2-digit',minute:'2-digit'})}</small>}
       <button type="button" className="refresh" onClick={load} disabled={loading}><RotateCw/> Refresh</button>
     </div>
+    {area==='Collections' && <CollectionDayStrip start={stripStart} days={pickupDays.days} error={pickupDays.error} today={todayKey}
+      selected={period==='Service day' ? serviceDate : ''} onSelect={key => selectDates('Service day', key, key)} onShift={delta => setStripStart(current => addDaysToKey(current, delta))}/>}
     {area==='Collections' && <><section className="metrics" aria-label="Pickup progress"><article className={'completion '+tone}>
       <strong>Completed pickups</strong><b>{completed ?? '—'}{assigned != null && ' / '+assigned}</b>
       <span>{singleDay && cohort?.coverage==='limited'?'known assignments for this day':singleDay?'assigned for this day':'in the selected period'}</span>
       {assigned != null && completed != null && <progress aria-label="Assigned pickups completed" value={completed} max={Math.max(assigned,1)}/>}
-    </article><article><strong>Still to collect</strong><b>{remaining ?? '—'} pickups</b><div className="attempts">
+    </article><article><strong>Still to collect</strong><b>{remaining ?? '—'} {remaining === 1 ? 'pickup' : 'pickups'}</b><div className="attempts">
       {progress != null && <span className="awaiting">{progress} awaiting pickup</span>}{!!noBags && <span className="no-bags">{noBags} no-bag attempt{noBags===1?'':'s'}</span>}
-    </div></article><article><strong>Need a driver</strong><b>{needed ?? '—'} pickups</b></article></section>
+    </div></article><article><strong>Need a driver</strong><b>{needed ?? '—'} {needed === 1 ? 'pickup' : 'pickups'}</b></article></section>
     {summaryError && <p role="alert" className="collection-error">{summaryError} {summary && 'Showing the last loaded totals.'}</p>}
     <aside className="balance"><Info/> Bag balances are not verified. Recorded quantities are kept as evidence.</aside>
     <nav className="statusbar" aria-label="Pickup status">{[['all','All'],['to_assign','To assign'],['in_progress','In progress'],['completed','Completed'],['no_bags','No bags'],['follow_up','Needs follow-up']].map(([key,label])=>{
@@ -329,17 +350,22 @@ export default function Collections() {
             <legend className="sr-only">Collection request details</legend>
             <div>
               <label htmlFor="collection-customer">Customer</label>
-              <div className="collection-search"><Search size={17} /><input id="collection-customer" autoFocus value={query} autoComplete="off" placeholder="Search name, phone, email or customer ID" onChange={event => { setQuery(event.target.value); setError(''); setForm(current => ({ ...emptyForm(), collectionDate: current.collectionDate })); }} /></div>
+              <div className="collection-search"><Search size={17} /><input id="collection-customer" autoFocus value={query} autoComplete="off" placeholder="Search name, phone, email or customer ID" onChange={event => { setQuery(event.target.value); setError(''); setForm(current => ({ ...emptyForm(), collectionDate: current.collectionDate, offScheduleReason: current.offScheduleReason, driverId: current.driverId })); }} /></div>
               <div aria-live="polite" className="collection-hint">{form.customerId ? [form.customerId, form.phone, form.address || 'Add an address to this customer’s profile before scheduling.'].filter(Boolean).join(' · ') : searching ? 'Searching…' : searchError || (query.trim().length >= 2 && !customers.length ? 'No matching customers.' : '')}</div>
               {!!customers.length && <ul className="collection-results">{customers.map(customer => <li key={customer.customerId}><button type="button" onClick={() => selectCustomer(customer)}><strong>{[customer.firstName, customer.lastName].filter(Boolean).join(' ') || customer.customerId}</strong><span>{customer.customerId} · {customer.phone || customer.email || 'No contact saved'}</span></button></li>)}</ul>}
             </div>
             <label htmlFor="collection-date">Collection date · Dubai</label>
             <button id="collection-date" type="button" className="collection-secondary" aria-expanded={calendarOpen} aria-controls="collection-calendar" onClick={() => setCalendarOpen(current => !current)}>{selectedDate ? selectedDate.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : 'Choose a collection date'}</button>
-            <p className="collection-hint">Collections are available every Tuesday, Friday and Saturday.</p>
+            <p className="collection-hint">Usual pickup days are Tuesday, Friday and Saturday. Any other day, including today for an emergency, needs a short reason.</p>
             {calendarOpen && <div id="collection-calendar" className="collection-calendar"><CollectionDatePicker today={dubaiDateKey()} value={form.collectionDate} onChange={selectDate} /></div>}
+            {form.collectionDate && !isCollectionDay(form.collectionDate) && <><label htmlFor="collection-off-schedule-reason">Reason for this extra pickup day (required)</label>
+              <input id="collection-off-schedule-reason" required maxLength={500} value={form.offScheduleReason} onChange={event => update('offScheduleReason', event.target.value)} /></>}
+            <label htmlFor="collection-new-driver">Driver (optional)</label>
+            <select id="collection-new-driver" value={form.driverId} onChange={event => update('driverId', event.target.value)}><option value="">Assign later</option>{people.drivers.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
+            <p className="collection-hint">{form.driverId ? (form.collectionDate === dubaiDateKey() ? 'The driver’s app shows this pickup right away.' : 'The driver’s app shows this pickup on its day, from 4 PM the day before.') : 'Without a driver the pickup appears under To assign.'}</p>
             {!!duplicates.length && <section className="collection-duplicate-warning" aria-label="Possible duplicate requests"><h3>Review possible duplicates</h3><p>A matching customer or phone already has an open request on this date. This is a warning, not a confirmed duplicate.</p><ul>{duplicates.map(row => <li key={row._id}><Link to={`/deliveries/${row._id}`} target="_blank" rel="noreferrer">{row.customerName} · {formatDate(row.scheduledTime)} · {row.status}</Link></li>)}</ul><label className="collection-checkbox"><input type="checkbox" checked={duplicateAcknowledged} onChange={event => setDuplicateAcknowledged(event.target.checked)} />I reviewed these requests and need another collection</label><label htmlFor="collection-duplicate-reason">Reason for another request</label><textarea id="collection-duplicate-reason" maxLength={1000} required={duplicateAcknowledged} value={duplicateReason} onChange={event => setDuplicateReason(event.target.value)} /></section>}
             {error && <p className="collection-error" role="alert">{error}</p>}
-            <button type="submit" className="collection-primary" disabled={!form.customerId || !form.address.trim() || !form.collectionDate || (!!duplicates.length && (!duplicateAcknowledged || !duplicateReason.trim()))}>{saving ? 'Creating request…' : duplicates.length ? 'Create additional request' : 'Create collection request'}</button>
+            <button type="submit" className="collection-primary" disabled={!form.customerId || !form.address.trim() || !form.collectionDate || (!isCollectionDay(form.collectionDate) && !form.offScheduleReason.trim()) || (!!duplicates.length && (!duplicateAcknowledged || !duplicateReason.trim()))}>{saving ? 'Creating request…' : duplicates.length ? 'Create additional request' : 'Create collection request'}</button>
           </fieldset>
         </form>
         {notice && <p className="collection-notice" role="status">{notice}</p>}
@@ -358,10 +384,10 @@ export default function Collections() {
     </Dialog>
     {historicalRecord && <CollectionHistoricalResult record={historicalRecord} drivers={people.drivers} onClose={() => setHistoricalRecord(null)} onSaved={() => { setHistoricalRecord(null); setNotice('Historical collection result recorded.'); load(); }} />}
     <Dialog open={!!rescheduling} onClose={() => { if (!rescheduleBusy) setRescheduling(null); }} disableEscapeKeyDown={rescheduleBusy} fullWidth maxWidth="sm" aria-labelledby="collection-reschedule-title">
-      <section className="collection-card"><h2 id="collection-reschedule-title">Reschedule collection</h2><p><strong>{rescheduling?.customerName}</strong></p><p>Dates stay unchanged until staff reschedule. Choose Tuesday, Friday or Saturday, today or later. The assigned driver stays assigned.</p>
+      <section className="collection-card"><h2 id="collection-reschedule-title">Reschedule collection</h2><p><strong>{rescheduling?.customerName}</strong></p><p>Dates stay unchanged until staff reschedule. Choose today or later. Tuesday, Friday and Saturday are the usual days; for any other day your reason explains the extra pickup. The assigned driver stays assigned.</p>
         {editChanged && <p role="alert">Another update arrived. Your unsaved date and reason are preserved.</p>}<form onSubmit={rescheduleCollection}><fieldset disabled={rescheduleBusy}><legend className="sr-only">Collection reschedule</legend><p>Current service date · {rescheduling && dubaiDateKey(rescheduling.scheduledTime)}</p>
           {rescheduling && <CollectionDatePicker today={dubaiDateKey()} excluded={dubaiDateKey(rescheduling.scheduledTime)} value={rescheduleDate} onChange={setRescheduleDate}/>}
-          <label htmlFor="collection-reschedule-reason">Reschedule reason (required)</label><textarea id="collection-reschedule-reason" required maxLength={1000} value={rescheduleReason} onChange={event => setRescheduleReason(event.target.value)} />
+          <label htmlFor="collection-reschedule-reason">Reschedule reason (required)</label><textarea id="collection-reschedule-reason" required maxLength={rescheduleDate && !isCollectionDay(rescheduleDate) ? 500 : 1000} value={rescheduleReason} onChange={event => setRescheduleReason(event.target.value)} />
           {rescheduleError && <p role="alert" className="collection-error">{rescheduleError}</p>}
           <div className="collection-refund-filters"><button type="submit" className="collection-primary">{rescheduleBusy ? 'Saving…' : 'Save collection date'}</button><button type="button" className="collection-secondary" onClick={() => setRescheduling(null)}>Cancel</button></div>
         </fieldset></form>

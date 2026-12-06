@@ -186,3 +186,32 @@ test('completed pages sort pickup occurrence before pagination across storage fo
   assert.deepEqual(stages.slice(2, 5), [{ $sort: { pickupTime: -1, _id: -1 } }, { $skip: 6 }, { $limit: 6 }]);
   assert.equal(stages[5].$project.collectionDetails, 1);
 });
+test('pickup calendar returns per-day counts and rejects a bad range before reading', async () => {
+  const find = mock.method(Delivery, 'find', () => ({ select: () => ({ lean: () => ({ cursor: () => [
+    { status: 'assigned', driver: ownerId, scheduledTime: new Date('2026-12-05T20:00:00Z') },
+  ] }) }) }));
+  const res = await invoke('/calendar', 'get', { query: { from: '2026-12-05', to: '2026-12-06' } });
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body.data.map(day => [day.date, day.usual, day.booked, day.inProgress]), [['2026-12-05', true, 0, 0], ['2026-12-06', false, 1, 1]]);
+  const bad = await invoke('/calendar', 'get', { query: { from: '2026-12-06', to: '2026-12-01' } });
+  assert.equal(bad.code, 400);
+  assert.equal(find.mock.callCount(), 1);
+});
+test('an extra-day pickup is saved with its reason and a history entry naming who booked it', async () => {
+  let date = toBusinessDateKey(new Date());
+  while ([2, 5, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay())) date = addDaysToDateKey(date, 1);
+  mock.method(Delivery, 'find', () => ({ select: () => ({ limit: () => ({ lean: async () => [] }) }) }));
+  let saved;
+  mock.method(Delivery.prototype, 'save', async function () { await this.validate(); saved = this; return this; });
+  const user = { ...manager, profile: { firstName: 'Dana', lastName: 'K' } };
+  const missing = await invoke('/', 'post', { user, body: { customerSource: 'manual', customerName: 'Sara', address: 'Al Quoz', collectionDate: date, refundRequestedAfterCollection: false } });
+  assert.equal(missing.code, 400);
+  const res = await invoke('/', 'post', { user, body: { customerSource: 'manual', customerName: 'Sara', address: 'Al Quoz', collectionDate: date, offScheduleReason: 'Emergency: bags at the door', refundRequestedAfterCollection: false } });
+  assert.equal(res.code, 201);
+  assert.equal(saved.collectionRequest.offScheduleReason, 'Emergency: bags at the door');
+  assert.equal(String(saved.collectionRequest.recordedBy), id);
+  const [event] = saved.timeline;
+  assert.equal(event.status, 'collection_extra_day_booked');
+  assert.equal(event.actor.name, 'Dana K');
+  assert.match(event.notes, /Emergency: bags at the door/);
+});

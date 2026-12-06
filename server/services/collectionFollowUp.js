@@ -1,6 +1,6 @@
 import { refundError } from './collectionRefund.js';
 import { noBagAttemptDate, pickupOutcome } from './collectionPickup.js';
-import { collectionScheduledTime } from './collectionRequest.js';
+import { collectionScheduledTime, isUsualCollectionDay } from './collectionRequest.js';
 import { isDateKey } from '../utils/businessDate.js';
 
 export function existingFollowUp(record, input, actor) {
@@ -25,6 +25,7 @@ export function followUpRequest(record, input, actor, customer, now = new Date()
     throw refundError('The attempt changed. Refresh before scheduling a follow-up.', 409);
   }
   const attemptDate = noBagAttemptDate(record);
+  if (isDateKey(input.collectionDate) && !isUsualCollectionDay(input.collectionDate)) throw refundError('Follow-up pickups go on a Tuesday, Friday or Saturday. Use Add collection for an extra pickup day.');
   const scheduledTime = collectionScheduledTime(input.collectionDate, now);
   if (!isDateKey(attemptDate) || input.collectionDate <= attemptDate) throw refundError('Choose a follow-up service day after the original attempt.');
   const request = record.collectionRequest || {};

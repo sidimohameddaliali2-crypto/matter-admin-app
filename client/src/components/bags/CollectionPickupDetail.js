@@ -64,6 +64,7 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
       </form> : <button type="button" className="collection-secondary" disabled={!detail || !record.updatedAt} onClick={beginEdit}>Edit expected bags</button>)}
       {record.collectionRequest?.followUpId && <p><Link to={'/deliveries/'+record.collectionRequest.followUpId}>Follow-up scheduled · view linked pickup</Link></p>}
       {record.collectionRequest?.previousAttemptId && <p><Link to={'/deliveries/'+record.collectionRequest.previousAttemptId}>View original no-bag attempt</Link></p>}
+      {record.collectionRequest?.offScheduleReason && <p><strong>Extra pickup day</strong><br />{record.collectionRequest.offScheduleReason}</p>}
       {record.notes && <p><strong>Collection notes</strong><br />{record.notes}</p>}
       {proofPhotos.map((url, i) => <p key={url}><a href={url} target="_blank" rel="noreferrer">View proof photo {i + 1}</a></p>)}
           {record.collectionArchive?.archivedAt && <p>Archived {formatDate(record.collectionArchive.archivedAt)} by {record.collectionArchive.archivedByName}: {record.collectionArchive.reason}</p>}

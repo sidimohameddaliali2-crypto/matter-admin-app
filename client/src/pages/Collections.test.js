@@ -64,14 +64,67 @@ test('a customer without a saved address cannot be scheduled', async () => {
   expect(document.querySelector('[role="dialog"]').textContent).toContain('Add an address');
   expect(button('Create collection request').disabled).toBe(true);
 });
-test('calendar enables only Tuesday, Friday and Saturday each week', async () => {
+test('calendar shades Tuesday, Friday and Saturday and still allows other days from today', async () => {
   await click(button('Choose a collection date'));
-  for (const date of ['2026-11-23', '2026-11-25', '2026-11-26', '2026-11-29']) {
-    expect(document.querySelector(`[data-day="${date}"] button`).disabled).toBe(true);
-  }
-  for (const date of ['2026-11-24', '2026-11-27', '2026-11-28']) {
+  expect(document.querySelector('[data-day="2026-11-23"] button').disabled).toBe(true);
+  for (const date of ['2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29']) {
     expect(document.querySelector(`[data-day="${date}"] button`).disabled).toBe(false);
   }
+  for (const date of ['2026-11-24', '2026-11-27', '2026-11-28']) expect(document.querySelector(`[data-day="${date}"]`).classList.contains('usual-day')).toBe(true);
+  expect(document.querySelector('[data-day="2026-11-25"]').classList.contains('usual-day')).toBe(false);
+});
+test('an emergency pickup on a non-usual day needs a reason and goes straight to the chosen driver', async () => {
+  await act(async () => root.unmount());
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] } : { data: [], total: 0, pages: 0 } }));
+  root = createRoot(container);
+  await act(async () => { root.render(<Collections />); });
+  await click(button('Add collection'));
+  await pickSara();
+  await click(button('Choose a collection date'));
+  await click(document.querySelector('[data-day="2026-11-25"] button'));
+  expect(button('Create collection request').disabled).toBe(true);
+  await change('#collection-off-schedule-reason', 'Bags piling up, customer called');
+  await change('#collection-new-driver', 'driver-1');
+  api.post.mockResolvedValueOnce({ data: { success: true, data: { _id: 'new-collection', updatedAt: '2026-11-24T08:01:00Z' } } });
+  api.patch.mockResolvedValueOnce({ data: { success: true } });
+  await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  const [url, body] = api.post.mock.calls[0];
+  expect(url).toBe('/collections');
+  expect(body).toEqual(expect.objectContaining({ collectionDate: '2026-11-25', offScheduleReason: 'Bags piling up, customer called' }));
+  expect(body.driverId).toBeUndefined();
+  expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', expect.objectContaining({ deliveryIds: ['new-collection'], driverId: 'driver-1', expectedUpdatedAt: '2026-11-24T08:01:00Z' }));
+  expect(container.textContent).toContain('Collection created and sent to the driver.');
+});
+test('the pickup-day strip shows counts per day and selects a day', async () => {
+  await act(async () => root.unmount());
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/calendar'
+    ? { data: [{ date: '2026-11-24', usual: true, booked: 5, completed: 0, inProgress: 3, needDriver: 2, followUp: 0 }, { date: '2026-11-25', usual: false, booked: 1, completed: 0, inProgress: 1, needDriver: 0, followUp: 0 }] }
+    : { data: [], total: 0, pages: 0 } }));
+  root = createRoot(container);
+  await act(async () => { root.render(<Collections />); });
+  expect(api.get).toHaveBeenCalledWith('/collections/calendar', { params: { from: '2026-11-19', to: '2026-11-30' } });
+  const strip = document.querySelector('[aria-label="Pickup days"]');
+  expect(strip.querySelector('[aria-label^="Tuesday 24 November"]').getAttribute('aria-label')).toContain('5 booked, 2 need a driver');
+  expect(strip.querySelector('[aria-label^="Wednesday 25 November"]').getAttribute('aria-label')).toContain('Extra day');
+  await click(strip.querySelector('[aria-label^="Wednesday 25 November"]'));
+  expect(api.get).toHaveBeenCalledWith('/collections/summary', { params: { serviceDate: '2026-11-25' } });
+});
+test('the date dropdown shows pickup counts and keeps arrow-key navigation between days', async () => {
+  await act(async () => root.unmount());
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/calendar'
+    ? { data: [{ date: '2026-11-27', usual: true, booked: 7, completed: 0, inProgress: 7, needDriver: 0, followUp: 0, handled: 0 }] }
+    : { data: [], total: 0, pages: 0 } }));
+  root = createRoot(container);
+  await act(async () => { root.render(<Collections />); });
+  await click(document.querySelector('.date-filter > button'));
+  expect(api.get).toHaveBeenCalledWith('/collections/calendar', { params: { from: '2026-11-01', to: '2026-11-30' } });
+  const friday = document.querySelector('.day-calendar [data-day="2026-11-27"] button');
+  expect(friday.querySelector('.day-count').textContent).toBe('7');
+  expect(friday.getAttribute('aria-label')).toContain('7 booked');
+  const start = document.querySelector('.day-calendar [data-day="2026-11-24"] button');
+  await act(async () => { start.focus(); });
+  await act(async () => { start.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+  expect(document.activeElement).toBe(document.querySelector('.day-calendar [data-day="2026-11-25"] button'));
 });
 test('the Refunds tab opens and the Add collection modal preserves its draft', async () => {
   await change('#collection-customer', 'Draft customer');
@@ -147,7 +200,7 @@ test('collection page does not poll in the background and refreshes on stale res
       window.dispatchEvent(new Event('focus'));
       jest.advanceTimersByTime(180);
     });
-    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary']);
+    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary', '/collections/calendar']);
   } finally { visibility.mockRestore(); }
 });
 
@@ -169,9 +222,9 @@ test('visible snapshots recover missed events once stale and skip fresh focus an
     expect(api.get).not.toHaveBeenCalled();
     await act(async () => { jest.advanceTimersByTime(6000); });
     await act(async () => { jest.advanceTimersByTime(180); });
-    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary']);
+    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary', '/collections/calendar']);
     await act(async () => { window.dispatchEvent(new Event('focus')); jest.advanceTimersByTime(180); });
-    expect(api.get.mock.calls).toHaveLength(2);
+    expect(api.get.mock.calls).toHaveLength(3);
   } finally { visibility.mockRestore(); }
 });
 
@@ -190,7 +243,7 @@ test('a hidden invalidation is retained and a pending debounce cannot read after
     expect(api.get).not.toHaveBeenCalled();
     visibility.mockReturnValue('visible');
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')); jest.advanceTimersByTime(180); });
-    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary']);
+    expect(api.get.mock.calls.map(([url]) => url)).toEqual(['/collections', '/collections/summary', '/collections/calendar']);
   } finally { visibility.mockRestore(); }
 });
 

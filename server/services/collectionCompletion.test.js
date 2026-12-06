@@ -109,3 +109,22 @@ test('collection pickup cannot issue an outgoing packed meal bag through the leg
   assert.equal(res.code, 409);
   assert.match(res.body.message, /collection pickup/);
 });
+test('a collection created from Deliveries on a non-usual day must give a reason, which is kept with who booked it', async () => {
+  const create = router.stack.find(layer => layer.route?.path === '/' && layer.route.methods.post).route.stack.at(-1).handle;
+  const staff = { _id: '6909cbb018d53863aab84721', role: 'dispatcher', profile: { firstName: 'Dana', lastName: 'K' } };
+  const body = { customerId: 'C001', customerName: 'Sara', type: 'Collection', taskType: 'Bag Collection', scheduledTime: '2026-12-06T10:00:00+04:00', address: 'Al Quoz', gpsLocation: { lat: 25, lng: 55 } };
+  const refused = reply();
+  await create({ user: staff, body: { ...body }, get: () => undefined, app: { get: () => null } }, refused);
+  assert.equal(refused.code, 400);
+  assert.match(refused.body.message, /reason/);
+  let saved;
+  mock.method(Delivery.prototype, 'save', async function () { saved = this; return this; });
+  mock.method(Delivery.prototype, 'populate', async function () { return this; });
+  mock.method(Delivery, 'find', () => ({ sort: async () => [], then: resolve => resolve([]) }));
+  const res = reply();
+  await create({ user: staff, body: { ...body, offScheduleReason: 'Emergency pickup' }, get: () => undefined, app: { get: () => null } }, res);
+  assert.equal(saved?.collectionRequest?.offScheduleReason, 'Emergency pickup', JSON.stringify(res.body));
+  assert.equal(String(saved.collectionRequest.recordedBy), staff._id);
+  assert.equal(saved.timeline[0].status, 'collection_extra_day_booked');
+  assert.match(saved.timeline[0].notes, /Dana K in Deliveries: Emergency pickup/);
+});

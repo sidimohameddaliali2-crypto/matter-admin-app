@@ -36,7 +36,7 @@ export default function NoBagScheduleDialog({attempt, today, drivers, onSave, on
       <p><strong>{attempt.customerName}</strong><br/>Driver visited and collected no bags{attempt.attemptDate && ' · '+attempt.attemptDate+' Dubai'}</p>
       <form onSubmit={submit}><fieldset disabled={saving} className="collection-fields">
         <legend className="sr-only">New pickup date and driver</legend>
-        <CollectionDatePicker today={today} earliest={earliest} value={date} onChange={setDate}/>
+        <CollectionDatePicker today={today} earliest={earliest} value={date} onChange={setDate} usualOnly/>
         <label htmlFor="no-bag-follow-up-driver">Driver</label>
         <select id="no-bag-follow-up-driver" required value={driverId} onChange={event=>setDriverId(event.target.value)}>
           <option value="">Choose a driver</option>

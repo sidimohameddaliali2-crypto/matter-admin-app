@@ -208,6 +208,7 @@ const deliverySchema = new mongoose.Schema({
     refundRequestedAfterCollection: Boolean,
     editHistory: [{ _id: false, eventId: String, previousRefundRequested: Boolean, refundRequested: Boolean, reason: String, actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, actorName: String, timestamp: Date }],
     duplicateReason: String,
+    offScheduleReason: { type: String, maxlength: 500 },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     recordedAt: Date
   },

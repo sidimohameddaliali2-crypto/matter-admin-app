@@ -1,7 +1,8 @@
-import React, {useEffect, useRef, useState} from 'react';
-import {DayPicker} from 'react-day-picker';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {DayButton, DayPicker} from 'react-day-picker';
 import {CalendarDays, ChevronDown, Check, ArrowLeft} from 'lucide-react';
-import {dubaiDateKey} from '../../utils/collectionOperations';
+import {dubaiDateKey, isCollectionDay, pickupDayText, pickupDayTone} from '../../utils/collectionOperations';
+import useCollectionCalendar from '../../hooks/useCollectionCalendar';
 
 const calendarDate = key => new Date(key+'T12:00:00');
 const dayKey = date => [date.getFullYear(), String(date.getMonth()+1).padStart(2,'0'), String(date.getDate()).padStart(2,'0')].join('-');
@@ -28,7 +29,23 @@ export function includesDate(day, period, date, endDate, today) {
   return (!start || day>=start) && (!end || day<=end);
 }
 
-export default function DateFilter({date,endDate,period,onSelect,today=dubaiDateKey()}) {
+function monthBounds(month) {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const last = new Date(month.getFullYear(), month.getMonth()+1, 0);
+  return [dayKey(first), dayKey(last)];
+}
+
+function CountedDay({day, modifiers, counts, today, ...props}) {
+  const key = dayKey(day.date);
+  const summary = counts[key];
+  const booked = !modifiers.outside && summary?.booked;
+  const text = booked ? pickupDayText(summary, today) : null;
+  return <DayButton {...props} day={day} modifiers={modifiers} aria-label={[props['aria-label'], text?.line, text?.detail].filter(Boolean).join(', ')}>
+    {props.children}{booked ? <span className={'day-count '+pickupDayTone(summary, today)}>{summary.booked}</span> : null}
+  </DayButton>;
+}
+
+export default function DateFilter({date,endDate,period,onSelect,today=dubaiDateKey(),refreshKey=0}) {
   const ranges = dateRanges(today);
   const anchor = date || today;
   const container=useRef(null);
@@ -36,6 +53,9 @@ export default function DateFilter({date,endDate,period,onSelect,today=dubaiDate
   const [panel,setPanel]=useState('');
   const [month,setMonth]=useState(()=>calendarDate(anchor));
   const [draft,setDraft]=useState({});
+  const [monthStart, monthEnd] = monthBounds(month);
+  const calendar = useCollectionCalendar(monthStart, monthEnd, refreshKey, panel==='presets');
+  const dayButton = useCallback(props => <CountedDay {...props} counts={calendar.days} today={today}/>, [calendar.days, today]);
   const preset=ranges.find(([name])=>name===period);
   const formatDay=day=>calendarDate(day).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
   const caption=period===custom ? formatDay(date)+(date===endDate?'':' – '+formatDay(endDate)) :
@@ -70,12 +90,17 @@ export default function DateFilter({date,endDate,period,onSelect,today=dubaiDate
   }
   return <div className="date-filter" ref={container}>
     <button className="date" ref={trigger} aria-haspopup="dialog" aria-expanded={!!panel}
-      aria-label={'Choose date range, '+caption} onClick={()=>setPanel(panel?'':'presets')}><CalendarDays/>{caption}<ChevronDown/></button>
+      aria-label={'Choose date range, '+caption} onClick={()=>{ if(!panel) setMonth(calendarDate(anchor)); setPanel(panel?'':'presets'); }}><CalendarDays/>{caption}<ChevronDown/></button>
     {panel&&<div className="date-dropdown" role="dialog" aria-label="Collection dates">
-      {panel==='presets'?<div className="date-presets">
+      {panel==='presets'?<div className="date-pick"><div className="day-calendar">
+        <DayPicker mode="single" weekStartsOn={1} today={calendarDate(today)} month={month} onMonthChange={setMonth}
+          selected={period==='Service day' ? calendarDate(date) : undefined} onSelect={(_,day)=>apply('Service day',dayKey(day),dayKey(day))}
+          modifiers={{usual: day => isCollectionDay(dayKey(day))}} modifiersClassNames={{usual:'usual-day'}} components={{DayButton: dayButton}}/>
+        <p className="day-calendar-note">{calendar.error || 'Numbers show pickups booked that day. Tue, Fri and Sat are shaded as usual days.'}</p>
+      </div><div className="date-presets">
         {ranges.map(([name,start,end])=><button key={name} aria-pressed={period===name} onClick={()=>apply(name,start,end)}>{name}{name===period&&<Check/>}</button>)}
         <button className="custom-option" onClick={openCalendar}>Select custom date range <CalendarDays/></button>
-      </div>:<>
+      </div></div>:<>
         <header><button aria-label="Back to time frames" onClick={()=>setPanel('presets')}><ArrowLeft/></button><h2>Custom date range</h2></header>
         <DayPicker mode="range" weekStartsOn={1} today={calendarDate(today)} month={month} onMonthChange={setMonth}
           selected={draft.from?draft:undefined} onSelect={(_,day)=>pick(day)} autoFocus/>
