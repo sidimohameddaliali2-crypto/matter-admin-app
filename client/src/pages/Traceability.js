@@ -77,6 +77,7 @@ const displayValue = (value) => {
 const formName = (event) =>
   event.form?.title ||
   (event.form?.page && !event.form.page.startsWith('/') ? readable(event.form.page) : null);
+const ACTIVITY_TIMEOUT = 30000;
 const eventKey = (event, index) => event.eventId || `${event.occurredAt}-${index}`;
 
 function ActivityDetail({ event, id }) {
@@ -221,7 +222,7 @@ export default function Traceability() {
       ...(request.before ? { before: request.before } : {}),
     };
     api
-      .get('/traceability/activity', { signal: controller.signal, params })
+      .get('/traceability/activity', { signal: controller.signal, params, timeout: ACTIVITY_TIMEOUT })
       .then((response) => {
         if (controller.signal.aborted) return;
         const data = response.data?.data;
@@ -243,8 +244,10 @@ export default function Traceability() {
             data.events.some((event, index) => eventKey(event, index) === current) ? current : null,
           );
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setError(request.before ? 'older' : 'latest');
+      .catch((failure) => {
+        if (controller.signal.aborted) return;
+        if (failure?.code === 'ECONNABORTED' && !request.before) setError('slow');
+        else setError(request.before ? 'older' : 'latest');
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -321,7 +324,11 @@ export default function Traceability() {
       {error && (
         <div className="trace-notice trace-error" role="alert">
           <p>
-            {error === 'older'
+            {error === 'slow'
+              ? activity
+                ? 'The latest activity took too long to load. The previous results are still shown.'
+                : 'Activity history took too long to load. Please try again.'
+              : error === 'older'
               ? 'Older activity could not be loaded. The activities already shown are unchanged.'
               : activity
                 ? 'The latest matching activity could not be loaded. The previous results are still shown.'

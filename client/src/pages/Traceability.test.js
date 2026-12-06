@@ -351,6 +351,17 @@ test('shows loading, retry after a failure, and preserves filters and old result
   expect(container.querySelectorAll('.trace-event')).toHaveLength(1);
 });
 
+test('stops loading with a retry when the history request times out', async () => {
+  api.get.mockRejectedValueOnce(Object.assign(new Error('timeout of 30000ms exceeded'), { code: 'ECONNABORTED' }));
+  await render();
+  expect(api.get.mock.calls[0][1].timeout).toBe(30000);
+  expect(container.textContent).not.toContain('Loading activity');
+  expect(container.querySelector('[role="alert"]').textContent).toContain('took too long to load');
+  await click(button('Try again'));
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelectorAll('.trace-event')).toHaveLength(1);
+});
+
 test('distinguishes a healthy empty history from unavailable storage and marks preview examples', async () => {
   api.get.mockResolvedValueOnce(response({ ...activity, events: [] }));
   await render();
