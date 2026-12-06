@@ -55,6 +55,9 @@ const paramsFor = (criteria, now = Date.now()) => {
   };
 };
 
+const newestFirst = (a, b) =>
+  String(b.occurredAt || '').localeCompare(String(a.occurredAt || '')) || String(b.eventId || '').localeCompare(String(a.eventId || ''));
+
 const fetchActivity = async (params, signal) => {
   const response = await api.get('/traceability/activity', { signal, params, timeout: ACTIVITY_TIMEOUT });
   const data = response.data?.data;
@@ -197,6 +200,7 @@ export default function Traceability() {
   const loadingRef = useRef(true);
   const criteriaRef = useRef(criteria);
   const checking = useRef(null);
+  const loadedWindow = useRef(0);
   const again = useRef(false);
   const checkLatestRef = useRef(null);
   activityRef.current = activity;
@@ -232,6 +236,7 @@ export default function Traceability() {
   useEffect(() => {
     const controller = new AbortController();
     checking.current?.abort();
+    loadedWindow.current += 1;
     setLoading(true);
     setFailure(null);
     setOlder({ loading: false, failed: false });
@@ -258,9 +263,14 @@ export default function Traceability() {
 
   const merge = useCallback((pending) => {
     if (!pending.events.length && !pending.replace) return;
+    if (pending.replace) {
+      loadedWindow.current += 1;
+      setOlder({ loading: false, failed: false });
+    }
     setActivity((previous) => {
       if (pending.replace || !previous) return pending.replace;
-      return { ...previous, events: [...pending.events, ...previous.events] };
+      const known = new Set(pending.events.map((event) => event.eventId));
+      return { ...previous, events: [...pending.events, ...previous.events.filter((event) => !known.has(event.eventId))].sort(newestFirst) };
     });
     setFresh(pending.events.map((event) => event.eventId));
     setQueued({ events: [], replace: null });
@@ -292,8 +302,9 @@ export default function Traceability() {
       }
       const known = new Set((current?.events || []).map((event) => event.eventId));
       const added = data.events.filter((event) => !known.has(event.eventId));
+      setActivity((previous) => (previous ? { ...previous, storage: data.storage, coverage: data.coverage } : previous));
       if (!added.length) {
-        setActivity((previous) => (previous ? { ...previous, storage: data.storage, coverage: data.coverage } : data));
+        if (!current) setActivity(data);
         return;
       }
       remember(added);
@@ -380,8 +391,11 @@ export default function Traceability() {
   }, [queued, merge]);
 
   useEffect(() => {
-    if (!selected || window.innerWidth > 900) return;
-    document.getElementById('ah-details')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    const details = document.getElementById('ah-details');
+    const list = document.querySelector('.ah-list');
+    if (!selected || !details || !list) return;
+    if (details.getBoundingClientRect().top <= list.getBoundingClientRect().top + 1) return;
+    details.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [selected]);
 
   const loadOlder = async () => {
@@ -389,9 +403,11 @@ export default function Traceability() {
     if (!cursor) return;
     setOlder({ loading: true, failed: false });
     const asked = criteria;
+    const windowId = loadedWindow.current;
+    const current = () => criteriaRef.current === asked && loadedWindow.current === windowId;
     try {
       const data = await fetchActivity({ ...paramsFor(asked), before: cursor });
-      if (criteriaRef.current !== asked) return;
+      if (!current()) return;
       remember(data.events);
       setActivity((previous) => {
         const known = new Set(previous.events.map((event) => event.eventId));
@@ -399,7 +415,7 @@ export default function Traceability() {
       });
       setOlder({ loading: false, failed: false });
     } catch {
-      if (criteriaRef.current === asked) setOlder({ loading: false, failed: true });
+      if (current()) setOlder({ loading: false, failed: true });
     }
   };
 

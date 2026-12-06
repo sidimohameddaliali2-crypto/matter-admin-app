@@ -294,6 +294,38 @@ test('lets a slow live check finish, then checks once more for signals that arri
   expect(api.get.mock.calls.length).toBe(calls + 2);
 });
 
+test('places a late-arriving older entry in time order and refreshes the notices', async () => {
+  await render();
+  const late = { ...saved, eventId: 'e25', occurredAt: '2026-12-06T13:00:00.000Z', summary: 'Mariam Haddad saved a late note.' };
+  api.get.mockResolvedValue(page([saved, late, failed, yesterday], { coverage: { captureFailures: 2 } }));
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  const rows = [...container.querySelectorAll('.ah-row-text')].map((row) => row.textContent);
+  expect(rows).toEqual([
+    'Osman Khalid assigned Ahmed to a bag pickup.',
+    'Mariam Haddad saved a late note.',
+    'Ali Rahman tried to mark a delivery as delivered.',
+    'Someone tried to sign in.',
+  ]);
+  expect(text()).toContain('The app couldn’t record 2 actions recently.');
+});
+
+test('drops an earlier-page answer that belongs to a list that has since been replaced', async () => {
+  api.get.mockResolvedValueOnce(page([saved, failed], { nextCursor: 'next' }));
+  await render();
+  let answer;
+  api.get.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  await click(button('Show earlier activity'));
+  const fresh = { ...saved, eventId: 'e7', occurredAt: '2026-12-06T13:59:00.000Z', summary: 'Mariam Haddad started fresh.' };
+  api.get.mockResolvedValueOnce(page([fresh], { nextCursor: 'fresh-next' }));
+  await act(async () => mockSocket.handlers['activity:recorded']());
+  await advance(500);
+  await act(async () => answer(page([yesterday])));
+  const rows = [...container.querySelectorAll('.ah-row-text')].map((row) => row.textContent);
+  expect(rows).toEqual(['Mariam Haddad started fresh.']);
+  expect(button('Show earlier activity')).toBeTruthy();
+});
+
 test('warns plainly about gaps and storage catching up', async () => {
   api.get.mockResolvedValue(page([saved], { coverage: { captureFailures: 3 }, storage: { kind: 'disk', issue: 'Stored activity history could not be loaded.' }, preview: true }));
   readCaptureStatus.mockReturnValue({ droppedEvents: 1 });
