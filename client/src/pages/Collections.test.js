@@ -138,7 +138,7 @@ test('the Refunds tab opens and the Add collection modal preserves its draft', a
 });
 
 test('all pickups is the default and the history search and date presets reach the API', async () => {
-  expect(api.get).toHaveBeenCalledWith('/collections', {params:expect.objectContaining({view:'all',page:1})});
+  expect(api.get).toHaveBeenCalledWith('/collections', {params:expect.objectContaining({view:'booked',page:1})});
   await act(async () => { document.querySelector('[aria-label="Close add pickup"]').click(); jest.advanceTimersByTime(300); });
   await click(button('History'));
   await change('#collection-list-search', 'Sara');
@@ -253,12 +253,15 @@ test('an open collection can be assigned from this page with its current revisio
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
   api.patch.mockResolvedValue({ data: { success: true } });
   await act(async () => root.render(<Collections key="assignment" />));
-  await click(container.querySelector('button[aria-label^="Details for"]'));
-  await click(button('Assign driver'));
+  await click(container.querySelector('button.name'));
+  await click(button('Assign a driver'));
   await change('#collection-assign-driver', 'driver-1');
   await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(api.patch).toHaveBeenCalledWith('/deliveries/assign-driver', { deliveryIds: ['collection-1'], driverId: 'driver-1', expectedUpdatedAt: record.updatedAt, operationId: expect.any(String) });
-  expect(container.textContent).toContain('Driver assigned.');
+  expect(container.textContent).toContain('Sara assigned to Driver One.');
+  await click(button('Undo'));
+  expect(api.patch).toHaveBeenLastCalledWith('/deliveries/unassign-driver', { deliveryIds: ['collection-1'], operationId: expect.any(String) });
+  expect(container.textContent).toContain('Undone. It needs a driver again.');
 });
 
 
@@ -266,7 +269,7 @@ test('staff explicitly reschedule a collection with a reason and expected revisi
   const record = { _id: 'collection-2', customerName: 'Sara', status: 'assigned', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z' };
   api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
   await act(async () => root.render(<Collections key="reschedule" />));
-  await click(document.querySelector('button[aria-label^="Details for"]')); await click(button('Reschedule collection'));
+  await click(document.querySelector('button.name')); await click(button('Change day'));
   const calendar = document.querySelector('[aria-labelledby="collection-reschedule-title"]');
   expect(calendar.querySelector('[data-day="2026-11-28"] button').disabled).toBe(true);
   await click(calendar.querySelector('[aria-label="Go to the Next Month"]'));
@@ -274,7 +277,11 @@ test('staff explicitly reschedule a collection with a reason and expected revisi
   await change('#collection-reschedule-reason', 'Customer requested Friday');
   await act(async () => document.querySelector('[aria-labelledby="collection-reschedule-title"] form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   expect(api.post).toHaveBeenCalledWith('/collections/collection-2/reschedule', { collectionDate: '2026-12-04', reason: 'Customer requested Friday', expectedUpdatedAt: record.updatedAt });
-  expect(container.textContent).toContain('Pickup moved. Driver kept.');
+  expect(container.textContent).toContain('Sara moved to Fri 4 Dec.');
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/collection-2/detail' ? { data: { ...record, scheduledTime: '2026-12-03T20:00:00Z', updatedAt: '2026-11-24T09:00:00Z' } } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  await click(button('Undo'));
+  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-2/reschedule', { collectionDate: '2026-11-28', reason: 'Undo: back to the original day', expectedUpdatedAt: '2026-11-24T09:00:00Z' });
+  expect(container.textContent).toContain('Undone. Back on Sat 28 Nov.');
 });
 
 const sampleCohort = { assigned: 12, completed: 8, inProgress: 3, needDriver: 3, noBags: 1, held: 0, partial: 0, cancelled: 0, moved: 0, coverage: 'complete' };
@@ -337,7 +344,7 @@ test('a background refresh preserves the expected-quantity draft and flags a con
   let row = samplePickup('one', 2);
   api.get.mockImplementation(async url => workspaceResponse(url, [row]));
   await act(async () => root.render(<Collections key="detail" />));
-  await click(document.querySelector('button[aria-label^="Details for"]')); await click(button('Edit expected bags')); await change('#edit-pickup-quantity', '4');
+  await click(document.querySelector('button.name')); await click(button('Edit expected bags')); await change('#edit-pickup-quantity', '4');
   row = { ...row, updatedAt: '2026-11-24T08:00:00Z' };
   await signalUpdate();
   expect(document.querySelector('#edit-pickup-quantity').value).toBe('4');
@@ -617,4 +624,72 @@ test('driver-reported bag counts are labelled as reported, not collected', async
   await act(async () => root.render(<Collections key="reported" />));
   expect(container.querySelector('.pickup-register').textContent).toContain('3 reported by driver · 4 expected');
   expect(container.querySelector('.pickup-register').textContent).not.toContain('collected of');
+});
+
+test('the row menu cancels a pickup with a reason, and Undo restores it', async () => {
+  const record = { _id: 'collection-9', customerName: 'Noor', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'to_assign', serviceDate: '2026-11-28' } };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/people' ? { drivers: [{ _id: 'driver-1', name: 'Driver One' }], owners: [] }
+    : url === '/collections/collection-9/detail' ? { data: { ...record, status: 'cancelled', updatedAt: '2026-11-24T08:05:00Z' } }
+    : url === '/collections' ? { data: [record], total: 1, pages: 1, counts: { booked: 1, all: 1, cancelled: 0 } } : { data: [], total: 0 } }));
+  await act(async () => root.render(<Collections key="cancel" />));
+  await click(container.querySelector('button[aria-label="Change or cancel Noor"]'));
+  expect([...container.querySelectorAll('[role=menuitem]')].map(item => item.textContent)).toEqual(['Assign a driver', 'Change day', 'Cancel pickup', 'View details']);
+  await click([...container.querySelectorAll('[role=menuitem]')].find(item => item.textContent === 'Cancel pickup'));
+  const dialog = () => document.querySelector('[aria-labelledby="cancel-pickup-title"]');
+  await act(async () => dialog().querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(dialog().textContent).toContain('Pick or write a reason');
+  expect(api.post).not.toHaveBeenCalledWith('/collections/collection-9/cancel', expect.anything());
+  await click([...dialog().querySelectorAll('button')].find(item => item.textContent === 'Booked twice'));
+  await act(async () => dialog().querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).toHaveBeenCalledWith('/collections/collection-9/cancel', { reason: 'Booked twice', expectedUpdatedAt: record.updatedAt });
+  expect(container.textContent).toContain('Noor cancelled.');
+  await click(button('Undo'));
+  expect(api.post).toHaveBeenLastCalledWith('/collections/collection-9/reopen', { expectedUpdatedAt: '2026-11-24T08:05:00Z' });
+  expect(container.textContent).toContain('Undone. Noor is back.');
+});
+
+test('a written cancel reason wins over a chosen one, and the Undo offer ends after 10 seconds', async () => {
+  const record = { _id: 'collection-10', customerName: 'Rami', status: 'assigned', driver: { _id: 'driver-1', profile: { firstName: 'Hassan' } }, scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'in_progress', serviceDate: '2026-11-28' } };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  await act(async () => root.render(<Collections key="cancel-own" />));
+  await click(container.querySelector('button[aria-label="Change or cancel Rami"]'));
+  await click([...container.querySelectorAll('[role=menuitem]')].find(item => item.textContent === 'Cancel pickup'));
+  const dialog = document.querySelector('[aria-labelledby="cancel-pickup-title"]');
+  expect(dialog.textContent).toContain('it leaves Hassan’s app');
+  await click([...dialog.querySelectorAll('button')].find(item => item.textContent === 'Customer moved away'));
+  await change('#cancel-pickup-own', 'Customer is travelling until January');
+  await act(async () => dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).toHaveBeenCalledWith('/collections/collection-10/cancel', { reason: 'Customer is travelling until January', expectedUpdatedAt: record.updatedAt });
+  expect(button('Undo')).toBeTruthy();
+  await act(async () => { jest.advanceTimersByTime(10001); });
+  expect(button('Undo')).toBeUndefined();
+});
+
+test('a cancelled pickup shows its reason and can be restored from its details', async () => {
+  const record = { _id: 'collection-11', customerName: 'Hana', status: 'cancelled', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'cancelled', serviceDate: '2026-11-28' },
+    collectionRequest: { cancellation: { reason: 'Booked twice', previousStatus: 'pending', actorName: 'Osman Ali' } } };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/collection-11/detail' ? { data: record } : url === '/collections' ? { data: [record], total: 1, pages: 1, counts: { booked: 0, all: 1, cancelled: 1 } } : { data: [], total: 0 } }));
+  await act(async () => root.render(<Collections key="restore" />));
+  expect(button('Cancelled 1')).toBeTruthy();
+  expect(container.querySelector('button[aria-label="Change or cancel Hana"]')).toBeNull();
+  await click(container.querySelector('button.name'));
+  expect(document.body.textContent).toContain('Booked twice · Osman Ali');
+  expect(button('Cancel pickup')).toBeUndefined();
+  await click(button('Restore pickup'));
+  expect(api.post).toHaveBeenCalledWith('/collections/collection-11/reopen', { expectedUpdatedAt: record.updatedAt });
+  expect(container.textContent).toContain('Pickup restored.');
+});
+
+test('cancelling from the details panel closes the dialog and offers Undo', async () => {
+  const record = { _id: 'collection-12', customerName: 'Lina', status: 'pending', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: '2026-11-24T08:00:00Z', pickup: { outcome: 'to_assign', serviceDate: '2026-11-28' } };
+  api.get.mockImplementation(url => Promise.resolve({ data: url === '/collections/collection-12/detail' ? { data: record } : url === '/collections' ? { data: [record], total: 1, pages: 1 } : { data: [], total: 0 } }));
+  await act(async () => root.render(<Collections key="detail-cancel" />));
+  await click(container.querySelector('button.name'));
+  await click(button('Cancel pickup'));
+  const dialog = document.querySelector('[aria-labelledby="cancel-pickup-title"]');
+  await click([...dialog.querySelectorAll('button')].find(item => item.textContent === 'Added by mistake'));
+  await act(async () => dialog.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(api.post).toHaveBeenCalledWith('/collections/collection-12/cancel', { reason: 'Added by mistake', expectedUpdatedAt: record.updatedAt });
+  expect(document.querySelector('[aria-labelledby="cancel-pickup-title"]')).toBeNull();
+  expect(button('Undo')).toBeTruthy();
 });

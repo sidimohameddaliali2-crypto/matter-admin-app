@@ -5,6 +5,9 @@ export function dubaiDateKey(value = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 export const collectionIsOpen = status => ['pending', 'assigned', 'on_route', 'picked_up', 'failed'].includes(status);
+export const canChangeDay = row => collectionIsOpen(row.status) && !row.collectionArchive?.archivedAt && Boolean(row.updatedAt);
+export const canCancelPickup = row => canChangeDay(row) && row.status !== 'picked_up' && ['to_assign', 'in_progress'].includes(row.pickup?.outcome);
+export const canReopenPickup = row => row.status === 'cancelled' && !row.collectionArchive?.archivedAt && Boolean(row.collectionRequest?.cancellation?.previousStatus) && Boolean(row.updatedAt);
 export function waitingDays(value) {
   if (!value || !Number.isFinite(new Date(value).getTime())) return null;
   return Math.max(0, Math.round((Date.parse(dubaiDateKey()) - Date.parse(dubaiDateKey(value))) / 86400000));

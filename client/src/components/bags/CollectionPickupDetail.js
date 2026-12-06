@@ -5,12 +5,12 @@ import NoBagPhoto from './NoBagPhoto';
 import Drawer from '@mui/material/Drawer';
 import { Link } from 'react-router-dom';
 import api from '../../utils/api';
-import { collectionIsOpen } from '../../utils/collectionOperations';
+import { canCancelPickup, canChangeDay, canReopenPickup, collectionIsOpen } from '../../utils/collectionOperations';
 import { canAssign, pickupOutcome, timestamp } from './CollectionPickupTable';
 
 const pickupDay = key => new Date(key + 'T12:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const formatDate = value => new Date(value).toLocaleDateString('en-GB', { timeZone: 'Asia/Dubai', dateStyle: 'medium' });
-export default function CollectionPickupDetail({ row, detail, error, loading, onClose, refresh, canManage, archiveBusy, onRestore, onEditRefund, onReschedule, onHistory, onAssign, onSchedule }) {
+export default function CollectionPickupDetail({ row, detail, error, loading, onClose, refresh, canManage, archiveBusy, onRestore, onEditRefund, onReschedule, onHistory, onAssign, onSchedule, onCancel, onReopen }) {
   const record = { ...row, ...detail };
   const pickup = record.pickup || {};
   const savedPhotos = [record.proof?.photoUrl, ...(record.proof?.images || [])]
@@ -51,7 +51,15 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
       <header className="collection-modal-heading"><h2 id="pickup-detail-title">{record.customerName}</h2><button type="button" className="collection-secondary" disabled={busy} onClick={onClose}>Close details</button></header>
       {error && <p role="alert" className="collection-error">{error} {detail && 'Showing the last loaded detail.'} <button type="button" onClick={refresh}>Retry</button></p>}
       {loading && !detail && <p role="status">Loading detail…</p>}
+      <div className="detail-actions" aria-label="Change this pickup">
+        {onAssign && canAssign(record) && <button type="button" className={record.driver ? 'collection-secondary' : 'collection-primary'} onClick={()=>onAssign(record)}>{record.driver ? 'Change driver':'Assign a driver'}</button>}
+        {onReschedule && canChangeDay(record) && <button type="button" className="collection-secondary" onClick={() => onReschedule(record)}>Change day</button>}
+        {onCancel && canCancelPickup(record) && <button type="button" className="collection-secondary danger" onClick={() => onCancel(record)}>Cancel pickup</button>}
+        {onReopen && canReopenPickup(record) && <button type="button" className="collection-secondary" onClick={() => onReopen(record)}>Restore pickup</button>}
+        {onSchedule && pickup.outcome==='no_bags' && !record.collectionRequest?.followUpId && !record.collectionArchive?.archivedAt && <button type="button" className="collection-secondary" onClick={()=>onSchedule(record)}>Schedule pickup</button>}
+      </div>
       <dl className="collection-evidence detail-facts">
+        {record.status === 'cancelled' && <><dt>Cancelled</dt><dd>{record.collectionRequest?.cancellation ? record.collectionRequest.cancellation.reason + ' · ' + record.collectionRequest.cancellation.actorName : 'Reason not recorded'}</dd></>}
         <dt>Pickup day</dt><dd>{pickup.serviceDate ? pickupDay(pickup.serviceDate) : 'Not scheduled'}</dd>
         <dt>Status</dt><dd>{pickupOutcome(record)}</dd>
         <dt>Driver</dt><dd>{driverName || 'No driver yet'}</dd>
@@ -62,9 +70,6 @@ export default function CollectionPickupDetail({ row, detail, error, loading, on
         <dt>Refund</dt><dd>{record.collectionRequest?.refundRequestedAfterCollection === true ? 'Requested after collection' : record.collectionRequest?.refundRequestedAfterCollection === false ? 'Not requested' : 'Not recorded'}</dd>
       </dl>
       <div className="detail-actions">
-        {onAssign && canAssign(record) && <button type="button" className="collection-secondary" onClick={()=>onAssign(record)}>{record.driver ? 'Change driver':'Assign driver'}</button>}
-        {onSchedule && pickup.outcome==='no_bags' && !record.collectionRequest?.followUpId && !record.collectionArchive?.archivedAt && <button type="button" className="collection-secondary" onClick={()=>onSchedule(record)}>Schedule pickup</button>}
-        {collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => onReschedule(record)}>Reschedule collection</button>}
         {canManage && collectionIsOpen(record.status) && <button type="button" className="collection-secondary" onClick={() => onHistory(record)}>Record historical result</button>}
         {canManage && record.collectionRefund?.status !== 'refunded' && <button type="button" className="collection-secondary" onClick={() => onEditRefund(record)}>Edit refund request</button>}
       </div>

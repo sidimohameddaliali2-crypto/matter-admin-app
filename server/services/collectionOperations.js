@@ -72,7 +72,7 @@ export function collectionListFilter(query = {}) {
   }
   return filter;
 }
-export const collectionCountViews = ['all', 'to_assign', 'in_progress', 'not_collected', 'completed', 'follow_up', 'no_bags'];
+export const collectionCountViews = ['all', 'booked', 'to_assign', 'in_progress', 'not_collected', 'completed', 'follow_up', 'no_bags', 'cancelled'];
 
 export function collectionCountFacets(view) {
   const views = new Set([...collectionCountViews, view]);

@@ -2,7 +2,8 @@ import { addDaysToDateKey, businessDayStart, isDateKey, toBusinessDateKey } from
 
 const open = ['pending', 'assigned', 'on_route', 'picked_up', 'failed'];
 const followUp = ['partial', 'no_bags', 'review', 'unverified'];
-const views = { to_assign: ['to_assign'], in_progress: ['in_progress'], not_collected: ['to_assign', 'in_progress'], completed: ['completed'], follow_up: followUp };
+const views = { to_assign: ['to_assign'], in_progress: ['in_progress'], not_collected: ['to_assign', 'in_progress'], completed: ['completed'], follow_up: followUp,
+  booked: ['to_assign', 'in_progress', 'completed', ...followUp], cancelled: ['cancelled'] };
 
 const rules = [
   ['cancelled', 'status', ['cancelled']],

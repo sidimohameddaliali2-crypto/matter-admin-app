@@ -17,6 +17,7 @@ import saveDeliveryAssignment from '../utils/saveDeliveryAssignment';
 import CollectionRefundTracker from '../components/bags/CollectionRefundTracker';
 import CollectionHistoricalResult from '../components/bags/CollectionHistoricalResult';
 import { addDaysToKey, dubaiDateKey, exportCollectionRows, isCollectionDay, mondayKey } from '../utils/collectionOperations';
+import CancelPickupDialog from '../components/bags/CancelPickupDialog';
 import PickupDaySummary, { EmptyDay, PeriodSummary } from '../components/bags/PickupDaySummary';
 import AssignDriversSheet from '../components/bags/AssignDriversSheet';
 import useCollectionWorkspace from '../hooks/useCollectionWorkspace';
@@ -86,13 +87,53 @@ export default function Collections() {
   const assignmentSaving = useRef(false);
   const [rescheduling, setRescheduling] = useState(null), [rescheduleDate, setRescheduleDate] = useState(''), [rescheduleReason, setRescheduleReason] = useState(''), [rescheduleError, setRescheduleError] = useState(''), [rescheduleBusy, setRescheduleBusy] = useState(false);
   const rescheduleSaving = useRef(false);
+  const [cancelling, setCancelling] = useState(null);
+  const [undo, setUndo] = useState(null);
+  useEffect(() => {
+    if (!undo) return undefined;
+    const timer = setTimeout(() => setUndo(null), 10000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+  const latest = async id => (await api.get('/collections/' + id + '/detail')).data.data;
+  const offerUndo = (message, revert) => { setNotice(''); setUndo({ message, revert }); };
+  async function runUndo() {
+    const current = undo; setUndo(null);
+    if (!current) return;
+    try { await current.revert(); }
+    catch (err) { setListError(err.response?.data?.message || 'Could not undo. Make the change again from the pickup.'); }
+    await load();
+  }
+  async function cancelPickup(record, reason) {
+    await api.post('/collections/' + record._id + '/cancel', { reason, expectedUpdatedAt: record.updatedAt });
+    setCancelling(null);
+    offerUndo((record.customerName || 'Pickup') + ' cancelled.', async () => {
+      const fresh = await latest(record._id);
+      await api.post('/collections/' + record._id + '/reopen', { expectedUpdatedAt: fresh.updatedAt });
+      setNotice('Undone. ' + (record.customerName || 'The pickup') + ' is back.');
+    });
+    await load();
+  }
+  async function reopenPickup(record) {
+    setListError('');
+    try { await api.post('/collections/' + record._id + '/reopen', { expectedUpdatedAt: record.updatedAt }); setNotice('Pickup restored.'); }
+    catch (err) { setListError(err.response?.data?.message || 'Could not restore this pickup.'); }
+    await load();
+  }
   async function rescheduleCollection(event) {
     event.preventDefault(); if (rescheduleSaving.current) return;
     if (!rescheduleDate) { setRescheduleError('Choose a new collection date.'); return; }
     rescheduleSaving.current = true; setRescheduleBusy(true); setRescheduleError('');
     try {
       await api.post(`/collections/${rescheduling._id}/reschedule`, { collectionDate: rescheduleDate, reason: rescheduleReason.trim(), expectedUpdatedAt: rescheduling.updatedAt });
-      setRescheduling(null); setNotice('Pickup moved. Driver kept.'); await load();
+      const record = rescheduling, from = dubaiDateKey(record.scheduledTime), moved = (record.customerName || 'Pickup') + ' moved to ' + dayLabel(rescheduleDate) + '.' + (record.driver ? ' Driver kept.' : '');
+      setRescheduling(null);
+      if (from >= dubaiDateKey()) offerUndo(moved, async () => {
+        const fresh = await latest(record._id);
+        await api.post(`/collections/${record._id}/reschedule`, { collectionDate: from, reason: record.collectionRequest?.offScheduleReason || 'Undo: back to the original day', expectedUpdatedAt: fresh.updatedAt });
+        setNotice('Undone. Back on ' + dayLabel(from) + '.');
+      });
+      else setNotice(moved);
+      await load();
     } catch (err) { setRescheduleError(err.response?.data?.message || 'Could not reschedule this collection.'); }
     finally { rescheduleSaving.current = false; setRescheduleBusy(false); }
   }
@@ -158,7 +199,8 @@ export default function Collections() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const bulkSaving = useRef(false);
   const range = {dateFrom, dateTo};
-  const params = {page, view, search, ...range, driver, evidence:evidenceFilter, limit:pageSize, ...(addedByMe && {addedBy:'me'})};
+  const listView = area === 'Collections' && view === 'all' ? 'booked' : view;
+  const params = {page, view: listView, search, ...range, driver, evidence:evidenceFilter, limit:pageSize, ...(addedByMe && {addedBy:'me'})};
   const { list, summary, detail, listError, summaryError, detailError, loading, connected,
     refresh: load, refundRefreshKey } = useCollectionWorkspace(params, serviceDate, detailRow?._id);
   const todayKey = dubaiDateKey();
@@ -194,8 +236,8 @@ export default function Collections() {
     && !summaryError && !listError && list?.total === 0;
   const filtersOn = Boolean(search || driver || evidenceFilter || addedByMe);
   const statusTabs = pastDay
-    ? [['all','All'],['not_collected','Not collected'],['completed','Collected'],['no_bags','No bags'],['follow_up','Needs follow-up']]
-    : [['all','All'],['to_assign','Needs a driver'],['in_progress','With a driver'],['completed','Collected'],['no_bags','No bags'],['follow_up','Needs follow-up']];
+    ? [['all','All'],['not_collected','Not collected'],['completed','Collected'],['no_bags','No bags'],['follow_up','Needs follow-up'],['cancelled','Cancelled']]
+    : [['all','All'],['to_assign','Needs a driver'],['in_progress','With a driver'],['completed','Collected'],['no_bags','No bags'],['follow_up','Needs follow-up'],['cancelled','Cancelled']];
   useEffect(() => {
     if (area !== 'Collections') return;
     if (pastDay && ['to_assign','in_progress'].includes(view)) setView('not_collected');
@@ -243,7 +285,16 @@ export default function Collections() {
     assignmentSaving.current = true; setAssignmentBusy(true); setAssignmentError('');
     try {
       await saveDeliveryAssignment('assign', { deliveryIds: [assigning._id], driverId: assignmentDriver, expectedUpdatedAt: assigning.updatedAt });
-      setAssigning(null); setNotice('Driver assigned.'); await load();
+      const record = assigning, previous = String(record.driver?._id || record.driver || ''), chosen = people.drivers.find(person => person._id === assignmentDriver)?.name || 'the driver';
+      setAssigning(null);
+      if (previous === assignmentDriver) setNotice('Driver assigned.');
+      else offerUndo((record.customerName || 'Pickup') + (previous ? ' moved to ' : ' assigned to ') + chosen + '.', async () => {
+        const fresh = await latest(record._id);
+        if (previous) await saveDeliveryAssignment('assign', { deliveryIds: [record._id], driverId: previous, expectedUpdatedAt: fresh.updatedAt });
+        else await saveDeliveryAssignment('unassign', { deliveryIds: [record._id] });
+        setNotice(previous ? 'Undone. The first driver has it again.' : 'Undone. It needs a driver again.');
+      });
+      await load();
     } catch (err) { setAssignmentError(err.response?.data?.message || 'Could not assign this collection.'); }
     finally { assignmentSaving.current = false; setAssignmentBusy(false); }
   }
@@ -263,7 +314,7 @@ export default function Collections() {
   }
   async function exportRows() {
     setExporting(true); setListError('');
-    try { await exportCollectionRows(api, { view, search, ...range, driver, evidence:evidenceFilter, ...(addedByMe && {addedBy:'me'}) }, area === 'History' ? 'collection-history.csv' : 'collections.csv'); }
+    try { await exportCollectionRows(api, { view: listView, search, ...range, driver, evidence:evidenceFilter, ...(addedByMe && {addedBy:'me'}) }, area === 'History' ? 'collection-history.csv' : 'collections.csv'); }
     catch { setListError('Could not export. Try a narrower date range and retry.'); }
     finally { setExporting(false); }
   }
@@ -369,7 +420,7 @@ export default function Collections() {
       : <PeriodSummary counts={counts} scope={addedByMe ? 'added by you' + (singleDay ? ' for ' + dayLabel(serviceDate) : ' in this period') : 'in this view'} onView={key => { setView(key); setPage(1); }}/>}
     {summaryError && <p role="alert" className="collection-error">{summaryError} {summary && 'Showing the last loaded totals.'}</p>}
     <nav className="statusbar" role="tablist" aria-label="Pickup status">{statusTabs.map(([key,label])=>{
-      const count=key==='no_bags'?list?.noBagsCount:counts[key];
+      const count=key==='no_bags'?list?.noBagsCount:key==='all'?counts.booked ?? counts.all:counts[key];
       if (key!=='all' && key!==view && list && count === 0) return null;
       return <button key={key} type="button" role="tab" className={key===view?'active':''} aria-selected={key===view}
         onClick={()=>{setView(key);setBulkMode(false);setSelected(new Map());setPage(1);}}>{label}{Number.isInteger(count) && <> <span className="tab-count">{count}</span></>}</button>;
@@ -432,17 +483,17 @@ export default function Collections() {
     </Dialog>
     {historicalRecord && <CollectionHistoricalResult record={historicalRecord} drivers={people.drivers} onClose={() => setHistoricalRecord(null)} onSaved={() => { setHistoricalRecord(null); setNotice('Historical collection result recorded.'); load(); }} />}
     <Dialog open={!!rescheduling} onClose={() => { if (!rescheduleBusy) setRescheduling(null); }} disableEscapeKeyDown={rescheduleBusy} fullWidth maxWidth="sm" aria-labelledby="collection-reschedule-title">
-      <section className="collection-card"><h2 id="collection-reschedule-title">Reschedule collection</h2><p><strong>{rescheduling?.customerName}</strong></p><p>Dates stay unchanged until staff reschedule. Choose today or later. Tuesday, Friday and Saturday are the usual days; for any other day your reason explains the extra pickup. The assigned driver stays assigned.</p>
+      <section className="collection-card"><h2 id="collection-reschedule-title">Change day</h2><p><strong>{rescheduling?.customerName}</strong></p><p>Dates stay unchanged until staff reschedule. Choose today or later. Tuesday, Friday and Saturday are the usual days; for any other day your reason explains the extra pickup. The assigned driver stays assigned.</p>
         {editChanged && <p role="alert">Another update arrived. Your unsaved date and reason are preserved.</p>}<form onSubmit={rescheduleCollection}><fieldset disabled={rescheduleBusy}><legend className="sr-only">Collection reschedule</legend><p>Current service date · {rescheduling && dubaiDateKey(rescheduling.scheduledTime)}</p>
           {rescheduling && <CollectionDatePicker today={dubaiDateKey()} excluded={dubaiDateKey(rescheduling.scheduledTime)} value={rescheduleDate} onChange={setRescheduleDate}/>}
           <label htmlFor="collection-reschedule-reason">Reschedule reason (required)</label><textarea id="collection-reschedule-reason" required maxLength={rescheduleDate && !isCollectionDay(rescheduleDate) ? 500 : 1000} value={rescheduleReason} onChange={event => setRescheduleReason(event.target.value)} />
           {rescheduleError && <p role="alert" className="collection-error">{rescheduleError}</p>}
-          <div className="collection-refund-filters"><button type="submit" className="collection-primary">{rescheduleBusy ? 'Saving…' : 'Save collection date'}</button><button type="button" className="collection-secondary" onClick={() => setRescheduling(null)}>Cancel</button></div>
+          <div className="collection-refund-filters"><button type="submit" className="collection-primary">{rescheduleBusy ? 'Saving…' : 'Save new day'}</button><button type="button" className="collection-secondary" onClick={() => setRescheduling(null)}>Cancel</button></div>
         </fieldset></form>
       </section>
     </Dialog>
     <Dialog open={!!assigning} onClose={() => { if (!assignmentBusy) setAssigning(null); }} disableEscapeKeyDown={assignmentBusy} fullWidth maxWidth="sm" aria-labelledby="collection-assignment-title">
-      <section className="collection-card"><h2 id="collection-assignment-title">Assign collection driver</h2><p><strong>{assigning?.customerName}</strong></p>{editChanged && <p role="alert">Another update arrived. Review the current record before assigning.</p>}<form onSubmit={assignDriver}><fieldset disabled={assignmentBusy}><legend className="sr-only">Driver assignment</legend>
+      <section className="collection-card"><h2 id="collection-assignment-title">{assigning?.driver ? 'Change driver' : 'Assign a driver'}</h2><p><strong>{assigning?.customerName}</strong></p>{editChanged && <p role="alert">Another update arrived. Review the current record before assigning.</p>}<form onSubmit={assignDriver}><fieldset disabled={assignmentBusy}><legend className="sr-only">Driver assignment</legend>
         <label htmlFor="collection-assign-driver">Driver</label><select id="collection-assign-driver" required value={assignmentDriver} onChange={event => setAssignmentDriver(event.target.value)}><option value="">Choose a driver</option>{people.drivers.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
         {assignmentError && <p role="alert" className="collection-error">{assignmentError}</p>}
         <div className="collection-refund-filters"><button type="submit" className="collection-primary">{assignmentBusy ? 'Assigning…' : 'Save driver'}</button><button type="button" className="collection-secondary" onClick={() => setAssigning(null)}>Cancel</button></div>
@@ -474,7 +525,8 @@ export default function Collections() {
         {!!records.length && view !== 'no_bags' && (bulkMode
           ? <CollectionPickupTable rows={records} selected={selected} onSelect={chooseRows} onDetails={setDetailRow} onAssign={beginAssign}
               onSchedule={row=>setNoBagAttempt(attemptSummary(row))} disabled={bulkBusy || !!listError} canLoadDrivers={people.drivers.length>0}/>
-          : <CollectionRegisterTable rows={records} view={view} onDetails={setDetailRow} onAssign={people.drivers.length && !listError ? beginAssign : undefined}/>)}
+          : <CollectionRegisterTable rows={records} view={view} onDetails={setDetailRow} onAssign={people.drivers.length && !listError ? beginAssign : undefined}
+              onReschedule={listError ? undefined : beginReschedule} onCancel={listError ? undefined : setCancelling}/>)}
         {list && <footer><div>{records.length>0 && 'Showing '+((page-1)*pageSize+1)+'–'+((page-1)*pageSize+records.length)+' of '+list.total+' pickups'}
           </div>
           {pages>1 && <nav className="pages" aria-label="Collection pages"><button aria-label="Previous page" disabled={page===1||loading} onClick={()=>setPage(page-1)}><ChevronLeft/></button>
@@ -485,9 +537,11 @@ export default function Collections() {
     <AssignDriversSheet open={assignOpen} date={serviceDate} drivers={people.drivers} onClose={() => setAssignOpen(false)}
       onSaved={(saved, tried) => { setNotice(saved === tried ? saved + ' pickup' + (saved === 1 ? '' : 's') + ' assigned.' : saved + ' of ' + tried + ' pickups assigned. Check the ones marked in red.'); load(); }}
 />
-    {noBagAttempt && <NoBagScheduleDialog key={noBagAttempt._id} attempt={noBagAttempt}
+    {cancelling && <CancelPickupDialog key={'cancel-' + cancelling._id} record={cancelling} onCancel={cancelPickup} onClose={() => setCancelling(null)}/>}
+    {noBagAttempt && <NoBagScheduleDialog key={'schedule-' + noBagAttempt._id} attempt={noBagAttempt}
       today={dubaiDateKey()} drivers={people.drivers} onSave={scheduleFollowUp} onClose={() => setNoBagAttempt(null)} />}
     {detailRow && <CollectionPickupDetail key={detailRow._id} row={detailRow} detail={detail} error={detailError} loading={loading} onClose={() => setDetailRow(null)} refresh={load} canManage={canEditRefundRequest} archiveBusy={archiveBusy} onRestore={restoreCollection} onEditRefund={editRefundRequest} onReschedule={beginReschedule}
+      onCancel={setCancelling} onReopen={reopenPickup}
       onAssign={people.drivers.length && !listError ? beginAssign : undefined}
       onSchedule={people.drivers.length && !listError ? row=>setNoBagAttempt(attemptSummary(row)) : undefined} onHistory={setHistoricalRecord} />}
     <div className="toast-stack" aria-live="polite">
@@ -495,6 +549,9 @@ export default function Collections() {
         <span>{newPickups.length === 1 ? newPickups[0].name + ' added for ' + dayLabel(newPickups[0].date) : newPickups.length + ' new pickups added'} · needs a driver</span>
         <button type="button" className="toast-action" onClick={() => { const day = newPickups[0].date; setNewPickups([]); navigate('Collections'); selectDates('Service day', day, day); setAssignOpen(true); }}>Assign</button>
         <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => setNewPickups([])}><X size={14}/></button></div>}
+      {undo && <div className="toast collection-notice" role="status"><span>{undo.message}</span>
+        <button type="button" className="toast-action" onClick={runUndo}>Undo</button>
+        <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => setUndo(null)}><X size={14}/></button></div>}
       {!formOpen && notice && <div className="toast collection-notice" role="status"><span>{notice}</span>
         <button type="button" className="toast-close" aria-label="Dismiss" onClick={() => setNotice('')}><X size={14}/></button></div>}
     </div>

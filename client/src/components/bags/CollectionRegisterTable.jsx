@@ -1,7 +1,7 @@
-import React from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {MoreHorizontal} from 'lucide-react';
 import {Link} from 'react-router-dom';
-import {dubaiDateKey} from '../../utils/collectionOperations';
+import {canCancelPickup, canChangeDay, dubaiDateKey} from '../../utils/collectionOperations';
 import {canAssign, pickupOutcome, timestamp} from './CollectionPickupTable';
 
 function evidence(row) {
@@ -37,7 +37,39 @@ function bags(row) {
   if (pickup.reportedQuantity != null) return pickup.reportedQuantity + ' reported by driver' + (pickup.expectedQuantity != null ? ' · ' + pickup.expectedQuantity + ' expected' : '');
   return pickup.expectedQuantity != null ? pickup.expectedQuantity + ' expected' : '';
 }
-export default function CollectionRegisterTable({rows,view,onDetails,onAssign}) {
+export function RowActions({row,onDetails,onAssign,onReschedule,onCancel}) {
+  const [open,setOpen] = useState(null);
+  const box = useRef(null);
+  const assign = onAssign && canAssign(row);
+  const move = onReschedule && canChangeDay(row);
+  const cancel = onCancel && canCancelPickup(row);
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = event => { if (event.type === 'keydown' ? event.key === 'Escape' : !box.current?.contains(event.target)) setOpen(null); };
+    const drop = () => setOpen(null);
+    document.addEventListener('mousedown', close); document.addEventListener('keydown', close);
+    window.addEventListener('resize', drop); window.addEventListener('scroll', drop, true);
+    box.current?.querySelector('[role=menuitem]')?.focus();
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); window.removeEventListener('resize', drop); window.removeEventListener('scroll', drop, true); };
+  }, [open]);
+  if (!assign && !move && !cancel) return <button className="dots" aria-label={'Details for '+row.customerName} title={'Details · '+timestamp(row.pickup?.occurredAt)} onClick={()=>onDetails(row)}><MoreHorizontal/></button>;
+  const pick = action => () => { setOpen(null); action(row); };
+  const toggle = event => {
+    if (open) { setOpen(null); return; }
+    const rect = event.currentTarget.getBoundingClientRect(), right = Math.max(8, window.innerWidth - rect.right);
+    setOpen(rect.bottom + 200 > window.innerHeight ? { right, bottom: window.innerHeight - rect.top + 4 } : { right, top: rect.bottom + 4 });
+  };
+  return <span className="row-menu" ref={box}>
+    <button className="dots" aria-haspopup="menu" aria-expanded={Boolean(open)} aria-label={'Change or cancel '+row.customerName} onClick={toggle}><MoreHorizontal/></button>
+    {open && <span className="row-menu-list" role="menu" style={open}>
+      {assign && <button type="button" role="menuitem" onClick={pick(onAssign)}>{row.driver ? 'Change driver' : 'Assign a driver'}</button>}
+      {move && <button type="button" role="menuitem" onClick={pick(onReschedule)}>Change day</button>}
+      {cancel && <button type="button" role="menuitem" className="danger" onClick={pick(onCancel)}>Cancel pickup</button>}
+      <button type="button" role="menuitem" onClick={pick(onDetails)}>View details</button>
+    </span>}
+  </span>;
+}
+export default function CollectionRegisterTable({rows,view,onDetails,onAssign,onReschedule,onCancel}) {
   const completed = view==='completed';
   const history = view==='history' || view==='archived';
   const showBags = !history && rows.some(row => bags(row));
@@ -67,7 +99,8 @@ export default function CollectionRegisterTable({rows,view,onDetails,onAssign}) 
             {showBags && <td>{bags(row) || '—'}</td>}</>}
         {showEvidence && <td>{evidence(row) === 'Not recorded' ? '—' : evidence(row)}</td>}
         <td className="added-col">{row.addedBy ? <>{row.addedBy.name}{row.addedBy.at && <small>{new Date(row.addedBy.at).toLocaleString('en-GB',{timeZone:'Asia/Dubai',weekday:'short',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</small>}</> : <small>Not recorded</small>}</td>
-        <td><button className="dots" aria-label={'Details for '+row.customerName} title={'Details · '+timestamp(pickup.occurredAt)} onClick={()=>onDetails(row)}><MoreHorizontal/></button></td>
+        <td>{history ? <button className="dots" aria-label={'Details for '+row.customerName} title={'Details · '+timestamp(pickup.occurredAt)} onClick={()=>onDetails(row)}><MoreHorizontal/></button>
+          : <RowActions row={row} onDetails={onDetails} onAssign={onAssign} onReschedule={onReschedule} onCancel={onCancel}/>}</td>
       </tr>;
     })}</tbody></table>
   </div>;

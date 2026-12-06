@@ -70,6 +70,12 @@ button.active:after{content:"";position:absolute;bottom:0;left:0;right:0;height:
 .name:hover{text-decoration:underline}
 .scroll td small{display:block;font-size:13px;color:#435065;margin-top:1px}
 .dots{min-height:26px;min-width:28px}.dots svg,.scroll th svg{width:20px}
+.row-menu .dots{min-height:36px;min-width:40px;border:1px solid #d6dee5;border-radius:8px;background:white;display:inline-flex;align-items:center;justify-content:center}
+.row-menu .dots[aria-expanded="true"]{border-color:#14243d}
+.row-menu-list{position:fixed;z-index:1300;display:grid;min-width:200px;padding:6px;border:1px solid #dfe4ea;border-radius:10px;background:white;box-shadow:0 10px 30px #0f172a2e;text-align:left}
+.row-menu-list button{display:block;width:100%;min-height:40px;padding:8px 12px;border:0;border-radius:6px;background:none;text-align:left;font:inherit;font-size:15px;font-weight:500;color:#14213a;cursor:pointer}
+.row-menu-list button:hover,.row-menu-list button:focus-visible{background:#f2f5f9}
+.row-menu-list button.danger{color:#b42318}
 .scroll .empty{text-align:center;height:85px}
 footer{display:flex;align-items:center;gap:10px;justify-content:space-between;padding-top:13px;font-size:14px;color:#414d60}
 footer p{margin:6px 0 0}
@@ -249,3 +255,11 @@ button.active .tab-count{background:#14243d;color:white}
 .detail-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .detail-evidence{margin:12px 0;padding:10px 12px;border:1px solid #e0e5eb;border-radius:10px}
 .detail-evidence summary{font-weight:600;cursor:pointer}
+.cancel-pickup .field-label{margin:12px 0 6px;font-weight:600}
+.cancel-pickup .reason-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.cancel-pickup .reason-chips button{min-height:40px;padding:6px 12px;border:1px solid #c8d0db;border-radius:8px;background:white;font:inherit;font-weight:600;cursor:pointer}
+.cancel-pickup .reason-chips button[aria-pressed="true"]{background:#14243d;border-color:#14243d;color:white}
+.cancel-pickup input{width:100%;min-height:42px;box-sizing:border-box}
+.collection-danger{min-height:42px;padding:8px 16px;border:1px solid #b42318;border-radius:8px;background:#b42318;color:white;font:inherit;font-weight:700;cursor:pointer}
+.collection-danger:disabled{opacity:.6;cursor:not-allowed}
+.detail-actions .collection-secondary.danger{color:#b42318;border-color:#f1b7b0}

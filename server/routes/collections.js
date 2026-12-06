@@ -24,6 +24,7 @@ import { buildCollectionRequest, extraDayEvent } from '../services/collectionReq
 import { existingFollowUp, followUpRequest } from '../services/collectionFollowUp.js';
 import { assignmentHistoryEvent, deliveryHistoryEvent, recordDeliveryHistoryReporting, withDeliveryHistoryTransaction } from '../services/deliveryHistory.js';
 import { collectionReschedule } from '../services/collectionReschedule.js';
+import { collectionCancel, collectionReopen } from '../services/collectionCancel.js';
 import { calendarDays, calendarFields, calendarQuery, summarizeCalendar } from '../services/collectionCalendar.js';
 import { sendDeliveryPushToDriver } from '../services/pushNotificationService.js';
 import { canEditCollectionRefundRequest, buildCollectionRefundRequestEdit } from '../services/collectionRefundRequestEdit.js';
@@ -220,6 +221,28 @@ router.post('/:id/reschedule', async (req, res) => {
     res.json({ success: true, data, message: 'Collection rescheduled. Driver assignment preserved.' });
   } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : 'Could not reschedule this collection.' }); }
 });
+function statusChangeRoute(build, conflict, failure, message) {
+  return async (req, res) => {
+    try {
+      if (!mongoose.isValidObjectId(req.params.id)) throw refundError('Choose a valid collection.');
+      const { data, previousDriver } = await withReportingEvents(async (session, enqueue) => {
+        const record = await Delivery.findById(req.params.id).session(session ?? null).lean();
+        if (!record) throw refundError('Collection not found.', 404);
+        const update = build(record, req.body, req.user);
+        const data = await Delivery.findOneAndUpdate({ _id: record._id, updatedAt: record.updatedAt, status: record.status, 'collectionArchive.archivedAt': null }, update, { session, new: true, runValidators: true });
+        if (!data) throw refundError(conflict, 409);
+        await recordReportingDeliveryChanges(session, enqueue, [record._id], Delivery.collection);
+        return { data, previousDriver: record.driver };
+      });
+      req.app.get('io')?.emit('delivery:updated', data);
+      invalidateDriverWorklist(req.app.get('io'), data, 'updated', previousDriver);
+      if (data.driver) sendDeliveryPushToDriver({ driverId: data.driver, type: 'delivery_updated', delivery: data }).catch(() => {});
+      res.json({ success: true, data, message });
+    } catch (error) { res.status(error.statusCode || 500).json({ success: false, message: error.statusCode ? error.message : failure }); }
+  };
+}
+router.post('/:id/cancel', statusChangeRoute(collectionCancel, 'This pickup changed. Refresh and try again.', 'Could not cancel this pickup.', 'Pickup cancelled.'));
+router.post('/:id/reopen', statusChangeRoute(collectionReopen, 'This pickup changed. Refresh and try again.', 'Could not restore this pickup.', 'Pickup restored.'));
 router.post('/:id/follow-up', async (req, res) => {
   try {
     const input = req.body;
