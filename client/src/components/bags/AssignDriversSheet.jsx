@@ -10,6 +10,7 @@ const addedAt = value => value ? new Date(value).toLocaleString('en-GB', { timeZ
 
 export default function AssignDriversSheet({ open, date, drivers, onClose, onSaved }) {
   const [rows, setRows] = useState(null);
+  const [more, setMore] = useState(false);
   const [choice, setChoice] = useState({});
   const [failures, setFailures] = useState({});
   const [error, setError] = useState('');
@@ -23,13 +24,13 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
     setError('');
     try {
       const { data } = await api.get('/collections/to-assign', { params: { date } });
-      if (id === request.current) setRows(data.data || []);
+      if (id === request.current) { setRows(data.data || []); setMore(Boolean(data.more)); }
     } catch (err) { if (id === request.current) { setError(err.response?.data?.message || 'Could not load pickups that need a driver.'); setRows(current => current || []); } }
   }, [date]);
   useEffect(() => {
     request.current += 1;
     if (!open) return;
-    setRows(null); setChoice({}); setFailures({});
+    setRows(null); setMore(false); setChoice({}); setFailures({});
     if (past) { setRows([]); setError(''); } else load();
   }, [open, past, load]);
 
@@ -48,7 +49,7 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
       }
       setFailures(failed);
       onSaved(saved, chosen.length);
-      if (!Object.keys(failed).length) onClose();
+      if (!Object.keys(failed).length && !more) onClose();
       else { setChoice(current => Object.fromEntries(Object.entries(current).filter(([id]) => failed[id]))); await load(); }
     } finally { saving.current = false; setBusy(false); }
   }
@@ -61,6 +62,7 @@ export default function AssignDriversSheet({ open, date, drivers, onClose, onSav
         : <p>Choose a driver for each pickup, then press Save. The driver's app shows a pickup on its day, and from 4 PM the day before.</p>}
       {error && <p role="alert" className="collection-error">{error}</p>}
       {!!Object.keys(failures).length && <ul role="alert" className="collection-error">{Object.entries(failures).map(([id, item]) => <li key={id}><b>{item.name}:</b> {item.message}</li>)}</ul>}
+      {more && <p role="status">Showing the first {rows?.length} pickups. Save these and the rest will load here.</p>}
       {rows === null && <p role="status">Loading pickups…</p>}
       {rows && !rows.length && !error && !past && <p className="collection-empty">Every pickup on this day has a driver.</p>}
       {!!rows?.length && <table><thead><tr><th>Customer</th><th>Added by</th><th>Driver</th></tr></thead><tbody>

@@ -533,6 +533,20 @@ test('the sheet ignores a late answer for a day that is no longer selected', asy
   expect(document.body.textContent).not.toContain('First Day');
 });
 
+test('the sheet stays open and loads the rest when a day has more pickups than fit', async () => {
+  let page = 0;
+  api.get.mockImplementation(async url => url === '/collections/to-assign'
+    ? { data: page++ === 0 ? { data: [{ _id: 'a1', customerName: 'First Batch', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: 'rev-1' }], more: true } : { data: [{ _id: 'a2', customerName: 'Next Batch', scheduledTime: '2026-11-27T20:00:00Z', updatedAt: 'rev-2' }], more: false } }
+    : workspaceResponse(url, []));
+  api.patch.mockResolvedValue({ data: { success: true } });
+  await act(async () => root.render(<Collections key="sheet-more" />));
+  await click(container.querySelector('.assign-drivers'));
+  expect(document.body.textContent).toContain('Save these and the rest will load here.');
+  await change('select[aria-label="Driver for First Batch"]', 'driver-1');
+  await click(button('Save 1 driver'));
+  expect(document.querySelector('.assign-sheet').textContent).toContain('Next Batch');
+});
+
 test('a day with no pickups shows one line and links to the next pickup day', async () => {
   api.get.mockImplementation(async url => url === '/collections/summary'
     ? { data: { day: { booked: 0, completed: 0, inProgress: 0, needDriver: 0, followUp: 0, handled: 0 }, next: { date: '2026-11-27', booked: 12 } } }
