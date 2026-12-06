@@ -111,7 +111,7 @@ export function createActivityJournal({
   return {
     append,
     flush,
-    async read({ limit = 100, q = '', issues = false, before = null } = {}) {
+    async read({ limit = 100, q = '', issues = false, before = null, since = null, person = '' } = {}) {
       let disk = [];
       try {
         disk = await pending();
@@ -125,7 +125,7 @@ export function createActivityJournal({
         try {
           const pendingIds = [...new Set(disk.filter(event => provisionalStages.includes(event.stage)).map(event => event.operationId).filter(Boolean))];
           for (const id of await resolveOperations(pendingIds)) finished.add(id);
-          stored = await list({ limit: limit + 1, q, issues, before, completedOperations: [...finished] });
+          stored = await list({ limit: limit + 1, q, issues, before, since, person, completedOperations: [...finished] });
         } catch {
           lastError =
             'Stored activity history could not be loaded. Pending disk entries are shown.';
@@ -135,6 +135,8 @@ export function createActivityJournal({
       const matching = [...byId.values()].filter((event) => {
         if (provisionalStages.includes(event.stage) && finished.has(event.operationId)) return false;
         if (issues && !event.issue) return false;
+        if (since && event.occurredAt < since) return false;
+        if (person && event.actor?.name !== person) return false;
         if (
           before &&
           (event.occurredAt > before.occurredAt ||
@@ -150,8 +152,11 @@ export function createActivityJournal({
           .filter(Boolean)
           .every((word) => text.includes(word));
       });
-      const hasMore = matching.length > limit;
-      const events = matching
+      const resume = stored.resume || null;
+      const scanned = matching.filter((event) => !resume || event.occurredAt > resume.occurredAt ||
+        (event.occurredAt === resume.occurredAt && event.eventId >= resume.eventId));
+      const hasMore = scanned.length > limit || Boolean(resume);
+      const events = scanned
         .sort(
           (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.eventId.localeCompare(a.eventId),
         )
@@ -159,6 +164,7 @@ export function createActivityJournal({
       return {
         events,
         hasMore,
+        ...(resume && events.length < limit ? { resume } : {}),
         storage: {
           kind: connected() ? 'mongo' : 'disk',
           durable: true,

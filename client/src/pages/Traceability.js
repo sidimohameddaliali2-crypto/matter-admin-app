@@ -1,464 +1,611 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, RefreshCw, Search } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, ArrowRight, ArrowUp, Search, X } from 'lucide-react';
 import api from '../utils/api';
 import { readCaptureStatus } from '../utils/activityCapture';
+import { useSocket } from '../contexts/SocketContext';
+import {
+  avatarColours,
+  dayOf,
+  dubaiDayStart,
+  initialsOf,
+  personName,
+  placeOf,
+  resultOf,
+  roleName,
+  sentenceOf,
+  timeOf,
+  valueOf,
+  whenOf,
+  whyOf,
+} from './activityWording';
 import './Traceability.css';
 
-const readable = (value = '') =>
-  String(value)
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/[_.-]+/g, ' ')
-    .replace(/^./, (letter) => letter.toUpperCase());
-const person = (event) => event.actor?.name || 'Person not recorded';
-const isDraft = (event) => event.stage === 'form_edited' || event.outcome === 'draft';
-const outcome = (event) => {
-  if (isDraft(event)) return 'Form edit · not saved';
-  if (event.stage === 'form_submitted' || event.outcome === 'submitted')
-    return 'Submitted · awaiting result';
-  if (event.outcome === 'saved' && event.stage !== 'record_saved') return 'Result not confirmed';
-  const labels = {
-    saved: 'Saved',
-    accepted: 'Action accepted',
-    failed: 'Did not complete',
-    rejected: 'Not accepted',
-    uncertain: 'Result not confirmed',
-    pending: 'In progress',
-  };
-  return labels[event.outcome] || 'Result not recorded';
-};
-const summary = (event) =>
-  event.summary || `${person(event)} ${event.action || 'performed an action'}`;
-const rowSummary = (event) => {
-  const description = isDraft(event)
-    ? summary(event).replace(/\s*\((?:[a-f\d]{24}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})\)/gi, '')
-    : summary(event);
-  if (!event.issue) return description;
-  const failed = ['failed', 'rejected'].includes(event.outcome);
-  if (description.toLowerCase().includes(event.issue.toLowerCase()) ||
-    (failed && /\bbecause\b/i.test(description))) return description;
-  const name = person(event);
-  const namedIssue = event.issue.toLowerCase().startsWith(`${name.toLowerCase()} `);
-  const completeIssue = /\b(?:because|could not|cannot|failed to)\b/i.test(event.issue);
-  if (namedIssue || completeIssue) return namedIssue ? event.issue : `${name}: ${event.issue}`;
-  const action = failed ? description.replace(/\btried to\b/i, 'could not') : description;
-  return `${action.replace(/[.!?]\s*$/, '')}: ${event.issue}`;
-};
-const dateParts = (value) => {
-  const date = new Date(value);
-  if (!value || Number.isNaN(date.getTime())) return { date: 'Time not recorded', time: '' };
-  return {
-    date: date.toLocaleDateString('en-GB', {
-      timeZone: 'Asia/Dubai',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    }),
-    time: date.toLocaleTimeString('en-GB', {
-      timeZone: 'Asia/Dubai',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }),
-  };
-};
-const displayValue = (value) => {
-  if (value === null || value === '') return 'Empty';
-  if (value === undefined) return 'Not recorded';
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (Array.isArray(value)) return value.length ? value.map(displayValue).join(', ') : 'Empty';
-  if (typeof value === 'object')
-    return (
-      Object.entries(value)
-        .map(([key, item]) => `${readable(key)}: ${displayValue(item)}`)
-        .join('; ') || 'Empty'
-    );
-  return String(value);
-};
-const formName = (event) =>
-  event.form?.title ||
-  (event.form?.page && !event.form.page.startsWith('/') ? readable(event.form.page) : null);
-const ACTIVITY_TIMEOUT = 30000;
-const eventKey = (event, index) => event.eventId || `${event.occurredAt}-${index}`;
+export const ACTIVITY_TIMEOUT = 30000;
+export const POLL_OFFLINE = 30000;
+export const POLL_ONLINE = 120000;
+const PAGE = 100;
+const SCROLLED = 240;
+const FRESH_FOR = 4000;
 
-function ActivityDetail({ event, id }) {
-  const when = dateParts(event.occurredAt);
-  const draft = isDraft(event);
-  const saved = event.stage === 'record_saved' && event.outcome === 'saved';
-  const changes = event.changes || [];
-  const moreInformation = event.actor?.id || event.actor?.role || event.requestId ||
-    event.confirmation || event.previousValuesObserved || draft;
+const RANGES = [
+  ['today', 'Today', 0],
+  ['yesterday', 'Since yesterday', 1],
+  ['week', 'Last 7 days', 6],
+  ['any', 'Any time', null],
+];
+const RANGE_WORDS = { today: 'today', yesterday: 'since yesterday', week: 'in the last 7 days', any: '' };
+const NOT_PEOPLE = new Set(['Someone not signed in', 'The app (automatic)', 'Someone', 'A staff member']);
+
+const scroller = () => document.getElementById('main-content');
+const scrolledDown = () => (scroller()?.scrollTop ?? window.scrollY) > SCROLLED;
+const scrollToTop = () => {
+  const element = scroller();
+  if (element?.scrollTo) element.scrollTo({ top: 0, behavior: 'smooth' });
+  else if (window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+const paramsFor = (criteria, now = Date.now()) => {
+  const back = RANGES.find(([key]) => key === criteria.range)?.[2];
+  return {
+    limit: PAGE,
+    ...(criteria.q ? { q: criteria.q } : {}),
+    ...(criteria.failed ? { issues: '1' } : {}),
+    ...(criteria.person ? { person: criteria.person } : {}),
+    ...(back === null || back === undefined ? {} : { since: dubaiDayStart(now, back) }),
+  };
+};
+
+const newestFirst = (a, b) =>
+  String(b.occurredAt || '').localeCompare(String(a.occurredAt || '')) || String(b.eventId || '').localeCompare(String(a.eventId || ''));
+
+const fetchActivity = async (params, signal) => {
+  const response = await api.get('/traceability/activity', { signal, params, timeout: ACTIVITY_TIMEOUT });
+  const data = response.data?.data;
+  if (response.data?.success === false || !Array.isArray(data?.events)) throw new Error('Activity is unavailable');
+  return data;
+};
+
+function Avatar({ name, size = 36 }) {
+  const [background, color] = avatarColours(name);
   return (
-    <section id={id} className="trace-detail" aria-label="Activity details">
-      <h2>Details</h2>
-      <dl className="trace-facts">
-        <div>
-          <dt>Who</dt>
-          <dd>{person(event)}</dd>
-        </div>
-        <div>
-          <dt>When</dt>
-          <dd>
-            {when.date}
-            {when.time && ` at ${when.time} · Dubai`}
-          </dd>
-        </div>
-        <div>
-          <dt>Where</dt>
-          <dd>{formName(event) || event.area || 'Not recorded'}</dd>
-        </div>
-        <div>
-          <dt>Result</dt>
-          <dd className="trace-result">{outcome(event)}</dd>
-        </div>
-      </dl>
-      {changes.length > 0 && <div className="trace-changes">
-        <h3>{saved || draft ? 'Changes' : 'Entered values'}</h3>
-          <div className="trace-change-list">
-            {changes.map((change, index) => (
-              <div className="trace-change" key={`${change.field}-${index}`}>
-                <h4>{change.field || event.form?.field || 'Field'}</h4>
-                <dl className={saved || draft ? '' : 'trace-entered-values'}>
-                  {(saved || draft) && <div>
-                    <dt>{draft ? 'Before edit' : 'Before'}</dt>
-                    <dd>{change.redacted ? 'Hidden for privacy' : displayValue(change.before)}</dd>
-                  </div>}
-                  <div>
-                    <dt>{draft ? 'After edit' : saved ? 'After' : 'Entered'}</dt>
-                    <dd>{change.redacted ? 'Hidden for privacy' : displayValue(change.after)}</dd>
-                  </div>
-                </dl>
-              </div>
-            ))}
-          </div>
-      </div>}
-      {moreInformation && <details className="trace-more-information">
-        <summary>More information</summary>
-        <div>
-          <dl>
-            {event.actor?.id && <div><dt>Account</dt><dd>{event.actor.id}</dd></div>}
-            {event.actor?.role && <div><dt>Role</dt><dd>{readable(event.actor.role)}</dd></div>}
-            {event.requestId && <div><dt>Reference</dt><dd>{event.requestId}</dd></div>}
-          </dl>
-          {event.confirmation && <p>{event.confirmation}</p>}
-          {event.previousValuesObserved && <p>Earlier values were observed before saving; simultaneous edits can affect them.</p>}
-          {draft && <p>This records an edit to a form. It does not confirm that the change was saved.</p>}
-        </div>
-      </details>}
-    </section>
+    <span className="ah-avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.36), background, color }} aria-hidden="true">
+      {initialsOf(name)}
+    </span>
   );
 }
 
-function CaptureNotice({ status }) {
-  const pending = Number(status?.pendingEvents) || 0;
-  const dropped = Number(status?.droppedEvents) || 0;
-  if (!pending && !dropped && !status?.queueIssue) return null;
+function ResultPill({ event }) {
+  const result = resultOf(event);
+  return <span className={`ah-pill ah-pill-${result.tone}`}>{result.label}</span>;
+}
+
+function Details({ event, onClose }) {
+  if (!event)
+    return (
+      <aside className="ah-details" aria-label="Details">
+        <h2>Details</h2>
+        <p className="ah-muted">Pick an action to see who did it, when, and exactly what changed.</p>
+      </aside>
+    );
+  const result = resultOf(event);
+  const why = whyOf(event);
+  const role = roleName(event);
+  const changes = event.changes || [];
+  const tried = result.key !== 'saved';
   return (
-    <div
-      className={`trace-notice trace-capture-notice${dropped || status?.queueIssue || status?.failedBatches ? '' : ' trace-recording'}`}
-      role={dropped || status?.queueIssue ? 'alert' : 'status'}
-    >
-      <AlertCircle size={18} aria-hidden="true" />
-      <div>
-        {dropped > 0 && (
-          <p>
-            <strong>
-              {dropped} form {dropped === 1 ? 'activity could' : 'activities could'} not be
-              recorded.
-            </strong>{' '}
-            These activities are missing from history.
-          </p>
-        )}
-        {pending > 0 && (
-          <p>
-            {pending} form {pending === 1 ? 'activity is' : 'activities are'} waiting to be
-            recorded.
-          </p>
-        )}
-        {status?.queueIssue && (
-          <p>
-            This browser cannot reliably keep form activity while it waits to be recorded. Some
-            history may be missing.
-          </p>
-        )}
-        {pending > 0 && !status?.durableQueueSupported && (
-          <p>Keep this page open until recording finishes.</p>
-        )}
+    <aside id="ah-details" className="ah-details" aria-label="Details">
+      <div className="ah-details-head">
+        <h2>{sentenceOf(event)}</h2>
+        <button className="ah-icon-button" onClick={onClose} aria-label="Close details">
+          <X size={16} aria-hidden="true" />
+        </button>
       </div>
+      <ResultPill event={event} />
+      {why && <p className="ah-why-box">{why}</p>}
+      <dl className="ah-facts">
+        <dt>Who</dt>
+        <dd>{personName(event)}{role && ` · ${role}`}</dd>
+        <dt>When</dt>
+        <dd>{whenOf(event.occurredAt)}</dd>
+        <dt>Where</dt>
+        <dd>{placeOf(event)}</dd>
+      </dl>
+      {changes.length > 0 && (
+        <>
+          <h3>{tried ? 'What they tried' : 'What changed'}</h3>
+          <div className="ah-changes">
+            {changes.map((change, index) => (
+              <div className="ah-change" key={`${change.field}-${index}`}>
+                <div className="ah-change-field">{change.field || event.form?.field || 'Field'}</div>
+                {change.redacted ? (
+                  <div className="ah-change-values">Hidden for privacy</div>
+                ) : (
+                  <div className="ah-change-values">
+                    {!tried && <><s className="ah-before">{valueOf(change.before)}</s><ArrowRight size={14} aria-label="changed to" /></>}
+                    <span className="ah-after">{valueOf(change.after)}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+      {event.requestId && (
+        <details className="ah-reference">
+          <summary>Reference for support</summary>
+          <p>Request {event.requestId}</p>
+        </details>
+      )}
+    </aside>
+  );
+}
+
+function Notices({ activity, capture }) {
+  const recorded = Number(activity?.coverage?.captureFailures) || 0;
+  const browser = Number(capture?.droppedEvents) || 0;
+  const missing = recorded + browser;
+  const catchingUp = activity?.storage?.kind === 'unavailable' || Boolean(activity?.storage?.issue);
+  return (
+    <>
+      {activity?.preview && (
+        <p className="ah-notice ah-notice-quiet"><strong>Preview.</strong> These are made-up examples.</p>
+      )}
+      {missing > 0 && (
+        <p className="ah-notice ah-notice-bad" role="alert">
+          <AlertCircle size={18} aria-hidden="true" />
+          <span>
+            <strong>Some activity may be missing.</strong> The app couldn’t record {missing} {missing === 1 ? 'action' : 'actions'} recently. Everything else is here.
+          </span>
+        </p>
+      )}
+      {(catchingUp || capture?.queueIssue) && (
+        <p className="ah-notice ah-notice-warn" role="status">
+          <AlertCircle size={18} aria-hidden="true" />
+          <span>
+            <strong>History is catching up.</strong> New actions are being kept and will show here shortly.
+          </span>
+        </p>
+      )}
+    </>
+  );
+}
+
+function Problem({ title, text, onRetry, busy }) {
+  return (
+    <div className="ah-problem" role="alert">
+      <div className="ah-problem-text">
+        <AlertCircle size={22} aria-hidden="true" />
+        <div><strong>{title}</strong> <span>{text}</span></div>
+      </div>
+      <button className="ah-primary" onClick={onRetry} disabled={busy}>Try again</button>
     </div>
   );
 }
 
 export default function Traceability() {
-  const [activity, setActivity] = useState(null);
+  const { socket } = useSocket();
   const [query, setQuery] = useState('');
-  const [request, setRequest] = useState({ q: '', issues: true, before: null, revision: 0 });
-  const [loadedCriteria, setLoadedCriteria] = useState(null);
-  const [captureStatus, setCaptureStatus] = useState(readCaptureStatus);
-  const [selection, setSelection] = useState(null);
-  const [error, setError] = useState(false);
+  const [criteria, setCriteria] = useState({ q: '', failed: false, range: 'week', person: '', revision: 0 });
+  const [activity, setActivity] = useState(null);
   const [loading, setLoading] = useState(true);
-  const criteria = JSON.stringify([request.q, request.issues]);
+  const [failure, setFailure] = useState(null);
+  const [older, setOlder] = useState({ loading: false, failed: false });
+  const [selected, setSelected] = useState(null);
+  const [queued, setQueued] = useState({ events: [], replace: null });
+  const [fresh, setFresh] = useState([]);
+  const [live, setLive] = useState({ connected: Boolean(socket?.connected), failed: false, hidden: document.visibilityState === 'hidden', syncedAt: null });
+  const [capture, setCapture] = useState(readCaptureStatus);
+  const [peopleSeen, setPeopleSeen] = useState({});
+  const activityRef = useRef(null);
+  const loadingRef = useRef(true);
+  const criteriaRef = useRef(criteria);
+  const checking = useRef(null);
+  const loadedWindow = useRef(0);
+  const again = useRef(false);
+  const checkLatestRef = useRef(null);
+  activityRef.current = activity;
+  loadingRef.current = loading;
+  criteriaRef.current = criteria;
+
+  const remember = useCallback((events) => {
+    setPeopleSeen((previous) => {
+      const next = { ...previous };
+      for (const event of events) {
+        const name = personName(event);
+        if (!NOT_PEOPLE.has(name)) next[name] = (next[name] || 0) + 1;
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const q = query.trim();
-      setRequest((previous) => (previous.q === q ? previous : { ...previous, q, before: null }));
+      setCriteria((previous) => (previous.q === q ? previous : { ...previous, q }));
     }, 250);
     return () => window.clearTimeout(timer);
   }, [query]);
+
   useEffect(() => {
-    const update = () => setCaptureStatus(readCaptureStatus());
+    const update = () => setCapture(readCaptureStatus());
     window.addEventListener('matter:activity-capture-status', update);
     update();
     return () => window.removeEventListener('matter:activity-capture-status', update);
   }, []);
+
   useEffect(() => {
     const controller = new AbortController();
+    checking.current?.abort();
+    loadedWindow.current += 1;
     setLoading(true);
-    setError(false);
-    const params = {
-      limit: 100,
-      ...(request.q ? { q: request.q } : {}),
-      ...(request.issues ? { issues: '1' } : {}),
-      ...(request.before ? { before: request.before } : {}),
-    };
-    api
-      .get('/traceability/activity', { signal: controller.signal, params, timeout: ACTIVITY_TIMEOUT })
-      .then((response) => {
+    setFailure(null);
+    setOlder({ loading: false, failed: false });
+    setQueued({ events: [], replace: null });
+    const params = paramsFor(criteria);
+    fetchActivity(params, controller.signal)
+      .then((data) => {
         if (controller.signal.aborted) return;
-        const data = response.data?.data;
-        if (response.data?.success === false || !Array.isArray(data?.events))
-          throw new Error('Activity is unavailable');
-        setActivity((previous) => {
-          if (!request.before || !previous) return data;
-          const known = new Set(previous.events.map((event) => event.eventId));
-          const added = data.events.filter((event) => {
-            if (event.eventId && known.has(event.eventId)) return false;
-            known.add(event.eventId);
-            return true;
-          });
-          return { ...data, events: [...previous.events, ...added] };
-        });
-        setLoadedCriteria(JSON.stringify([request.q, request.issues]));
-        if (!request.before)
-          setSelection((current) =>
-            data.events.some((event, index) => eventKey(event, index) === current) ? current : null,
-          );
+        setActivity({ ...data, since: params.since || null });
+        remember(data.events);
+        setLive((previous) => ({ ...previous, failed: false, syncedAt: new Date().toISOString() }));
+        setSelected((current) => (data.events.some((event) => event.eventId === current) ? current : null));
       })
-      .catch((failure) => {
+      .catch((error) => {
         if (controller.signal.aborted) return;
-        if (failure?.code === 'ECONNABORTED' && !request.before) setError('slow');
-        else setError(request.before ? 'older' : 'latest');
+        setActivity(null);
+        setFailure(error?.code === 'ECONNABORTED' ? 'slow' : 'broken');
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [request]);
-  const rows = activity?.events || [];
-  const filter = request.issues ? 'issues' : 'all';
-  const pendingSearch = query.trim() !== request.q;
-  const matchingResults = loadedCriteria === criteria;
-  const captureFailures = Number(activity?.coverage?.captureFailures) || 0;
-  const unavailable = activity?.storage?.kind === 'unavailable';
-  const historyIncomplete = unavailable || Boolean(activity?.storage?.issue) || captureFailures > 0;
-  const refresh = () =>
-    setRequest((previous) => ({
-      ...previous,
-      q: query.trim(),
-      before: null,
-      revision: previous.revision + 1,
-    }));
-  const retry = () => setRequest((previous) => ({ ...previous, revision: previous.revision + 1 }));
-  const changeFilter = (issues) =>
-    setRequest((previous) => ({ ...previous, q: query.trim(), issues, before: null }));
-  const loadOlder = () =>
-    setRequest((previous) => ({
-      ...previous,
-      before: activity.nextCursor,
-      revision: previous.revision + 1,
-    }));
+  }, [criteria, remember]);
+
+  const merge = useCallback((pending) => {
+    if (!pending.events.length && !pending.replace) return;
+    if (pending.replace) {
+      loadedWindow.current += 1;
+      setOlder({ loading: false, failed: false });
+    }
+    setActivity((previous) => {
+      if (pending.replace || !previous) return pending.replace;
+      const known = new Set(pending.events.map((event) => event.eventId));
+      return { ...previous, events: [...pending.events, ...previous.events.filter((event) => !known.has(event.eventId))].sort(newestFirst) };
+    });
+    setFresh(pending.events.map((event) => event.eventId));
+    setQueued({ events: [], replace: null });
+  }, []);
+
+  const checkLatest = useCallback(async () => {
+    if (loadingRef.current || document.visibilityState === 'hidden') return;
+    if (checking.current && !checking.current.signal.aborted) {
+      again.current = true;
+      return;
+    }
+    const controller = new AbortController();
+    checking.current = controller;
+    again.current = false;
+    const asked = criteriaRef.current;
+    try {
+      const params = paramsFor(asked);
+      const fetched = await fetchActivity(params, controller.signal);
+      if (controller.signal.aborted || criteriaRef.current !== asked) return;
+      const data = { ...fetched, since: params.since || null };
+      setLive((previous) => ({ ...previous, failed: false, syncedAt: new Date().toISOString() }));
+      setFailure(null);
+      const current = activityRef.current;
+      if (current && current.since !== data.since) {
+        remember(data.events);
+        setSelected((selection) => (data.events.some((event) => event.eventId === selection) ? selection : null));
+        merge({ events: [], replace: data });
+        return;
+      }
+      const known = new Set((current?.events || []).map((event) => event.eventId));
+      const added = data.events.filter((event) => !known.has(event.eventId));
+      setActivity((previous) => (previous ? { ...previous, storage: data.storage, coverage: data.coverage } : previous));
+      if (!added.length) {
+        if (!current) setActivity(data);
+        return;
+      }
+      remember(added);
+      const overlaps = data.events.some((event) => known.has(event.eventId));
+      const extendsHistory = !current?.nextCursor && Boolean(data.nextCursor);
+      const pending = (overlaps && !extendsHistory) || !current?.events?.length
+        ? { events: added, replace: current?.events?.length ? null : data }
+        : { events: added, replace: data };
+      if (current?.events?.length && scrolledDown())
+        setQueued((previous) => ({
+          events: [...pending.events, ...previous.events.filter((event) => !pending.events.some((item) => item.eventId === event.eventId))],
+          replace: pending.replace || previous.replace,
+        }));
+      else merge(pending);
+    } catch {
+      if (!controller.signal.aborted) setLive((previous) => ({ ...previous, failed: true }));
+    } finally {
+      if (checking.current === controller) checking.current = null;
+      if (again.current && !controller.signal.aborted) {
+        again.current = false;
+        window.setTimeout(() => checkLatestRef.current?.(), 0);
+      }
+    }
+  }, [merge, remember]);
+  checkLatestRef.current = checkLatest;
+
+  useEffect(() => {
+    if (!fresh.length) return undefined;
+    const timer = window.setTimeout(() => setFresh([]), FRESH_FOR);
+    return () => window.clearTimeout(timer);
+  }, [fresh]);
+
+  useEffect(() => {
+    let soon = null;
+    const signal = () => {
+      window.clearTimeout(soon);
+      soon = window.setTimeout(checkLatest, 500);
+    };
+    const connect = () => {
+      setLive((previous) => ({ ...previous, connected: true }));
+      checkLatest();
+    };
+    const disconnect = () => setLive((previous) => ({ ...previous, connected: false }));
+    setLive((previous) => ({ ...previous, connected: Boolean(socket?.connected) }));
+    socket?.on('activity:recorded', signal);
+    socket?.on('connect', connect);
+    socket?.on('disconnect', disconnect);
+    return () => {
+      window.clearTimeout(soon);
+      socket?.off('activity:recorded', signal);
+      socket?.off('connect', connect);
+      socket?.off('disconnect', disconnect);
+    };
+  }, [socket, checkLatest]);
+
+  useEffect(() => {
+    const timer = window.setInterval(checkLatest, live.connected ? POLL_ONLINE : POLL_OFFLINE);
+    return () => window.clearInterval(timer);
+  }, [checkLatest, live.connected]);
+
+  useEffect(() => {
+    const visibility = () => {
+      const hidden = document.visibilityState === 'hidden';
+      setLive((previous) => ({ ...previous, hidden }));
+      if (!hidden) checkLatest();
+    };
+    const online = () => checkLatest();
+    document.addEventListener('visibilitychange', visibility);
+    window.addEventListener('online', online);
+    return () => {
+      document.removeEventListener('visibilitychange', visibility);
+      window.removeEventListener('online', online);
+      checking.current?.abort();
+    };
+  }, [checkLatest]);
+
+  useEffect(() => {
+    if (!queued.events.length) return undefined;
+    const target = scroller() || window;
+    const scrolled = () => {
+      if (!scrolledDown()) merge(queued);
+    };
+    target.addEventListener('scroll', scrolled, { passive: true });
+    return () => target.removeEventListener('scroll', scrolled);
+  }, [queued, merge]);
+
+  useEffect(() => {
+    const details = document.getElementById('ah-details');
+    const list = document.querySelector('.ah-list');
+    if (!selected || !details || !list) return;
+    if (details.getBoundingClientRect().top <= list.getBoundingClientRect().top + 1) return;
+    details.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [selected]);
+
+  const loadOlder = async () => {
+    const cursor = activity?.nextCursor;
+    if (!cursor) return;
+    setOlder({ loading: true, failed: false });
+    const asked = criteria;
+    const windowId = loadedWindow.current;
+    const current = () => criteriaRef.current === asked && loadedWindow.current === windowId;
+    try {
+      const data = await fetchActivity({ ...paramsFor(asked), before: cursor });
+      if (!current()) return;
+      remember(data.events);
+      setActivity((previous) => {
+        const known = new Set(previous.events.map((event) => event.eventId));
+        return { ...previous, nextCursor: data.nextCursor, events: [...previous.events, ...data.events.filter((event) => !known.has(event.eventId))] };
+      });
+      setOlder({ loading: false, failed: false });
+    } catch {
+      if (current()) setOlder({ loading: false, failed: true });
+    }
+  };
+
+  const change = (patch) => {
+    setSelected(null);
+    setCriteria((previous) => ({ ...previous, q: query.trim(), ...patch }));
+  };
+  const retry = () => setCriteria((previous) => ({ ...previous, revision: previous.revision + 1 }));
+  const clearFilters = () => {
+    setQuery('');
+    setSelected(null);
+    setCriteria((previous) => ({ ...previous, q: '', person: '', failed: false, range: 'any' }));
+  };
+  const showQueued = () => {
+    merge(queued);
+    scrollToTop();
+  };
+
+  const events = useMemo(() => activity?.events || [], [activity]);
+  const groups = useMemo(() => {
+    const result = [];
+    for (const event of events) {
+      const label = dayOf(event.occurredAt);
+      if (result.at(-1)?.label !== label) result.push({ label, events: [] });
+      result.at(-1).events.push(event);
+    }
+    return result;
+  }, [events]);
+  const people = useMemo(() => {
+    const names = Object.entries(peopleSeen).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name]) => name);
+    if (criteria.person && !names.includes(criteria.person)) names.unshift(criteria.person);
+    return names;
+  }, [peopleSeen, criteria.person]);
+  const pick = events.find((event) => event.eventId === selected) || null;
+  const searching = query.trim() !== criteria.q;
+  const filtered = Boolean(criteria.q || criteria.person);
+  const count = events.length;
+  const statusLine = loading
+    ? 'Loading activity…'
+    : searching
+      ? 'Searching…'
+      : failure
+        ? 'Nothing to show until the history loads'
+        : `${count}${activity?.nextCursor ? '+' : ''} ${count === 1 ? 'action' : 'actions'}${criteria.person ? ` by ${criteria.person}` : ''}${criteria.failed ? ' that didn’t save' : ''}${RANGE_WORDS[criteria.range] ? ` ${RANGE_WORDS[criteria.range]}` : ''}`;
+  const empty = !loading && !failure && activity && !events.length;
+  const emptyCopy = filtered
+    ? ['Nothing matches', 'Try another name or action, or widen the dates.', true]
+    : criteria.failed
+      ? ['Nothing failed', 'Every action in this period saved.', false]
+      : criteria.range !== 'any'
+        ? ['Nothing in this period', 'Try a wider date range.', true]
+        : ['No activity yet', 'Actions will appear here as your team uses the app.', false];
+  const marker = live.hidden
+    ? ['paused', 'Paused', '· catches up when you return']
+    : live.failed
+      ? ['offline', 'Offline', live.syncedAt ? `· showing activity up to ${timeOf(live.syncedAt)}` : '· not connected']
+      : ['live', 'Live', live.connected ? '· updates on its own' : '· checks every 30 seconds'];
+
   return (
-    <div className="traceability">
-      <header className="trace-header">
+    <div className="ah">
+      <div className="ah-top">
         <div>
-          <h1>{request.issues ? 'Issues' : 'All activity'}</h1>
+          <h1>Activity history</h1>
+          <p className="ah-muted">What your team does in the app, newest first, as it happens. Times are Dubai time.</p>
         </div>
-        <button className="trace-refresh" onClick={refresh} disabled={loading}>
-          <RefreshCw size={16} className={loading ? 'trace-refreshing' : ''} aria-hidden="true" />
-          {loading ? (activity ? 'Refreshing…' : 'Loading…') : 'Refresh'}
+        <div className={`ah-live ah-live-${marker[0]}`} role="status" aria-live="polite">
+          <span className="ah-live-dot" aria-hidden="true" />
+          <span><strong>{marker[1]}</strong> <span className="ah-muted">{marker[2]}</span></span>
+          {marker[0] === 'offline' && <button className="ah-primary ah-small" onClick={checkLatest}>Retry</button>}
+        </div>
+      </div>
+
+      <div className="ah-controls">
+        <div className="ah-segments" role="group" aria-label="Show">
+          <button aria-pressed={!criteria.failed} onClick={() => change({ failed: false })}>Everything</button>
+          <button aria-pressed={criteria.failed} onClick={() => change({ failed: true })}>Didn’t save</button>
+        </div>
+        <div className="ah-segments" role="group" aria-label="When">
+          {RANGES.map(([key, label]) => (
+            <button key={key} aria-pressed={criteria.range === key} onClick={() => change({ range: key })}>{label}</button>
+          ))}
+        </div>
+        <label className="ah-search">
+          <Search size={17} aria-hidden="true" />
+          <span className="ah-sr-only">Search people, customers or actions</span>
+          <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search people, customers or actions" />
+        </label>
+      </div>
+
+      {people.length > 0 && (
+        <div className="ah-people" role="group" aria-label="People">
+          <span className="ah-muted">People</span>
+          {people.map((name) => (
+            <button key={name} className="ah-chip" aria-pressed={criteria.person === name} onClick={() => change({ person: criteria.person === name ? '' : name })}>
+              <Avatar name={name} size={26} />
+              {name}
+            </button>
+          ))}
+          {criteria.person && <button className="ah-link" onClick={() => change({ person: '' })}>Everyone</button>}
+        </div>
+      )}
+
+      <Notices activity={activity} capture={capture} />
+
+      {failure && (
+        <Problem
+          busy={loading}
+          onRetry={retry}
+          title={failure === 'slow' ? 'Activity took too long to load.' : 'Activity couldn’t load.'}
+          text={failure === 'slow' ? 'Nothing is lost. Try again in a moment.' : 'The app had a problem reading the history. Nothing is lost.'}
+        />
+      )}
+
+      {queued.events.length > 0 && (
+        <button className="ah-new" onClick={showQueued}>
+          <ArrowUp size={16} aria-hidden="true" />
+          {queued.events.length} new {queued.events.length === 1 ? 'action' : 'actions'}
         </button>
-      </header>
-      {activity?.preview && (
-        <p className="trace-notice trace-preview">
-          <strong>Preview</strong> · Fictional examples.
-        </p>
       )}
-      {unavailable && (
-        <p className="trace-notice trace-unavailable" role="status">
-          <AlertCircle size={18} aria-hidden="true" />
-          <span>
-            <strong>History storage is unavailable.</strong> Activity may be missing. Try refreshing
-            shortly.
-          </span>
-        </p>
-      )}
-      {activity?.storage?.issue && (
-        <p className="trace-notice trace-capture-notice" role="alert">
-          <AlertCircle size={18} aria-hidden="true" />
-          <span>{activity.storage.issue}</span>
-        </p>
-      )}
-      {captureFailures > 0 && (
-        <p className="trace-notice trace-capture-notice" role="alert">
-          <AlertCircle size={18} aria-hidden="true" />
-          <span>
-            <strong>
-              {captureFailures} {captureFailures === 1 ? 'activity could' : 'activities could'} not
-              be recorded.
-            </strong>{' '}
-            History is incomplete. This count covers the current running app.
-          </span>
-        </p>
-      )}
-      <CaptureNotice status={captureStatus} />
-      {error && (
-        <div className="trace-notice trace-error" role="alert">
-          <p>
-            {error === 'slow'
-              ? activity
-                ? 'The latest activity took too long to load. The previous results are still shown.'
-                : 'Activity history took too long to load. Please try again.'
-              : error === 'older'
-              ? 'Older activity could not be loaded. The activities already shown are unchanged.'
-              : activity
-                ? 'The latest matching activity could not be loaded. The previous results are still shown.'
-                : 'Activity history could not be loaded. Please try again.'}
-          </p>
-          <button onClick={retry} disabled={loading}>
-            Try again
-          </button>
-        </div>
-      )}
-      {!activity && loading && (
-        <p className="trace-empty" role="status">
-          Loading activity…
-        </p>
-      )}
-      {activity && (
-        <>
-          <div className="trace-tools">
-            <nav aria-label="Filter activity" className="trace-filters">
-              <button aria-pressed={filter === 'issues'} onClick={() => changeFilter(true)}>
-                Issues
+
+      <div className="ah-body">
+        <section className="ah-list" aria-label="Activity" aria-busy={loading || searching}>
+          <div className="ah-list-head"><span role="status">{statusLine}</span></div>
+          {loading && !activity && (
+            <div className="ah-skeleton" aria-hidden="true">
+              {['62%', '48%', '70%', '55%', '66%', '40%'].map((width) => (
+                <div key={width} className="ah-skeleton-row">
+                  <span className="ah-skeleton-dot" />
+                  <span className="ah-skeleton-lines"><span style={{ width }} /><span /></span>
+                </div>
+              ))}
+            </div>
+          )}
+          {empty && (
+            <div className="ah-empty">
+              <h2>{emptyCopy[0]}</h2>
+              <p className="ah-muted">{emptyCopy[1]}</p>
+              {emptyCopy[2] && <button className="ah-secondary" onClick={clearFilters}>Clear filters</button>}
+            </div>
+          )}
+          {!failure && groups.map((group) => (
+            <div key={group.label}>
+              <h2 className="ah-day">{group.label}</h2>
+              <ol className="ah-rows">
+                {group.events.map((event) => {
+                  const name = personName(event);
+                  const role = roleName(event);
+                  const why = whyOf(event);
+                  const isSelected = selected === event.eventId;
+                  return (
+                    <li key={event.eventId}>
+                      <button
+                        className={`ah-row${isSelected ? ' ah-row-selected' : ''}${fresh.includes(event.eventId) ? ' ah-row-fresh' : ''}`}
+                        onClick={() => setSelected(isSelected ? null : event.eventId)}
+                        aria-expanded={isSelected}
+                      >
+                        <Avatar name={name} />
+                        <span className="ah-row-main">
+                          <span className="ah-row-text">{sentenceOf(event)}</span>
+                          <span className="ah-row-meta">{[name, role, placeOf(event)].filter(Boolean).join(' · ')}</span>
+                          {why && <span className="ah-row-why">{why}</span>}
+                        </span>
+                        <span className="ah-row-side">
+                          <time dateTime={event.occurredAt || undefined}>{timeOf(event.occurredAt)}</time>
+                          <ResultPill event={event} />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </div>
+          ))}
+          {older.failed && (
+            <div className="ah-older-problem" role="alert">
+              <span><strong>Couldn’t load earlier activity.</strong> What’s on screen is unchanged.</span>
+              <button className="ah-secondary" onClick={loadOlder}>Try again</button>
+            </div>
+          )}
+          {!failure && activity?.nextCursor && !older.failed && (
+            <div className="ah-more">
+              <button className="ah-secondary" onClick={loadOlder} disabled={older.loading || loading || searching}>
+                {older.loading ? 'Loading earlier activity…' : 'Show earlier activity'}
               </button>
-              <button aria-pressed={filter === 'all'} onClick={() => changeFilter(false)}>
-                All activity
-              </button>
-            </nav>
-            <label className="trace-search">
-              <Search size={17} aria-hidden="true" />
-              <span className="trace-sr-only">Search people or actions</span>
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search"
-              />
-            </label>
-          </div>
-          <div className="trace-list-context">
-            <p role="status">
-              {pendingSearch || (loading && !request.before)
-                ? 'Loading…'
-                : !matchingResults
-                  ? 'Previous results shown'
-                  : `${rows.length} ${filter === 'issues' ? (rows.length === 1 ? 'issue' : 'issues') : rows.length === 1 ? 'activity' : 'activities'} shown`}
-            </p>
-            <span>Dubai time</span>
-          </div>
-          <section
-            className="trace-history"
-            aria-label="Activity history"
-            aria-busy={loading || pendingSearch}
-          >
-            <ol className="trace-events">
-              {rows.map((event, index) => {
-                const key = eventKey(event, index);
-                const expanded = selection === key;
-                const when = dateParts(event.occurredAt);
-                const detailId = `activity-detail-${index}`;
-                return (
-                  <li key={key} className={`trace-event${event.issue ? ' trace-event-issue' : ''}`}>
-                    <button
-                      className="trace-event-button"
-                      onClick={() => setSelection(expanded ? null : key)}
-                      aria-expanded={expanded}
-                      aria-controls={detailId}
-                    >
-                      <span className="trace-event-main">
-                        <strong>{rowSummary(event)}</strong>
-                        {!request.issues && isDraft(event) && <span className="trace-event-note">Not saved</span>}
-                      </span>
-                      <span className="trace-when">
-                        <time dateTime={event.occurredAt || undefined}>
-                          {when.time && <strong>{when.time}</strong>}
-                          <span>{when.date}</span>
-                        </time>
-                      </span>
-                      <span className="trace-details-label">{expanded ? 'Hide details' : 'Details'}</span>
-                    </button>
-                    {expanded && <ActivityDetail event={event} id={detailId} />}
-                  </li>
-                );
-              })}
-            </ol>
-            {!rows.length && !loading && !pendingSearch && (
-              <div className="trace-empty">
-                <h2>
-                  {unavailable
-                    ? 'History cannot be shown right now'
-                    : !matchingResults
-                      ? 'Matching history could not be loaded'
-                      : historyIncomplete
-                        ? 'No activity is available in this history'
-                        : request.q
-                          ? 'No matching activity'
-                          : filter === 'issues'
-                            ? 'No recorded issues found'
-                            : 'No activity has been recorded yet'}
-                </h2>
-                <p>
-                  {unavailable
-                    ? 'Refresh when history storage is available again.'
-                    : !matchingResults
-                      ? 'Try loading this history again.'
-                      : historyIncomplete
-                        ? 'Recording problems may have left gaps. See the notice above.'
-                        : query
-                          ? 'Try another person, action or issue.'
-                          : filter === 'issues'
-                            ? 'Switch to all activity to see recorded actions.'
-                            : 'Activity will appear here as people use the app.'}
-                </p>
-                {query && (
-                  <button className="trace-text-button" onClick={() => setQuery('')}>
-                    Clear search
-                  </button>
-                )}
-              </div>
-            )}
-          </section>
-          {activity.nextCursor && <div className="trace-pagination">
-              <button
-                className="trace-refresh"
-                onClick={loadOlder}
-                disabled={loading || pendingSearch || !matchingResults}
-              >
-                {loading && request.before ? 'Loading older…' : 'Load older activity'}
-              </button>
-          </div>}
-        </>
-      )}
+            </div>
+          )}
+        </section>
+        <Details event={pick} onClose={() => setSelected(null)} />
+      </div>
     </div>
   );
 }

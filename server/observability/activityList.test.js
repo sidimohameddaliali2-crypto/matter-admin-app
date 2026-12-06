@@ -97,6 +97,11 @@ test(
     assert.ok(searched.length === 20 && searched.every((event) => event.actor.name === 'Mariam'));
     assert.deepEqual(await listStoredActivity(events, { limit: 20, q: 'nobody' }), []);
 
+    const recent = await listStoredActivity(events, { limit: 500, since: minute(total - 10) });
+    assert.ok(recent.length >= 10 && recent.every((event) => event.occurredAt >= minute(total - 10)));
+    const osman = await listStoredActivity(events, { limit: 30, person: 'Osman' });
+    assert.ok(osman.length === 30 && osman.every((event) => event.actor.name === 'Osman'));
+
     const withDiskResult = await listStoredActivity(events, { limit: 2, completedOperations: [open] });
     assert.deepEqual(withDiskResult.map((event) => event.summary), ['Saved', 'Updated a delivery']);
   },
