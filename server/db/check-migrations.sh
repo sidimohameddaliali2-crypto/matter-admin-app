@@ -6,10 +6,8 @@ if [ "$(psql "$DATABASE_URL" -XAtc "SELECT count(*) FROM pg_tables WHERE scheman
   echo "Refusing to run: the target database is not empty." >&2
   exit 1
 fi
-for file in migrations/*.sql; do
-  echo "Applying $file"
-  psql "$DATABASE_URL" -X -q -1 -v ON_ERROR_STOP=1 -f "$file"
-done
+MATTER_DATABASE_URL="$DATABASE_URL" node migrate.js
+MATTER_DATABASE_URL="$DATABASE_URL" node migrate.js
 for file in tests/*.sql; do
   echo "Checking $file"
   psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f "$file"
